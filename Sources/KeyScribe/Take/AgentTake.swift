@@ -217,8 +217,13 @@ final class AgentTake {
             var recovery: AgentHub.HostRecovery?
             var rereadEvery = hostRereadInterval
             var nextReread = ContinuousClock.now
+            var shownPort: Int?
+            var missedRead = false
             func take(_ check: AgentHub.HostFrontCheck) {
+                missedRead = check.shown == nil && check.notReady == nil && recovery != nil && notReady != nil
+                if missedRead { return }
                 shown = check.shown
+                shownPort = check.pagePort
                 starts = check.starts
                 notReady = check.notReady
                 copySlot = check.copySlot
@@ -231,7 +236,7 @@ final class AgentTake {
                 if check.fresh { host.agentFrontReader.fresh = true }
                 if check.fresh, let found = check.shown {
                     recovery = recovery ?? check.recovery
-                    if let recovery, recovery.conversation != found.id {
+                    if let recovery, !recovery.admits(found.id, onPort: check.pagePort) {
                         host.agentHostCopyNotReady = .cameBackUnconfirmed(recovery.name)
                         return true
                     }
@@ -261,6 +266,7 @@ final class AgentTake {
                 }
                 var until = waitsUntil(host) ?? .now + frontReadingGrace
                 if polling { until = min(until, nextReread) }
+                if missedRead { until = min(until, .now + hostRereadInterval) }
                 let woke = await agents.nextHostReport(since: mark, watching: copySlot, awaitingRefresh: refreshing, before: until)
                 guard woke || (!agents.stopped && !Task.isCancelled && stillWaiting(host)) else { break }
                 if polling, agents.copyReported(copySlot, since: mark) { nextReread = .now }
@@ -277,7 +283,7 @@ final class AgentTake {
                 }
                 return
             }
-            if let recovery, let shown, recovery.conversation != shown.id, !Task.isCancelled, let host, host.takeIdentity === identity {
+            if let recovery, let shown, !recovery.admits(shown.id, onPort: shownPort), !Task.isCancelled, let host, host.takeIdentity === identity {
                 host.agentHostCopyNotReady = .cameBackUnconfirmed(recovery.name)
                 return
             }

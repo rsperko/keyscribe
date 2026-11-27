@@ -176,7 +176,8 @@ export function subscribeLabels(listener: () => void) {
 
 export const readsTheFront = (ask: unknown) => (ask as { kind?: string } | null)?.kind === 'read'
 
-export const retryPause = 2000
+export const retryPause = 250
+export const reportRetryPause = 2000
 export const retryLimit = 10000
 
 type Labels = Record<string, string>
@@ -194,7 +195,7 @@ const later = (ms: number) => new Promise((resolve) => window.setTimeout(resolve
 
 export async function keepReporting<Ask>({ report: first, labelsOf, signal, tell, ask, handle }: Reporting<Ask>) {
   let report = first
-  let pause = retryPause
+  let pause = first.focused ? retryPause : reportRetryPause
   while (!signal.aborted) {
     const asking = report.focused && (report.draft || report.newConversation === true)
     let given: Ask | null = null

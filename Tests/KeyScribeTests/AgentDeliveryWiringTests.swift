@@ -2682,13 +2682,15 @@ struct AgentDeliveryWiringTests {
 
     private func takeDuringUltimateRestart(
         steps: [RestartStep], when: RestartWhen, pageShowsAfter: String = "61", pageFocusedAtStop: Bool = true,
-        pageEverFocused: Bool = true, late: RestartLate? = nil
+        pageEverFocused: Bool = true, late: RestartLate? = nil, listedBeforePress: Bool = true, grace: Duration = .seconds(1),
+        addressMissesOnceWhenListed: Bool = false, addressMissesOnceWhenReported: Bool = false
     ) async -> (submitted: [String], hud: [HUDState], projectReads: Int, frontReads: Int) {
         let home = "/u/.ultimate/projects/app-1234"
         let browser = AgentHostApp(bundle: "com.google.Chrome.app.x", pid: 40, name: "Ultimate", window: "cg:400")
         let project = UltimateHost.Running(home: home, project: .init(root: "/w/app", name: "app"), lock: .init(pid: 9, port: 4747))
-        @MainActor final class Server { var up = true; var page = "61"; var reads = 0; var addressReads = 0 }
+        @MainActor final class Server { var up = true; var page = "61"; var reads = 0; var addressReads = 0; var missAddress = false }
         let server = Server()
+        server.up = listedBeforePress
         let ultimate = UltimateHost(
             home: "/u", enrolled: { [UltimateNamingTests.setup] }, readProjects: { _ in await MainActor.run { server.reads += 1; return server.up ? [project] : [] } },
             readConversations: { _, _ in
@@ -2699,12 +2701,16 @@ struct AgentDeliveryWiringTests {
             documentURL: { _ in
                 await MainActor.run {
                     server.addressReads += 1
+                    if server.missAddress {
+                        server.missAddress = false
+                        return nil
+                    }
                     return URL(string: "http://ultimate.localhost:4747/?conversation=\(server.page)")
                 }
             },
             activate: { _, _ in false })
         let snapshot = TargetSnapshot(bundleId: browser.bundle, pid: Int32(browser.pid), focusedWindowId: browser.window)
-        let rig = await rig("Plan the release.", front: FrontWindow(snapshot), frontGrace: .seconds(1),
+        let rig = await rig("Plan the release.", front: FrontWindow(snapshot), frontGrace: grace,
                             hosts: [AgentHostIntegration(kind: UltimateHost.kind, make: { ultimate })])
         defer { try? FileManager.default.removeItem(at: rig.supportDir) }
         rig.controller.hostRereadInterval = .milliseconds(50)
@@ -2717,8 +2723,10 @@ struct AgentDeliveryWiringTests {
             hello.features = ["shown", "readiness"]
             return hello
         }
-        for native in ["61", "62"] { rig.hub.handle(.hello(hello(native))) }
-        if pageEverFocused { rig.hub.handle(.shown(session: id("61"), on: true, pageConversation: "61")) }
+        if listedBeforePress {
+            for native in ["61", "62"] { rig.hub.handle(.hello(hello(native))) }
+            if pageEverFocused { rig.hub.handle(.shown(session: id("61"), on: true, pageConversation: "61")) }
+        }
         await rig.hub.refreshHostsForPress()
         if !pageFocusedAtStop { rig.hub.handle(.shown(session: id("61"), on: false, pageConversation: "61")) }
         server.up = false
@@ -2729,9 +2737,12 @@ struct AgentDeliveryWiringTests {
         func play() async {
             for step in steps {
                 switch step {
-                case .listed: server.up = true
+                case .listed:
+                    server.up = true
+                    if addressMissesOnceWhenListed { server.missAddress = true }
                 case .hello: for native in ["61", "62"] { rig.hub.handle(.hello(hello(native))) }
                 case .reported:
+                    if addressMissesOnceWhenReported { server.missAddress = true }
                     server.up = true
                     server.page = pageShowsAfter
                     rig.hub.handle(.shown(session: id(pageShowsAfter), on: true, pageConversation: pageShowsAfter))
@@ -2768,6 +2779,49 @@ struct AgentDeliveryWiringTests {
         #expect(submitted == [id61])
     }
 
+    @Test(arguments: restartOrders, RestartWhen.allCases)
+    func aTakeStartedBeforeItsUltimateWasListedWaitsForIt(steps: [RestartStep], when: RestartWhen) async {
+        let (submitted, hud, _, _) = await takeDuringUltimateRestart(
+            steps: steps, when: when, listedBeforePress: false, grace: .milliseconds(300))
+        let id61 = AgentSessionID.make(
+            agent: "ultimate", native: AgentHostLocation(host: "ultimate", instance: "/u/.ultimate/projects/app-1234", native: "61").conversationKey)
+        #expect(submitted == [id61], "\(hud.compactMap { if case .error(let message, _, _, _) = $0 { message } else { nil } })")
+    }
+
+    @Test func anAddressReadThatMissesOnceWhileTheProjectComesBackStillDelivers() async {
+        let (submitted, hud, _, _) = await takeDuringUltimateRestart(
+            steps: [.listed, .hello, .reported], when: .whileSpeaking, listedBeforePress: false, grace: .milliseconds(300),
+            addressMissesOnceWhenListed: true)
+        let id61 = AgentSessionID.make(
+            agent: "ultimate", native: AgentHostLocation(host: "ultimate", instance: "/u/.ultimate/projects/app-1234", native: "61").conversationKey)
+        #expect(submitted == [id61], "\(hud.compactMap { if case .error(let message, _, _, _) = $0 { message } else { nil } })")
+    }
+
+    @Test(arguments: RestartWhen.allCases)
+    func anAddressReadThatMissesRightAfterThePageReportsStillDelivers(when: RestartWhen) async {
+        let (submitted, hud, _, _) = await takeDuringUltimateRestart(
+            steps: [.listed, .hello, .reported], when: when, listedBeforePress: false, grace: .milliseconds(300),
+            addressMissesOnceWhenReported: true)
+        let id61 = AgentSessionID.make(
+            agent: "ultimate", native: AgentHostLocation(host: "ultimate", instance: "/u/.ultimate/projects/app-1234", native: "61").conversationKey)
+        #expect(submitted == [id61], "\(hud.compactMap { if case .error(let message, _, _, _) = $0 { message } else { nil } })")
+    }
+
+    @Test func anUnlistedPageThatComesBackOnAnotherConversationDoesNotTakeTheTake() async {
+        let (submitted, _, _, _) = await takeDuringUltimateRestart(
+            steps: [.listed, .hello, .reported], when: .whileSpeaking, pageShowsAfter: "62", listedBeforePress: false, grace: .milliseconds(300))
+        #expect(submitted.isEmpty)
+    }
+
+    @Test func aTakeWhoseUnlistedUltimateNeverComesBackNamesItAsNotAnswering() async {
+        let (submitted, hud, _, _) = await takeDuringUltimateRestart(
+            steps: [], when: .whileSpeaking, listedBeforePress: false, grace: .milliseconds(300))
+        #expect(submitted.isEmpty)
+        #expect(hud.contains {
+            if case .error(let message, _, _, _) = $0 { message.contains("isn\u{2019}t answering. Nothing sent.") } else { false }
+        })
+    }
+
     @Test func aProjectBackOnlyAfterTheReleaseCutoffDoesNotTakeTheTake() async {
         let (submitted, hud, _, _) = await takeDuringUltimateRestart(
             steps: [.listed, .hello, .reported], when: .justAfterRelease, late: .afterTheCutoff)
@@ -2793,14 +2847,21 @@ struct AgentDeliveryWiringTests {
         #expect(submitted == [id61])
     }
 
-    @Test func aPageThatNeverReportedItsConversationWaitsOnlyTheGraceWithoutPollingAndSaysItIsNotAnswering() async {
+    @Test func aPageThatNeverReportedItsConversationWaitsWithBackedOffRereadsAndSaysItIsNotAnswering() async {
         let (submitted, hud, reads, frontReads) = await takeDuringUltimateRestart(steps: [], when: .whileSpeaking, pageEverFocused: false)
         #expect(submitted.isEmpty)
-        #expect(reads == 0)
-        #expect(frontReads <= 4, "\(frontReads) reads of the page address")
+        #expect(reads <= 12, "\(reads) project reads in about a second of waiting")
+        #expect(frontReads <= 30, "\(frontReads) reads of the page address")
         #expect(hud.contains {
             if case .error(let message, _, _, _) = $0 { message.hasPrefix("Ultimate for app isn\u{2019}t answering. Nothing sent.") } else { false }
         })
+    }
+
+    @Test func aPageThatNeverReportedItsConversationTakesTheTakeWhenItComesBackShowingOne() async {
+        let (submitted, _, _, _) = await takeDuringUltimateRestart(steps: [.listed, .hello, .reported], when: .whileSpeaking, pageEverFocused: false)
+        let id61 = AgentSessionID.make(
+            agent: "ultimate", native: AgentHostLocation(host: "ultimate", instance: "/u/.ultimate/projects/app-1234", native: "61").conversationKey)
+        #expect(submitted == [id61])
     }
 
     @Test func aRestartedPageShowingAnotherConversationDoesNotTakeTheTake() async {

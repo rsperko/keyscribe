@@ -66,13 +66,18 @@ public struct AgentHostFocus: Equatable, Sendable {
     public var allowsNewConversation: Bool
     public var pageSilent: Bool
     public var addressed: AgentHostLocation?
+    public var addressedNumber: String?
+    public var pagePort: Int?
     public var fresh: Bool
 
     public init(
         app: AgentHostApp? = nil, copy: AgentHostCopy? = nil, problem: String? = nil,
         conversation: AgentHostLocation? = nil, resolvesConversation: Bool = false, allowsNewConversation: Bool = true,
-        pageSilent: Bool = false, addressed: AgentHostLocation? = nil, fresh: Bool = false
+        pageSilent: Bool = false, addressed: AgentHostLocation? = nil, fresh: Bool = false, addressedNumber: String? = nil,
+        pagePort: Int? = nil
     ) {
+        self.pagePort = pagePort
+        self.addressedNumber = addressedNumber
         self.fresh = fresh
         self.app = app
         self.copy = copy

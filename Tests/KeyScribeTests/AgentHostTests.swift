@@ -1755,6 +1755,19 @@ struct AgentHostTests {
         #expect(hub.directory.conversations.isEmpty)
     }
 
+    @Test func aRecoveryTakesOnlyTheConversationItWasPinnedToOnTheSamePagePort() {
+        let byNumber = AgentHub.HostRecovery(host: "ultimate", name: "An Ultimate project", conversation: nil, number: "61", port: 4747)
+        #expect(byNumber.admits("ultimate:61@/u/a", onPort: 4747))
+        #expect(!byNumber.admits("ultimate:61@/u/a", onPort: 4848), "another project's page in the same window")
+        #expect(!byNumber.admits("ultimate:62@/u/a", onPort: 4747))
+        #expect(!byNumber.admits("bb:61@/u/a", onPort: 4747))
+        #expect(!byNumber.admits("ultimate:610@/u/a", onPort: 4747))
+        let known = AgentHub.HostRecovery(host: "ultimate", name: "Ultimate for app", conversation: "ultimate:61@/u/a")
+        #expect(known.admits("ultimate:61@/u/a", onPort: nil))
+        #expect(!known.admits("ultimate:61@/u/b", onPort: nil))
+        #expect(!AgentHub.HostRecovery(host: "ultimate", name: "x", conversation: nil).admits("ultimate:61@/u/a", onPort: 4747))
+    }
+
     @Test func aCopyWithoutThePluginIsNamedEvenBeforeTheHostIsTurnedOn() async {
         let host = FakeHost()
         host.copy = AgentHostCopy(name: "Example Work", instance: Self.instance, enrolled: false)

@@ -652,7 +652,9 @@ every rule above applies to it, with these sharpenings:
   answers it with a dictation to join when the page asks for one, at once when a name the page shows changes, and
   otherwise at its wait, and the page asks again; an ask whose report is older than one already taken is answered at
   once and never replaces the newer one. While no connector serves the project the request fails and the page backs
-  off, to a short cap so a page is stated again soon after an outage (`keepReporting` in `page.ts`, shared by both page
+  off, from `retryPause` for the focused page, short so a restarted server hears from it at once (`reportRetryPause` for a
+  page without focus), to a short cap so a page is stated
+  again soon after an outage (`keepReporting` in `page.ts`, shared by both page
   facets). Ultimate signals an action when its request closes, which ends the hold, so a page that dies without
   `pagehide` is forgotten `pageSilence` after its request closed (15.0 s, against 39.8 s with the signal ignored;
   measured against Ultimate `1c5d0565`, 2026-11-25, by `make test-ultimate-page-smoke`, which checks it). Only the focused page holds one, since the page's own event stream already takes one of the browser's few
@@ -722,8 +724,13 @@ every rule above applies to it, with these sharpenings:
   conversation that last report named for the same page address (the box, not the address: a side chat over a
   parent is its own conversation), and holds with “<name> restarted while you spoke, and {appName} couldn’t confirm
   the conversation in front. Nothing sent.” when the page comes back on another one. A page with no such report
-  (it never claimed focus, or its last focused report was a new side chat or a problem) cannot be recovered, so it
-  waits only the usual front-reading grace, re-reads nothing, and holds as a copy that is not answering. A copy still not
+  (it never claimed focus), or a page whose project is not listed (an `ultimate.localhost` address, only while the
+  integration is turned on, since a host that reads the front is never read at all while it is turned off), is waited for until the cutoff and re-read the same way when its address names a conversation, and the take
+  goes only to that conversation: of that project when the project is known, and when not, to that conversation
+  number on the same page port (`AgentHostFocus.addressedNumber`, `pagePort`, `HostRecovery.admits`); a report from
+  any copy of the host wakes a take waiting on an unknown project. The restart's own report travels with the verified
+  page (`verifiedPage`), so an expired one is never read. A page that had moved to a new side chat or a problem is not
+  recovered, and a loopback page that is not Ultimate's is not taken for it. A copy still not
   answering at the cutoff holds the take with “<name> isn’t answering. Nothing sent.”
   Instance paths use the filesystem's canonical path on both sides.
   “Open” switches Ultimate's shared UI state through its loopback `/api/ui` and raises the window last matched, and

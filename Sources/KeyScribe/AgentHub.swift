@@ -595,7 +595,15 @@ final class AgentHub {
     struct HostRecovery: Equatable {
         let host: String
         let name: String
-        let conversation: String
+        let conversation: String?
+        var number: String?
+        var port: Int?
+
+        func admits(_ id: String, onPort port: Int?) -> Bool {
+            if let conversation { return id == conversation }
+            guard let number, let (agent, native) = AgentSessionID.split(id), agent == host, port == self.port else { return false }
+            return native.hasPrefix(number + "@")
+        }
     }
 
     struct HostFrontCheck {
@@ -606,6 +614,7 @@ final class AgentHub {
         var recovery: HostRecovery?
         var fresh = false
         var app: FrontApp?
+        var pagePort: Int?
     }
 
     func checkHostFront(fresh: Bool = false) async -> HostFrontCheck {
@@ -613,7 +622,9 @@ final class AgentHub {
         var anyFresh = false
         for source in hosts {
             var focus: AgentHostFocus?
-            if fresh, source.isEnabled, source.host.readsFront {
+            if !source.isEnabled, source.host.readsFront {
+                focus = Self.unenrolled(source)
+            } else if fresh, source.host.readsFront {
                 focus = await within(hostDeadline, otherwise: nil, { await source.host.freshFocusInFront() })
             } else {
                 focus = await within(hostDeadline, otherwise: nil) { await source.host.focusInFront(requireClaim: false) }
@@ -623,8 +634,8 @@ final class AgentHub {
             let copySlot = focus?.copy.map { Self.slot(source.kind.id, $0.instance) }
             if read, let focus, let copySlot { adopt(fresh: focus, of: source, in: copySlot) }
             if source.isEnabled {
-                if let shown = await inFront(of: source, focus: focus) {
-                    return HostFrontCheck(shown: shown, copySlot: copySlot, fresh: read)
+                if focus != nil || !source.host.readsFront, let shown = await inFront(of: source, focus: focus) {
+                    return HostFrontCheck(shown: shown, copySlot: copySlot, fresh: read, pagePort: focus?.pagePort)
                 }
                 if let focus, focus.allowsNewConversation, let app = focus.app, startCarrier(source, instance: app.instance) != nil {
                     return HostFrontCheck(
@@ -635,11 +646,15 @@ final class AgentHub {
                 }
             }
             if let focus, fallback.notReady == nil, let notReady = notReady(in: source, focus: focus) {
-                let recovery = focus.copy.flatMap { copy in
-                    copy.answering ? nil : focus.addressed.map {
-                        HostRecovery(
+                let recovery = focus.copy.flatMap { copy -> HostRecovery? in
+                    guard !copy.answering else { return nil }
+                    if let addressed = focus.addressed {
+                        return HostRecovery(
                             host: source.kind.id, name: copy.name,
-                            conversation: AgentSessionID.make(agent: source.kind.id, native: $0.conversationKey))
+                            conversation: AgentSessionID.make(agent: source.kind.id, native: addressed.conversationKey))
+                    }
+                    return focus.addressedNumber.map {
+                        HostRecovery(host: source.kind.id, name: copy.name, conversation: nil, number: $0, port: focus.pagePort)
                     }
                 }
                 fallback = HostFrontCheck(
@@ -665,9 +680,16 @@ final class AgentHub {
         }
     }
 
+    private static func unenrolled(_ source: HostDiscovery) -> AgentHostFocus? {
+        source.host.copyInFront().flatMap { $0.enrolled ? nil : AgentHostFocus(copy: $0) }
+    }
+
     func hostCopyNotReadyInFront() async -> HostCopyNotReady? {
         for source in hosts {
-            guard let focus = await within(hostDeadline, otherwise: nil, { await source.host.focusInFront(requireClaim: false) }),
+            let found = source.isEnabled || !source.host.readsFront
+                ? await within(hostDeadline, otherwise: nil, { await source.host.focusInFront(requireClaim: false) })
+                : Self.unenrolled(source)
+            guard let focus = found,
                   let notReady = notReady(in: source, focus: focus)
             else { continue }
             return notReady
@@ -2172,6 +2194,7 @@ final class AgentHub {
                 if let session = event.session, let agent = AgentSessionID.agent(of: session),
                    hosts.contains(where: { $0.kind.id == agent }), let instance = Self.instance(of: session) {
                     heardHostReport(from: Self.slot(agent, instance))
+                    if !instance.isEmpty { heardHostReport(from: Self.slot(agent, "")) }
                 }
             default: break
             }

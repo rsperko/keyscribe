@@ -84,7 +84,7 @@ const focusedReport = { conversation: 61, draft: false, pageConversation: 61, fo
 test("a focused page's held request backs off on failures up to a short cap, and starts over after an answer", async () => {
   pauses.length = 0
   const controller = new AbortController()
-  const outcomes = ["fail", "fail", "fail", "fail", "fail", "ok", "fail", "stop"]
+  const outcomes = ["fail", "fail", "fail", "fail", "fail", "fail", "fail", "fail", "ok", "fail", "stop"]
   const handled: unknown[] = []
   await keepReporting({
     report: focusedReport, labelsOf: [61], signal: controller.signal,
@@ -97,7 +97,7 @@ test("a focused page's held request backs off on failures up to a short cap, and
     },
     handle: async (ask) => { handled.push(ask) },
   })
-  assert.deepEqual(pauses, [2000, 4000, 8000, 10000, 10000, 2000])
+  assert.deepEqual(pauses, [250, 500, 1000, 2000, 4000, 8000, 10000, 10000, 250])
   assert.equal(labelOf(61), "login fix")
   assert.deepEqual(handled, [], "a page not asking for a dictation never handles one")
   showLabels({})
@@ -117,7 +117,7 @@ test("a page without focus reports once, retrying a report that fails, and shows
     handle: async () => {},
   })
   assert.equal(tells, 3)
-  assert.deepEqual(pauses, [2000, 4000])
+  assert.deepEqual(pauses, [2000, 4000], "a page without focus retries its report at the slower pace")
   assert.equal(labelOf(61), "login fix")
   showLabels({})
 })

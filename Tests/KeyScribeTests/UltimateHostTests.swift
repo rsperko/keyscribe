@@ -337,7 +337,7 @@ struct UltimateHostTests {
     }
 
     @Test(arguments: [4747, 4848])
-    func aProjectPageWhoseServerStoppedReadsAsNotAnsweringOnlyForAProjectSeenRunning(port: Int) async {
+    func anUltimatePageWhoseServerIsNotListedReadsAsNotAnsweringAndCarriesOnlyTheConversationItReportedBeforeStopping(port: Int) async {
         @MainActor final class Server { var up = true }
         let server = Server()
         let project = UltimateHost.Running(home: Self.home, project: .init(root: "/w/app", name: "app"), lock: .init(pid: 9, port: 4747))
@@ -362,8 +362,22 @@ struct UltimateHostTests {
             #expect(press?.conversation == nil)
             #expect(press?.addressed == location("61"))
         } else {
-            #expect(press == nil)
+            #expect(press?.copy?.answering == false)
+            #expect(press?.addressed == nil)
         }
+    }
+
+    @Test func aLoopbackPageThatIsNotUltimatesIsNotTakenForAStoppedProject() async {
+        let ultimate = UltimateHost(
+            home: "/u", enrolled: { [UltimateNamingTests.setup] }, readProjects: { _ in [] },
+            readConversations: { _, _ in .connector([]) },
+            readFront: { _ in nil }, show: { _, _ in .unanswered }, retitle: { _, _, _ in false },
+            frontApp: { Self.browser },
+            documentURL: { _ in URL(string: "http://localhost:3000/") },
+            activate: { _, _ in false })
+        _ = await ultimate.scan()
+        ultimate.observe(.shown(session: "61@\(Self.home)", on: true, pageConversation: "61"))
+        #expect(await ultimate.focusInFront(requireClaim: false) == nil)
     }
 
     @Test func aLaterNewSideChatReportReplacesTheConversationAStoppedPageIsPinnedTo() async {
@@ -387,9 +401,10 @@ struct UltimateHostTests {
 
         #expect(press?.copy?.answering == false)
         #expect(press?.addressed == nil)
+        #expect(press?.addressedNumber == nil, "a page that moved to a new side chat is never recovered onto its parent")
     }
 
-    @Test func aStoppedProjectIsRememberedOnlyLongEnoughForARestart() async {
+    @Test func aStoppedProjectKeepsItsConversationOnlyLongEnoughForARestart() async {
         @MainActor final class Clock { var now = Date(timeIntervalSince1970: 1_000_000); var up = true }
         let clock = Clock()
         let project = UltimateHost.Running(home: Self.home, project: .init(root: "/w/app", name: "app"), lock: .init(pid: 9, port: 4747))
@@ -401,13 +416,19 @@ struct UltimateHostTests {
             documentURL: { _ in URL(string: "http://ultimate.localhost:4747/?conversation=61") },
             activate: { _, _ in false }, now: { clock.now })
         _ = await ultimate.scan()
+        ultimate.observe(.shown(session: "61@\(Self.home)", on: true, pageConversation: "61"))
         clock.now += UltimateHost.restartWithin * 3
         clock.up = false
         _ = await ultimate.scan()
-        #expect(await ultimate.focusInFront(requireClaim: false)?.copy?.answering == false)
+        let soon = await ultimate.focusInFront(requireClaim: false)
+        #expect(soon?.copy?.answering == false)
+        #expect(soon?.addressed == location("61"))
 
         clock.now += UltimateHost.restartWithin + 1
-        #expect(await ultimate.focusInFront(requireClaim: false) == nil)
+        let later = await ultimate.focusInFront(requireClaim: false)
+        #expect(later?.copy?.answering == false)
+        #expect(later?.addressed == nil)
+        #expect(later?.addressedNumber == "61")
     }
 
     @Test func replyChecksReadNoWindowUntilAPageClaimsFocusWhilePressChecksStillRecognizeTheProjectWindow() async {

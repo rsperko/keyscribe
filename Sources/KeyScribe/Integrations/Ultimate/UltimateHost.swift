@@ -216,7 +216,7 @@ final class UltimateHost: AgentHost {
     }
 
     nonisolated static func isLocalPage(_ url: URL) -> Bool {
-        url.scheme == "http" && ["127.0.0.1", "localhost", "ultimate.localhost", "[::1]"].contains(url.host) && url.port != nil
+        url.scheme == "http" && ["127.0.0.1", "localhost", pageHost, "[::1]"].contains(url.host) && url.port != nil
     }
 
     nonisolated static func conversation(in url: URL) -> String? {
@@ -236,11 +236,11 @@ final class UltimateHost: AgentHost {
         stopped.values.filter { now().timeIntervalSince($0.at) < Self.restartWithin }.map(\.project)
     }
 
-    private func verifiedPage(
-        requireClaim: Bool
-    ) async -> (app: AgentHostApp, project: Running, urlConversation: String?, answering: Bool)? {
+    private typealias Page = (app: AgentHostApp, project: Running, urlConversation: String?, answering: Bool, report: Report?)
+
+    private func verifiedPage(requireClaim: Bool) async -> Page? {
         let restarting = requireClaim ? [] : self.restarting
-        guard !running.isEmpty || !restarting.isEmpty else { return nil }
+        guard !running.isEmpty || !restarting.isEmpty || !requireClaim && isEnabled else { return nil }
         if requireClaim, !reports.contains(where: { running[$0.key] != nil && $0.value.claimsFocus }) { return nil }
         guard let app = frontApp(), let window = app.window else { return nil }
         let url = await documentURL(app)
@@ -250,12 +250,19 @@ final class UltimateHost: AgentHost {
         if let project = running.values.first(where: { $0.lock.port == url.port }) {
             found.instance = project.home
             lastWindow[project.home] = found
-            return (found, project, Self.conversation(in: url), true)
+            return (found, project, Self.conversation(in: url), true, nil)
         }
-        guard !requireClaim, let project = restarting.first(where: { $0.lock.port == url.port }) else { return nil }
-        found.instance = project.home
-        return (found, project, Self.conversation(in: url), false)
+        guard !requireClaim, let port = url.port else { return nil }
+        if let project = restarting.first(where: { $0.lock.port == port }) {
+            found.instance = project.home
+            return (found, project, Self.conversation(in: url), false, stopped[project.home]?.report)
+        }
+        guard url.host == Self.pageHost, isEnabled else { return nil }
+        found.instance = ""
+        return (found, Running(home: "", project: nil, lock: .init(pid: 0, port: port)), Self.conversation(in: url), false, nil)
     }
+
+    nonisolated static let pageHost = "ultimate.localhost"
 
     var readsFront: Bool { true }
 
@@ -281,7 +288,7 @@ final class UltimateHost: AgentHost {
         return AgentHostFocus(
             app: page.app, copy: copy, problem: report.problem,
             conversation: report.on ? report.conversation.map { location(instance, $0) } : nil,
-            resolvesConversation: true, allowsNewConversation: report.newConversation, fresh: true)
+            resolvesConversation: true, allowsNewConversation: report.newConversation, fresh: true, pagePort: page.project.lock.port)
     }
 
     nonisolated static func readFront(port: Int) async -> Report? {
@@ -315,16 +322,18 @@ final class UltimateHost: AgentHost {
         return focus(on: page)
     }
 
-    private func focus(on page: (app: AgentHostApp, project: Running, urlConversation: String?, answering: Bool)) -> AgentHostFocus {
+    private func focus(on page: Page) -> AgentHostFocus {
         guard page.answering else {
             return AgentHostFocus(
                 app: page.app, copy: AgentHostCopy(name: name(page.project), instance: page.project.home, enrolled: true, answering: false),
                 resolvesConversation: true, allowsNewConversation: false,
-                addressed: stopped[page.project.home]?.report.flatMap { report in
+                addressed: page.report.flatMap { report in
                     guard report.on, Self.matches(report, urlConversation: page.urlConversation), let conversation = report.conversation
                     else { return nil }
                     return location(page.project.home, conversation)
-                })
+                } ?? (page.report == nil && !page.project.home.isEmpty ? page.urlConversation.map { location(page.project.home, $0) } : nil),
+                addressedNumber: page.report == nil && page.project.home.isEmpty ? page.urlConversation : nil,
+                pagePort: page.project.lock.port)
         }
         let copy = AgentHostCopy(name: name(page.project), instance: page.project.home, enrolled: true)
         guard let report = reports[page.project.home], Self.matches(report, urlConversation: page.urlConversation) else {
@@ -334,7 +343,7 @@ final class UltimateHost: AgentHost {
         return AgentHostFocus(
             app: page.app, copy: copy, problem: report.problem,
             conversation: report.on ? report.conversation.map { location(page.project.home, $0) } : nil,
-            resolvesConversation: true, allowsNewConversation: report.newConversation)
+            resolvesConversation: true, allowsNewConversation: report.newConversation, pagePort: page.project.lock.port)
     }
 
     func front(among locations: [AgentHostLocation], reported: AgentHostLocation?, in app: AgentHostApp?) async -> AgentHostFront {
@@ -370,7 +379,7 @@ final class UltimateHost: AgentHost {
     }
 
     nonisolated static func page(port: Int, conversation: Int) -> URL? {
-        URL(string: "http://ultimate.localhost:\(port)/?conversation=\(conversation)")
+        URL(string: "http://\(pageHost):\(port)/?conversation=\(conversation)")
     }
 
     private enum WindowView { case page, elsewhere, unknown }
