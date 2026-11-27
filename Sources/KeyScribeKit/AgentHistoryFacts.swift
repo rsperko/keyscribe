@@ -88,6 +88,12 @@ public enum AgentHistoryFacts {
     }
 
     private static let inFrontLabel = "Conversation in front"
+    public static let frontReadLabel = "Front read"
+
+    public static func frontRead(afterPress seconds: Double, rereadAfterInput: Bool) -> HistoryEntry.Fact {
+        let at = seconds < 0.05 ? "At the press" : String(format: "%.1f s after the press", seconds)
+        return .init(label: frontReadLabel, value: rereadAfterInput ? "\(at), read again after your click or key" : at)
+    }
 
     private static func inFront(_ focused: String?, in conversations: [AgentConversation]) -> [HistoryEntry.Fact] {
         guard let focused else { return [] }

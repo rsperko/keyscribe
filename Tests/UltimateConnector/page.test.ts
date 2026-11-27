@@ -3,6 +3,8 @@ import { test } from "node:test"
 
 const listeners = new Map<string, Set<() => void>>()
 const pauses: number[] = []
+let timerIds = 0
+const cancelled = new Set<number>()
 let observed: ((records: unknown[]) => void) | null = null
 const body = { tagName: "BODY" }
 const fake = { activeElement: body as unknown, body, visibilityState: "hidden", hasFocus: () => false }
@@ -17,7 +19,13 @@ Object.assign(globalThis, {
     removeEventListener: (name: string, listener: () => void) => listeners.get(name)?.delete(listener),
     setInterval: () => 1,
     clearInterval: () => undefined,
-    setTimeout: (fn: () => void, ms: number) => { pauses.push(ms); queueMicrotask(fn); return 1 },
+    setTimeout: (fn: () => void, ms: number) => {
+      const id = ++timerIds
+      pauses.push(ms)
+      queueMicrotask(() => { if (!cancelled.has(id)) fn() })
+      return id
+    },
+    clearTimeout: (id: number) => { cancelled.add(id) },
   },
   MutationObserver: class {
     constructor(callback: (records: unknown[]) => void) { observed = callback }
@@ -25,7 +33,7 @@ Object.assign(globalThis, {
     disconnect() {}
   },
 })
-const { keepReporting, labelOf, labelsFor, labelsWanted, leaseOf, showLabels, shownRenew, subscribe, subscribeLabels } = await import("../../Sources/KeyScribe/Resources/UltimateConnector/page.ts")
+const { keepReporting, labelOf, labelsFor, labelsWanted, leaseOf, readsTheFront, showLabels, shownRenew, subscribe, subscribeLabels } = await import("../../Sources/KeyScribe/Resources/UltimateConnector/page.ts")
 
 const fire = (name: string) => { for (const listener of listeners.get(name) ?? []) listener() }
 const removed = (node: unknown) => [{ type: "childList", addedNodes: [], removedNodes: [node] }]
@@ -119,4 +127,48 @@ test("a page without focus changes its report once a renewal period, so the serv
   assert.deepEqual(leaseOf(true, shownRenew * 5), {})
   assert.deepEqual(leaseOf(false, 10), leaseOf(false, shownRenew - 1))
   assert.notDeepEqual(leaseOf(false, shownRenew - 1), leaseOf(false, shownRenew))
+})
+
+test("losing focus is read a moment later, so focus moving from one box to another is read once, after it lands", async () => {
+  let reads = 0
+  const stop = subscribe(() => { reads += 1 })
+  fire("focusout")
+  fire("blur")
+  assert.equal(reads, 0)
+  fire("focusin")
+  assert.equal(reads, 1)
+  await Promise.resolve()
+  assert.equal(reads, 1, "the deferred read is dropped once focus landed")
+  fire("focusout")
+  await Promise.resolve()
+  assert.equal(reads, 2, "a focus that leaves the page is still read")
+  stop()
+})
+
+test("a focused page that is not asking for a dictation still answers a request to read what it shows", async () => {
+  const controller = new AbortController()
+  const handled: unknown[] = []
+  const reported: Array<number | null> = []
+  const askingSeen: boolean[] = []
+  let asks = 0
+  await keepReporting({
+    report: { conversation: 61, draft: false, pageConversation: null, focused: true },
+    labelsOf: [], signal: controller.signal,
+    tell: async () => ({}),
+    ask: async (asking, _labelsOf, _labels, report) => {
+      askingSeen.push(asking)
+      asks += 1
+      reported.push(report.conversation)
+      if (asks > 1) controller.abort()
+      return { ask: asks === 1 ? { id: "r1", kind: "read" } : { id: "j1" } }
+    },
+    handle: async (ask) => {
+      handled.push(ask)
+      return { conversation: 62, draft: true, pageConversation: null, focused: true }
+    },
+  })
+  assert.deepEqual(handled, [{ id: "r1", kind: "read" }])
+  assert.deepEqual(reported, [61, 62], "the request after a read carries what the read found")
+  assert.deepEqual(askingSeen, [false, true], "and asks for a dictation to join when the read found a draft")
+  assert.equal(readsTheFront({ kind: "start" }), false)
 })

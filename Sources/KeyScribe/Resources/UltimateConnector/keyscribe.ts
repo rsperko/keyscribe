@@ -33,8 +33,12 @@ export type PageReport = {
   pageConversation?: number | null
   problem?: string
   shown?: number[]
+  choices?: number[]
+  read?: string
+  reads?: boolean
 }
-export type ComposeAsk = { id: string; kind?: "start"; conversation: number; text: string }
+export type ReadAnswer = { focused: boolean; conversation: number | null; newConversation?: boolean; pageConversation?: string; problem?: string }
+export type ComposeAsk = { id: string; kind?: "start" | "read"; conversation: number; text: string }
 export type Watch = { asking?: boolean; labelsOf?: unknown; labels?: unknown }
 type Waiter = { answer: (ask: ComposeAsk | null) => void; asking: boolean; ids: number[]; known: string }
 export type StartResult = { sent: boolean; withDraft?: boolean; reason?: string; detail?: string }
@@ -215,9 +219,15 @@ export function composerProblem(state: { blocked: boolean; elsewhere: boolean; e
   if (state.blocked) return "A dialog covers Ultimate’s composer."
   if (state.elsewhere) return "The box with focus in Ultimate is not a conversation’s message box. "
     + (state.editors > 0 ? "Click in a message box, or say the conversation’s name." : "Open a conversation, or say its name.")
-  if (state.editors > 1) return "Ultimate has several writable composers. Click in the one to use."
+  if (state.editors > 1) return severalComposers([])
   if (!state.home) return "What Ultimate shows has no message box. Open a conversation, or say its name."
   return "Ultimate’s composer is not ready."
+}
+
+export function severalComposers(names: string[]): string {
+  return names.length > 1
+    ? `Ultimate shows several message boxes (${names.join(", ")}). Click in the one to use, or say its name.`
+    : "Ultimate has several writable composers. Click in the one to use."
 }
 
 export function typingConversation(editors: Array<{ id: number; active: boolean; sideMode?: boolean }>, blocked: boolean): number | null {
@@ -229,6 +239,7 @@ export const traceLimit = 4000
 export const shownLimit = 64
 export const shownPages = 16
 export const shownFor = 150_000
+export const readDeadline = 500
 
 export function shownIds(ids: unknown): number[] {
   return Array.isArray(ids) ? [...new Set(ids.filter((id): id is number => Number.isSafeInteger(id) && id > 0))].slice(0, shownLimit) : []
@@ -250,7 +261,7 @@ export function keyscribe(ultimate: Ultimate, host: Host, loadConfig: () => Prom
   const inputs = new Map<number, Placed>()
   const pages = new Map<string, {
     conversation: number | null; draft: boolean; newConversation: boolean; parent?: number; pageConversation?: string
-    focused: boolean; focusedAt: number; seenAt: number; problem?: string; seq?: number
+    focused: boolean; focusedAt: number; seenAt: number; problem?: string; seq?: number; choices: number[]; reads: boolean
   }>()
   const shownBy = new Map<string, { ids: number[]; until: number; seq?: number }>()
   const joins = new Map<string, Join>()
@@ -283,6 +294,8 @@ export function keyscribe(ultimate: Ultimate, host: Host, loadConfig: () => Prom
   let toldPage: string | undefined
   let toldProblem: string | undefined
   let toldVisible = ""
+  let wantedChoices: number[] = []
+  const reads = new Map<string, { page: string; answer: (answer: ReadAnswer | null) => void }>()
   let telling = false
   let retelling: (() => void) | null = null
   let sweeping: (() => void) | null = null
@@ -346,6 +359,7 @@ export function keyscribe(ultimate: Ultimate, host: Host, loadConfig: () => Prom
     if (stopped) return
     if (reason) host.log(reason)
     stopped = true
+    for (const read of [...reads.values()]) read.answer(null)
     acked = []
     connected = false
     polling?.cancel()
@@ -880,12 +894,13 @@ export function keyscribe(ultimate: Ultimate, host: Host, loadConfig: () => Prom
 
   function frontPage(): {
     page: string; conversation: number | null; draft: boolean; newConversation: boolean; parent?: number; pageConversation?: string; problem?: string
+    choices: number[]
   } | null {
     const now = host.now()
     for (const [page, p] of pages) if (!waiters.has(page) && now - p.seenAt > pageSilence) pages.delete(page)
     let best: {
       page: string; conversation: number | null; draft: boolean; newConversation: boolean; parent?: number; pageConversation?: string
-      focusedAt: number; problem?: string
+      focusedAt: number; problem?: string; choices: number[]
     } | null = null
     for (const [page, p] of pages) if (p.focused && p.focusedAt > 0 && (!best || p.focusedAt > best.focusedAt)) best = { page, ...p }
     return best
@@ -901,14 +916,28 @@ export function keyscribe(ultimate: Ultimate, host: Host, loadConfig: () => Prom
     return !!m && m.helloed && !m.quiet
   }
 
-  function tell() {
-    if (!connected || stopped || telling || !config) return
+  function shownOf(front: {
+    conversation: number | null; draft: boolean; newConversation: boolean; pageConversation?: string; problem?: string; choices: number[]
+  } | null): { target: number | null; draft: boolean; newConversation: boolean; pageConversation?: string; problem?: string } {
+    const wanted = front?.conversation ?? null
+    const wantedNew = front?.newConversation ?? false
+    const wantedProblem = front?.problem
     const target = !wantedProblem && !wantedNew && reachable(wanted) ? wanted : null
     const newConversation = !wantedProblem && wantedNew
-    const draft = (target !== null || newConversation) && wantedDraft
+    const draft = (target !== null || newConversation) && (front?.draft ?? false)
     const problem = !wantedNew && wanted !== null && !reachable(wanted)
-      ? ultimate.unavailable?.(wanted) ?? `Ultimate shows conversation ${wanted}, but it is not listed.` : wantedProblem
-    const pageConversation = target !== null || newConversation || problem ? wantedPage : undefined
+      ? ultimate.unavailable?.(wanted) ?? `Ultimate shows conversation ${wanted}, but it is not listed.`
+      : wantedProblem ? problemOf({ problem: wantedProblem, choices: front?.choices ?? [] }) : wantedProblem
+    const pageConversation = target !== null || newConversation || problem ? front?.pageConversation : undefined
+    return { target, draft, newConversation, pageConversation, problem }
+  }
+
+  function tell() {
+    if (!connected || stopped || telling || !config) return
+    const { target, draft, newConversation, pageConversation, problem } = shownOf({
+      conversation: wanted, draft: wantedDraft, newConversation: wantedNew, pageConversation: wantedPage, problem: wantedProblem,
+      choices: wantedChoices,
+    })
     const shownNow = visible()
     const seen = JSON.stringify(shownNow)
     if (told !== undefined && told === target && toldDraft === draft && toldNew === newConversation
@@ -977,6 +1006,7 @@ export function keyscribe(ultimate: Ultimate, host: Host, loadConfig: () => Prom
     wantedNew = shown?.newConversation ?? false
     wantedPage = shown?.pageConversation
     wantedProblem = shown?.problem
+    wantedChoices = shown?.choices ?? []
     tell()
     sweep()
   }
@@ -1028,9 +1058,17 @@ export function keyscribe(ultimate: Ultimate, host: Host, loadConfig: () => Prom
       seenAt: host.now(),
       problem: report.problem,
       seq: typeof report.seq === "number" ? report.seq : known?.seq,
+      choices: shownIds(report.choices),
+      reads: report.reads === true,
     })
+    const asked = typeof report.read === "string" ? reads.get(report.read) : undefined
     noteShown(report.page, typeof report.seq === "number" ? report.seq : known?.seq ?? shownBy.get(report.page)?.seq, shownIds(report.shown))
     settleFront()
+    if (asked?.page === report.page) {
+      const shown = shownOf(focused ? { conversation, draft, newConversation, pageConversation, problem: report.problem, choices: shownIds(report.choices) } : null)
+      asked.answer({ focused, conversation: shown.target, ...(shown.newConversation ? { newConversation: true } : {}),
+        ...(shown.pageConversation ? { pageConversation: shown.pageConversation } : {}), ...(shown.problem ? { problem: shown.problem } : {}) })
+    }
     return true
   }
 
@@ -1123,6 +1161,8 @@ export function keyscribe(ultimate: Ultimate, host: Host, loadConfig: () => Prom
     const before = waiters.get(page)
     waiters.delete(page)
     before?.answer(null)
+    const read = readFor(page)
+    if (read) return Promise.resolve(read)
     const asking = watch.asking !== false
     if (asking) {
       for (const join of joins.values()) if (join.page === page && !join.started) return Promise.resolve(join.ask)
@@ -1156,6 +1196,32 @@ export function keyscribe(ultimate: Ultimate, host: Host, loadConfig: () => Prom
     })
   }
 
+  function problemOf(report: Pick<PageReport, "problem" | "choices">): string | undefined {
+    const choices = report.choices ?? []
+    return choices.length > 1 && report.problem ? severalComposers(choices.map(id => labelOf(id) ?? `ultimate ${id}`)) : report.problem
+  }
+
+  function readFront(): Promise<ReadAnswer | null> {
+    const front = frontPage()
+    if (stopped || !front || !pages.get(front.page)?.reads) return Promise.resolve(null)
+    const id = host.random()
+    return new Promise((resolve) => {
+      const stop = host.after(readDeadline, () => finish(null))
+      const finish = (answer: ReadAnswer | null) => {
+        stop()
+        reads.delete(id)
+        resolve(answer)
+      }
+      reads.set(id, { page: front.page, answer: finish })
+      waiters.get(front.page)?.answer({ id, kind: "read", conversation: 0, text: "" })
+    })
+  }
+
+  function readFor(page: string): ComposeAsk | null {
+    for (const [id, read] of reads) if (read.page === page) return { id, kind: "read", conversation: 0, text: "" }
+    return null
+  }
+
   function composed(id: string, page: string, draft: string): Promise<boolean> {
     const join = joins.get(id)
     if (!join || join.started || join.page !== page) return Promise.resolve(false)
@@ -1187,6 +1253,7 @@ export function keyscribe(ultimate: Ultimate, host: Host, loadConfig: () => Prom
     command,
     label: labelOf,
     labels,
+    readFront,
     get config() { return config },
     get stopped() { return stopped },
   }

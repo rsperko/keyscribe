@@ -194,6 +194,7 @@ struct AgentDeliveryWiringTests {
             onInput?(time)
         }
         func typeNow() { note(at: DispatchTime.now().uptimeNanoseconds) }
+        func clickNow() { typeNow() }
     }
 
     private final class Returns: @unchecked Sendable {
@@ -2464,7 +2465,7 @@ struct AgentDeliveryWiringTests {
         let ultimate = UltimateHost(
             home: "/u", enrolled: { [UltimateNamingTests.setup] }, readProjects: { _ in [project] },
             readConversations: { _, _ in .connector([.init(id: "53", handle: "@ultimate", folder: "/w/app"), .init(id: "61", folder: "/w/61")]) },
-            show: { _, _ in .unanswered }, retitle: { _, _, _ in false },
+            readFront: { _ in nil }, show: { _, _ in .unanswered }, retitle: { _, _, _ in false },
             frontApp: { browser },
             documentURL: { _ in
                 await MainActor.run {
@@ -2519,6 +2520,162 @@ struct AgentDeliveryWiringTests {
         }
     }
 
+    enum PageChange: String, CaseIterable, Sendable {
+        case none, clickedBeforePress, clickedWhileSpeaking, clickedElsewhereWhileSpeaking, typedWhileSpeaking, clickedAfterRelease
+        case severalBoxesAtPress, clickedBeforePressOnAnOlderConnector, clickedWhileSpeakingOnAnOlderConnector, clickedTwiceWhileSpeaking
+        case clickedIntoSeveralBoxesWhileSpeaking, clickedAnotherWindowWithADialogWhileSpeaking
+        case showsAConversationNotListedYet, composerNotReadyAtPressThenReady, olderReportAfterAFreshNoAndAnUnansweredRead
+    }
+
+    @Test(arguments: PageChange.allCases)
+    func aTakeGoesToTheBoxThePageShowsWhenAsked(change: PageChange) async {
+        let home = "/u/.ultimate/projects/app-1234"
+        let browser = AgentHostApp(bundle: "com.google.Chrome.app.x", pid: 40, name: "Ultimate", window: "cg:400")
+        let project = UltimateHost.Running(home: home, project: .init(root: "/w/app", name: "app"), lock: .init(pid: 9, port: 4747))
+        @MainActor final class Page {
+            var shows = "62"; var problem: String?; var answers = true; var reads = 0; var front: AgentHostApp?; var lists70 = false
+        }
+        let page = Page()
+        page.front = browser
+        let ultimate = UltimateHost(
+            home: "/u", enrolled: { [UltimateNamingTests.setup] }, readProjects: { _ in [project] },
+            readConversations: { _, _ in
+                await MainActor.run {
+                    .connector([.init(id: "61", folder: "/w/61"), .init(id: "62", folder: "/w/62")]
+                               + (page.lists70 ? [.init(id: "70", folder: "/w/70")] : []))
+                }
+            },
+            readFront: { _ in
+                await MainActor.run {
+                    page.reads += 1
+                    guard page.answers else { return nil }
+                    return UltimateHost.Report(
+                        conversation: page.problem == nil ? page.shows : nil, pageConversation: nil, on: page.problem == nil,
+                        newConversation: false, problem: page.problem)
+                }
+            },
+            show: { _, _ in .unanswered }, retitle: { _, _, _ in false }, frontApp: { page.front },
+            documentURL: { app in app.bundle == browser.bundle ? URL(string: "http://ultimate.localhost:4747/") : nil }, activate: { _, _ in false })
+        let snapshot = TargetSnapshot(bundleId: browser.bundle, pid: Int32(browser.pid), focusedWindowId: browser.window)
+        let rig = await rig("Ping.", front: FrontWindow(snapshot), frontGrace: .seconds(1),
+                            hosts: [AgentHostIntegration(kind: UltimateHost.kind, make: { ultimate })])
+        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        var front = FrontApp(bundle: browser.bundle, pid: browser.pid, name: browser.name, window: browser.window)
+        rig.controller.frontApp = { front }
+        func id(_ native: String) -> String {
+            AgentSessionID.make(agent: "ultimate", native: AgentHostLocation(host: "ultimate", instance: home, native: native).conversationKey)
+        }
+        func greet(_ native: String) {
+            var hello = AgentHostTests.hello(id(native))
+            hello.agent = "ultimate"
+            hello.features = ["shown", "readiness"]
+            hello.instance = "ultimate-\(native)"
+            rig.hub.handle(.hello(hello))
+        }
+        for native in ["61", "62"] { greet(native) }
+        rig.hub.handle(.shown(session: id("62"), on: true))
+        await rig.hub.refreshHostsForPress()
+        switch change {
+        case .clickedBeforePress:
+            page.shows = "61"
+            rig.inputs.clickNow()
+        case .clickedBeforePressOnAnOlderConnector:
+            page.answers = false
+            page.shows = "61"
+            rig.inputs.clickNow()
+        case .severalBoxesAtPress:
+            page.problem = "Ultimate shows several message boxes (ultimate 61, ultimate 62). Click in the one to use, or say its name."
+        case .showsAConversationNotListedYet:
+            page.shows = "70"
+            page.lists70 = true
+            greet("70")
+        case .olderReportAfterAFreshNoAndAnUnansweredRead:
+            page.problem = "Ultimate shows several message boxes (ultimate 61, ultimate 62). Click in the one to use, or say its name."
+            Task { @MainActor in
+                while page.reads == 0 { try? await Task.sleep(for: .milliseconds(5)) }
+                try? await Task.sleep(for: .milliseconds(50))
+                page.answers = false
+                rig.hub.handle(.shown(session: id("61"), on: true))
+            }
+        case .composerNotReadyAtPressThenReady:
+            page.problem = "Ultimate\u{2019}s composer is not ready."
+            Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(150))
+                page.problem = nil
+                rig.hub.handle(.shown(session: id("62"), on: true))
+            }
+        default: break
+        }
+        try? await Task.sleep(for: .milliseconds(20))
+        rig.controller.setNextModeOverride(id: Mode.agentModeId)
+        rig.controller.handleStart()
+        await rig.controller.captureBringUpTask?.value
+        await rig.controller.agentFrontTask?.value
+        switch change {
+        case .clickedWhileSpeaking:
+            page.shows = "61"
+            rig.inputs.clickNow()
+        case .clickedElsewhereWhileSpeaking:
+            rig.inputs.clickNow()
+            front = FrontApp(bundle: "com.tinyspeck.slackmacgap", pid: 77, name: "Slack", window: "cg:9")
+            page.front = AgentHostApp(bundle: "com.tinyspeck.slackmacgap", pid: 77, name: "Slack", window: "cg:9")
+            page.problem = "The page has no focus."
+        case .typedWhileSpeaking:
+            rig.inputs.typeNow()
+        case .clickedWhileSpeakingOnAnOlderConnector:
+            page.answers = false
+            page.shows = "61"
+            rig.inputs.clickNow()
+        case .clickedTwiceWhileSpeaking:
+            page.shows = "61"
+            rig.inputs.clickNow()
+            page.shows = "62"
+            rig.inputs.clickNow()
+            await rig.controller.agentFrontTask?.value
+            page.shows = "61"
+            rig.inputs.clickNow()
+        case .clickedIntoSeveralBoxesWhileSpeaking:
+            page.problem = "Ultimate shows several message boxes (ultimate 61, ultimate 62). Click in the one to use, or say its name."
+            rig.inputs.clickNow()
+        case .clickedAnotherWindowWithADialogWhileSpeaking:
+            rig.inputs.clickNow()
+            page.front = AgentHostApp(bundle: browser.bundle, pid: browser.pid, name: browser.name, window: "cg:401")
+            front = FrontApp(bundle: browser.bundle, pid: browser.pid, name: browser.name, window: "cg:401")
+            page.problem = "A dialog covers Ultimate\u{2019}s composer."
+        default: break
+        }
+        await rig.controller.agentFrontTask?.value
+        rig.controller.handleCommit()
+        if change == .clickedAfterRelease {
+            page.shows = "61"
+            rig.inputs.clickNow()
+        }
+        await rig.controller.dictationTask?.value
+        let sent = rig.sent.compactMap { if case .submit(_, let session, _, _, _, _, _, _) = $0.0 { session } else { nil } }
+        let errors = rig.hud.states.compactMap { if case .error(let shown, _, _, _) = $0 { shown } else { nil } }
+        switch change {
+        case .none, .clickedElsewhereWhileSpeaking, .typedWhileSpeaking, .clickedAfterRelease, .clickedBeforePressOnAnOlderConnector,
+             .clickedWhileSpeakingOnAnOlderConnector, .clickedAnotherWindowWithADialogWhileSpeaking:
+            #expect(sent == [id("62")], "\(errors)")
+        case .clickedBeforePress, .clickedWhileSpeaking, .clickedTwiceWhileSpeaking:
+            #expect(sent == [id("61")], "\(errors)")
+        case .showsAConversationNotListedYet:
+            #expect(sent == [id("70")], "\(errors)")
+        case .composerNotReadyAtPressThenReady:
+            #expect(sent == [id("62")], "\(errors)")
+        case .olderReportAfterAFreshNoAndAnUnansweredRead:
+            #expect(sent.isEmpty, "\(errors)")
+        case .severalBoxesAtPress, .clickedIntoSeveralBoxesWhileSpeaking:
+            #expect(sent.isEmpty)
+            #expect(errors.contains { $0.contains("several message boxes (ultimate 61, ultimate 62)") }, "\(errors)")
+        }
+        #expect(page.reads >= 1)
+        if change == .clickedWhileSpeaking {
+            let read = await settledEntry(rig)?.facts?.first { $0.label == AgentHistoryFacts.frontReadLabel }?.value
+            #expect(read?.hasSuffix("read again after your click or key") == true, "\(String(describing: read))")
+        }
+    }
+
     enum RestartStep: String, CaseIterable, Sendable { case listed, hello, reported }
     enum RestartWhen: String, CaseIterable, Sendable { case whileSpeaking, justAfterRelease }
     enum RestartLate: Sendable { case afterTheCutoff }
@@ -2537,7 +2694,7 @@ struct AgentDeliveryWiringTests {
             readConversations: { _, _ in
                 .connector([.init(id: "53", handle: "@ultimate", folder: "/w/app"), .init(id: "61", folder: "/w/61"), .init(id: "62", folder: "/w/62")])
             },
-            show: { _, _ in .unanswered }, retitle: { _, _, _ in false },
+            readFront: { _ in nil }, show: { _, _ in .unanswered }, retitle: { _, _, _ in false },
             frontApp: { browser },
             documentURL: { _ in
                 await MainActor.run {
@@ -2663,7 +2820,7 @@ struct AgentDeliveryWiringTests {
         let ultimate = UltimateHost(
             home: "/u", enrolled: { [UltimateNamingTests.setup] }, readProjects: { _ in [project] },
             readConversations: { _, _ in .connector([.init(id: "53", handle: "@ultimate", folder: "/w/app"), .init(id: "61", folder: "/w/61")]) },
-            show: { _, _ in .unanswered }, retitle: { _, _, _ in false },
+            readFront: { _ in nil }, show: { _, _ in .unanswered }, retitle: { _, _, _ in false },
             frontApp: { browser },
             documentURL: { _ in URL(string: "http://ultimate.localhost:4747/?conversation=61") },
             activate: { _, _ in false })

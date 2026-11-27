@@ -17,6 +17,12 @@ private func facts(
 }
 
 struct AgentHistoryFactsTests {
+    @Test func theFrontReadSaysWhenItWasReadAndWhetherInputMadeItReadAgain() {
+        #expect(AgentHistoryFacts.frontRead(afterPress: 0.01, rereadAfterInput: false).value == "At the press")
+        #expect(AgentHistoryFacts.frontRead(afterPress: 0.34, rereadAfterInput: true).value == "0.3 s after the press, read again after your click or key")
+        #expect(AgentHistoryFacts.frontRead(afterPress: 1, rereadAfterInput: false).label == "Front read")
+    }
+
     @Test func goingBackRecordsTheCommandAndTheConversationInFront() {
         let list = AgentHistoryFacts.goBack(focused: "s-docs", conversations: roster)
         #expect(list.map(\.label) == ["Command", "Conversation in front"])

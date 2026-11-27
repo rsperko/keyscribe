@@ -29,6 +29,7 @@ function shownEditors(): HTMLTextAreaElement[] {
 
 export function composerNow(shown: number | null = null, home = true, drawn = shownEditors()): {
   conversation: number | null; draft: boolean; newConversation?: boolean; parent?: number; pageConversation: number | null; problem?: string
+  choices?: number[]
 } {
   const editors = drawn.filter(editor => !editor.disabled && !editor.readOnly)
   const blocked = [...document.querySelectorAll<HTMLElement>('[role="dialog"], [role="alertdialog"], dialog[open]')].some(visible)
@@ -62,6 +63,7 @@ export function composerNow(shown: number | null = null, home = true, drawn = sh
     draft: false,
     pageConversation,
     problem: composerProblem({ blocked, elsewhere, editors: editors.length, home }),
+    ...(!blocked && !elsewhere && editors.length > 1 ? { choices: editors.map(editor => Number(editor.dataset.conversation)) } : {}),
   }
 }
 
@@ -90,11 +92,18 @@ function touchesComposer(records: MutationRecord[]): boolean {
 
 export function subscribe(listener: () => void) {
   let focus = document.activeElement
+  let pending: number | null = null
   const notify = () => {
+    if (pending !== null) window.clearTimeout(pending)
+    pending = null
     focus = document.activeElement
     listener()
   }
-  for (const name of focusEvents) window.addEventListener(name, notify, true)
+  const settled = () => {
+    if (pending === null) pending = window.setTimeout(notify, 0)
+  }
+  const handlers = new Map<string, () => void>(focusEvents.map(name => [name, name === 'focusout' || name === 'blur' ? settled : notify]))
+  for (const [name, handler] of handlers) window.addEventListener(name, handler, true)
   const observer = new MutationObserver((records) => {
     if (document.activeElement !== focus || touchesComposer(records)) notify()
   })
@@ -104,7 +113,8 @@ export function subscribe(listener: () => void) {
     if (document.visibilityState === 'visible') notify()
   }, heartbeat)
   return () => {
-    for (const name of focusEvents) window.removeEventListener(name, notify, true)
+    for (const [name, handler] of handlers) window.removeEventListener(name, handler, true)
+    if (pending !== null) window.clearTimeout(pending)
     observer.disconnect()
     window.clearInterval(reread)
   }
@@ -113,6 +123,7 @@ const automated = automatedBrowser(navigator)
 export const focusedNow = () => !automated && document.visibilityState === 'visible' && document.hasFocus()
 export type Shown = {
   conversation: number | null; draft: boolean; newConversation?: boolean; parent?: number; pageConversation: number | null; problem?: string; focused: boolean
+  choices?: number[]; reads?: boolean
 }
 
 export function labelsWanted(shown: number | null, drawn = shownEditors()): number[] {
@@ -129,7 +140,7 @@ export function pageNow(shown: number | null, home: boolean): PageNow {
   const drawn = shownEditors()
   const focused = focusedNow()
   return {
-    ...composerNow(shown, home, drawn), focused, labelsOf: labelsWanted(shown, drawn),
+    ...composerNow(shown, home, drawn), focused, labelsOf: labelsWanted(shown, drawn), reads: true,
     ...leaseOf(focused, Date.now()),
   }
 }
@@ -163,6 +174,8 @@ export function subscribeLabels(listener: () => void) {
   return () => { labelListeners.delete(listener) }
 }
 
+export const readsTheFront = (ask: unknown) => (ask as { kind?: string } | null)?.kind === 'read'
+
 export const retryPause = 2000
 export const retryLimit = 10000
 
@@ -172,26 +185,27 @@ export type Reporting<Ask> = {
   report: Shown
   labelsOf: number[]
   signal: AbortSignal
-  tell: (labelsOf: number[]) => Promise<{ labels?: Labels }>
-  ask: (asking: boolean, labelsOf: number[], labels: Labels) => Promise<{ ask: Ask | null; labels?: Labels }>
-  handle: (ask: Ask) => Promise<void>
+  tell: (labelsOf: number[], report: Shown) => Promise<{ labels?: Labels }>
+  ask: (asking: boolean, labelsOf: number[], labels: Labels, report: Shown) => Promise<{ ask: Ask | null; labels?: Labels }>
+  handle: (ask: Ask) => Promise<Shown | void>
 }
 
 const later = (ms: number) => new Promise((resolve) => window.setTimeout(resolve, ms))
 
-export async function keepReporting<Ask>({ report, labelsOf, signal, tell, ask, handle }: Reporting<Ask>) {
-  const asking = report.focused && (report.draft || report.newConversation === true)
+export async function keepReporting<Ask>({ report: first, labelsOf, signal, tell, ask, handle }: Reporting<Ask>) {
+  let report = first
   let pause = retryPause
   while (!signal.aborted) {
+    const asking = report.focused && (report.draft || report.newConversation === true)
     let given: Ask | null = null
     try {
       if (report.focused) {
-        const answer = await ask(asking, labelsOf, labelsFor(labelsOf))
+        const answer = await ask(asking, labelsOf, labelsFor(labelsOf), report)
         if (signal.aborted) return
         showLabels(answer.labels)
         given = answer.ask
       } else {
-        const answer = await tell(labelsOf)
+        const answer = await tell(labelsOf, report)
         if (!signal.aborted) showLabels(answer.labels)
         return
       }
@@ -202,6 +216,6 @@ export async function keepReporting<Ask>({ report, labelsOf, signal, tell, ask, 
       pause = Math.min(pause * 2, retryLimit)
       continue
     }
-    if (given && asking && !signal.aborted) await handle(given)
+    if (given && (asking || readsTheFront(given)) && !signal.aborted) report = (await handle(given)) ?? report
   }
 }

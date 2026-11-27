@@ -604,20 +604,34 @@ final class AgentHub {
         var notReady: HostCopyNotReady?
         var copySlot: String?
         var recovery: HostRecovery?
+        var fresh = false
+        var app: FrontApp?
     }
 
-    func checkHostFront() async -> HostFrontCheck {
+    func checkHostFront(fresh: Bool = false) async -> HostFrontCheck {
         var fallback = HostFrontCheck()
+        var anyFresh = false
         for source in hosts {
-            let focus = await within(hostDeadline, otherwise: nil) { await source.host.focusInFront(requireClaim: false) }
+            var focus: AgentHostFocus?
+            if fresh, source.isEnabled, source.host.readsFront {
+                focus = await within(hostDeadline, otherwise: nil, { await source.host.freshFocusInFront() })
+            } else {
+                focus = await within(hostDeadline, otherwise: nil) { await source.host.focusInFront(requireClaim: false) }
+            }
+            let read = focus?.fresh == true
+            anyFresh = anyFresh || read
+            let copySlot = focus?.copy.map { Self.slot(source.kind.id, $0.instance) }
+            if read, let focus, let copySlot { adopt(fresh: focus, of: source, in: copySlot) }
             if source.isEnabled {
-                if let shown = await inFront(of: source, focus: focus) { return HostFrontCheck(shown: shown) }
+                if let shown = await inFront(of: source, focus: focus) {
+                    return HostFrontCheck(shown: shown, copySlot: copySlot, fresh: read)
+                }
                 if let focus, focus.allowsNewConversation, let app = focus.app, startCarrier(source, instance: app.instance) != nil {
                     return HostFrontCheck(
                         shown: FrontSession(
                             id: Self.newConversation(in: source.kind.id),
                             app: FrontApp(bundle: app.bundle, pid: app.pid, name: app.name, window: app.window)),
-                        starts: true)
+                        starts: true, copySlot: copySlot, fresh: read)
                 }
             }
             if let focus, fallback.notReady == nil, let notReady = notReady(in: source, focus: focus) {
@@ -629,10 +643,26 @@ final class AgentHub {
                     }
                 }
                 fallback = HostFrontCheck(
-                    notReady: notReady, copySlot: focus.copy.map { Self.slot(source.kind.id, $0.instance) }, recovery: recovery)
+                    notReady: notReady, copySlot: focus.copy.map { Self.slot(source.kind.id, $0.instance) }, recovery: recovery, fresh: read,
+                    app: focus.app.map { FrontApp(bundle: $0.bundle, pid: $0.pid, name: $0.name, window: $0.window) })
             }
         }
+        fallback.fresh = fallback.fresh || anyFresh && fallback.notReady == nil
         return fallback
+    }
+
+    private func adopt(fresh focus: AgentHostFocus, of source: HostDiscovery, in slot: String) {
+        let mine = (directory.conversations + disconnected).filter { $0.host?.host == source.kind.id && $0.host?.instance == focus.copy?.instance }
+        shownByHost[slot] = focus.conversation.map { location in
+            mine.first { $0.host == location }?.id ?? AgentSessionID.make(agent: source.kind.id, native: location.conversationKey)
+        }
+        if !focus.allowsNewConversation {
+            newConversationShown[slot] = nil
+        } else if newConversationShown[slot] == nil {
+            newConversationShown[slot] = mine.first {
+                liveSession($0.id) && features(of: $0.id).contains("start") && !exclusions.excludes($0.id)
+            }?.id
+        }
     }
 
     func hostCopyNotReadyInFront() async -> HostCopyNotReady? {

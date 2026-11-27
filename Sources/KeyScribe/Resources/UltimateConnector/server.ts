@@ -446,7 +446,7 @@ export function opener<T extends { close(): void }>(
   }
 }
 
-export const userActions = ['list', 'page', 'next', 'composed', 'started', 'readAloud']
+export const userActions = ['list', 'page', 'next', 'composed', 'started', 'readAloud', 'read']
 
 function args(value: unknown): Record<string, unknown> {
   return value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : {}
@@ -464,7 +464,7 @@ export async function askNext(serving: Serving | null, value: unknown, signal?: 
 }
 
 function pageReport(value: unknown): PageReport {
-  const { page, seq, focused, conversation, draft, newConversation, parent, pageConversation, problem, labelsOf } = args(value)
+  const { page, seq, focused, conversation, draft, newConversation, parent, pageConversation, problem, labelsOf, choices, read, reads } = args(value)
   if (typeof page !== 'string') throw new Error('Expected a page')
   const report: PageReport = {
     page, focused: focused === true, conversation: typeof conversation === 'number' ? conversation : null, draft: draft === true,
@@ -474,6 +474,9 @@ function pageReport(value: unknown): PageReport {
     ...(typeof pageConversation === 'number' ? { pageConversation } : {}),
     ...(typeof problem === 'string' ? { problem: problem.slice(0, 300) } : {}),
     shown: shownIds(labelsOf),
+    ...(Array.isArray(choices) ? { choices: shownIds(choices) } : {}),
+    ...(typeof read === 'string' ? { read: read.slice(0, 64) } : {}),
+    ...(reads === true ? { reads: true } : {}),
   }
   if (traceTarget) trace('page->ext', summarizeTraceRecord(report as unknown as Record<string, unknown>))
   return report
@@ -483,6 +486,10 @@ export const actions = {
   async list() {
     if (!current) throw new Error('The Ultimate connector is not ready.')
     return current.list()
+  },
+  async read() {
+    const answer = await current?.connector.readFront()
+    return answer ? { read: true, ...answer } : { read: false }
   },
   async page(value: unknown) {
     const report = pageReport(value)

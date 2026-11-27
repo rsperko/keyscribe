@@ -48,7 +48,23 @@ review keeps finding the same few of them.
   `AgentRecipient.nothingFocusedLine`. The front read lands after the press, so it counts only when no key press or
   click happened between the press and the read (`UserInput`, by each event's own time; an event that
   arrives late clears it through `AgentTake.noteUserInput` when its time falls in that window, and input after the
-  read never does). Unobservable input confirms nothing, and every path that needs the front (delivery, `check on`, rename) says
+  read never does). A host whose page can say what it shows now is asked instead of trusted from its last report
+  (`AgentHost.freshFocusInFront`, Ultimate's `read` action). A page says it answers reads (`reads` in its report), so
+  an older page is never asked. At the press the take asks the focused page to read its boxes again, through the
+  request the page holds or, between two requests, on its next one (asked again if it polls without answering), and
+  the answer is built from that page's own report by the same resolver as the `shown` event (`shownOf`), so an
+  unlisted conversation is a problem and a page that lost focus answers unfocused. The hub builds the check from that
+  answer alone (`AgentHub.adopt(fresh:)`, one window check for a host that reads the front, `AgentHost.readsFront`,
+  and a URL mismatch re-verifies the whole page once). A fresh recipient is final. A fresh answer without one (a
+  composer not ready yet, a conversation not listed yet) waits as the last report did, for the page's next report
+  or the press's own refresh, and asks the page again each time, so no older report ever replaces a fresh answer. Every answer, at the press or later, goes through one acceptance path
+  (`AgentTake.accept`): it is dropped after the cutoff or once input followed the release; input after the ask reads
+  again rather than taking an answer the input may have changed; a recipient must be in the window the take started
+  in, and so must a problem that clears it. During an Agent take, input while the user still speaks reads again
+  (`AgentTake.rereadFront`, one read at a time, kept per take in `AgentFrontReader`); a read that does not answer
+  (another app in front, no answer within `readDeadline`) keeps the target it had, and input after release reads
+  nothing. After a read, the page's next request carries what it found (`keepReporting`). History's "Front read"
+  fact says when the front was read and whether input made it read again. Unobservable input confirms nothing, and every path that needs the front (delivery, `check on`, rename) says
   so with the Accessibility action (`AgentTake.unconfirmed`). The HUD, help and delivery
   read the same captured value. A keyDown a Carbon hot key consumes (`CarbonHotKeys.consumes`) never reaches the
   app, so it is not input. There is no remembered recipient: `open`, `check on`, and rename change
@@ -659,7 +675,9 @@ every rule above applies to it, with these sharpenings:
   address is unreadable, so a number that names no listed conversation holds whatever follows it. The page reports the visible writable composer, including
   a side chat over its parent, Tab’s new-side-chat mode (`data-side-mode="side"`, delivered through `start` and
   `side-chat/open` so it never falls into `@ultimate`), and the page URL’s `?conversation=` id; a dialog or an editor
-  that is not ready holds delivery with its reason. Focus in any other place that takes typing (a question card’s note,
+  that is not ready holds delivery with its reason. Losing focus is read on the next task (one pending read, dropped once focus
+  lands), so focus moving from one box to another is never reported as a problem in between; and a page with several
+  message boxes and none chosen names them in its problem by the names to say (`choices`, `severalComposers`). Focus in any other place that takes typing (a question card’s note,
   the Inbox’s answer box, a search field, a `role="textbox"` editor) holds it too, even beside one
   composer, since a take never goes to a box other than the one with focus and an Agent take never leaves words in a box
   unsent (`typesText`, `typingTarget`). Focus inside a shadow root is read as its host, which Ultimate's page does not

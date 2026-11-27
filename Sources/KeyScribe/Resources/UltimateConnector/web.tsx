@@ -6,11 +6,11 @@ import {
 import { actionRef, api, defineWebExtension, fillComposer, useUiState, useUltimate } from '@/sdk'
 
 const extension = 'keyscribe'
-type Ask = { id: string; kind?: 'start'; conversation: number; text: string }
+type Ask = { id: string; kind?: 'start' | 'read'; conversation: number; text: string }
 const PageAction = actionRef<{
   page: string; seq?: number; focused: boolean; conversation: number | null; draft: boolean
   newConversation?: boolean; parent?: number; pageConversation?: number | null; problem?: string
-  labelsOf?: number[]
+  labelsOf?: number[]; choices?: number[]; read?: string; reads?: boolean
 }, { labels?: Record<string, string> }>(extension, 'page')
 const NextAction = actionRef<
   Shown & { page: string; seq: number; asking: boolean; labelsOf: number[]; labels: Record<string, string> },
@@ -59,10 +59,16 @@ function Reporter() {
       report,
       labelsOf: JSON.parse(wanted) as number[],
       signal,
-      tell: (labelsOf) => api.action(PageAction, { page, seq: ++reportSeq, ...report, labelsOf }, { signal }),
-      ask: (asking, labelsOf, labels) =>
-        api.action(NextAction, { page, seq: ++reportSeq, ...report, asking, labelsOf, labels }, { signal }),
+      tell: (labelsOf, current) => api.action(PageAction, { page, seq: ++reportSeq, ...current, labelsOf }, { signal }),
+      ask: (asking, labelsOf, labels, current) =>
+        api.action(NextAction, { page, seq: ++reportSeq, ...current, asking, labelsOf, labels }, { signal }),
       handle: async (ask) => {
+        if (ask.kind === 'read') {
+          const fresh = pageNow(conversationShown, home)
+          const now = reportOf(fresh)
+          await api.action(PageAction, { page, seq: ++reportSeq, ...now, labelsOf: fresh.labelsOf, read: ask.id }).catch(() => undefined)
+          return now
+        }
         if (ask.kind === 'start') {
           const editor = editorOf(ask.conversation)
           if (!editor || !editor.closest('[data-side-mode="side"]')) {

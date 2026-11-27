@@ -572,6 +572,108 @@ test("a page's older report is refused even after its focus record was forgotten
   assert.deepEqual(h.events("shown").at(-1).visible, [session(70)])
 })
 
+test("reading the front asks the focused page, through its held request, for what it shows now", async () => {
+  const h = harness()
+  await h.connect()
+  h.connector.page({ page: "p1", seq: 1, focused: true, conversation: 62, draft: false, reads: true })
+  const held = h.connector.nextCompose("p1", { asking: false })
+  await h.flush()
+  const reading = h.connector.readFront()
+  const ask = await held
+  assert.equal(ask?.kind, "read")
+  h.connector.page({ page: "p1", seq: 2, focused: true, conversation: 61, draft: false, read: ask!.id, reads: true })
+  const fresh = await reading
+  assert.equal(fresh?.conversation, 61)
+  assert.equal(h.events("shown").at(-1).session, session(61))
+})
+
+test("reading the front waits for a focused page between requests and asks it on its next one", async () => {
+  const h = harness()
+  await h.connect()
+  h.connector.page({ page: "p1", seq: 1, focused: true, conversation: 62, draft: false, reads: true })
+  await h.flush()
+  const reading = h.connector.readFront()
+  const ask = await h.connector.nextCompose("p1", { asking: false })
+  assert.equal(ask?.kind, "read")
+  const again = await h.connector.nextCompose("p1", { asking: false })
+  assert.equal(again?.id, ask?.id, "a page that polls again without answering is asked again")
+  h.connector.page({ page: "p1", seq: 2, focused: true, conversation: 61, draft: false, read: ask!.id, reads: true })
+  assert.equal((await reading)?.conversation, 61)
+})
+
+test("reading the front answers nothing with no focused page, or when the page does not answer in time", async () => {
+  const h = harness()
+  await h.connect()
+  assert.equal(await h.connector.readFront(), null)
+  h.connector.page({ page: "p1", seq: 1, focused: true, conversation: 62, draft: false, reads: true })
+  const held = h.connector.nextCompose("p1", { asking: false })
+  await h.flush()
+  const reading = h.connector.readFront()
+  await held
+  await h.advance(600)
+  assert.equal(await reading, null)
+})
+
+test("a read answers what the app would be told: a conversation that is not listed is a problem, not a recipient", async () => {
+  const h = harness()
+  await h.connect()
+  h.connector.page({ page: "p1", seq: 1, focused: true, conversation: 62, draft: false, reads: true })
+  const held = h.connector.nextCompose("p1", { asking: false })
+  await h.flush()
+  const reading = h.connector.readFront()
+  const ask = await held
+  h.connector.page({ page: "p1", seq: 2, focused: true, conversation: 999, draft: false, read: ask!.id, reads: true })
+  const answer = await reading
+  assert.equal(answer?.conversation, null)
+  assert.match(answer?.problem ?? "", /999/)
+})
+
+test("stopping answers a read still waiting", async () => {
+  const h = harness()
+  await h.connect()
+  h.connector.page({ page: "p1", seq: 1, focused: true, conversation: 62, draft: false, reads: true })
+  await h.flush()
+  const reading = h.connector.readFront()
+  h.connector.stop()
+  assert.equal(await reading, null)
+})
+
+test("a page that has not said it answers reads is not asked, so an older page costs the take nothing", async () => {
+  const h = harness()
+  await h.connect()
+  h.connector.page({ page: "p1", seq: 1, focused: true, conversation: 62, draft: false })
+  const held = h.connector.nextCompose("p1", { asking: false })
+  await h.flush()
+  assert.equal(await h.connector.readFront(), null)
+  h.connector.stop()
+  assert.equal(await held, null)
+})
+
+test("a read answers from the page that answered: a page that lost focus answers unfocused, whatever another page claimed", async () => {
+  const h = harness()
+  await h.connect()
+  h.connector.page({ page: "p2", seq: 1, focused: true, conversation: 62, draft: false, reads: true })
+  h.connector.page({ page: "p1", seq: 1, focused: true, conversation: 61, draft: false, reads: true })
+  await h.flush()
+  const reading = h.connector.readFront()
+  const ask = await h.connector.nextCompose("p1", { asking: false })
+  h.connector.page({ page: "p1", seq: 2, focused: false, conversation: null, draft: false, read: ask!.id, reads: true })
+  const answer = await reading
+  assert.equal(answer?.focused, false)
+  assert.equal(answer?.conversation, null)
+})
+
+test("a page with several message boxes and none chosen names them in its problem", async () => {
+  const h = harness()
+  await h.connect()
+  h.connector.page({ page: "p1", seq: 1, focused: true, conversation: null, draft: false,
+    problem: "Ultimate has several writable composers. Click in the one to use.", choices: [61, 62] })
+  await h.flush()
+  const problem = h.events("shown").at(-1).problem as string
+  assert.match(problem, /ultimate 61, ultimate 62/)
+  assert.match(problem, /Click in the one to use, or say its name\./)
+})
+
 test("a browser counts as automated when it says automation drives it or when it runs headless", () => {
   const visible = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Safari/537.36"
   const headless = visible.replace("Chrome/", "HeadlessChrome/")

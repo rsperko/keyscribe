@@ -27,16 +27,21 @@ import Testing
         return snapshot
     }
 
+    static func threadTime() -> Duration {
+        var spent = timespec()
+        clock_gettime(CLOCK_THREAD_CPUTIME_ID, &spent)
+        return .seconds(spent.tv_sec) + .nanoseconds(spent.tv_nsec)
+    }
+
     static func takeNameWork(_ count: Int) -> (Duration, AgentAddress?) {
         var address: AgentAddress?
-        let elapsed = ContinuousClock().measure {
-            let snapshot = Self.snapshot(count)
-            let addresses = snapshot.addresses
-            for _ in 0..<2 {
-                address = AgentAddress.parse("tell release notes review to send it", among: addresses, natives: snapshot.natives)
-            }
+        let started = threadTime()
+        let snapshot = Self.snapshot(count)
+        let addresses = snapshot.addresses
+        for _ in 0..<2 {
+            address = AgentAddress.parse("tell release notes review to send it", among: addresses, natives: snapshot.natives)
         }
-        return (elapsed, address)
+        return (threadTime() - started, address)
     }
 
     @Test func aTakesNameWorkGrowsWithTheNamesNotTheirSquare() {

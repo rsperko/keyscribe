@@ -123,6 +123,7 @@ final class DictationController {
         var agentPaneProblem: String?
         var agentFrontTask: Task<Void, Never>?
         var agentFrontCutoff: ContinuousClock.Instant?
+        var agentFrontReader = AgentFrontReader()
         var agentSnapshot: AgentSnapshot?
         var agentDestination: String?
         var agentFacts: [HistoryEntry.Fact] = []
@@ -189,6 +190,10 @@ final class DictationController {
     var agentFrontTask: Task<Void, Never>? {
         get { session?.agentFrontTask } set { session?.agentFrontTask = newValue }
     }
+    var agentFrontReader: AgentFrontReader {
+        get { session?.agentFrontReader ?? AgentFrontReader() } set { session?.agentFrontReader = newValue }
+    }
+    var takeReleasedAt: DispatchTime? { session?.releasedAt }
     var hasFrozenAgentSnapshot: Bool { session?.agentSnapshot != nil }
     var recordingDeadline: ContinuousClock.Instant? { session?.recorder.deadline }
     var snapshotAdoptionTask: Task<Void, Never>? {
