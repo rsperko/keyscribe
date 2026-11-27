@@ -188,6 +188,8 @@ final class BBHost: AgentHost {
 
     var takesImages: Bool { true }
 
+    func appShowing(_ location: AgentHostLocation) -> String? { known[location.instance]?.bundle }
+
     var identityKeys: [String] { [BBThreads.threadKey, BBThreads.storageKey] }
 
     func location(in environment: [String: String]) -> AgentHostLocation? {

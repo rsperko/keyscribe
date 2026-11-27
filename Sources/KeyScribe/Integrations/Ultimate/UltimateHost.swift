@@ -69,6 +69,7 @@ final class UltimateHost: AgentHost {
     private let now: @MainActor () -> Date
     static let pageReportsWithin: TimeInterval = 15
     private var lastWindow: [String: AgentHostApp] = [:]
+    private var lastShown: [String: (conversation: String, bundle: String)] = [:]
     private var rememberTasks: [String: Task<Void, Never>] = [:]
 
     init(
@@ -169,6 +170,7 @@ final class UltimateHost: AgentHost {
         reports = reports.filter { running[$0.key] != nil || reportedSince.contains($0.key) }
         lastClaim = lastClaim.filter { running[$0.key] != nil || reportedSince.contains($0.key) }
         lastWindow = lastWindow.filter { running[$0.key] != nil }
+        lastShown = lastShown.filter { running[$0.key] != nil }
         for (instance, task) in rememberTasks where running[instance] == nil {
             task.cancel()
             rememberTasks[instance] = nil
@@ -250,6 +252,7 @@ final class UltimateHost: AgentHost {
         if let project = running.values.first(where: { $0.lock.port == url.port }) {
             found.instance = project.home
             lastWindow[project.home] = found
+            lastShown[project.home] = Self.conversation(in: url).map { ($0, found.bundle) }
             return (found, project, Self.conversation(in: url), true, nil)
         }
         guard !requireClaim, let port = url.port else { return nil }
@@ -260,6 +263,11 @@ final class UltimateHost: AgentHost {
         guard url.host == Self.pageHost, isEnabled else { return nil }
         found.instance = ""
         return (found, Running(home: "", project: nil, lock: .init(pid: 0, port: port)), Self.conversation(in: url), false, nil)
+    }
+
+    func appShowing(_ location: AgentHostLocation) -> String? {
+        guard let shown = lastShown[location.instance], shown.conversation == location.native else { return nil }
+        return shown.bundle
     }
 
     nonisolated static let pageHost = "ultimate.localhost"
@@ -285,6 +293,7 @@ final class UltimateHost: AgentHost {
             lastClaim[instance] = now()
             lastFocused[instance] = report
         }
+        if report.on, let shown = report.conversation { lastShown[instance] = (shown, page.app.bundle) }
         return AgentHostFocus(
             app: page.app, copy: copy, problem: report.problem,
             conversation: report.on ? report.conversation.map { location(instance, $0) } : nil,

@@ -11,6 +11,21 @@ struct AgentRosterTests {
             id: id, agent: agent, pid: 1, cwd: cwd, handle: handle, state: state, connectorLive: live, title: title, startedAt: startedAt)
     }
 
+    @Test func eachRowCarriesTheAppItsConversationRunsInWhenKnown() {
+        let conversations = [
+            AgentConversation(id: "a", agent: "claude", pid: 1, cwd: "/p", handle: "api", state: .idle, connectorLive: true),
+            AgentConversation(id: "b", agent: "claude", pid: 2, cwd: "/p", handle: "web", state: .idle, connectorLive: true),
+        ]
+        let roster = AgentRoster(frozen: conversations, live: conversations, focused: "a", apps: ["a": "com.mitchellh.ghostty"])
+        #expect(roster.rows.map(\.app) == ["com.mitchellh.ghostty", nil])
+        #expect(roster.targetApp == "com.mitchellh.ghostty")
+        #expect(AgentRoster(frozen: conversations, live: conversations, focused: "b", frontApp: "com.apple.Terminal").targetApp
+            == "com.apple.Terminal")
+        #expect(AgentRoster(frozen: conversations, live: conversations, focused: "a", apps: ["a": "com.mitchellh.ghostty"],
+                            frontApp: "com.apple.Terminal").targetApp == "com.apple.Terminal")
+        #expect(AgentRoster(frozen: conversations, live: conversations, focused: nil, frontApp: "com.apple.Terminal").targetApp == nil)
+    }
+
     @Test func theRecordingListPutsWaitingThenRecentlyUsedThenTheRestAlphabetically() {
         let at = { (seconds: Double) in Date(timeIntervalSince1970: seconds) }
         let directory = [

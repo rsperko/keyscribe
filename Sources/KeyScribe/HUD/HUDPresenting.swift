@@ -466,6 +466,9 @@ extension HUDState {
     static var plateSmallFont: NSFont { NSFont.systemFont(ofSize: 11) }
     static let plateTextWidth: CGFloat = 200
     static let plateLineSpacing: CGFloat = 1
+    static let hostIconSize: CGFloat = 13
+    static let plateIconSize: CGFloat = 18
+    static let plateIconGap: CGFloat = 6
     static let headerLineSpacing: CGFloat = 2
 
     static var emptyPlateFont: NSFont { NSFont.systemFont(ofSize: 13, weight: .semibold) }
@@ -478,8 +481,9 @@ extension HUDState {
                 with: CGSize(width: Self.plateTextWidth - inset, height: .greatestFiniteMagnitude),
                 options: [.usesLineFragmentOrigin, .usesFontLeading]).height)
         }
+        let iconInset = agentRoster?.targetApp == nil ? 0 : Self.plateIconSize + Self.plateIconGap
         let plate = destination.map {
-            height($0.caption, Self.plateSmallFont) + Self.plateLineSpacing + height($0.name, Self.plateNameFont)
+            height($0.caption, Self.plateSmallFont) + Self.plateLineSpacing + height($0.name, Self.plateNameFont, inset: iconInset)
         } ?? height(AgentRecipient.nothingFocused, Self.emptyPlateFont, inset: Self.emptyPlateInset.width * 2)
             + Self.emptyPlateInset.height * 2
         let status = secondaryText.map { Self.headerLineSpacing + height($0, Self.plateSmallFont) } ?? 0

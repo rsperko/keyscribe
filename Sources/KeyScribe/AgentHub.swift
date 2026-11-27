@@ -347,6 +347,11 @@ final class AgentHub {
     private(set) var placeTracker: AgentPlaceTracker?
     private var silencedHosts: Set<String>?
 
+    func hostApp(of conversation: AgentConversation) -> String? {
+        let shown = host(of: conversation).flatMap { source, location in source.host.appShowing(location) }.flatMap(InstalledApps.withKnownIcon)
+        return shown ?? placeTracker?.apps[conversation.id]
+    }
+
     private func silenceHostsTurnedOff() {
         let off = Set(hosts.filter { !$0.isEnabled }.map(\.kind.id))
         guard off != silencedHosts else { return }

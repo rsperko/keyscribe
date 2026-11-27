@@ -168,10 +168,11 @@ enum HUDPreview {
             .choice(choicePrompt, status: .waiting(note: nil, heard: HeardExcerpt(heard: longHeard)))
         case "recording-agents":
             .recording(mode: "Agent", level: 0.7, latchedTrigger: nil, agents: AgentRoster(
-                frozen: agentConversations, live: agentConversations, focused: "b"))
+                frozen: agentConversations, live: agentConversations, focused: "b", apps: agentApps))
         case "recording-agents-long":
             .recording(mode: "Agent", level: 0.7, latchedTrigger: nil, agents: AgentRoster(
-                frozen: longAgentConversations, live: longAgentConversations, focused: "web"))
+                frozen: longAgentConversations, live: longAgentConversations, focused: "web",
+                apps: Dictionary(uniqueKeysWithValues: longAgentConversations.map { ($0.id, "com.apple.Terminal") })))
         case "recording-agents-unfocused":
             .recording(mode: "Agent", level: 0.7, latchedTrigger: nil, agents: AgentRoster(
                 frozen: agentConversations, live: agentConversations, focused: nil))
@@ -228,6 +229,8 @@ enum HUDPreview {
     private static func previewIcon(_ bundleId: String) -> NSImage? {
         NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleId).map { NSWorkspace.shared.icon(forFile: $0.path) }
     }
+
+    static let agentApps = ["a": "com.apple.Terminal", "b": "com.apple.Terminal", "c": "com.apple.Safari", "d": "com.apple.Terminal"]
 
     static let agentConversations = [
         AgentConversation(id: "a", agent: sampleAgent, pid: 1, cwd: "/src/api", handle: "api", state: .working, connectorLive: true),

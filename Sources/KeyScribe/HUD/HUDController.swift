@@ -603,9 +603,10 @@ private struct HUDView: View {
             VStack(alignment: .leading, spacing: HUDState.plateLineSpacing) {
                 Text(destination.caption).font(Font(HUDState.plateSmallFont)).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
-                HStack(alignment: .center, spacing: 6) {
-                    if let icon = destination.icon {
-                        Image(nsImage: icon).resizable().frame(width: 18, height: 18).accessibilityHidden(true)
+                HStack(alignment: .center, spacing: HUDState.plateIconGap) {
+                    if let icon = destination.icon ?? model.shown.agentRoster?.targetApp.flatMap(InstalledApps.icon(forBundleId:)) {
+                        Image(nsImage: icon).resizable().frame(width: HUDState.plateIconSize, height: HUDState.plateIconSize)
+                            .accessibilityHidden(true)
                     }
                     Text(destination.name).font(Font(HUDState.plateNameFont))
                         .fixedSize(horizontal: false, vertical: true)
@@ -662,8 +663,14 @@ private struct HUDView: View {
                 .font(.system(size: 13, weight: .semibold).monospacedDigit())
                 .frame(minWidth: 14, alignment: .trailing)
             VStack(alignment: .leading, spacing: 1) {
-                Text(row.name).font(.system(size: 13, weight: row.target ? .semibold : .regular))
-                    .lineLimit(1).truncationMode(.middle)
+                HStack(spacing: 5) {
+                    if let icon = row.app.flatMap(InstalledApps.icon(forBundleId:)) {
+                        Image(nsImage: icon).resizable().frame(width: HUDState.hostIconSize, height: HUDState.hostIconSize)
+                            .accessibilityHidden(true)
+                    }
+                    Text(row.name).font(.system(size: 13, weight: row.target ? .semibold : .regular))
+                        .lineLimit(1).truncationMode(.middle)
+                }
                 HStack(spacing: 6) {
                     Text(row.detail)
                         .foregroundStyle(.secondary)

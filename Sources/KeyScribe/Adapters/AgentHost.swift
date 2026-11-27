@@ -137,10 +137,12 @@ public protocol AgentHost: AnyObject {
     func confirm(request: String, at location: AgentHostLocation) async -> Bool?
     func taken(in turn: String, at location: AgentHostLocation) async -> [String]?
     func want()
+    func appShowing(_ location: AgentHostLocation) -> String?
 }
 
 extension AgentHost {
     public func want() {}
+    public func appShowing(_ location: AgentHostLocation) -> String? { nil }
     public var takesImages: Bool { false }
     public var identityKeys: [String] { [] }
     public func location(in environment: [String: String]) -> AgentHostLocation? { nil }

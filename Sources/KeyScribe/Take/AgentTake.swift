@@ -412,7 +412,10 @@ final class AgentTake {
             frozen: snapshot.conversations, live: agents.directory.conversations, focused: host.agentFocus?.id,
             namesAvailable: snapshot.namesAvailable, disconnected: snapshot.namesAvailable ? agents.disconnected : [],
             prompts: agents.openPrompts, starting: host.agentNewConversation.flatMap { agents.newConversationName($0.id) },
-            agentNames: agents.agentNames)
+            agentNames: agents.agentNames,
+            apps: Dictionary(snapshot.conversations.compactMap { conversation in agents.hostApp(of: conversation).map { (conversation.id, $0) } },
+                             uniquingKeysWith: { first, _ in first }),
+            frontApp: (host.agentFocus ?? host.agentNewConversation)?.app.flatMap { InstalledApps.withKnownIcon($0.bundle) })
     }
 
     func finish(routed: PhaseBResult, heard: String, mode: Mode) async {

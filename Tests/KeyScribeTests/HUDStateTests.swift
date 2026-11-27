@@ -250,6 +250,14 @@ struct HUDStateTests {
         let long = state("a conversation with a really very long name that wraps")
         #expect(long.listHeaderSlot > state("backend").listHeaderSlot)
         #expect(long.listHeaderSlotExtent - long.listHeaderSlot == HUDState.listHeaderExtent - HUDState.listHeaderHeight)
+        func withIcon(_ name: String) -> HUDState {
+            let conversations = [AgentConversation(id: "a", agent: AgentKind.claude.id, pid: 1, cwd: "/p", handle: name, state: .idle, connectorLive: true)]
+            return .recording(mode: "Agent", level: 0, latchedTrigger: nil, agents: AgentRoster(
+                frozen: conversations, live: conversations, focused: "a", apps: ["a": "com.apple.Terminal"]))
+        }
+        let names = (8...40).map { String(repeating: "m", count: $0) }
+        #expect(names.contains { withIcon($0).listHeaderSlot > state($0).listHeaderSlot })
+        #expect(names.allSatisfy { withIcon($0).listHeaderSlot >= state($0).listHeaderSlot })
     }
 
     @Test func aSpokenEditConfirmationStaysFiveSeconds() {

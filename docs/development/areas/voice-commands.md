@@ -152,6 +152,17 @@ every rule above applies to it, with these sharpenings:
   runs as (`TerminalRoute.bundle(of:)`). A helper process with no app of its own (iTerm's `iTermServer-*`
   after a restart) is claimed only by a route with a single app; with several, which app owns it is
   unknown, so it is not claimed rather than addressed to a guess.
+- **A conversation's app is where it is shown.** The HUD's icon for a conversation (`AgentHub.hostApp`) is the app
+  its host last verified showing it (`AgentHost.appShowing`, nil by default; Ultimate answers only for the conversation
+  its last verified front read showed, in the window that read verified; bb with its build's app), else
+  the terminal the place walk reaches: the first process a terminal route claims, the same claim Open makes, past any
+  multiplexer to the terminal its client runs in (`TerminalPlaceWalk.app`). It comes out of the place read itself,
+  with the environment the connector reported, so nothing waits on a second pass; it is read again at every Agent
+  press, kept only when the conversation's process and environment still match the ones read, and forgotten with
+  the conversation (`AgentPlaceTracker.apps`). An app with no icon is not kept, from any
+  source. The press and the HUD's draw never look an icon up: a host's or the front app's icon not cached yet is
+  looked up just after and shows on a later redraw (`InstalledApps.withKnownIcon`). For the conversation in front,
+  the app verified in front at the press wins over an earlier read. Unknown shows no icon, never a guess.
 - **Minimal agent impact is a release requirement** (`docs/development/principles.md` §10).
   Observation hooks never await bridge work or perform I/O. The one wait is a request the user or the model makes
   explicitly (the read-aloud tool and command): it waits for the app's answer within a bounded deadline, never for

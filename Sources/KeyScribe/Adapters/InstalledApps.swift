@@ -75,6 +75,23 @@ enum InstalledApps {
         return icon
     }
 
+    static func withIcon(_ bundleId: String) -> String? {
+        icon(forBundleId: bundleId) == nil ? nil : bundleId
+    }
+
+    private static var warming: Set<String> = []
+
+    static func withKnownIcon(_ bundleId: String) -> String? {
+        if let cached = iconCache[bundleId] { return cached == nil ? nil : bundleId }
+        if warming.insert(bundleId).inserted {
+            Task { @MainActor in
+                _ = icon(forBundleId: bundleId)
+                warming.remove(bundleId)
+            }
+        }
+        return nil
+    }
+
     private static var menuIconCache: [String: NSImage?] = [:]
 
     static func menuIcon(forBundleId bundleId: String) -> NSImage? {

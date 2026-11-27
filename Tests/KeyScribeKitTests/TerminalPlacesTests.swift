@@ -42,6 +42,13 @@ struct TerminalPlacesTests {
         #expect(walk?.surface == "tmux")
     }
 
+    @Test func theWalkNamesTheTerminalAppItReachesThroughTheMultiplexerAndNoneWhenItReachesNoTerminal() {
+        #expect(TerminalPlaces.walk(agent: 70, facts: tmuxFacts())?.app == Self.ghostty)
+        let facts = tmuxFacts()
+        facts.outputs[[Self.tmux, "-S", Self.tmuxSocket, "list-panes", "-a", "-F", Self.format]] = ""
+        #expect(TerminalPlaces.walk(agent: 70, facts: facts)?.app == nil)
+    }
+
     @Test func aWindowTmuxNamesAfterItsProgramANumberedSessionAndAHiddenStatusLineGiveNoName() {
         #expect(labels(TerminalPlaces.walk(agent: 70, facts: tmuxFacts(window: "node", automatic: "1", session: "3"))).isEmpty)
         #expect(labels(TerminalPlaces.walk(agent: 70, facts: tmuxFacts(status: "off"))).isEmpty)

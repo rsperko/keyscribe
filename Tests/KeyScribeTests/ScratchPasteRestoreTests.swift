@@ -573,7 +573,7 @@ struct ScratchPasteRestoreTests {
         await TextInserter.drainPendingRestore()
 
         #expect(late.texts == ["dictationA", "dictationB"])
-        #expect(pb.string(forType: .string) == "USER_ORIGINAL")
+        #expect(pb.string(forType: .string) == "USER_ORIGINAL", "\(pb.string(forType: .string) ?? "nil")")
     }
 
     @Test func anotherAppInFrontAfterTheReadSkipsThePaste() async {

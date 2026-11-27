@@ -29,6 +29,8 @@ struct AgentHostTests {
         var delivery = AgentHostDelivery.accepted
         var route = AgentHostDeliveryRoute.host
         var reportsDeliveredTurns = false
+        var showing: [AgentHostLocation: String] = [:]
+        func appShowing(_ location: AgentHostLocation) -> String? { showing[location] }
         func deliveryRoute(at location: AgentHostLocation) -> AgentHostDeliveryRoute { route }
         private(set) var retitled: [(AgentHostLocation, String)] = []
         private(set) var scans = 0
@@ -224,6 +226,31 @@ struct AgentHostTests {
             processEnvironment: { pid, keys in (environments[pid] ?? [:]).filter { keys.contains($0.key) } },
             processParent: { parents[$0] }, now: now,
             makeId: { "r1" }, accessibilityTrusted: accessibility)
+    }
+
+    struct AppPlaces: AgentPlaceReading, AgentHostAppReading {
+        var found: [String: String]
+        func read(_ queries: [AgentPlaceQuery]) async -> [String: AgentPlaceAnswer] { [:] }
+        func readWithApps(_ queries: [AgentPlaceQuery]) async -> (answers: [String: AgentPlaceAnswer], apps: [String: String]) {
+            ([:], found.filter { id in queries.contains { $0.id == id.key } })
+        }
+    }
+
+    @Test func aConversationShowsTheAppItsHostShowsItInElseTheTerminalItsProcessRunsIn() async throws {
+        let host = FakeHost()
+        host.conversations = [Self.thread("t1"), Self.thread("t2", pid: 77)]
+        host.showing = [Self.location("t1"): "com.apple.Safari"]
+        let hub = makeHub(host, places: AppPlaces(found: [Self.id("t2"): "com.apple.Terminal"]))
+        await hub.rescan()
+        hub.readPlaces()
+        while let reading = hub.placeTracker?.reading { await reading.value }
+        let shown = try #require(hub.directory.conversation(id: Self.id("t1")))
+        let terminal = try #require(hub.directory.conversation(id: Self.id("t2")))
+        #expect(InstalledApps.withIcon("com.apple.Safari") != nil)
+        #expect(hub.hostApp(of: shown) == "com.apple.Safari")
+        #expect(hub.hostApp(of: terminal) == "com.apple.Terminal")
+        host.isEnabled = false
+        #expect(hub.hostApp(of: shown) == nil)
     }
 
     @Test func aHostWhoseConnectorHangsUpIsListedAgainSoItsEndedConversationsGo() async {

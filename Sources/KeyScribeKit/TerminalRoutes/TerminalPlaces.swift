@@ -34,11 +34,13 @@ public struct TerminalPlaceWalk: Equatable, Sendable {
     public var layers: [PlaceLayer]
     public var host: TerminalHost?
     public var surface: String?
+    public var app: String?
 
-    public init(layers: [PlaceLayer] = [], host: TerminalHost? = nil, surface: String? = nil) {
+    public init(layers: [PlaceLayer] = [], host: TerminalHost? = nil, surface: String? = nil, app: String? = nil) {
         self.layers = layers
         self.host = host
         self.surface = surface
+        self.app = app
     }
 }
 
@@ -60,7 +62,8 @@ public enum TerminalPlaces {
                         continue layers
                     }
                     if let terminal = route as? any TerminalRoute, terminal.claims(process) {
-                        if terminal.placeScript != nil, let app = terminal.bundle(of: process) {
+                        walk.app = terminal.bundle(of: process)
+                        if terminal.placeScript != nil, let app = walk.app {
                             walk.host = TerminalHost(route: terminal.name, app: app, pid: process.pid, ttys: TerminalRoutes.ttys(of: inner))
                             walk.surface = walk.surface ?? terminal.name
                         }

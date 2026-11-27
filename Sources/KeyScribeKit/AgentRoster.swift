@@ -9,8 +9,12 @@ public struct AgentRoster: Equatable, Sendable {
         public let state: String
         public let available: Bool
         public let target: Bool
+        public let app: String?
 
-        public init(id: String, number: Int, name: String, detail: String, state: String, available: Bool, target: Bool) {
+        public init(
+            id: String, number: Int, name: String, detail: String, state: String, available: Bool, target: Bool, app: String? = nil
+        ) {
+            self.app = app
             self.id = id
             self.number = number
             self.name = name
@@ -22,6 +26,7 @@ public struct AgentRoster: Equatable, Sendable {
     }
 
     public let rows: [Row]
+    public let targetApp: String?
     public let namesAvailable: Bool
     public let disconnectedTarget: String?
     public let starting: String?
@@ -29,7 +34,7 @@ public struct AgentRoster: Equatable, Sendable {
     public init(
         frozen: [AgentConversation], live: [AgentConversation], focused: String?, namesAvailable: Bool = true,
         disconnected: [AgentConversation] = [], prompts: [String: AgentPrompt] = [:], starting: String? = nil,
-        agentNames: [String: String] = [:]
+        agentNames: [String: String] = [:], apps: [String: String] = [:], frontApp: String? = nil
     ) {
         self.namesAvailable = namesAvailable
         self.starting = starting
@@ -43,8 +48,10 @@ public struct AgentRoster: Equatable, Sendable {
                 detail: Self.detail(conversation, naming: mixed ? agentNames[conversation.agent] ?? conversation.agent.capitalized : nil),
                 state: now.map { Self.stateLabel($0, prompt: prompts[$0.id]) } ?? "Ended",
                 available: now.map(Self.isAvailable) ?? false,
-                target: conversation.id == focused)
+                target: conversation.id == focused, app: apps[conversation.id])
         }
+        let target = rows.first(where: \.target)
+        targetApp = ((target != nil || disconnectedTarget != nil || starting != nil) ? frontApp : nil) ?? target?.app
     }
 
     public var targetName: String? {

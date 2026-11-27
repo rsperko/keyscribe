@@ -29,14 +29,37 @@ public protocol AgentPlaceReading: Sendable {
     func read(_ queries: [AgentPlaceQuery]) async -> [String: AgentPlaceAnswer]
 }
 
-struct CombinedPlaceReader: AgentPlaceReading {
+protocol AgentHostAppReading: Sendable {
+    func readWithApps(_ queries: [AgentPlaceQuery]) async -> (answers: [String: AgentPlaceAnswer], apps: [String: String])
+}
+
+struct CombinedPlaceReader: AgentPlaceReading, AgentHostAppReading {
     var readers: [any AgentPlaceReading]
+
+    func readWithApps(_ queries: [AgentPlaceQuery]) async -> (answers: [String: AgentPlaceAnswer], apps: [String: String]) {
+        var answers: [[String: AgentPlaceAnswer]] = []
+        var apps: [String: String] = [:]
+        for reader in readers {
+            if let withApps = reader as? any AgentHostAppReading {
+                let read = await withApps.readWithApps(queries)
+                answers.append(read.answers)
+                apps.merge(read.apps) { first, _ in first }
+            } else {
+                answers.append(await reader.read(queries))
+            }
+        }
+        return (Self.merged(answers, for: queries), apps)
+    }
 
     func read(_ queries: [AgentPlaceQuery]) async -> [String: AgentPlaceAnswer] {
         var answers: [[String: AgentPlaceAnswer]] = []
         for reader in readers { answers.append(await reader.read(queries)) }
-        return Dictionary(queries.map { query in
-            (query.id, Self.merge(answers.map { $0[query.id] ?? .absent }))
+        return Self.merged(answers, for: queries)
+    }
+
+    static func merged(_ answers: [[String: AgentPlaceAnswer]], for queries: [AgentPlaceQuery]) -> [String: AgentPlaceAnswer] {
+        Dictionary(queries.map { query in
+            (query.id, merge(answers.map { $0[query.id] ?? .absent }))
         }, uniquingKeysWith: { first, _ in first })
     }
 
@@ -51,7 +74,7 @@ struct CombinedPlaceReader: AgentPlaceReading {
     }
 }
 
-struct TerminalPlaceReader: AgentPlaceReading {
+struct TerminalPlaceReader: AgentPlaceReading, AgentHostAppReading {
     let surfaces: ResolvedSurfaces
     var walk: @Sendable (Int, [String: String], TerminalFacts) -> TerminalPlaceWalk?
     var facts: @Sendable () -> TerminalFacts
@@ -82,8 +105,13 @@ struct TerminalPlaceReader: AgentPlaceReading {
     var script: @Sendable (_ app: String, _ pid: Int, _ body: String) async -> TerminalRead
 
     func read(_ queries: [AgentPlaceQuery]) async -> [String: AgentPlaceAnswer] {
+        await readWithApps(queries).answers
+    }
+
+    func readWithApps(_ queries: [AgentPlaceQuery]) async -> (answers: [String: AgentPlaceAnswer], apps: [String: String]) {
         let shared = facts()
         let walks = queries.map { (query: $0, walk: walk($0.pid, $0.environment, shared)) }
+        let apps = Dictionary(walks.compactMap { item in item.walk?.app.map { (item.query.id, $0) } }, uniquingKeysWith: { first, _ in first })
         var scripted: [String: String] = [:]
         for host in Set(walks.compactMap { $0.walk?.host.map { "\($0.route)\t\($0.app)\t\($0.pid)" } }).sorted() {
             let parts = host.split(separator: "\t").map(String.init)
@@ -97,7 +125,7 @@ struct TerminalPlaceReader: AgentPlaceReading {
             case .notAllowed: break
             }
         }
-        return Dictionary(walks.map { item in
+        return (Dictionary(walks.map { item in
             let unreadable: AgentPlaceAnswer = item.query.placed ? .unknown : .absent
             guard let walk = item.walk else { return (item.query.id, unreadable) }
             if walk.layers.contains(where: \.unresolved) { return (item.query.id, unreadable) }
@@ -110,7 +138,7 @@ struct TerminalPlaceReader: AgentPlaceReading {
             let labels = layers.flatMap(\.labels), containers = layers.flatMap(\.containers)
             guard !containers.isEmpty, let surface = walk.surface else { return (item.query.id, .absent) }
             return (item.query.id, .found(AgentPlace(surface: surface, labels: labels, containers: containers)))
-        }, uniquingKeysWith: { first, _ in first })
+        }, uniquingKeysWith: { first, _ in first }), apps)
     }
 }
 
@@ -120,6 +148,8 @@ final class AgentPlaceTracker {
     static let quietInterval: TimeInterval = 10
 
     private(set) var places: [String: AgentPlace] = [:]
+    private(set) var apps: [String: String] = [:]
+    private var stopped = false
     private(set) var checked: Set<String> = []
     private(set) var attempted: Set<String> = []
     private(set) var failingSince: [String: Date] = [:]
@@ -133,7 +163,14 @@ final class AgentPlaceTracker {
     private var lastRead = Date.distantPast
     private var readAs: [String: AgentPlaceQuery] = [:]
 
-    init(reader: any AgentPlaceReading, now: @escaping () -> Date = Date.init, queries: @escaping () -> [AgentPlaceQuery]) {
+    private let hasIcon: @MainActor (String) -> Bool
+
+    init(
+        reader: any AgentPlaceReading, now: @escaping () -> Date = Date.init,
+        hasIcon: @escaping @MainActor (String) -> Bool = { InstalledApps.withIcon($0) != nil },
+        queries: @escaping () -> [AgentPlaceQuery]
+    ) {
+        self.hasIcon = hasIcon
         self.reader = reader
         self.now = now
         self.queries = queries
@@ -166,9 +203,9 @@ final class AgentPlaceTracker {
     }
 
     private func start() {
-        guard task == nil else { return }
+        guard task == nil, !stopped else { return }
         task = Task { @MainActor [weak self] in
-            while let self, self.pendingAll || !self.pendingIds.isEmpty {
+            while let self, !self.stopped, self.pendingAll || !self.pendingIds.isEmpty {
                 let all = self.pendingAll, ids = self.pendingIds
                 self.pendingAll = false
                 self.pendingIds = []
@@ -177,8 +214,14 @@ final class AgentPlaceTracker {
                 for query in wanted { self.readAs[query.id] = Self.asked(query) }
                 if wanted.count == current.count { self.lastRead = self.now() }
                 let reader = self.reader
-                let answers = wanted.isEmpty ? [:] : await Task.detached { await reader.read(wanted) }.value
-                self.apply(answers, listed: Set(self.queries().map(\.id)))
+                let (answers, apps) = wanted.isEmpty ? ([:], [:]) : await Task.detached { () -> ([String: AgentPlaceAnswer], [String: String]) in
+                    if let withApps = reader as? any AgentHostAppReading { return await withApps.readWithApps(wanted) }
+                    return (await reader.read(wanted), [:])
+                }.value
+                guard !self.stopped else { break }
+                let now = Dictionary(self.queries().map { ($0.id, Self.asked($0)) }, uniquingKeysWith: { first, _ in first })
+                let unchanged = Set(wanted.filter { now[$0.id] == Self.asked($0) }.map(\.id))
+                self.apply(answers, apps: apps, read: unchanged, listed: Set(now.keys))
             }
             self?.task = nil
         }
@@ -191,6 +234,7 @@ final class AgentPlaceTracker {
     }
 
     func stop() {
+        stopped = true
         task?.cancel()
         onChange = nil
     }
@@ -203,7 +247,9 @@ final class AgentPlaceTracker {
         Set(ids).subtracting(attempted)
     }
 
-    private func apply(_ read: [String: AgentPlaceAnswer], listed: Set<String>) {
+    private func apply(_ read: [String: AgentPlaceAnswer], apps found: [String: String], read asked: Set<String>, listed: Set<String>) {
+        var nextApps = apps.filter { listed.contains($0.key) && !asked.contains($0.key) }
+        for (id, app) in found where listed.contains(id) && asked.contains(id) && hasIcon(app) { nextApps[id] = app }
         let answers = read.filter { listed.contains($0.key) }
         readAs = readAs.filter { listed.contains($0.key) }
         var next = places.filter { listed.contains($0.key) }
@@ -222,7 +268,9 @@ final class AgentPlaceTracker {
                 if failing[id] == nil { failing[id] = now() }
             }
         }
-        guard next != places || nowChecked != checked || nowAttempted != attempted || failing != failingSince else { return }
+        guard nextApps != apps || next != places || nowChecked != checked || nowAttempted != attempted || failing != failingSince
+        else { return }
+        apps = nextApps
         places = next
         checked = nowChecked
         attempted = nowAttempted

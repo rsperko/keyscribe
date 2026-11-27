@@ -125,6 +125,7 @@ struct TerminalRoutesTests {
         #expect(route.claims(helper))
         #expect(TerminalPlaces.walk(agent: 30, facts: facts)?.host
             == TerminalHost(route: "iTerm", app: "com.googlecode.iterm2", pid: 15, ttys: ["/dev/ttys021"]))
+        #expect(TerminalPlaces.walk(agent: 30, facts: facts)?.app == "com.googlecode.iterm2")
     }
 
     @Test func warpOpensTheSessionsOwnFocusURL() {
