@@ -66,7 +66,7 @@ enum VoiceCommandChoiceStatus: Equatable {
 }
 
 struct HUDDestination: Equatable {
-    enum Kind: Equatable { case conversationInFront, app, selection }
+    enum Kind: Equatable { case conversationInFront, app, selection, insertedInto }
 
     let kind: Kind
     let name: String
@@ -77,6 +77,7 @@ struct HUDDestination: Equatable {
         case .conversationInFront: "To the conversation in front"
         case .app: "Inserting into"
         case .selection: "Replacing the selection in"
+        case .insertedInto: "Inserted into"
         }
     }
 
@@ -95,7 +96,8 @@ enum HUDState: Equatable {
     case rewriting(connection: String, mode: String, redacted: Bool, contextCategories: [String], offerLocalTranscript: Bool, answering: Bool = false)
     case localFallback(outcome: DictationOutcome, mode: String, reason: String? = nil, connectionId: String? = nil)
     case rewriteSkipped(outcome: DictationOutcome, mode: String, seconds: Double)
-    case complete(outcome: DictationOutcome, mode: String, notice: String? = nil, spokenEdits: String? = nil)
+    case complete(
+        outcome: DictationOutcome, mode: String, notice: String? = nil, spokenEdits: String? = nil, destination: HUDDestination? = nil)
     case commandDone(summary: String, detail: String = HUDState.commandDetail)
     case stoppedAtLimit(outcome: DictationOutcome, limit: String, rewriteSkipped: Bool)
     case error(message: String, action: HUDErrorAction?, heard: HeardExcerpt? = nil, pastesLast: Bool = false)
@@ -181,7 +183,7 @@ extension HUDState {
         case .localFallback(let outcome, _, _, _), .rewriteSkipped(let outcome, _, _):
             if case .copied = outcome { return "Copied without rewriting" }
             return "Inserted without rewriting"
-        case .complete(let outcome, _, _, _):
+        case .complete(let outcome, _, _, _, _):
             return Self.completePrimary(outcome)
         case .commandDone(let summary, _):
             return summary
@@ -233,7 +235,7 @@ extension HUDState {
             return Self.joined(Self.copiedSecondary(copied), Self.skippedLine(seconds))
         case .rewriteSkipped(_, _, let seconds):
             return Self.skippedLine(seconds)
-        case .complete(.copied(let copied), _, let notice, let edits):
+        case .complete(.copied(let copied), _, let notice, let edits, _):
             let line = notice.map { Self.joined(Self.copiedSecondary(copied), $0) } ?? Self.copiedSecondary(copied)
             return edits.map { Self.joined(line, Self.spokenEditsLine($0)) } ?? line
         case .localFallback(.copied(let reason), _, _, _), .stoppedAtLimit(.copied(let reason), _, _):
@@ -242,7 +244,7 @@ extension HUDState {
             return rewriteSkipped
                 ? "Inserted without rewriting — dictate again to continue"
                 : "Inserted — dictate again to continue"
-        case .complete(_, let mode, let notice, let edits):
+        case .complete(_, let mode, let notice, let edits, _):
             let line = notice ?? mode
             return edits.map { Self.joined(line, Self.spokenEditsLine($0)) } ?? line
         case .commandDone(_, let detail):
@@ -293,7 +295,7 @@ extension HUDState {
 
     var offersPasteLast: Bool {
         switch self {
-        case .complete(.copied(let reason), _, _, _), .localFallback(.copied(let reason), _, _, _),
+        case .complete(.copied(let reason), _, _, _, _), .localFallback(.copied(let reason), _, _, _),
              .stoppedAtLimit(.copied(let reason), _, _), .rewriteSkipped(.copied(let reason), _, _):
             // A synthetic ⌘V is itself blocked without Accessibility, so don't offer a button that can't
             // work — the text is already on the clipboard for a manual paste.
@@ -353,8 +355,10 @@ extension HUDState {
 
     func noting(_ line: String) -> HUDState? {
         switch self {
-        case .complete(let outcome, let mode, let notice, let edits):
-            return .complete(outcome: outcome, mode: mode, notice: notice.map { Self.joined($0, line) } ?? line, spokenEdits: edits)
+        case .complete(let outcome, let mode, let notice, let edits, let destination):
+            return .complete(
+                outcome: outcome, mode: mode, notice: notice.map { Self.joined($0, line) } ?? line, spokenEdits: edits,
+                destination: destination)
         case .error(let message, let action, let heard, let pastesLast):
             return .error(message: Self.joined(message, line), action: action, heard: heard, pastesLast: pastesLast)
         default:
@@ -370,7 +374,7 @@ extension HUDState {
 
     private var hasLongSecondary: Bool {
         switch self {
-        case .localFallback(_, _, _?, _), .complete(_, _, _?, _), .complete(_, _, _, _?), .rewriteSkipped, .waitingForCheck: true
+        case .localFallback(_, _, _?, _), .complete(_, _, _?, _, _), .complete(_, _, _, _?, _), .rewriteSkipped, .waitingForCheck: true
         default: false
         }
     }
@@ -398,6 +402,8 @@ extension HUDState {
             return status ?? "Transcribing"
         case .rewriting(let connection, _, _, _, _, let answering):
             return answering ? "Answering with \(connection)" : "Rewriting with \(connection)"
+        case .complete(.inserted, _, _, _, let destination?):
+            return [destination.spoken, secondaryText].compactMap { $0 }.joined(separator: ". ")
         case .localFallback, .rewriteSkipped, .complete, .commandDone, .stoppedAtLimit, .error, .advisory, .waitingForCheck:
             return [primaryText, secondaryText].compactMap { $0 }.joined(separator: ". ")
         case .choice(let prompt, _, _):
@@ -447,15 +453,17 @@ extension HUDState {
     }
 
     var destination: HUDDestination? {
-        guard case .recording(_, _, _, _, let agents, let destination) = self else { return nil }
-        guard let agents else { return destination }
-        return agents.targetName.map { HUDDestination(kind: .conversationInFront, name: $0) }
+        switch self {
+        case .recording(_, _, _, _, let agents?, _):
+            return agents.targetName.map { HUDDestination(kind: .conversationInFront, name: $0) }
+        case .recording(_, _, _, _, nil, let destination), .complete(.inserted, _, _, _, let destination):
+            return destination
+        default:
+            return nil
+        }
     }
 
-    var showsDestinationPlate: Bool {
-        guard case .recording = self else { return false }
-        return destination != nil || agentRoster != nil
-    }
+    var showsDestinationPlate: Bool { destination != nil || agentRoster != nil }
 
     var plateAccessibilityLabel: String? {
         guard agentRoster == nil else { return nil }

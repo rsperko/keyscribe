@@ -11,7 +11,7 @@ enum HUDPreview {
         "microphone-error", "command-not-recognized", "command-not-recognized-long", "accessibility-error",
         "recording-countdown", "stopped-at-limit", "stopped-at-limit-local", "choice", "choice-five",
         "choice-listening", "choice-retry", "choice-heard", "choice-heard-long", "recording-agents", "recording-agents-long",
-        "recording-agents-unfocused", "recording-into-app", "recording-into-app-long", "recording-selection",
+        "recording-agents-unfocused", "recording-into-app", "recording-into-app-long", "recording-selection", "inserted-into-app",
         "help-agent", "help-agent-unfocused", "help-dictation", "help-voice", "help-short",
     ]
 
@@ -182,6 +182,9 @@ enum HUDPreview {
         case "recording-into-app-long":
             .recording(mode: "Cleanup", level: 0.7, latchedTrigger: nil,
                        destination: HUDDestination(kind: .app, name: "Example Project Planning Workspace"))
+        case "inserted-into-app":
+            .complete(outcome: .inserted, mode: "Cleanup",
+                      destination: HUDDestination(kind: .insertedInto, name: "Notes", icon: previewIcon("com.apple.Notes")))
         case "recording-selection":
             .recording(mode: "Edit Selection", level: 0.7, latchedTrigger: nil,
                        destination: HUDDestination(kind: .selection, name: "TextEdit", icon: previewIcon("com.apple.TextEdit")))

@@ -187,7 +187,9 @@ struct DictationRecordWiringTests {
         #expect((entry.facts?.contains(ClipboardLoss.textOnly.historyFact) == true) == (ending != .copied))
     }
 
-    enum PressTarget: CaseIterable, Sendable { case confirmed, secureAtPress, secureOnceRead, movedBeforeRead }
+    enum PressTarget: CaseIterable, Sendable {
+        case confirmed, copiedInstead, typed, editsSelection, secureAtPress, secureOnceRead, movedBeforeRead
+    }
 
     @Test(arguments: PressTarget.allCases)
     func theRecordingHUDNamesTheAppOnlyOnceItsTargetIsConfirmedAndNotAPasswordField(target: PressTarget) async throws {
@@ -196,7 +198,9 @@ struct DictationRecordWiringTests {
         let modesDir = supportDir.appendingPathComponent("modes", isDirectory: true)
         try FileManager.default.createDirectory(at: modesDir, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: supportDir) }
-        let plain = mode(id: "plain")
+        var plain = mode(id: "plain")
+        if target == .typed { plain.insertion = .type }
+        if target == .editsSelection { plain.output = .replaceSelection }
         try ModeStore.write(plain, to: modesDir)
         var settings = Settings.defaults
         settings.stt = .init(engine: "fixed", eviction: .frugal)
@@ -208,7 +212,7 @@ struct DictationRecordWiringTests {
         let atPress = TargetSnapshot(
             bundleId: finder.bundleIdentifier, pid: pid, focusedWindowId: "w", isSecureField: target == .secureAtPress)
         let onceRead: TargetSnapshot = switch target {
-        case .confirmed, .secureAtPress: atPress
+        case .confirmed, .copiedInstead, .typed, .editsSelection, .secureAtPress: atPress
         case .secureOnceRead: TargetSnapshot(bundleId: finder.bundleIdentifier, pid: pid, focusedWindowId: "w", isSecureField: true)
         case .movedBeforeRead: TargetSnapshot(bundleId: "other.app", pid: pid + 1, focusedWindowId: "x")
         }
@@ -228,7 +232,7 @@ struct DictationRecordWiringTests {
                 }
                 return onceRead
             },
-            micStatus: { .granted }, accessibilityGranted: { true }, llmClient: EchoLLM())
+            micStatus: { .granted }, accessibilityGranted: { target != .copiedInstead }, llmClient: EchoLLM())
         controller.setNextModeOverride(id: plain.id)
         controller.handleStart()
         await controller.captureBringUpTask?.value
@@ -240,10 +244,27 @@ struct DictationRecordWiringTests {
         let afterTheRead = hud.states.dropFirst(beforeTheRead).compactMap(\.destination)
         controller.handleCommit()
         await controller.dictationTask?.value
-        if target == .confirmed {
+        let completed = hud.states.compactMap { state -> HUDDestination? in
+            if case .complete(.inserted, _, _, _, let destination) = state { return destination }
+            return nil
+        }
+        if target == .typed {
+            #expect(afterTheRead.map(\.kind) == [.app])
+            #expect(completed.isEmpty)
+            #expect(hud.states.contains { if case .complete(.inserted, _, _, _, nil) = $0 { true } else { false } })
+        } else if target == .editsSelection {
+            #expect(afterTheRead.map(\.kind) == [.selection])
+            #expect(completed.map(\.kind) == [.insertedInto])
+        } else if target == .copiedInstead {
+            #expect(afterTheRead.map(\.name) == [name])
+            #expect(completed.isEmpty)
+            #expect(hud.states.contains { if case .complete(.copied, _, _, _, nil) = $0 { true } else { false } })
+        } else if target == .confirmed {
             #expect(afterTheRead.map(\.name) == [name])
             #expect(afterTheRead.map(\.kind) == [.app])
             #expect(afterTheRead.first?.icon != nil)
+            #expect(completed.map(\.name) == [name])
+            #expect(completed.map(\.kind) == [.insertedInto])
         } else {
             #expect(hud.states.allSatisfy { $0.destination == nil })
         }

@@ -289,12 +289,21 @@ final class DictationController {
             agents: agents, destination: recordingDestination(agents: agents))
     }
 
+    private func completedDestination(_ outcome: DictationOutcome, text: String) -> HUDDestination? {
+        guard outcome == .inserted, !text.isEmpty, activeMode?.insertion != .type else { return nil }
+        return confirmedDestination(cursor: .insertedInto, selection: .insertedInto)
+    }
+
     private func recordingDestination(agents: AgentRoster?) -> HUDDestination? {
-        guard agents == nil, session?.snapshotReady == true, !targetMayHoldSecureText, let app = session?.destinationApp
-        else { return nil }
+        guard agents == nil else { return nil }
+        return confirmedDestination(cursor: .app, selection: .selection)
+    }
+
+    private func confirmedDestination(cursor: HUDDestination.Kind, selection: HUDDestination.Kind) -> HUDDestination? {
+        guard session?.snapshotReady == true, !targetMayHoldSecureText, let app = session?.destinationApp else { return nil }
         switch activeMode?.output {
-        case .cursor?: return HUDDestination(kind: .app, name: app.name, icon: app.icon)
-        case .replaceSelection?: return HUDDestination(kind: .selection, name: app.name, icon: app.icon)
+        case .cursor?: return HUDDestination(kind: cursor, name: app.name, icon: app.icon)
+        case .replaceSelection?: return HUDDestination(kind: selection, name: app.name, icon: app.icon)
         default: return nil
         }
     }
@@ -1962,7 +1971,7 @@ final class DictationController {
         } else {
             completedState = .complete(
                 outcome: outcome, mode: currentModeName, notice: textLanded ? reasoningNotice(for: rewrite) : nil,
-                spokenEdits: textLanded ? session?.spokenEdits : nil)
+                spokenEdits: textLanded ? session?.spokenEdits : nil, destination: completedDestination(outcome, text: transcript))
         }
         finish(machine: .alreadyTransitioned, cue: endCue,
                state: completedState,

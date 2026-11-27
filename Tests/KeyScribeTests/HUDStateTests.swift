@@ -15,7 +15,7 @@ struct HUDStateTests {
             "microphone-error", "command-not-recognized", "command-not-recognized-long", "accessibility-error",
             "recording-countdown", "stopped-at-limit", "stopped-at-limit-local", "choice", "choice-five",
             "choice-listening", "choice-retry", "choice-heard", "choice-heard-long", "recording-agents", "recording-agents-long",
-            "recording-agents-unfocused", "recording-into-app", "recording-into-app-long", "recording-selection",
+            "recording-agents-unfocused", "recording-into-app", "recording-into-app-long", "recording-selection", "inserted-into-app",
             "help-agent", "help-agent-unfocused", "help-dictation", "help-voice", "help-short",
         ])
         for name in HUDPreview.names {
@@ -228,6 +228,19 @@ struct HUDStateTests {
         #expect(!before.showsDestinationPlate)
         #expect(state.voiceOverAnnouncement(after: before) == "Inserting into Notes")
         #expect(state.voiceOverAnnouncement(after: state) == nil)
+    }
+
+    @Test func aCompletionNamesWhereTheWordsWentOnThePlateAndSaysIt() {
+        let notes = HUDDestination(kind: .insertedInto, name: "Notes")
+        let state = HUDState.complete(outcome: .inserted, mode: "Cleanup", destination: notes)
+        #expect(state.showsDestinationPlate)
+        #expect(state.destination == notes)
+        #expect(state.secondaryText == "Cleanup")
+        #expect(state.plateAccessibilityLabel == "Inserted into Notes")
+        #expect(state.voiceOverAnnouncement == "Inserted into Notes. Cleanup")
+        #expect(state.noting(ClipboardLoss.textOnly.message)?.destination == notes)
+        #expect(!HUDState.complete(outcome: .inserted, mode: "Cleanup").showsDestinationPlate)
+        #expect(HUDState.complete(outcome: .copied(.focusChanged), mode: "Cleanup", destination: notes).destination == nil)
     }
 
     @Test func anAgentRecordingShowsAPlateEvenWithNothingInFront() {
