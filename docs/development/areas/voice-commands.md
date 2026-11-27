@@ -31,7 +31,7 @@ review keeps finding the same few of them.
   and apps reorder between resolution and execution.
 - **An unresolved target holds and asks; it never falls through to the current, first, or default
   target.** A tie is different: asking interrupts, so a tie takes a predictable order (an agent
-  recipient tie goes to the first name alphabetically unless the name is a place label several
+  recipient tie goes to the closest conversation, then the first name alphabetically, unless the name is a place label several
   conversations share, a sidebar tie to the first in sidebar order) and
   asks only when no such order exists or a wrong guess would run the wrong action: different apps,
   places, or windows, or tabs in different browsers, tied for a switch are offered as a choice (`ui_design.md`, *Voice command
@@ -101,11 +101,31 @@ every rule above applies to it, with these sharpenings:
   that server borrows the launcher's names and delays new conversations. Codex threads can carry their
   actual command-line process, so they still take terminal places.
 - **Ultimate's file index is partial.** It omits owned subagents. While the installed connector answers, its `list`
-  action is the roster and the one listing rule (`server.ts` `unlistedReason`, `listing`): the app takes each row as
-  given, with its handle, sidebar title, folder and last activity, and keeps no rule of its own. The same rule gives
-  the reason a page showing an unlisted conversation cannot take a take. When the connector is not installed, is
-  turned off in Ultimate, or has not opened yet, the app lists from the file with only the root and the lander left
-  out, so the project stays listed. Once the connector has listed a project, a list call that fails keeps that list
+  action is the roster and the one listing rule (`server.ts` `unlistedReason`, `seen`, `listing`): the app takes each
+  row as given, with its handle, sidebar title, folder, last activity, and whether it is a standing agent or hidden
+  (`AgentProminence`), and keeps no rule of its own. Every writable conversation is listed, so a turn in a subagent
+  the user looked away from still reports its reply, but only the conversations the user can see are names: the
+  top-level conversations Ultimate's sidebar lists (no `parentConversationId`, not in the
+  `ext.conversations.concluded` UI state), and any conversation a page shows a message box for, wherever an extension
+  draws it. The listing's `hidden` is only the sidebar's rule; what a page shows travels apart from it. Each page
+  report carries the ids it shows, and the connector keeps the latest from each page (`shownBy`, behind the page's
+  sequence check, cleared when the page leaves, at most `shownPages` pages) for `shownFor` after its last report, or
+  while the page holds a request. A visible page without focus renews by changing its report once every `shownRenew`
+  (`leaseOf`, through the page's existing heartbeat, which runs only while the page is visible), so a background tab
+  and a page that died without leaving both lapse. The connector sends the union with every `shown` event (`visible`),
+  and its sweep timer covers the lapse. The app reads that set at the take (`AgentHub.onScreen`), counting only
+  conversations whose connector reads live, as `shownByHost` does, so a project whose connector stopped shows nothing
+  while a sibling project keeps its own. It drops a host's copy when the host is turned off, and a conversation from
+  it when it is disconnected, its installation retired, or it ended. Settings is told when the set changes which
+  conversations are hidden. The connector's sweep lapses expired pages before it arms its next timer, so a lapse
+  past due never re-arms while the app is away, and a page's sequence number is kept with what it shows, so an older
+  report stays refused after the page's focus record is forgotten. A hidden conversation that no page shows is left out of the take's names, shared names and
+  rows, of “who needs me”, and of Settings (`AgentHub.unnameable`, `seenConversations`), so a role name dozens of
+  subagents share never reaches the name tables; its native address still reaches it. A conversation concluded since
+  the last listing stays a name until the next one. The same rule gives the reason a page showing
+  an unlisted conversation cannot take a take. When the connector is not installed, is turned off in Ultimate, or
+  has not opened yet, the app lists from the file with only the root and the lander left out, so the project stays
+  listed, and hides the conversations that have a parent, since it cannot see the page. Once the connector has listed a project, a list call that fails keeps that list
   and says the project did not list, rather than swapping to the file's names for a scan. A conversation the page shows before the file has it is listed by the connector
   (`fresh`, bounded and expiring); its hello makes the app rescan, so the app keeps no copy of it.
 - **Confirm the intended session has focus, not a particular view of it.** A session visible in
@@ -332,8 +352,21 @@ every rule above applies to it, with these sharpenings:
 - **A disconnected conversation keeps its name.** The directory names connected and disconnected
   conversations together (`AgentDirectory.update(excluded:)`), so disconnecting never renames a
   conversation and no other conversation takes its name.
+- **A tie goes to the closest conversation.** The parse is unchanged: the longest match wins, and a whole name wins
+  over a part of one. Only when several names fit the same words does closeness decide (`AgentRecipient.closest`,
+  inside `AgentRecipient.resolve` and `conversation`, so sends, `open` and `check on` agree): the conversation in front
+  first, then one a page shows, then a standing agent, one dictated to within `AgentRecency.dictatedLately`, or one
+  new within `AgentRecency.newFor` and not yet dictated to (`AgentRecency.tier`), then the rest; within a group, the
+  first name alphabetically. Because the conversation in front decides a tie, a tied take waits for the front read
+  like an unaddressed one (`AgentRecipient.needsFront`). The stamps live in `recent.json` beside `names.json`
+  (`AgentRecencyStore`, written off the main actor): a conversation is new when it appears after the first listing
+  the hub took from its agent or Ultimate project, and dictated only once the hub accepted a take for it (sent or
+  queued, including a confirmation that arrives after an uncertain receipt). A source whose first listing was empty
+  still counts as listed (`AgentHub.noteRecency` takes every scanned source). Time unlisted is tracked (`AgentRecency.goneSince`) so a host that restarts never makes its conversations
+  new again. A hidden conversation sorts after the rest when names are handed out (`AgentDirectory.update`), so one
+  the user can see takes a plain name before subagents that share it.
 - **A spoken recipient never falls through to the conversation in front.** An unknown one holds and asks,
-  like any unresolved target; one that fits several names goes to the first of them alphabetically
+  like any unresolved target; one that fits several names goes to the closest of them, then the first alphabetically
   (`AgentRecipient.resolve`), except a place label several conversations share
   (`AgentDirectory.sharedPlaceNames`), which asks. The shared labels are frozen with the take's names and
   passed to both the parse (`AgentRecipient.spokenNames`) and the resolve, for messages, open, and

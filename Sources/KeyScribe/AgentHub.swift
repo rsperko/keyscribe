@@ -260,6 +260,10 @@ final class AgentHub {
     private(set) var running: [String: Date] = [:]
     private var turns: [String: String] = [:]
     private var lastUsed: [String: Date] = [:]
+    private var visibleByHost: [String: Set<String>] = [:]
+    private let recencyStore: AgentRecencyStore?
+    private var recency: AgentRecency
+    private var listedSources: Set<String> = []
     private var shownByHost: [String: String] = [:]
     private var shownWithDraft: [String: String] = [:]
 
@@ -292,6 +296,8 @@ final class AgentHub {
         self.disconnectGrace = disconnectGrace
         self.scanDeadline = scanDeadline
         nameStore = names
+        recencyStore = names.map { AgentRecencyStore(directory: $0.directory) }
+        recency = recencyStore?.load() ?? AgentRecency()
         self.focus = focus
         self.front = front
         self.glance = glance
@@ -345,6 +351,7 @@ final class AgentHub {
         let off = Set(hosts.filter { !$0.isEnabled }.map(\.kind.id))
         guard off != silencedHosts else { return }
         silencedHosts = off
+        forgetVisible(of: off)
         transport.silence(agents: off)
     }
 
@@ -478,6 +485,41 @@ final class AgentHub {
 
     var recordingOrder: [AgentConversation] {
         AgentRoster.recordingOrder(directory.conversations, lastUsed: lastUsed)
+    }
+
+    var onScreen: Set<String> {
+        let shown = visibleByHost.values.reduce(into: Set<String>()) { $0.formUnion($1) }.filter { !exclusions.excludes($0) }
+        guard !shown.isEmpty else { return [] }
+        if let liveness, shown.isSubset(of: liveness.asked.sessions) { return shown.intersection(liveness.live.sessions) }
+        return shown.intersection(transport.liveness(sessions: shown, instances: []).sessions)
+    }
+
+    private func forgetVisible(of agents: Set<String>) {
+        visibleByHost = visibleByHost.filter { slot, _ in !agents.contains { slot.hasPrefix(Self.slot($0, "")) } }
+    }
+
+    func seenConversations(onScreen: Set<String>) -> [AgentConversation] {
+        let hidden = unnameable(onScreen: onScreen)
+        return hidden.isEmpty ? recordingOrder : recordingOrder.filter { !hidden.contains($0.id) }
+    }
+
+    func closeness(of id: String, onScreen: Set<String>) -> AgentNameTier {
+        if onScreen.contains(id) { return .shown }
+        return recency.tier(of: id, prominence: directory.conversation(id: id)?.prominence ?? [], now: now())
+    }
+
+    func unnameable(onScreen: Set<String>) -> Set<String> {
+        Set((directory.conversations + directory.disconnected).filter { $0.prominence.contains(.hidden) && !onScreen.contains($0.id) }.map(\.id))
+    }
+
+    private func noteRecency(_ listed: Set<String>) {
+        let source = { (conversation: AgentConversation) in conversation.host.map { Self.slot($0.host, $0.instance) } ?? conversation.agent }
+        let all = directory.conversations + directory.disconnected
+        let sources = Dictionary(all.filter { recency.firstSeen[$0.id] == nil }.map { ($0.id, source($0)) }, uniquingKeysWith: { first, _ in first })
+        let before = listedSources
+        listedSources.formUnion(scannedIds.keys)
+        for conversation in all { listedSources.insert(source(conversation)) }
+        if recency.notice(listed: listed, at: now(), known: { sources[$0].map(before.contains) ?? false }) { recencyStore?.save(recency) }
     }
 
     func noteUsed(_ id: String) {
@@ -959,6 +1001,7 @@ final class AgentHub {
         shownByHost = shownByHost.filter { $0.value != id && $0.value != counterpart(of: id) }
         shownWithDraft = shownWithDraft.filter { $0.value != id && $0.value != counterpart(of: id) }
         newConversationShown = newConversationShown.filter { $0.value != id && $0.value != counterpart(of: id) }
+        visibleByHost = visibleByHost.mapValues { $0.subtracting([id] + [counterpart(of: id)].compactMap { $0 }) }
         saveExclusions()
         for message in outbox.withdraw(conversation: id) {
             retries[message.id] = nil
@@ -1378,6 +1421,7 @@ final class AgentHub {
         aligned.setup = was.setup
         aligned.host = was.host
         aligned.innerAgent = was.innerAgent
+        aligned.prominence = was.prominence.subtracting(.hidden).union(now.prominence.intersection(.hidden))
         aligned.explicitName = was.explicitName
         return aligned == was
     }
@@ -1403,7 +1447,7 @@ final class AgentHub {
     private static func row(for entry: AgentSession, live: Bool, title: String?, unreadSince: Date?) -> AgentDirectory.Row {
         AgentDirectory.Row(
             state: entry.state, connectorLive: live, title: title, setup: entry.setup,
-            placeUnreadSince: unreadSince, host: entry.host, innerAgent: entry.innerAgent)
+            placeUnreadSince: unreadSince, host: entry.host, innerAgent: entry.innerAgent, prominence: entry.prominence)
     }
 
     func refresh(namesReportedFor: Set<String> = [], scannedAt: [String: Date] = [:]) {
@@ -1593,6 +1637,7 @@ final class AgentHub {
         let present = Set(directory.conversations.map(\.id))
         lastUsed = lastUsed.filter { present.contains($0.key) }
         let listed = Set((directory.conversations + directory.disconnected).map(\.id))
+        noteRecency(listed)
         pruneHostFollows(listed: listed)
         placeTracker?.notice()
         let keeping = listed.union(scannedIds.values.joined()).union(liveness?.live.sessions ?? [])
@@ -1757,6 +1802,10 @@ final class AgentHub {
     }
 
     private func forget(_ ended: Set<String>) {
+        visibleByHost = visibleByHost.compactMapValues { ids in
+            let kept = ids.subtracting(ended)
+            return kept.isEmpty ? nil : kept
+        }
         installations = installations.filter { !ended.contains($0.key) }
         nextRequested.subtract(ended)
         registryNames = registryNames.filter { !ended.contains($0.key) }
@@ -1835,6 +1884,32 @@ final class AgentHub {
 
     func deliver(
         _ text: String, to id: String, request: String? = nil, images: [String] = [], inFront: Bool = false, released: Bool = false
+    ) async -> AgentReceipt {
+        let receipt = await handOff(text, to: id, request: request, images: images, inFront: inFront, released: released)
+        noteDictated(receipt, to: id)
+        return receipt
+    }
+
+    private func notice(_ receipt: AgentReceipt, request: String, in conversation: String) {
+        noteDictated(receipt, to: conversation)
+        onNotice?(receipt, request, conversation)
+    }
+
+    private func noteDictated(_ receipt: AgentReceipt, to id: String) {
+        guard Self.accepted(receipt), directory.listed(id: id) != nil else { return }
+        recency.dictated(to: id, at: now())
+        recencyStore?.save(recency)
+    }
+
+    private static func accepted(_ receipt: AgentReceipt) -> Bool {
+        switch receipt {
+        case .sent, .sentWithDraft, .queued: true
+        case .kept, .notSent, .uncertain, .waiting: false
+        }
+    }
+
+    private func handOff(
+        _ text: String, to id: String, request: String?, images: [String], inFront: Bool, released: Bool
     ) async -> AgentReceipt {
         if let source = startingHost(id) { return await start(text, through: source, request: request ?? makeId(), inFront: inFront) }
         let conversation = directory.listed(id: id)
@@ -2003,6 +2078,7 @@ final class AgentHub {
         requested = requested.filter(kept)
         nextRequested = nextRequested.filter(kept)
         waitingPrompts = waitingPrompts.filter { kept($0.key) }
+        visibleByHost = visibleByHost.mapValues { $0.filter(kept) }
         forgetConnectorState(keeping: kept)
         installations = installations.filter { kept($0.key) }
         for session in retiring.sorted() { onSilence?(session) }
@@ -2120,9 +2196,14 @@ final class AgentHub {
             if changed, directory.revision == revision { onChange?() }
         case .notify(let session, let turn, let on):
             _ = notify(session: session, turn: turn, on: on)
-        case .shown(let session, let on, let draft, let newConversation, _, _):
+        case .shown(let session, let on, let draft, let newConversation, _, _, let visible):
             guard let host = AgentSessionID.split(session)?.agent, hosts.contains(where: { $0.kind.id == host }) else { break }
             let slot = Self.slot(host, Self.instance(of: session))
+            if let visible, visibleByHost[slot] != Set(visible) {
+                let hiddenBefore = unnameable(onScreen: onScreen)
+                visibleByHost[slot] = Set(visible)
+                if unnameable(onScreen: onScreen) != hiddenBefore { onChange?() }
+            }
             Log.agents.debug(
                 "\(host, privacy: .public) shows \(on ? self.handle(of: session) ?? "a conversation not listed yet" : "no conversation", privacy: .private)\(on && draft ? " with text in its box" : "", privacy: .public)")
             shownByHost[slot] = on ? session : nil
@@ -2526,7 +2607,7 @@ final class AgentHub {
 
     private func announceSent(_ request: String, in session: String) {
         if let doubted = uncertainHosted.removeValue(forKey: request) {
-            onNotice?(doubted.withDraft ? .sentWithDraft(doubted.handle) : .sent(doubted.handle), request, session)
+            notice(doubted.withDraft ? .sentWithDraft(doubted.handle) : .sent(doubted.handle), request: request, in: session)
         }
     }
 
@@ -3307,7 +3388,7 @@ final class AgentHub {
         if let waiter = waiters.removeValue(forKey: request) {
             waiter.resume(returning: receipt)
         } else {
-            onNotice?(receipt, request, conversation)
+            notice(receipt, request: request, in: conversation)
         }
     }
 
@@ -3382,7 +3463,7 @@ final class AgentHub {
                   let self, !self.stopped, stillUncertain()
             else { return }
             self.uncertainHosted[request] = nil
-            self.onNotice?(.sent(handle), request, id)
+            self.notice(.sent(handle), request: request, in: id)
         }
     }
 

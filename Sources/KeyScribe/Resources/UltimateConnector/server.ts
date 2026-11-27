@@ -8,7 +8,7 @@ import { readFile } from 'node:fs/promises'
 import { request } from 'node:http'
 import { basename, dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { appNameOf, keyscribe, namedByUser, readAloudReply, readAloudToolName, traceLimit, waitingFor } from './keyscribe.ts'
+import { appNameOf, keyscribe, namedByUser, readAloudReply, readAloudToolName, shownIds, traceLimit, waitingFor } from './keyscribe.ts'
 import type { Config, Exchange, Image, PageReport, Response, Summary, Waiting } from './keyscribe.ts'
 
 const here = dirname(fileURLToPath(import.meta.url))
@@ -20,6 +20,8 @@ const standing = 'agent'
 const roles = new Set(['coordinator', 'side-chat'])
 const freshFor = 30_000
 const freshLimit = 64
+const concludedKey = 'ext.conversations.concluded'
+const uiStateKind = 'ultimate.ui'
 const userInputEvent = {
   name: 'user.input',
   kind: 'event.user.input',
@@ -37,12 +39,14 @@ type Conversation = {
   inputAt?: number
   answerAt?: number
 }
-type Row = { id: number; handle?: string; title?: string; cwd: string; activeAt?: number }
+type Row = { id: number; handle?: string; title?: string; cwd: string; activeAt?: number; standing?: true; hidden?: true }
+const nothingConcluded: ReadonlySet<number> = new Set()
 type Host = {
   home: string
   userHome: string
   metadata: unknown
   conversations(): Conversation[]
+  uiState?(caller: unknown): Promise<Record<string, unknown>>
   harness(): any
   doc(kind: string): any
   emit(tx: unknown, event: unknown, data: unknown): Promise<void> | void
@@ -167,17 +171,28 @@ export function unlistedReason(c: Pick<Conversation, 'id' | 'label'>): string | 
   return undefined
 }
 
-function row(c: Conversation): Row {
+function row(c: Conversation, concluded: ReadonlySet<number>): Row {
   const handle = c.label === standing ? c.title : c.label && !roles.has(c.label) ? c.label : undefined
   const active = Math.max(c.inputAt ?? -1, c.answerAt ?? -1)
   return { id: c.id, ...(handle ? { handle } : {}), ...(c.title ? { title: c.title } : {}), cwd: c.cwd,
-    ...(active >= 0 ? { activeAt: Math.floor(active / 1000) } : {}) }
+    ...(active >= 0 ? { activeAt: Math.floor(active / 1000) } : {}),
+    ...(c.label === standing ? { standing: true as const } : {}),
+    ...(seen(c, concluded) ? {} : { hidden: true as const }) }
 }
 
-export function listing(host: Pick<Host, 'conversations'>, fresh: Conversation[] = []): Row[] {
+export function seen(c: Pick<Conversation, 'id' | 'parentConversationId'>, concluded: ReadonlySet<number>): boolean {
+  return c.parentConversationId === undefined && !concluded.has(c.id)
+}
+
+export function listing(host: Pick<Host, 'conversations'>, fresh: Conversation[] = [], concluded = nothingConcluded): Row[] {
   const listed = host.conversations().filter(c => unlistedReason(c) === undefined)
   const known = new Set(listed.map(c => c.id))
-  return [...listed, ...fresh.filter(c => !known.has(c.id) && unlistedReason(c) === undefined)].map(row)
+  return [...listed, ...fresh.filter(c => !known.has(c.id) && unlistedReason(c) === undefined)].map(c => row(c, concluded))
+}
+
+export function concludedIn(ui: unknown): Set<number> {
+  const value = ui && typeof ui === 'object' ? (ui as Record<string, unknown>)[concludedKey] : undefined
+  return new Set(Array.isArray(value) ? value.filter((id): id is number => typeof id === 'number') : [])
 }
 
 export function verifiesShown(host: Pick<Host, 'conversations'>, report: PageReport, fresh: Conversation[]): boolean {
@@ -216,7 +231,9 @@ function start(host: Host, config: Config) {
   const now = () => Date.now()
   const fresh = new Map<number, { conversation: Conversation; expires: number }>()
   const stillFresh = () => [...fresh.values()].filter(value => value.expires > now()).map(value => value.conversation)
-  const rows = () => listing(host, stillFresh())
+  let concluded = new Set<number>()
+  let concludedFromCommit = false
+  const rows = () => listing(host, stillFresh(), concluded)
 
   const list = (): Summary[] => {
     const labels = new Map(host.conversations().map(c => [c.id, c.label]))
@@ -321,6 +338,10 @@ function start(host: Host, config: Config) {
         else if (change.type === 'conversation') refresh()
         else if (change.type === 'document' && change.kind === 'change') {
           if (change.record.kind === 'board') questions(change.value)
+          else if (change.record.kind === uiStateKind) {
+            concludedFromCommit = true
+            readConcluded(change.value)
+          }
           else if (change.record.kind === 'ultimate.conversation-summaries' && change.conversationId !== undefined) {
             generated.set(change.conversationId, change.value?.generatedTitle)
             refresh()
@@ -363,6 +384,14 @@ function start(host: Host, config: Config) {
     if (board) questions((await harness.snapshot(board, root, context).catch(() => undefined)) ?? {})
     refresh()
   })()
+
+  function readConcluded(ui: unknown) {
+    const next = concludedIn(ui)
+    if (next.size === concluded.size && [...next].every(id => concluded.has(id))) return
+    concluded = next
+    refresh()
+  }
+  void host.uiState?.(context).then(ui => { if (!concludedFromCommit) readConcluded(ui) }, () => undefined)
 
   const rememberFresh = async (id: number) => {
     const conversation = await pageConversation(host, id).catch(() => undefined)
@@ -435,7 +464,7 @@ export async function askNext(serving: Serving | null, value: unknown, signal?: 
 }
 
 function pageReport(value: unknown): PageReport {
-  const { page, seq, focused, conversation, draft, newConversation, parent, pageConversation, problem } = args(value)
+  const { page, seq, focused, conversation, draft, newConversation, parent, pageConversation, problem, labelsOf } = args(value)
   if (typeof page !== 'string') throw new Error('Expected a page')
   const report: PageReport = {
     page, focused: focused === true, conversation: typeof conversation === 'number' ? conversation : null, draft: draft === true,
@@ -444,6 +473,7 @@ function pageReport(value: unknown): PageReport {
     ...(typeof parent === 'number' ? { parent } : {}),
     ...(typeof pageConversation === 'number' ? { pageConversation } : {}),
     ...(typeof problem === 'string' ? { problem: problem.slice(0, 300) } : {}),
+    shown: shownIds(labelsOf),
   }
   if (traceTarget) trace('page->ext', summarizeTraceRecord(report as unknown as Record<string, unknown>))
   return report

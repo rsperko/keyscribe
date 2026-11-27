@@ -144,6 +144,70 @@ struct UltimateNamingTests {
         #expect(handles() == Self.expected(layout, company, projects), "names stay when Ultimate lists and greets in the other order")
     }
 
+    enum Shows: Sendable, CaseIterable { case nothing, first, second, hiddenOne }
+
+    @Test(arguments: Shows.allCases)
+    func aPartNameGoesToTheConversationAPageShowsAndAHiddenOneIsNoNameUntilShown(shows: Shows) async {
+        let running = Self.projects(.one)
+        let host = UltimateHost(
+            home: "/u", enrolled: { [Self.setup] }, readProjects: { _ in running },
+            readConversations: { _, _ in .connector([
+                .init(id: "61", handle: "reviews blue", folder: "/w/a"),
+                .init(id: "70", handle: "reviews old", folder: "/w/b"),
+                .init(id: "80", handle: "reviews worker", folder: "/w/c", prominence: .hidden),
+            ]) },
+            show: { _, _ in .unanswered }, retitle: { _, _, _ in false }, frontApp: { nil }, activate: { _, _ in false })
+        let transport = AgentHubTests.FakeTransport()
+        transport.live = [id("61"), id("70"), id("80")]
+        let hub = AgentHub(
+            transport: transport, discovery: [AgentHubTests.FakeDiscovery(kind: .claude)], names: nil,
+            hosts: [integration(host)], hostAllowed: { _ in true })
+        await hub.rescan()
+        let visible: [String] = switch shows {
+        case .nothing: []
+        case .first: [id("61")]
+        case .second: [id("70")]
+        case .hiddenOne: [id("80")]
+        }
+        hub.handle(.shown(session: id("61"), on: false, visible: visible))
+        let onScreen = hub.onScreen
+        let hidden = hub.unnameable(onScreen: onScreen)
+        let names = hub.names.filter { !hidden.contains($0.value) }
+        let address = AgentAddress.parse("tell reviews to merge it", names: Array(names.keys))
+        let resolution = AgentRecipient.resolve(
+            address, focused: nil, rows: [], names: names, closeness: { hub.closeness(of: $0, onScreen: onScreen) })
+        let expected = switch shows {
+        case .nothing, .first: "61"
+        case .second: "70"
+        case .hiddenOne: "80"
+        }
+        #expect(resolution == .deliver(id: id(expected), body: "to merge it", source: .spoken))
+        #expect(names.values.contains(id("80")) == (shows == .hiddenOne))
+    }
+
+    @Test func aPageReportFromAConnectorThatStoppedShowsNothingWhileASiblingProjectKeepsItsOwn() async {
+        let running = Self.projects(.twoNamedApart)
+        let host = UltimateHost(
+            home: "/u", enrolled: { [Self.setup] }, readProjects: { _ in running },
+            readConversations: { _, _ in .connector([.init(id: "80", handle: "feather", folder: "/w/c", prominence: .hidden)]) },
+            show: { _, _ in .unanswered }, retitle: { _, _, _ in false }, frontApp: { nil }, activate: { _, _ in false })
+        let transport = AgentHubTests.FakeTransport()
+        let app = id("80", in: .twoNamedApart, at: 0)
+        let web = id("80", in: .twoNamedApart, at: 1)
+        transport.live = [app, web]
+        let hub = AgentHub(
+            transport: transport, discovery: [AgentHubTests.FakeDiscovery(kind: .claude)], names: nil,
+            hosts: [integration(host)], hostAllowed: { _ in true })
+        await hub.rescan()
+        hub.handle(.shown(session: app, on: false, visible: [app]))
+        hub.handle(.shown(session: web, on: false, visible: [web]))
+        #expect(hub.onScreen == [app, web])
+        transport.live.remove(app)
+        await hub.hungUp(agents: ["ultimate"])
+        #expect(hub.onScreen == [web])
+        #expect(hub.unnameable(onScreen: hub.onScreen) == [app])
+    }
+
     @Test func theStandingAgentAndAnUntitledBranchAreEachReachedByTheirOwnName() async {
         let (hub, _) = await hub(.twoUntitled, .besideAnother, .one)
         let names = hub.directory.conversations.map(\.handle)

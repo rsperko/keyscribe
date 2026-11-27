@@ -25,7 +25,7 @@ Object.assign(globalThis, {
     disconnect() {}
   },
 })
-const { keepReporting, labelOf, labelsFor, labelsWanted, showLabels, subscribe, subscribeLabels } = await import("../../Sources/KeyScribe/Resources/UltimateConnector/page.ts")
+const { keepReporting, labelOf, labelsFor, labelsWanted, leaseOf, showLabels, shownRenew, subscribe, subscribeLabels } = await import("../../Sources/KeyScribe/Resources/UltimateConnector/page.ts")
 
 const fire = (name: string) => { for (const listener of listeners.get(name) ?? []) listener() }
 const removed = (node: unknown) => [{ type: "childList", addedNodes: [], removedNodes: [node] }]
@@ -112,4 +112,11 @@ test("a page without focus reports once, retrying a report that fails, and shows
   assert.deepEqual(pauses, [2000, 4000])
   assert.equal(labelOf(61), "login fix")
   showLabels({})
+})
+
+test("a page without focus changes its report once a renewal period, so the server keeps what it shows while the page is visible", () => {
+  assert.deepEqual(leaseOf(true, 0), {})
+  assert.deepEqual(leaseOf(true, shownRenew * 5), {})
+  assert.deepEqual(leaseOf(false, 10), leaseOf(false, shownRenew - 1))
+  assert.notDeepEqual(leaseOf(false, shownRenew - 1), leaseOf(false, shownRenew))
 })

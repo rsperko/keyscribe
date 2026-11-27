@@ -1349,12 +1349,13 @@ struct AgentDeliveryWiringTests {
         #expect(rig.texts == ["what is going on with this right now?"])
     }
 
-    @Test func equallyStrongAddressesSendToTheAlphabeticallyFirstMatch() async {
-        let rig = await rig("Tell blue, run the tests.", focused: "claude:s1",
+    @Test(arguments: [("claude:s1", "claude:s1"), ("claude:s2", "claude:s2")])
+    func equallyStrongAddressesSendToTheConversationInFrontBeforeTheAlphabeticallyFirst(front: String, sent: String) async {
+        let rig = await rig("Tell blue, run the tests.", focused: front,
                       namesFile: #"{"schema_version":1,"names":{"claude:s1":"web blue","claude:s2":"api blue"}}"#)
         defer { try? FileManager.default.removeItem(at: rig.supportDir) }
         await take(rig)
-        #expect(rig.sent.map(\.1) == ["claude:s2"])
+        #expect(rig.sent.map(\.1) == [sent])
         #expect(rig.texts == ["run the tests."])
     }
 
@@ -1718,6 +1719,20 @@ struct AgentDeliveryWiringTests {
         await take(rig)
         slow.release.fire()
         #expect(rig.sent.map(\.1) == ["claude:s1"])
+    }
+
+    @Test func aNameSeveralConversationsShareWaitsForTheFrontReadingToPickTheOneInFront() async {
+        let slow = SlowFront()
+        let rig = await rig(
+            "Tell blue, run the tests.", namesFile: #"{"schema_version":1,"names":{"claude:s1":"api blue","claude:s2":"web blue"}}"#,
+            front: FrontWindow(Self.terminal), glance: slow, frontGrace: .seconds(30))
+        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(300))
+            slow.release.fire()
+        }
+        await take(rig)
+        #expect(rig.sent.map(\.1) == ["claude:s2"])
     }
 
     @Test func thePressNeverReadsTheFrontThroughTheReaderThatMayAskForAccess() async {

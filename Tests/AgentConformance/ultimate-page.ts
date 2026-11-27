@@ -554,6 +554,10 @@ try {
       await shown(page, created.id)
       await lookAway()
       const result = take(`${verb} ${name(id)}`)
+      if (kind === "worker") {
+        assert.ok(!result.ok, "a subagent no page shows is not a name")
+        return
+      }
       assert.ok(result.ok, JSON.stringify(result))
       assert.ok(instance.cli(["--front-probe"], 15).stdout.includes("front=com.google.Chrome"))
       await page.waitForURL(new RegExp(`conversation=${id}(?:&|$)`))

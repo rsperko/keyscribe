@@ -51,13 +51,13 @@ struct AgentRecipientTests {
     }
 
     @Test(arguments: ["a", "b", "c", nil] as [String?])
-    func equallyStrongMatchesChooseTheAlphabeticallyFirstNameRegardlessOfFocus(current: String?) {
+    func equallyStrongMatchesChooseTheOneInFrontThenTheAlphabeticallyFirstName(current: String?) {
         let names = ["web blue": "a", "api blue": "b", "backend": "c"]
         let address = AgentAddress.parse("Tell blue, fix it", names: ["web blue", "api blue", "backend"])
         let resolution = AgentRecipient.resolve(
             address, focused: current,
             rows: ["a", "b", "c"], names: names)
-        #expect(resolution == .deliver(id: "b", body: "fix it", source: .spoken))
+        #expect(resolution == .deliver(id: current == "a" ? "a" : "b", body: "fix it", source: .spoken))
     }
 
     @Test func alphabeticalTieBreakingDoesNotSkipAnUnavailableFirstMatch() {

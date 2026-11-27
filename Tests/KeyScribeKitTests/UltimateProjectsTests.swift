@@ -17,14 +17,16 @@ struct UltimateProjectsTests {
         #expect(conversations?.map(\.id) == ["53", "61", "70", "72"])
     }
 
-    @Test func everyWritableKindOfSidebarConversationIsListed() throws {
+    @Test func theFileListsEveryWritableConversationAndHidesThoseWithAParentSinceItCannotTellWhatAPageShows() throws {
         let listing = Data(#"""
             [{"id":1}, {"id":2,"label":"lander"}, {"id":3,"label":"agent","title":"@ultimate"},
              {"id":4,"label":"coordinator","title":"Discussing plum orchards"},
              {"id":5,"title":"My conversation"}, {"id":6,"label":"side-chat","title":"Side chat"},
              {"id":7,"label":"researcher","parentConversationId":4,"ownerTaskId":8}]
             """#.utf8)
-        #expect(try #require(UltimateProjects.conversations(listing)).map(\.id) == ["3", "4", "5", "6", "7"])
+        let conversations = try #require(UltimateProjects.conversations(listing))
+        #expect(conversations.map(\.id) == ["3", "4", "5", "6", "7"])
+        #expect(conversations.map(\.prominence) == [.standing, [], [], [], .hidden])
     }
 
     @Test func aStandingAgentsHandleIsItsTitleAndABranchTitleIsNever() {
@@ -43,13 +45,13 @@ struct UltimateProjectsTests {
 
     @Test func theConnectorsListIsTakenAsItGivesEachConversation() throws {
         let answer = Data(#"""
-            {"result":[{"id":53,"handle":"@ultimate","title":"@ultimate","cwd":"/w","activeAt":9},
-                       {"id":61,"title":"Discussing plum orchards","cwd":"/w/wt/61"},
+            {"result":[{"id":53,"handle":"@ultimate","title":"@ultimate","cwd":"/w","activeAt":9,"standing":true},
+                       {"id":61,"title":"Discussing plum orchards","cwd":"/w/wt/61","hidden":true},
                        {"id":70,"handle":"feather","cwd":"/w/wt/61"}]}
             """#.utf8)
         #expect(UltimateProjects.listed(answer) == [
-            .init(id: "53", handle: "@ultimate", sidebarTitle: "@ultimate", folder: "/w", activeAt: 9),
-            .init(id: "61", sidebarTitle: "Discussing plum orchards", folder: "/w/wt/61"),
+            .init(id: "53", handle: "@ultimate", sidebarTitle: "@ultimate", folder: "/w", activeAt: 9, prominence: .standing),
+            .init(id: "61", sidebarTitle: "Discussing plum orchards", folder: "/w/wt/61", prominence: .hidden),
             .init(id: "70", handle: "feather", folder: "/w/wt/61"),
         ])
         #expect(UltimateProjects.listed(Data(#"{"result":[]}"#.utf8)) == [])

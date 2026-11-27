@@ -954,8 +954,10 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
                 settingsController.agents.onCheckAgain = { [weak hub = runtime.hub] in Task { await hub?.rescan(rereadingTitles: true, wantingHosts: true) } }
                 settingsController.agents.roster = { [weak self, weak hub = runtime.hub] in
                     guard let hub else { return AgentsSettingsModel.Roster() }
+                    let hidden = hub.unnameable(onScreen: hub.onScreen)
                     return AgentsSettingsModel.Roster(
-                        conversations: hub.directory.conversations, candidates: hub.candidates, disconnected: hub.disconnected,
+                        conversations: hidden.isEmpty ? hub.directory.conversations : hub.directory.conversations.filter { !hidden.contains($0.id) },
+                        candidates: hub.candidates, disconnected: hub.disconnected,
                         olderConnectors: hub.olderConnectors, lastSeen: hub.lastSeen,
                         readAloud: hub.readAloud.union(self?.spokenResult?.pendingRequested ?? []), readNextAloud: hub.readNextAloud,
                         prompts: hub.openPrompts)

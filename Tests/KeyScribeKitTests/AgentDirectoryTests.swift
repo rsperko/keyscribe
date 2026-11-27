@@ -17,6 +17,22 @@ struct AgentDirectoryTests {
             host: AgentHostLocation(host: "example", instance: "/run/example.sock", native: native))
     }
 
+    @Test(arguments: [false, true])
+    func aConversationTheUserCanSeeTakesAPlainNameBeforeAHiddenOneSharingIt(named: Bool) {
+        var directory = AgentDirectory()
+        var hidden = hosted("t1", at: 100)
+        var shown = hosted("t2", at: 100)
+        hidden.prominence = .hidden
+        if named {
+            hidden.explicitName = "reviewer"
+            shown.explicitName = "reviewer"
+        }
+        directory.update(entries: [hidden, shown], live: [])
+        let base = named ? "reviewer" : "keyscribe"
+        #expect(directory.conversations.first { $0.id == "claude:t2" }?.handle == base)
+        #expect(directory.conversations.first { $0.id == "claude:t1" }?.handle != base)
+    }
+
     @Test func aConversationAHostOwnsIsListedWithItsLocationAndNoProcess() {
         var directory = AgentDirectory()
         directory.update(entries: [hosted("t1", at: 100), started(10, "a", at: 50, cwd: "/src/other").session], live: [])

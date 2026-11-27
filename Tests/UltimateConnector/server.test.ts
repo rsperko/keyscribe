@@ -68,13 +68,11 @@ test("one rule lists every writable sidebar conversation with what the app needs
     ["root", { id: 1, cwd: "/w" }, "Ultimate shows its root context, which has no writable composer."],
     ["lander", { id: 2, label: "lander", title: "@lander", cwd: "/w" }, "Ultimate shows its lander, which has no writable composer."],
     ["standing agent", { id: 3, label: "agent", title: "@ultimate", cwd: "/w", inputAt: 5000, answerAt: 9000 },
-      { id: 3, handle: "@ultimate", title: "@ultimate", cwd: "/w", activeAt: 9 }],
+      { id: 3, handle: "@ultimate", title: "@ultimate", cwd: "/w", activeAt: 9, standing: true }],
     ["branch", { id: 4, label: "coordinator", title: "Discussing plum orchards", cwd: "/w/wt/4", inputAt: 7000 },
       { id: 4, title: "Discussing plum orchards", cwd: "/w/wt/4", activeAt: 7 }],
     ["ordinary conversation", { id: 5, title: "My conversation", cwd: "/w" }, { id: 5, title: "My conversation", cwd: "/w" }],
     ["side chat", { id: 6, label: "side-chat", title: "Side chat", cwd: "/w" }, { id: 6, title: "Side chat", cwd: "/w" }],
-    ["owned subagent", { id: 7, label: "feather", parentConversationId: 4, ownerTaskId: 8, cwd: "/w/wt/4" },
-      { id: 7, handle: "feather", cwd: "/w/wt/4" }],
     ["untitled conversation", { id: 8, cwd: "/w" }, { id: 8, cwd: "/w" }],
   ]
   for (const [kind, conversation, expected] of kinds) {
@@ -86,6 +84,39 @@ test("one rule lists every writable sidebar conversation with what the app needs
       assert.deepEqual(server.listing({ conversations: () => [conversation] } as any), [expected], kind)
     }
   }
+})
+
+test("every conversation stays listed, and those the sidebar does not list are marked hidden whatever a page shows", () => {
+  const kinds: Array<[string, any, boolean]> = [
+    ["open top-level", { id: 10, title: "Open", cwd: "/w" }, false],
+    ["concluded top-level", { id: 11, title: "Done", cwd: "/w" }, true],
+    ["branch of a conversation", { id: 12, label: "coordinator", parentConversationId: 10, cwd: "/w" }, true],
+    ["owned subagent", { id: 13, label: "reviewer", parentConversationId: 10, ownerTaskId: 3, cwd: "/w" }, true],
+    ["concluded subagent", { id: 14, label: "reviewer", parentConversationId: 11, ownerTaskId: 4, cwd: "/w" }, true],
+    ["standing agent", { id: 15, label: "agent", title: "@ultimate", cwd: "/w" }, false],
+  ]
+  for (const [kind, conversation, hidden] of kinds) {
+    const rows = server.listing({ conversations: () => [conversation] } as any, [], new Set([11, 14]))
+    assert.equal(rows.length, 1, `${kind} stays listed`)
+    assert.equal(rows[0].hidden === true, hidden, kind)
+  }
+})
+
+test("the concluded conversations come from Ultimate's UI state", () => {
+  assert.deepEqual([...server.concludedIn({ "ext.conversations.concluded": [3, "x", 5] })], [3, 5])
+  assert.deepEqual([...server.concludedIn(undefined)], [])
+})
+
+test("a page report carries the conversations its page shows, bounded and as whole ids", () => {
+  const shown = (labelsOf: unknown) => {
+    let seen: unknown
+    void server.askNext({ page: async (report: any) => { seen = report.shown; return false }, connector: { stopped: false, labels: () => ({}), nextCompose: async () => null } } as any,
+      { page: "p", focused: true, conversation: 1, draft: false, labelsOf })
+    return seen
+  }
+  assert.deepEqual(shown([12, 12, 0, -3, 1.5, "x", 13]), [12, 13])
+  assert.deepEqual(shown(undefined), [])
+  assert.equal((shown(Array.from({ length: 200 }, (_, i) => i + 1)) as number[]).length, 64)
 })
 
 test("a newly shown conversation is verified directly before the cached list catches up", async () => {

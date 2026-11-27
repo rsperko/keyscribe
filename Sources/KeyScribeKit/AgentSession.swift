@@ -29,12 +29,14 @@ public struct AgentSession: Equatable, Sendable {
     public var host: AgentHostLocation?
     public var innerAgent: String?
     public var alias: String?
+    public var prominence: AgentProminence
 
     public init(
         agent: String, id: String, pid: Int?, cwd: String, explicitName: String? = nil, state: AgentLiveState, startedAt: Int? = nil,
         title: AgentTitle = AgentTitle(), setup: String? = nil, host: AgentHostLocation? = nil, innerAgent: String? = nil,
-        alias: String? = nil
+        alias: String? = nil, prominence: AgentProminence = []
     ) {
+        self.prominence = prominence
         self.alias = alias
         self.innerAgent = innerAgent
         self.host = host

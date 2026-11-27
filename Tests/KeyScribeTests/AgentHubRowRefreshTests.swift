@@ -19,6 +19,7 @@ struct AgentHubRowRefreshTests {
         let transport = AgentHubTests.FakeTransport()
         var states: [String: AgentLiveState] = [:]
         var titles: [String: String] = [:]
+        var hidden: Set<String> = []
         var attention: [String] = []
         var changes = 0
         let clock = AgentHubTests.Clock()
@@ -40,7 +41,7 @@ struct AgentHubRowRefreshTests {
             let number = Int(native.dropFirst()) ?? 0
             return AgentSession(
                 agent: "fake", id: native, pid: 1000 + number, cwd: "/src/\(native)", state: states[native] ?? .idle,
-                title: AgentTitle(generatedTitle: titles[native]))
+                title: AgentTitle(generatedTitle: titles[native]), prominence: hidden.contains(native) ? .hidden : [])
         }
 
         var labels: [String] {
@@ -52,11 +53,11 @@ struct AgentHubRowRefreshTests {
 
     private enum Step {
         case turnStarted(Int), turnComplete(Int), waiting(Int, Bool), hello(Int, String?), title(Int, String), retitled(Int, String)
-        case liveChanges(Int), otherGoesQuiet(Int, Int), time(Int, Int), stranger(Int), strangerGoesQuiet(Int, Int)
+        case liveChanges(Int), otherGoesQuiet(Int, Int), time(Int, Int), stranger(Int), strangerGoesQuiet(Int, Int), hides(Int)
 
         static func random(_ count: Int, using generator: inout Generator) -> Step {
             let n = Int.random(in: 0..<count, using: &generator)
-            switch Int.random(in: 0..<11, using: &generator) {
+            switch Int.random(in: 0..<12, using: &generator) {
             case 0: return .turnStarted(n)
             case 1: return .turnComplete(n)
             case 2: return .waiting(n, Bool.random(using: &generator))
@@ -67,6 +68,7 @@ struct AgentHubRowRefreshTests {
             case 7: return .time(n, [1, 3, 6, 40].randomElement(using: &generator)!)
             case 8: return .stranger(Int.random(in: 0..<3, using: &generator))
             case 9: return .strangerGoesQuiet(Int.random(in: 0..<3, using: &generator), n)
+            case 10: return .hides(n)
             default: return .liveChanges(n)
             }
         }
@@ -111,6 +113,9 @@ struct AgentHubRowRefreshTests {
             case .strangerGoesQuiet(let x, let n):
                 rig.transport.live.remove("fake:x\(x)")
                 hub.handle(.turnStarted(session: "fake:f\(n)", turn: "s\(n)"))
+            case .hides(let n):
+                if rig.hidden.remove("f\(n)") == nil { rig.hidden.insert("f\(n)") }
+                hub.handle(.turnStarted(session: "fake:f\(n)", turn: "h\(n)"))
             case .liveChanges(let n):
                 if rig.transport.live.contains("fake:f\(n)") {
                     rig.transport.live.remove("fake:f\(n)")

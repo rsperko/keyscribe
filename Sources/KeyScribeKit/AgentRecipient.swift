@@ -97,24 +97,46 @@ public enum AgentRecipient {
     }
 
     public static func resolve(
-        _ address: AgentAddress, focused: String?, rows: [String], names: [String: String], shared: [String: SharedName] = [:]
+        _ address: AgentAddress, focused: String?, rows: [String], names: [String: String], shared: [String: SharedName] = [:],
+        closeness: (String) -> AgentNameTier = { _ in .rest }
     ) -> Resolution {
-        let resolution = resolveAddressed(address, focused: focused, rows: rows, names: names, shared: shared)
+        let resolution = resolveAddressed(address, focused: focused, rows: rows, names: names, shared: shared, closeness: closeness)
         if case .open = address { return resolution }
-        if case .deliver(_, let body, .spoken) = resolution, ["", "please"].contains(AgentHandles.normalize(body)) {
-            return .ask(body: "", reason: .nameOnly(said(address)))
+        if case .deliver(let id, let body, .spoken) = resolution, ["", "please"].contains(AgentHandles.normalize(body)) {
+            return .ask(body: "", reason: .nameOnly(said(address, sentTo: id, names: names)))
         }
         return resolution
     }
 
     public static func conversation(
-        _ address: AgentAddress, focused: String?, rows: [String], names: [String: String], shared: [String: SharedName] = [:]
+        _ address: AgentAddress, focused: String?, rows: [String], names: [String: String], shared: [String: SharedName] = [:],
+        closeness: (String) -> AgentNameTier = { _ in .rest }
     ) -> Resolution {
-        resolveAddressed(address, focused: focused, rows: rows, names: names, shared: shared)
+        resolveAddressed(address, focused: focused, rows: rows, names: names, shared: shared, closeness: closeness)
+    }
+
+    public static func needsFront(_ address: AgentAddress) -> Bool {
+        usesFocus(address) || tied(address)
+    }
+
+    private static func tied(_ address: AgentAddress) -> Bool {
+        switch address {
+        case .ambiguous: true
+        case .open(let target), .unbroken(let target, _): tied(target)
+        case .name, .row, .unresolved, .native, .nearMiss, .none: false
+        }
+    }
+
+    static func closest(_ named: [(name: String, id: String)], focused: String?, closeness: (String) -> AgentNameTier) -> String? {
+        if let inFront = named.filter({ $0.id == focused }).map(\.name).min() { return inFront }
+        let tiers = named.map { closeness($0.id) }
+        guard let best = tiers.min() else { return nil }
+        return zip(named, tiers).filter { $0.1 == best }.map(\.0.name).min()
     }
 
     private static func resolveAddressed(
-        _ address: AgentAddress, focused: String?, rows: [String], names: [String: String], shared: [String: SharedName]
+        _ address: AgentAddress, focused: String?, rows: [String], names: [String: String], shared: [String: SharedName],
+        closeness: (String) -> AgentNameTier
     ) -> Resolution {
         func sharedAsk(_ spoken: String, body: String) -> Resolution? {
             guard id(named: spoken, in: names) == nil,
@@ -130,15 +152,15 @@ public enum AgentRecipient {
         case .open(.unresolved(let spoken, _)):
             return .ask(body: "", reason: suggestion(for: spoken, among: Array(names.keys)))
         case .open(let target):
-            switch resolveAddressed(target, focused: focused, rows: rows, names: names, shared: shared) {
+            switch resolveAddressed(target, focused: focused, rows: rows, names: names, shared: shared, closeness: closeness) {
             case .open(let id), .deliver(let id, _, _): return .open(id: id)
             case .ask(_, let reason): return .ask(body: "", reason: reason)
             }
         case .unbroken(let target, let unaddressed):
-            switch resolveAddressed(target, focused: focused, rows: rows, names: names, shared: shared) {
+            switch resolveAddressed(target, focused: focused, rows: rows, names: names, shared: shared, closeness: closeness) {
             case .deliver(let id, _, _), .open(let id):
                 if focused == id { return .deliver(id: id, body: unaddressed, source: .front) }
-                return .ask(body: unaddressed, reason: .noBreak(said(target)))
+                return .ask(body: unaddressed, reason: .noBreak(said(target, sentTo: id, names: names)))
             case .ask(_, let reason):
                 return .ask(body: unaddressed, reason: reason)
             }
@@ -149,7 +171,10 @@ public enum AgentRecipient {
             return .ask(body: body, reason: .unknownName(spoken))
         case .ambiguous(let spoken, let matches, let body):
             if let asked = sharedAsk(spoken, body: body) { return asked }
-            guard matches.allSatisfy({ id(named: $0, in: names) != nil }), let first = matches.sorted().first, let id = id(named: first, in: names) else {
+            let byKey = Dictionary(names.map { (AgentHandles.matchKey($0.key), $0.value) }, uniquingKeysWith: { first, _ in first })
+            let named = matches.compactMap { name in (names[name] ?? byKey[AgentHandles.matchKey(name)]).map { (name: name, id: $0) } }
+            guard named.count == matches.count, let first = closest(named, focused: focused, closeness: closeness),
+                  let id = named.first(where: { $0.name == first })?.id else {
                 return .ask(body: body, reason: .ambiguousName(spoken, matches: matches))
             }
             return addressed(id, body: body)
@@ -173,6 +198,12 @@ public enum AgentRecipient {
             guard let id = id(named: name, in: names) else { return .ask(body: body, reason: .unknownName(name)) }
             return addressed(id, body: body)
         }
+    }
+
+    private static func said(_ address: AgentAddress, sentTo id: String, names: [String: String]) -> String {
+        guard case .ambiguous(_, let matches, _) = address else { return said(address) }
+        let byKey = Dictionary(names.map { (AgentHandles.matchKey($0.key), $0.value) }, uniquingKeysWith: { first, _ in first })
+        return matches.sorted().first { (names[$0] ?? byKey[AgentHandles.matchKey($0)]) == id } ?? said(address)
     }
 
     private static func said(_ address: AgentAddress) -> String {

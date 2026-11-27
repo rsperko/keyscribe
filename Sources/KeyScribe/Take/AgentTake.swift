@@ -163,10 +163,26 @@ final class AgentTake {
     }
 
     private static func snapshot(of agents: AgentHub) -> AgentSnapshot {
-        AgentSnapshot(
-            names: agents.names, conversations: agents.recordingOrder,
-            namesAvailable: agents.namesProblem == nil, disconnected: agents.disconnectedNames, former: agents.formerNames, shared: agents.sharedNames,
+        let onScreen = agents.onScreen
+        let hidden = agents.unnameable(onScreen: onScreen)
+        let nameable = { (names: [String: String]) in hidden.isEmpty ? names : names.filter { !hidden.contains($0.value) } }
+        let names = nameable(agents.names)
+        let disconnected = nameable(agents.disconnectedNames)
+        let former = nameable(agents.formerNames)
+        return AgentSnapshot(
+            names: names, conversations: agents.seenConversations(onScreen: onScreen),
+            namesAvailable: agents.namesProblem == nil, disconnected: disconnected, former: former,
+            shared: hidden.isEmpty ? agents.sharedNames : Self.shared(agents.sharedNames, keeping: names.merging(disconnected) { kept, _ in kept }),
             natives: agents.nativeRoster)
+    }
+
+    static func shared(_ shared: [String: AgentRecipient.SharedName], keeping names: [String: String]) -> [String: AgentRecipient.SharedName] {
+        let kept = Set(names.keys.map(AgentHandles.matchKey))
+        return shared.compactMapValues { place in
+            var trimmed = place
+            trimmed.names = place.names.filter { kept.contains(AgentHandles.matchKey($0)) }
+            return trimmed.names.isEmpty ? nil : trimmed
+        }
     }
 
     private func settlePlaceNames(_ agents: AgentHub) async -> Bool {
@@ -336,9 +352,13 @@ final class AgentTake {
         let snapshot = {
             var frozen = pressed
             if frozen.namesAvailable, agents.namesProblem == nil {
+                let hidden = agents.unnameable(onScreen: agents.onScreen)
+                let late = agents.names.merging(agents.disconnectedNames) { kept, _ in kept }.merging(agents.formerNames) { kept, _ in kept }
+                    .filter { !hidden.contains($0.value) }
                 frozen.addLate(
-                    names: agents.names.merging(agents.disconnectedNames) { kept, _ in kept }.merging(agents.formerNames) { kept, _ in kept },
-                    shared: agents.sharedNames, natives: agents.nativeRoster)
+                    names: late,
+                    shared: hidden.isEmpty ? agents.sharedNames : Self.shared(agents.sharedNames, keeping: late.merging(frozen.addressable) { kept, _ in kept }),
+                    natives: agents.nativeRoster)
             }
             return frozen
         }()
@@ -355,14 +375,17 @@ final class AgentTake {
         }
         let address = AgentAddress.parse(
             routed.transcript, among: snapshot.addresses, namesKnown: snapshot.namesAvailable, read: read, natives: snapshot.natives)
-        if AgentRecipient.usesFocus(address) {
+        if AgentRecipient.needsFront(address) {
             await settleAgentInFront()
             if Task.isCancelled { return }
         } else {
             host.agentFrontTask?.cancel()
         }
         let inFront = focused()
-        var resolution = AgentRecipient.resolve(address, focused: inFront, rows: snapshot.rows, names: snapshot.addressable, shared: snapshot.sharedNames)
+        let onScreen = agents.onScreen
+        var resolution = AgentRecipient.resolve(
+            address, focused: inFront, rows: snapshot.rows, names: snapshot.addressable, shared: snapshot.sharedNames,
+            closeness: { agents.closeness(of: $0, onScreen: onScreen) })
         if case .ask(let body, .nothingFocused) = resolution, let fresh = host.agentNewConversation {
             resolution = .deliver(id: fresh.id, body: body, source: .front)
         }
@@ -580,7 +603,7 @@ final class AgentTake {
             guard host.lease(for: .agents, stopsAtPress: nil).keepActing() else { return stopQuietly() }
             func report() -> (names: [String], complete: Bool) {
                 let stale = agents.lastSeen
-                let listed = agents.recordingOrder.filter { !agents.isExcluded($0.id) }
+                let listed = agents.seenConversations(onScreen: agents.onScreen).filter { !agents.isExcluded($0.id) }
                 let names = listed.filter { !stale.contains($0.id) && AgentRoster.isWaitingForInput($0) }.map(\.handle)
                 let complete = agents.discoveryProblems.isEmpty
                     && listed.allSatisfy { !stale.contains($0.id) && ($0.reachable || AgentRoster.isWaitingForInput($0)) }
@@ -596,10 +619,17 @@ final class AgentTake {
         let inFront: String?
         let resolution: AgentRecipient.Resolution
         if let address {
-            host.agentFrontTask?.cancel()
+            if AgentRecipient.needsFront(address) {
+                await settleAgentInFront()
+                if Task.isCancelled { return }
+            } else {
+                host.agentFrontTask?.cancel()
+            }
             inFront = focused()
+            let onScreen = agents.onScreen
             resolution = AgentRecipient.conversation(
-                address, focused: inFront, rows: snapshot.rows, names: snapshot.addressable, shared: snapshot.sharedNames)
+                address, focused: inFront, rows: snapshot.rows, names: snapshot.addressable, shared: snapshot.sharedNames,
+                closeness: { agents.closeness(of: $0, onScreen: onScreen) })
         } else {
             await settleAgentInFront()
             if Task.isCancelled { return }

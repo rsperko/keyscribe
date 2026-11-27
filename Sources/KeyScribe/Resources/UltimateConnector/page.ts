@@ -1,6 +1,7 @@
 import { automatedBrowser, composerProblem, typesText, typingTarget } from './keyscribe.ts'
 
 export const heartbeat = 5000
+export const shownRenew = 60_000
 
 export function visible(editor: HTMLElement): boolean {
   return editor.getClientRects().length > 0 && !editor.closest('[inert], [aria-hidden="true"]')
@@ -119,12 +120,17 @@ export function labelsWanted(shown: number | null, drawn = shownEditors()): numb
   return [...new Set(shown === null ? ids : [shown, ...ids])]
 }
 
-export type PageNow = Shown & { labelsOf: number[] }
+export type PageNow = Shown & { labelsOf: number[]; lease?: number }
+
+export const leaseOf = (focused: boolean, now: number): { lease?: number } =>
+  focused ? {} : { lease: Math.floor(now / shownRenew) }
 
 export function pageNow(shown: number | null, home: boolean): PageNow {
   const drawn = shownEditors()
+  const focused = focusedNow()
   return {
-    ...composerNow(shown, home, drawn), focused: focusedNow(), labelsOf: labelsWanted(shown, drawn),
+    ...composerNow(shown, home, drawn), focused, labelsOf: labelsWanted(shown, drawn),
+    ...leaseOf(focused, Date.now()),
   }
 }
 

@@ -115,7 +115,7 @@ struct UltimateHostTests {
         let (root, project) = try projectFolder(#"[{"id":53,"label":"agent","title":"@ultimate","cwd":"/w"}]"#)
         defer { try? FileManager.default.removeItem(at: root) }
         let found = await UltimateHost.readConversations(project.path, port: 4747, list: { _ in answer.map { Data($0.utf8) } })
-        #expect(found == .file([.init(id: "53", handle: "@ultimate", sidebarTitle: "@ultimate", folder: "/w")], connectorFailed: true))
+        #expect(found == .file([.init(id: "53", handle: "@ultimate", sidebarTitle: "@ultimate", folder: "/w", prominence: .standing)], connectorFailed: true))
     }
 
     @Test func withoutTheConnectorTheFileIsReadAndTheConnectorIsNotAsked() async throws {
@@ -124,7 +124,7 @@ struct UltimateHostTests {
         try FileManager.default.removeItem(at: root.appendingPathComponent(".ultimate/extensions"))
         let asked = Flag()
         let found = await UltimateHost.readConversations(project.path, port: 4747, list: { _ in asked.on = true; return nil })
-        #expect(found == .file([.init(id: "53", handle: "@ultimate", sidebarTitle: "@ultimate", folder: "/w")], connectorFailed: false))
+        #expect(found == .file([.init(id: "53", handle: "@ultimate", sidebarTitle: "@ultimate", folder: "/w", prominence: .standing)], connectorFailed: false))
         #expect(!asked.on)
     }
 

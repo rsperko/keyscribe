@@ -18,6 +18,7 @@ public struct AgentConversation: Equatable, Sendable {
     public var otherNames: [String]
     public var placeUnreadSince: Date?
     public var innerAgent: String?
+    public var prominence: AgentProminence
 
     public var reachable: Bool { connectorLive || host != nil }
     public var runningAgent: String { innerAgent ?? agent }
@@ -26,8 +27,9 @@ public struct AgentConversation: Equatable, Sendable {
         id: String, agent: String, pid: Int?, cwd: String, handle: String, state: AgentLiveState, connectorLive: Bool,
         title: String? = nil, startedAt: Date? = nil, setup: String? = nil, nameSource: AgentNameSource = .folder,
         placeName: AgentPlaceName? = nil, placeSurface: String? = nil, otherNames: [String] = [], placeUnreadSince: Date? = nil,
-        host: AgentHostLocation? = nil, innerAgent: String? = nil
+        host: AgentHostLocation? = nil, innerAgent: String? = nil, prominence: AgentProminence = []
     ) {
+        self.prominence = prominence
         self.innerAgent = innerAgent
         self.host = host
         self.placeSurface = placeSurface
@@ -246,11 +248,13 @@ public struct AgentDirectory: Sendable {
         public var placeUnreadSince: Date?
         public var host: AgentHostLocation?
         public var innerAgent: String?
+        public var prominence: AgentProminence
 
         public init(
             state: AgentLiveState, connectorLive: Bool, title: String? = nil, setup: String? = nil, placeUnreadSince: Date? = nil,
-            host: AgentHostLocation? = nil, innerAgent: String? = nil
+            host: AgentHostLocation? = nil, innerAgent: String? = nil, prominence: AgentProminence = []
         ) {
+            self.prominence = prominence
             self.state = state
             self.connectorLive = connectorLive
             self.title = title
@@ -289,6 +293,7 @@ public struct AgentDirectory: Sendable {
         patched.placeUnreadSince = row.placeUnreadSince
         patched.host = row.host
         patched.innerAgent = row.innerAgent
+        patched.prominence = row.prominence
         guard patched != conversation else { return false }
         conversation = patched
         return true
@@ -449,8 +454,11 @@ public struct AgentDirectory: Sendable {
             inUse.insert(key)
         }
         let away = Set(chosen.filter { !liveIds.contains($0.key) }.values).union(remembering.values.map(\.name))
-        let named = entries.filter { preferred[conversationId($0)] != nil }.sorted { conversationId($0) < conversationId($1) }
-        let unnamed = entries.filter { preferred[conversationId($0)] == nil }
+        let hiddenLast = { (entry: AgentSession) in entry.prominence.contains(.hidden) ? 1 : 0 }
+        let named = entries.filter { preferred[conversationId($0)] != nil }
+            .sorted { (hiddenLast($0), conversationId($0)) < (hiddenLast($1), conversationId($1)) }
+        let unnamed = entries.enumerated().filter { preferred[conversationId($0.element)] == nil }
+            .sorted { (hiddenLast($0.element), $0.offset) < (hiddenLast($1.element), $1.offset) }.map(\.element)
         handleById = AgentHandles.assign(
             (named + unnamed).map { AgentHandles.Conversation(id: conversationId($0), folder: $0.nameBase, name: preferred[conversationId($0)]) },
             existing: handleById, reserved: away)
@@ -495,7 +503,8 @@ public struct AgentDirectory: Sendable {
                 nameSource: chosen[conversationId($0)] != nil ? .chosen : sources[conversationId($0)] ?? .folder,
                 placeName: placeNameById[conversationId($0)],
                 placeSurface: known[conversationId($0)]?.surface, otherNames: handleById[conversationId($0)].flatMap { othersByHandle[$0] } ?? [],
-                placeUnreadSince: unreadSince[conversationId($0)], host: $0.host, innerAgent: $0.innerAgent)
+                placeUnreadSince: unreadSince[conversationId($0)], host: $0.host, innerAgent: $0.innerAgent,
+                prominence: $0.prominence)
         }.sorted { $0.handle < $1.handle }
         let shown = next.filter { !excluded.contains($0.id) }
         let excludedNow = next.filter { excluded.contains($0.id) }

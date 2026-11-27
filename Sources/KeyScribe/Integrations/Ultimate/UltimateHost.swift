@@ -152,7 +152,8 @@ final class UltimateHost: AgentHost {
                 sessions.append(AgentSession(
                     agent: Self.kind.id, id: conversation.id, pid: nil, cwd: conversation.folder,
                     explicitName: "\(Self.kind.displayName) \(conversation.id)", state: .idle,
-                    startedAt: conversation.activeAt, host: location, alias: "\(Self.kind.displayName) \(conversation.id)"))
+                    startedAt: conversation.activeAt, host: location, alias: "\(Self.kind.displayName) \(conversation.id)",
+                    prominence: conversation.prominence))
                 if let title = conversation.sidebarTitle { sidebarTitles[location.conversationKey] = title }
                 if let handle = conversation.handle { titles[location.conversationKey] = handle }
                 if let name = project.project?.name { workspaces[location.conversationKey] = name }
@@ -180,7 +181,7 @@ final class UltimateHost: AgentHost {
     }
 
     func observe(_ event: AgentEvent) {
-        guard case .shown(let session, let on, _, let newConversation, let problem, let pageConversation) = event else { return }
+        guard case .shown(let session, let on, _, let newConversation, let problem, let pageConversation, _) = event else { return }
         guard let location = Self.location(of: session) else {
             Log.agents.info("\(Self.kind.displayName, privacy: .public) page report was not recorded: invalid conversation identity")
             return

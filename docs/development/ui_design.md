@@ -564,9 +564,10 @@ An address that matched is always removed from the message, and a name that was 
 for a longer one it sounds like: “tell keyscribe glue the adapters together” sends “glue the adapters
 together” to keyscribe even when keyscribe blue is in front. Short words are left alone without
 “tell”, so “build the project” beside a conversation named `builds` is still a message. Words that fit several conversations at the winning address length and match tier go to the
+one closest to you: the conversation in front first, then one on screen, then a standing agent, one you dictated to in
+the last few days or one that is new today, then the rest. Among equally close ones they go to the
 first conversation alphabetically by its displayed name, whatever order the session list shows, except a
-place label shared by several conversations, which asks (above). The
-conversation in front does not override that order. A whole-name match wins over a looser match at the same
+place label shared by several conversations, which asks (above). A whole-name match wins over a looser match at the same
 address length. The receipt names the conversation that received it; no choice is required for an accepted
 tie, and the next take is routed afresh. A first match that is no longer available is held, never replaced by the next one. The list is not a question: a take that does not start with a name or
 number from the list sends to the conversation in front, and with nothing in front it is held: “No

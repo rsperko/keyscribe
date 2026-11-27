@@ -515,6 +515,63 @@ test("the focused page tells the app which conversation is in front and whether 
   assert.equal(h.events("shown").at(-1).on, false)
 })
 
+test("the app hears every conversation any page shows, for as long as each page keeps reporting", async () => {
+  const h = harness()
+  await h.connect()
+  h.connector.page({ page: "p1", seq: 2, focused: true, conversation: 61, draft: false, shown: [61, 70] })
+  h.connector.page({ page: "p2", seq: 1, focused: false, conversation: null, draft: false, shown: [62] })
+  await h.flush()
+  assert.deepEqual(h.events("shown").at(-1).visible, [session(61), session(62), session(70)])
+  h.connector.page({ page: "p1", seq: 1, focused: true, conversation: 61, draft: false, shown: [61, 80] })
+  await h.flush()
+  assert.deepEqual(h.events("shown").at(-1).visible, [session(61), session(62), session(70)], "an older report changes nothing")
+  h.connector.page({ page: "p1", seq: 3, focused: true, conversation: 61, draft: false, shown: [61] })
+  await h.flush()
+  assert.deepEqual(h.events("shown").at(-1).visible, [session(61), session(62)], "a page's newer report replaces what it showed")
+  const told = h.events("shown").length
+  h.connector.page({ page: "p1", seq: 4, focused: true, conversation: 61, draft: false, shown: [61] })
+  await h.flush()
+  assert.equal(h.events("shown").length, told, "the same report again tells nothing")
+  await h.advance(16_000)
+  assert.deepEqual(h.events("shown").at(-1).visible, [session(61), session(62)], "a page that stopped claiming focus still shows what it showed")
+  for (let renewed = 0; renewed < 4; renewed++) {
+    await h.advance(60_000)
+    h.connector.page({ page: "p2", seq: 2 + renewed, focused: false, conversation: null, draft: false, shown: [62] })
+  }
+  await h.flush()
+  assert.deepEqual(h.events("shown").at(-1).visible, [session(62)], "a page that keeps renewing stays; one that stopped reporting, as a crashed page does, lapses")
+  h.connector.page({ page: "p2", seq: 9, focused: false, conversation: null, draft: false })
+  await h.flush()
+  assert.deepEqual(h.events("shown").at(-1).visible, [], "a page that leaves shows nothing")
+  for (let page = 0; page < 20; page++) h.connector.page({ page: `q${page}`, focused: false, conversation: null, draft: false, shown: [100 + page] })
+  await h.flush()
+  assert.equal(h.events("shown").at(-1).visible.length, 16, "only the latest pages count")
+})
+
+test("a page's shown ids lapse once with no app connected, leaving no timer behind", async () => {
+  const h = harness()
+  await h.flush()
+  h.connector.page({ page: "p1", seq: 1, focused: false, conversation: null, draft: false, shown: [70] })
+  await h.flush()
+  await h.advance(200_000)
+  const armed = h.armed
+  for (let tick = 0; tick < 10; tick++) await h.advance(1)
+  assert.ok(h.armed - armed <= 1, `no timer is armed again and again for a lapse already past (${h.armed - armed})`)
+  await h.connect()
+  assert.deepEqual(h.events("shown").at(-1)?.visible ?? [], [])
+})
+
+test("a page's older report is refused even after its focus record was forgotten", async () => {
+  const h = harness()
+  await h.connect()
+  h.connector.page({ page: "p1", seq: 5, focused: false, conversation: null, draft: false, shown: [70] })
+  await h.flush()
+  await h.advance(16_000)
+  h.connector.page({ page: "p1", seq: 4, focused: false, conversation: null, draft: false, shown: [80] })
+  await h.flush()
+  assert.deepEqual(h.events("shown").at(-1).visible, [session(70)])
+})
+
 test("a browser counts as automated when it says automation drives it or when it runs headless", () => {
   const visible = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Safari/537.36"
   const headless = visible.replace("Chrome/", "HeadlessChrome/")

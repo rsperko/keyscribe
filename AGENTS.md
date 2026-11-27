@@ -139,7 +139,7 @@ are the ones that must never break; the guide explains why and what else applies
   - Check `stillWanted` immediately before every side effect, not once at the start.
   - Missing, unreadable, timed out, and uncertain stay distinct states; none of them means empty or success.
   - An unresolved target or recipient asks; it never falls through to the current or first one. A tie
-    takes a predictable order (a recipient tie, the first name alphabetically) and asks only when no such
+    takes a predictable order (a recipient tie, the closest conversation, then the first name alphabetically) and asks only when no such
     order exists or a wrong guess would run the wrong action (different apps, places, or windows, or tabs
     in different browsers, tied for a switch are offered as a choice). A place label several Agent
     conversations share asks rather than taking the first.

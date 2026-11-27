@@ -746,11 +746,13 @@ extension. KeyScribe writes a small extension into Ultimate's user folder (`~/.u
 once into every project it runs on your Mac; nothing restarts. If you turn it off in Ultimate's Extensions panel,
 Settings says so. The extension works with Ultimate 0.1 and with the versions before it. If Ultimate is running but the extension isn't answering, Settings says the extension isn't working, and a dictation to an Ultimate page that isn't reporting says so instead of sending.
 
-KeyScribe lists every conversation you can type into from Ultimate's sidebar, in every project whose Ultimate is
-running: @ultimate and your other standing agents, branches, conversations you start, side chats and subagents. The
+KeyScribe lists the Ultimate conversations you can see, in every project whose Ultimate is running: the open
+conversations Ultimate's sidebar lists (@ultimate and your other standing agents, branches, conversations you start,
+side chats), and any other conversation an Ultimate page shows a message box for, such as a subagent you opened.
+Concluded conversations, and subagents you are not looking at, are not listed and are not names, so their names never get in the way. The
 project root and the lander are not listed, since you don't talk to them. A standing agent is named by its handle, so
 “tell ultimate …” reaches @ultimate; with Ultimate running in two projects, each is called by its project too, such
-as “app ultimate” and “web ultimate”. A subagent is named by the name the sidebar shows for it. A branch is named by a
+as “app ultimate” and “web ultimate”. A subagent on screen is named by the name the sidebar shows for it. A branch is named by a
 title you gave it in Ultimate, or a KeyScribe name; the titles Ultimate writes on its own are not names, but after
 “tell”, “ask” or “check on”, the title the sidebar shows works too. Every conversation is also called “ultimate” and
 the number Ultimate shows for it, so “tell ultimate 61 …” or “tell ultimate conversation 61 …” reaches #61, even after

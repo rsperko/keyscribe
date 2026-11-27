@@ -15,8 +15,13 @@ public enum UltimateProjects {
         public var sidebarTitle: String?
         public var folder: String
         public var activeAt: Int?
+        public var prominence: AgentProminence
 
-        public init(id: String, handle: String? = nil, sidebarTitle: String? = nil, folder: String, activeAt: Int? = nil) {
+        public init(
+            id: String, handle: String? = nil, sidebarTitle: String? = nil, folder: String, activeAt: Int? = nil,
+            prominence: AgentProminence = []
+        ) {
+            self.prominence = prominence
             self.id = id
             self.handle = handle
             self.sidebarTitle = sidebarTitle
@@ -53,6 +58,7 @@ public enum UltimateProjects {
         var id: Int
         var title: String?
         var label: String?
+        var parentConversationId: Int?
         var cwd: String?
         var inputAt: Double?
         var answerAt: Double?
@@ -65,7 +71,8 @@ public enum UltimateProjects {
             let latest = [item.inputAt, item.answerAt].compactMap { $0 }.max()
             return Conversation(
                 id: String(item.id), handle: item.label == standingLabel ? item.title : nil,
-                sidebarTitle: item.title, folder: item.cwd ?? "", activeAt: latest.map { Int($0 / 1000) })
+                sidebarTitle: item.title, folder: item.cwd ?? "", activeAt: latest.map { Int($0 / 1000) },
+                prominence: item.label == standingLabel ? .standing : item.parentConversationId != nil ? .hidden : [])
         }
     }
 
@@ -76,6 +83,8 @@ public enum UltimateProjects {
             var title: String?
             var cwd: String
             var activeAt: Int?
+            var standing: Bool?
+            var hidden: Bool?
         }
         var result: [Row]
     }
@@ -83,7 +92,9 @@ public enum UltimateProjects {
     public static func listed(_ answer: Data) -> [Conversation]? {
         guard let list = try? JSONDecoder().decode(ConnectorList.self, from: answer) else { return nil }
         return list.result.map {
-            Conversation(id: String($0.id), handle: $0.handle, sidebarTitle: $0.title, folder: $0.cwd, activeAt: $0.activeAt)
+            Conversation(
+                id: String($0.id), handle: $0.handle, sidebarTitle: $0.title, folder: $0.cwd, activeAt: $0.activeAt,
+                prominence: AgentProminence().union($0.standing == true ? .standing : []).union($0.hidden == true ? .hidden : []))
         }
     }
 

@@ -32,6 +32,7 @@ export type PageReport = {
   parent?: number
   pageConversation?: number | null
   problem?: string
+  shown?: number[]
 }
 export type ComposeAsk = { id: string; kind?: "start"; conversation: number; text: string }
 export type Watch = { asking?: boolean; labelsOf?: unknown; labels?: unknown }
@@ -225,6 +226,13 @@ export function typingConversation(editors: Array<{ id: number; active: boolean;
 }
 
 export const traceLimit = 4000
+export const shownLimit = 64
+export const shownPages = 16
+export const shownFor = 150_000
+
+export function shownIds(ids: unknown): number[] {
+  return Array.isArray(ids) ? [...new Set(ids.filter((id): id is number => Number.isSafeInteger(id) && id > 0))].slice(0, shownLimit) : []
+}
 
 export function automatedBrowser(browser: { webdriver?: boolean; userAgent: string }): boolean {
   return browser.webdriver === true || /HeadlessChrome\//.test(browser.userAgent)
@@ -244,6 +252,7 @@ export function keyscribe(ultimate: Ultimate, host: Host, loadConfig: () => Prom
     conversation: number | null; draft: boolean; newConversation: boolean; parent?: number; pageConversation?: string
     focused: boolean; focusedAt: number; seenAt: number; problem?: string; seq?: number
   }>()
+  const shownBy = new Map<string, { ids: number[]; until: number; seq?: number }>()
   const joins = new Map<string, Join>()
   const starts = new Map<string, PendingStart>()
   const waiters = new Map<string, Waiter>()
@@ -273,6 +282,7 @@ export function keyscribe(ultimate: Ultimate, host: Host, loadConfig: () => Prom
   let toldNew = false
   let toldPage: string | undefined
   let toldProblem: string | undefined
+  let toldVisible = ""
   let telling = false
   let retelling: (() => void) | null = null
   let sweeping: (() => void) | null = null
@@ -899,8 +909,10 @@ export function keyscribe(ultimate: Ultimate, host: Host, loadConfig: () => Prom
     const problem = !wantedNew && wanted !== null && !reachable(wanted)
       ? ultimate.unavailable?.(wanted) ?? `Ultimate shows conversation ${wanted}, but it is not listed.` : wantedProblem
     const pageConversation = target !== null || newConversation || problem ? wantedPage : undefined
+    const shownNow = visible()
+    const seen = JSON.stringify(shownNow)
     if (told !== undefined && told === target && toldDraft === draft && toldNew === newConversation
-      && toldPage === pageConversation && toldProblem === problem) return
+      && toldPage === pageConversation && toldProblem === problem && toldVisible === seen) return
     const via = target ?? (reachable(told) ? told : [...members.keys()].find(reachable))
     if (via === undefined || via === null) {
       told = target
@@ -908,6 +920,7 @@ export function keyscribe(ultimate: Ultimate, host: Host, loadConfig: () => Prom
       toldNew = newConversation
       toldPage = pageConversation
       toldProblem = problem
+      toldVisible = seen
       return
     }
     telling = true
@@ -919,6 +932,7 @@ export function keyscribe(ultimate: Ultimate, host: Host, loadConfig: () => Prom
       ...(newConversation ? { newConversation: true } : {}),
       ...(pageConversation ? { pageConversation } : {}),
       session: sessionOf(via), on: target !== null, draft, instance: instanceOf(via), connection,
+      visible: shownNow.map(sessionOf),
     }
     void post("/event", body, eventDeadline).then((response) => {
       telling = false
@@ -928,6 +942,7 @@ export function keyscribe(ultimate: Ultimate, host: Host, loadConfig: () => Prom
         toldNew = newConversation
         toldPage = pageConversation
         toldProblem = problem
+        toldVisible = seen
         return tell()
       }
       if (response?.status === 409 && members.get(via)) {
@@ -936,6 +951,23 @@ export function keyscribe(ultimate: Ultimate, host: Host, loadConfig: () => Prom
       }
       if (!stopped && !retelling) retelling = host.after(shownRetry, () => { retelling = null; tell() })
     })
+  }
+
+  function noteShown(page: string, seq: number | undefined, ids: number[]) {
+    shownBy.delete(page)
+    shownBy.set(page, { ids, until: host.now() + shownFor, seq })
+    while (shownBy.size > shownPages) shownBy.delete(shownBy.keys().next().value!)
+  }
+
+  function lapse() {
+    for (const [page, p] of shownBy) if (p.until <= host.now() && !waiters.has(page)) shownBy.delete(page)
+  }
+
+  function visible(): number[] {
+    lapse()
+    const ids = new Set<number>()
+    for (const p of shownBy.values()) for (const id of p.ids) ids.add(id)
+    return [...ids].sort((a, b) => a - b)
   }
 
   function settleFront() {
@@ -953,9 +985,11 @@ export function keyscribe(ultimate: Ultimate, host: Host, loadConfig: () => Prom
     sweeping?.()
     sweeping = null
     if (stopped) return
-    const unheld = [...pages].filter(([page]) => !waiters.has(page)).map(([, p]) => p.seenAt)
-    if (!unheld.length) return
-    const silentAt = Math.min(...unheld) + pageSilence + 1
+    const unheld = [...pages].filter(([page]) => !waiters.has(page)).map(([, p]) => p.seenAt + pageSilence + 1)
+    lapse()
+    const expiring = [...shownBy].filter(([page, p]) => !waiters.has(page) && p.ids.length).map(([, p]) => p.until + 1)
+    if (!unheld.length && !expiring.length) return
+    const silentAt = Math.min(...unheld, ...expiring)
     sweeping = host.after(Math.max(silentAt - host.now(), 0), () => {
       sweeping = null
       settleFront()
@@ -971,7 +1005,8 @@ export function keyscribe(ultimate: Ultimate, host: Host, loadConfig: () => Prom
   function page(report: PageReport): boolean {
     if (stopped || typeof report?.page !== "string") return false
     const known = pages.get(report.page)
-    if (typeof report.seq === "number" && known?.seq !== undefined && report.seq < known.seq) return false
+    const lastSeq = known?.seq ?? shownBy.get(report.page)?.seq
+    if (typeof report.seq === "number" && lastSeq !== undefined && report.seq < lastSeq) return false
     if (typeof report.conversation === "number" && !members.has(report.conversation)) changed()
     const focused = report.focused === true
     const conversation = typeof report.conversation === "number" ? report.conversation : null
@@ -994,6 +1029,7 @@ export function keyscribe(ultimate: Ultimate, host: Host, loadConfig: () => Prom
       problem: report.problem,
       seq: typeof report.seq === "number" ? report.seq : known?.seq,
     })
+    noteShown(report.page, typeof report.seq === "number" ? report.seq : known?.seq ?? shownBy.get(report.page)?.seq, shownIds(report.shown))
     settleFront()
     return true
   }

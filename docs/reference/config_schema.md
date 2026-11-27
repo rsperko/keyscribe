@@ -47,6 +47,7 @@
       home-<digest>/       #     marketplace per Codex home, with title-item.json (what install added to its title)
     connectors.json        #   each setup a connector is installed in, and the installation that may connect from it
     names.json             #   names you chose, the names open conversations were given, and disconnected conversations
+    recent.json            #   when each conversation was first listed, last dictated to, and last seen gone
   lkg/                     # last-known-good mode copies + seed-ledger.toml (design.md §5.1)
   models/                  # downloaded STT weights, one dir per model (design.md §4.1)
     parakeet-tdt-0.6b-v3/
@@ -699,6 +700,15 @@ state, and a write to it does not reload configuration.
   there costs counts, while starting fresh here could hand a familiar name to a different conversation.
 - Session ids and names are kept whether or not History is on, until the file is deleted. No message
   text is stored there.
+
+`agents/recent.json` (`{"schema_version": 1, "recency": {"first_seen": {…}, "dictated": {…}, "gone_since": {…}}}`, each
+keyed by session id, times in seconds since 1970) is what decides which of several conversations a shared part of a
+name goes to (`AgentRecency`): one new since `AgentRecency.newFor` or dictated to within
+`AgentRecency.dictatedLately` comes before the rest. The conversations in the first listing the app takes from an
+agent or an Ultimate project are not new. A
+conversation's record is dropped once it has gone unlisted for `AgentRecency.forgottenAfter`. The file holds only
+what the app saw, so one this version cannot read is replaced; one a newer version saved is never written over, and
+the app then ranks from what it sees while running.
 
 ## Mode file — annotated example
 

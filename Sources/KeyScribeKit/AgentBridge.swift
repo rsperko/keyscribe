@@ -139,7 +139,9 @@ public enum AgentEvent: Equatable, Sendable {
     case title(session: String, text: String)
     case waiting(session: String, prompt: AgentPrompt?)
     case notify(session: String, turn: String, on: Bool)
-    case shown(session: String, on: Bool, draft: Bool = false, newConversation: Bool = false, problem: String? = nil, pageConversation: String? = nil)
+    case shown(
+        session: String, on: Bool, draft: Bool = false, newConversation: Bool = false, problem: String? = nil, pageConversation: String? = nil,
+        visible: [String]? = nil)
 }
 
 extension AgentEvent {
@@ -147,7 +149,7 @@ extension AgentEvent {
         switch self {
         case .hello(let hello): hello.session
         case .typed(let session, _), .turnStarted(let session, _, _), .absorbed(let session, _, _, _), .turnComplete(let session, _, _, _, _),
-             .title(let session, _), .waiting(let session, _), .notify(let session, _, _), .shown(let session, _, _, _, _, _): session
+             .title(let session, _), .waiting(let session, _), .notify(let session, _, _), .shown(let session, _, _, _, _, _, _): session
         case .ack, .submitted, .checked, .refused, .undelivered, .focused: nil
         }
     }
@@ -165,8 +167,10 @@ extension AgentEvent {
         case .title(let session, let text): return .title(session: rename(session), text: text)
         case .waiting(let session, let prompt): return .waiting(session: rename(session), prompt: prompt)
         case .notify(let session, let turn, let on): return .notify(session: rename(session), turn: turn, on: on)
-        case .shown(let session, let on, let draft, let newConversation, let problem, let pageConversation):
-            return .shown(session: rename(session), on: on, draft: draft, newConversation: newConversation, problem: problem, pageConversation: pageConversation)
+        case .shown(let session, let on, let draft, let newConversation, let problem, let pageConversation, let visible):
+            return .shown(
+                session: rename(session), on: on, draft: draft, newConversation: newConversation, problem: problem,
+                pageConversation: pageConversation, visible: visible?.map(rename))
         case .ack, .submitted, .checked, .refused, .undelivered, .focused: return self
         }
     }
@@ -251,6 +255,7 @@ public enum AgentBridgeCodec {
     public static let maxFrameBytes = 256 * 1024
     public static let refusalDetailLimit = 300
     public static let acceptedLimit = 64
+    public static let visibleLimit = 64
 
     public enum CodecError: Error, Equatable { case tooLarge, unknownOp(String), malformed }
 
@@ -308,6 +313,7 @@ public enum AgentBridgeCodec {
         var newConversation: Bool?
         var problem: String?
         var pageConversation: String?
+        var visible: [String]?
         var state: String?
         var check: String?
         var handedAt: Double?
@@ -378,7 +384,8 @@ public enum AgentBridgeCodec {
             guard let on = w.on else { throw CodecError.malformed }
             return .shown(session: try required(w.session), on: on, draft: w.draft ?? false, newConversation: w.newConversation ?? false,
                           problem: w.problem.map { String($0.prefix(300)) },
-                          pageConversation: w.pageConversation.map { String($0.prefix(64)) })
+                          pageConversation: w.pageConversation.map { String($0.prefix(64)) },
+                          visible: w.visible.map { $0.prefix(visibleLimit).map { String($0.prefix(512)) } })
         case "turnComplete":
             let from = w.from.flatMap(AgentTurnInput.Sender.init(rawValue:))
             let accepted = w.accepted.map {

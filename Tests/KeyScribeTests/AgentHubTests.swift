@@ -99,6 +99,50 @@ struct AgentHubTests {
         await hub.rescan()
     }
 
+    @Test func aConversationDictatedToIsLikelyForDaysAndOneFoundAtLaunchIsNotNew() async {
+        let clock = Clock()
+        let (hub, transport, registry, _) = makeHub(clock: clock)
+        await connected(hub, transport, registry)
+        #expect(hub.closeness(of: "claude:s1", onScreen: []) == .rest)
+        #expect(hub.closeness(of: "claude:s1", onScreen: ["claude:s1"]) == .shown)
+        async let receipt = hub.deliver("run the tests", to: "claude:s1")
+        await untilSent(transport, 1)
+        hub.handle(.submitted(request: "r1", turn: ""))
+        _ = await receipt
+        #expect(hub.closeness(of: "claude:s1", onScreen: []) == .likely)
+        clock.now = clock.now.addingTimeInterval(AgentRecency.dictatedLately + 1)
+        #expect(hub.closeness(of: "claude:s1", onScreen: []) == .rest)
+    }
+
+    @Test func aConversationThatAppearsAfterItsAgentWasFirstListedIsLikelyForADay() async {
+        let clock = Clock()
+        let (hub, transport, registry, _) = makeHub(clock: clock)
+        await connected(hub, transport, registry)
+        await connected(hub, transport, registry, "s2")
+        #expect(hub.closeness(of: "claude:s1", onScreen: []) == .rest)
+        #expect(hub.closeness(of: "claude:s2", onScreen: []) == .likely)
+        clock.now = clock.now.addingTimeInterval(AgentRecency.newFor)
+        #expect(hub.closeness(of: "claude:s2", onScreen: []) == .rest)
+    }
+
+    @Test func theFirstConversationOfAnAgentThatListedNoneIsNew() async {
+        let clock = Clock()
+        let (hub, transport, registry, _) = makeHub(clock: clock)
+        await hub.rescan()
+        await connected(hub, transport, registry)
+        #expect(hub.closeness(of: "claude:s1", onScreen: []) == .likely)
+    }
+
+    @Test func aTakeConfirmedOnlyAfterItsReceiptWasUncertainStillCountsAsDictated() async {
+        let clock = Clock()
+        let (hub, transport, registry, _) = makeHub(receiptTimeout: .milliseconds(50), clock: clock)
+        await connected(hub, transport, registry)
+        let receipt = await hub.deliver("run the tests", to: "claude:s1")
+        #expect(hub.closeness(of: "claude:s1", onScreen: []) == .rest, "\(receipt)")
+        hub.handle(.submitted(request: "r1", turn: ""))
+        #expect(hub.closeness(of: "claude:s1", onScreen: []) == .likely)
+    }
+
     @Test func anIdleConversationIsSentAndConfirmedByTheConnector() async {
         let (hub, transport, registry, _) = makeHub()
         await connected(hub, transport, registry)
