@@ -540,6 +540,7 @@ enum AccessibilityID {
         static let choiceRow = "hud.choice.row"
         static let choiceCancel = "hud.choice.cancel"
         static let agentRow = "hud.agent.row"
+        static let destination = "hud.destination"
         static let helpRow = "hud.help.row"
         static let helpHeading = "hud.help.heading"
         static let helpClose = "hud.help.close"
@@ -753,7 +754,7 @@ enum AccessibilityID {
         FirstRun.TryIt.changeTrigger, FirstRun.TryIt.shortcutWell,
         FirstRun.AI.connectionEditor, FirstRun.AI.connect, FirstRun.AI.skip, FirstRun.AI.offerConnect,
         FirstRun.Playground.field, FirstRun.Playground.next, FirstRun.Playground.done,
-        HUD.panel, HUD.insertWithoutRewriting, HUD.pasteLast, HUD.repairAction, HUD.discardDictation, HUD.helpClose,
+        HUD.panel, HUD.destination, HUD.insertWithoutRewriting, HUD.pasteLast, HUD.repairAction, HUD.discardDictation, HUD.helpClose,
         History.list, History.search, History.clearSearch, History.export, History.stagePicker, History.comparisonPicker, History.whatHappened, History.actionOutcome, History.rewriteComparison,
         History.promptDisclosure, History.receivedDisclosure, History.copyMenu, History.copyResult, History.copyReply, History.copyHeard, History.delete,
         History.rewriteAgain, History.copyUnsavedRewrite, History.mishearingHint,

@@ -104,9 +104,9 @@ final class HUDController: HUDPresenting {
     func render(_ state: HUDState) {
         // Same mode/latch, only the level changed: push just the level so the card chrome isn't rebuilt
         // on every audio tick.
-        if case .recording(let mode, let level, let latched, let countdown, let agents) = state,
-           case .recording(let currentMode, _, let currentLatched, let currentCountdown, let currentAgents) = model.state,
-           mode == currentMode, latched == currentLatched, agents == currentAgents {
+        if case .recording(let mode, let level, let latched, let countdown, let agents, let destination) = state,
+           case .recording(let currentMode, _, let currentLatched, let currentCountdown, let currentAgents, let currentDestination) = model.state,
+           mode == currentMode, latched == currentLatched, agents == currentAgents, destination == currentDestination {
             levelModel.level = level
             if countdown != currentCountdown {
                 model.state = state
@@ -124,7 +124,7 @@ final class HUDController: HUDPresenting {
         guard model.state != state else { return }
         let previous = model.state
         let wasHidden: Bool = { if case .hidden = previous { return true } else { return false } }()
-        if case .recording(_, let level, _, _, _) = state {
+        if case .recording(_, let level, _, _, _, _) = state {
             levelModel.level = level
         }
         if case .choice(_, .listening, let level) = state {
@@ -250,7 +250,7 @@ final class HUDController: HUDPresenting {
 
     static func placement(of state: HUDState, size: CGSize, in screen: CGRect, anchor: HUDAnchor) -> HUDPlacement {
         guard state.hasList else { return anchor.placement(in: screen, header: size, body: nil) }
-        let header = CGSize(width: size.width, height: HUDState.listHeaderExtent)
+        let header = CGSize(width: size.width, height: state.listHeaderSlotExtent)
         return anchor.placement(in: screen, header: header, body: max(0, size.height - header.height))
     }
 
@@ -358,7 +358,7 @@ final class HUDController: HUDPresenting {
         guard let screen = currentDisplay else { return }
         var header = panel.frame
         if model.state.hasList {
-            header.size.height = HUDState.listHeaderExtent
+            header.size.height = model.state.listHeaderSlotExtent
             if !model.listAbove { header.origin.y = panel.frame.maxY - header.height }
         }
         setAnchor(HUDAnchor.nearest(toCenter: CGPoint(x: header.midX, y: header.midY), in: screen, size: header.size))
@@ -560,7 +560,7 @@ private struct HUDView: View {
         VStack(spacing: 8) {
             if let agents = model.shown.agentRoster {
                 VerticalStack(spacing: 8, reversed: model.listAbove) {
-                    standardHeader.frame(minHeight: HUDState.listHeaderHeight)
+                    standardHeader.frame(minHeight: model.shown.listHeaderSlot)
                     agentList(agents)
                 }
             } else {
@@ -576,9 +576,13 @@ private struct HUDView: View {
     private var standardHeader: some View {
         HStack(spacing: 10) {
             icon
-            VStack(alignment: .leading, spacing: 2) {
-                Text(primary).font(.system(size: 13, weight: .semibold))
-                    .fixedSize(horizontal: false, vertical: true)
+            VStack(alignment: .leading, spacing: HUDState.headerLineSpacing) {
+                if model.shown.showsDestinationPlate {
+                    destinationPlate(model.shown.destination)
+                } else {
+                    Text(primary).font(.system(size: 13, weight: .semibold))
+                        .fixedSize(horizontal: false, vertical: true)
+                }
                 if let secondary { secondaryText(secondary) }
                 if !model.shown.dataBoundaryBadges.isEmpty {
                     // Wrap to as many rows as needed so badges never clip; each is `.fixedSize()` so a
@@ -591,6 +595,30 @@ private struct HUDView: View {
                 }
             }
             Spacer(minLength: 0)
+        }
+    }
+
+    @ViewBuilder private func destinationPlate(_ destination: HUDDestination?) -> some View {
+        if let destination {
+            VStack(alignment: .leading, spacing: HUDState.plateLineSpacing) {
+                Text(destination.caption).font(Font(HUDState.plateSmallFont)).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                HStack(alignment: .center, spacing: 6) {
+                    if let icon = destination.icon {
+                        Image(nsImage: icon).resizable().frame(width: 18, height: 18).accessibilityHidden(true)
+                    }
+                    Text(destination.name).font(Font(HUDState.plateNameFont))
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier(AccessibilityID.HUD.destination)
+        } else {
+            Text(AgentRecipient.nothingFocused).font(Font(HUDState.emptyPlateFont))
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, HUDState.emptyPlateInset.width).padding(.vertical, HUDState.emptyPlateInset.height)
+                .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(.secondary, style: StrokeStyle(lineWidth: 1, dash: [4, 3])))
+                .accessibilityIdentifier(AccessibilityID.HUD.destination)
         }
     }
 
@@ -752,7 +780,7 @@ private struct HUDView: View {
     private var secondary: String? { model.shown.secondaryText }
 
     private var accessibilityLabel: String {
-        var parts = [primary]
+        var parts = [model.shown.plateAccessibilityLabel ?? primary]
         if let secondary { parts.append(secondary) }
         if !model.shown.dataBoundaryBadges.isEmpty {
             parts.append(contentsOf: model.shown.dataBoundaryBadges)

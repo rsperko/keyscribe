@@ -29,8 +29,9 @@ final class HUDChannel {
 
     func presentLevel(_ level: Float) {
         switch lastPresented {
-        case .recording(let mode, _, let latched, let countdown, let agents):
-            draw(.recording(mode: mode, level: level, latchedTrigger: latched, countdown: countdown, agents: agents))
+        case .recording(let mode, _, let latched, let countdown, let agents, let destination):
+            draw(.recording(
+                mode: mode, level: level, latchedTrigger: latched, countdown: countdown, agents: agents, destination: destination))
         case .choice(let prompt, .listening(let latched), _):
             draw(.choice(prompt, status: .listening(latchedTrigger: latched), level: level))
         default:
@@ -58,7 +59,7 @@ final class HUDChannel {
         let choices = choices()
         if let prompt = choices.answering {
             switch state {
-            case .recording(_, let level, let latched, _, _):
+            case .recording(_, let level, let latched, _, _, _):
                 return .choice(prompt, status: .listening(latchedTrigger: latched), level: level)
             case .transcribing, .loadingModel:
                 return .choice(prompt, status: .working)

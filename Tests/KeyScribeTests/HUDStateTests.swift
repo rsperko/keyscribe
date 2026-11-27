@@ -15,6 +15,7 @@ struct HUDStateTests {
             "microphone-error", "command-not-recognized", "command-not-recognized-long", "accessibility-error",
             "recording-countdown", "stopped-at-limit", "stopped-at-limit-local", "choice", "choice-five",
             "choice-listening", "choice-retry", "choice-heard", "choice-heard-long", "recording-agents", "recording-agents-long",
+            "recording-agents-unfocused", "recording-into-app", "recording-into-app-long", "recording-selection",
             "help-agent", "help-agent-unfocused", "help-dictation", "help-voice", "help-short",
         ])
         for name in HUDPreview.names {
@@ -213,6 +214,42 @@ struct HUDStateTests {
         #expect(HUDState.error(message: "Select some text first", action: nil).noting(line)
             == .error(message: "Select some text first. " + line, action: nil))
         #expect(HUDState.hidden.noting(line) == nil)
+    }
+
+    @Test func aRecordingShowsWhereTheWordsGoOnAPlateAndSaysIt() {
+        let notes = HUDDestination(kind: .app, name: "Notes")
+        let state = HUDState.recording(mode: "Cleanup", level: 0, latchedTrigger: nil, destination: notes)
+        #expect(state.showsDestinationPlate)
+        #expect(state.panelWidth == HUDState.recording(mode: "Cleanup", level: 0, latchedTrigger: nil).panelWidth)
+        #expect(state.secondaryText == "Cleanup · Listening")
+        #expect(state.plateAccessibilityLabel == "Inserting into Notes")
+        #expect(state.voiceOverAnnouncement == "Recording. Inserting into Notes")
+        let before = HUDState.recording(mode: "Cleanup", level: 0, latchedTrigger: nil)
+        #expect(!before.showsDestinationPlate)
+        #expect(state.voiceOverAnnouncement(after: before) == "Inserting into Notes")
+        #expect(state.voiceOverAnnouncement(after: state) == nil)
+    }
+
+    @Test func anAgentRecordingShowsAPlateEvenWithNothingInFront() {
+        let state = HUDState.recording(mode: "Agent", level: 0, latchedTrigger: nil, agents: AgentRoster(
+            frozen: HUDPreview.agentConversations, live: HUDPreview.agentConversations, focused: nil))
+        #expect(state.showsDestinationPlate)
+        #expect(state.destination == nil)
+        #expect(state.primaryText == AgentRecipient.nothingFocused)
+        #expect(state.listHeaderSlot == HUDState.listHeaderHeight)
+    }
+
+    @Test func anAgentPlateNamesTheConversationInFrontFromItsListAndMakesRoomForALongName() {
+        func state(_ name: String) -> HUDState {
+            let conversations = [AgentConversation(id: "a", agent: AgentKind.claude.id, pid: 1, cwd: "/p", handle: name, state: .idle, connectorLive: true)]
+            return .recording(mode: "Agent", level: 0, latchedTrigger: nil, agents: AgentRoster(
+                frozen: conversations, live: conversations, focused: "a"))
+        }
+        #expect(state("backend").destination == HUDDestination(kind: .conversationInFront, name: "backend"))
+        #expect(state("backend").plateAccessibilityLabel == nil)
+        let long = state("a conversation with a really very long name that wraps")
+        #expect(long.listHeaderSlot > state("backend").listHeaderSlot)
+        #expect(long.listHeaderSlotExtent - long.listHeaderSlot == HUDState.listHeaderExtent - HUDState.listHeaderHeight)
     }
 
     @Test func aSpokenEditConfirmationStaysFiveSeconds() {

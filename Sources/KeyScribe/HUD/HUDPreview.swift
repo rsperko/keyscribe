@@ -1,3 +1,4 @@
+import AppKit
 import KeyScribeKit
 
 enum HUDPreview {
@@ -10,6 +11,7 @@ enum HUDPreview {
         "microphone-error", "command-not-recognized", "command-not-recognized-long", "accessibility-error",
         "recording-countdown", "stopped-at-limit", "stopped-at-limit-local", "choice", "choice-five",
         "choice-listening", "choice-retry", "choice-heard", "choice-heard-long", "recording-agents", "recording-agents-long",
+        "recording-agents-unfocused", "recording-into-app", "recording-into-app-long", "recording-selection",
         "help-agent", "help-agent-unfocused", "help-dictation", "help-voice", "help-short",
     ]
 
@@ -170,6 +172,18 @@ enum HUDPreview {
         case "recording-agents-long":
             .recording(mode: "Agent", level: 0.7, latchedTrigger: nil, agents: AgentRoster(
                 frozen: longAgentConversations, live: longAgentConversations, focused: "web"))
+        case "recording-agents-unfocused":
+            .recording(mode: "Agent", level: 0.7, latchedTrigger: nil, agents: AgentRoster(
+                frozen: agentConversations, live: agentConversations, focused: nil))
+        case "recording-into-app":
+            .recording(mode: "Cleanup", level: 0.7, latchedTrigger: nil,
+                       destination: HUDDestination(kind: .app, name: "Notes", icon: previewIcon("com.apple.Notes")))
+        case "recording-into-app-long":
+            .recording(mode: "Cleanup", level: 0.7, latchedTrigger: nil,
+                       destination: HUDDestination(kind: .app, name: "Example Project Planning Workspace"))
+        case "recording-selection":
+            .recording(mode: "Edit Selection", level: 0.7, latchedTrigger: nil,
+                       destination: HUDDestination(kind: .selection, name: "TextEdit", icon: previewIcon("com.apple.TextEdit")))
         case "help-agent":
             .help(SpokenHelp.agent(
                 title: "Agent", focused: "backend", example: nil, readsReplies: true, canRepeat: false,
@@ -210,6 +224,10 @@ enum HUDPreview {
     }
 
     private static let sampleAgent = AgentKind.claude.id
+
+    private static func previewIcon(_ bundleId: String) -> NSImage? {
+        NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleId).map { NSWorkspace.shared.icon(forFile: $0.path) }
+    }
 
     static let agentConversations = [
         AgentConversation(id: "a", agent: sampleAgent, pid: 1, cwd: "/src/api", handle: "api", state: .working, connectorLive: true),

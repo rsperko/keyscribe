@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import Testing
 @testable import KeyScribeApp
@@ -184,6 +185,99 @@ struct DictationRecordWiringTests {
         #expect(said == (ending != .copied))
         let entry = try #require(history.entries().first)
         #expect((entry.facts?.contains(ClipboardLoss.textOnly.historyFact) == true) == (ending != .copied))
+    }
+
+    enum PressTarget: CaseIterable, Sendable { case confirmed, secureAtPress, secureOnceRead, movedBeforeRead }
+
+    @Test(arguments: PressTarget.allCases)
+    func theRecordingHUDNamesTheAppOnlyOnceItsTargetIsConfirmedAndNotAPasswordField(target: PressTarget) async throws {
+        let supportDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("keyscribe-dest-\(UUID().uuidString)", isDirectory: true)
+        let modesDir = supportDir.appendingPathComponent("modes", isDirectory: true)
+        try FileManager.default.createDirectory(at: modesDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: supportDir) }
+        let plain = mode(id: "plain")
+        try ModeStore.write(plain, to: modesDir)
+        var settings = Settings.defaults
+        settings.stt = .init(engine: "fixed", eviction: .frugal)
+        settings.duringDictation = .init(otherAudio: .unchanged, keepDisplayAwake: false, sounds: false)
+        let hud = HUDSpy()
+        let finder = try #require(NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.finder").first)
+        let name = try #require(finder.localizedName)
+        let pid = finder.processIdentifier
+        let atPress = TargetSnapshot(
+            bundleId: finder.bundleIdentifier, pid: pid, focusedWindowId: "w", isSecureField: target == .secureAtPress)
+        let onceRead: TargetSnapshot = switch target {
+        case .confirmed, .secureAtPress: atPress
+        case .secureOnceRead: TargetSnapshot(bundleId: finder.bundleIdentifier, pid: pid, focusedWindowId: "w", isSecureField: true)
+        case .movedBeforeRead: TargetSnapshot(bundleId: "other.app", pid: pid + 1, focusedWindowId: "x")
+        }
+        let (read, readNow) = AsyncStream.makeStream(of: Void.self)
+        @MainActor final class Once { var done = false }
+        let readOnce = Once()
+        let controller = DictationController(
+            settings: settings, provider: try SpeechEngineProvider(engines: [FixedEngine(text: "hello world")], activeId: "fixed"),
+            config: ConfigCache(supportDir: supportDir), history: nil, hud: hud, permits: { _ in true },
+            audio: FakeAudio(url: supportDir.appendingPathComponent("capture.wav")),
+            insert: { _, _, _, _, _ in true },
+            pressSnapshot: { atPress }, snapshot: { onceRead },
+            snapshotAsync: {
+                if !readOnce.done {
+                    readOnce.done = true
+                    for await _ in read { break }
+                }
+                return onceRead
+            },
+            micStatus: { .granted }, accessibilityGranted: { true }, llmClient: EchoLLM())
+        controller.setNextModeOverride(id: plain.id)
+        controller.handleStart()
+        await controller.captureBringUpTask?.value
+        let beforeTheRead = hud.states.count
+        #expect(hud.states.contains { if case .recording = $0 { true } else { false } })
+        #expect(hud.states.allSatisfy { $0.destination == nil })
+        readNow.yield()
+        await controller.snapshotAdoptionTask?.value
+        let afterTheRead = hud.states.dropFirst(beforeTheRead).compactMap(\.destination)
+        controller.handleCommit()
+        await controller.dictationTask?.value
+        if target == .confirmed {
+            #expect(afterTheRead.map(\.name) == [name])
+            #expect(afterTheRead.map(\.kind) == [.app])
+            #expect(afterTheRead.first?.icon != nil)
+        } else {
+            #expect(hud.states.allSatisfy { $0.destination == nil })
+        }
+    }
+
+    @Test func theRecordingHUDNamesTheAppWhenTheModeIsResolvedOnlyAfterTheTargetIsRead() async throws {
+        let supportDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("keyscribe-dest-late-\(UUID().uuidString)", isDirectory: true)
+        let modesDir = supportDir.appendingPathComponent("modes", isDirectory: true)
+        try FileManager.default.createDirectory(at: modesDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: supportDir) }
+        var titled = Mode(id: "inbox", name: "Inbox")
+        titled.constraints = [Mode.Constraint(windowTitle: "Inbox")]
+        try ModeStore.write(titled, to: modesDir)
+        var settings = Settings.defaults
+        settings.stt = .init(engine: "fixed", eviction: .frugal)
+        settings.duringDictation = .init(otherAudio: .unchanged, keepDisplayAwake: false, sounds: false)
+        let hud = HUDSpy()
+        let finder = try #require(NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.finder").first)
+        let target = TargetSnapshot(bundleId: finder.bundleIdentifier, pid: finder.processIdentifier, focusedWindowId: "w")
+        let controller = DictationController(
+            settings: settings, provider: try SpeechEngineProvider(engines: [FixedEngine(text: "hello world")], activeId: "fixed"),
+            config: ConfigCache(supportDir: supportDir), history: nil, hud: hud, permits: { _ in true },
+            audio: FakeAudio(url: supportDir.appendingPathComponent("capture.wav")),
+            insert: { _, _, _, _, _ in true },
+            pressSnapshot: { target }, snapshot: { target }, snapshotAsync: { target },
+            micStatus: { .granted }, accessibilityGranted: { true }, llmClient: EchoLLM())
+        controller.handleStart()
+        await controller.captureBringUpTask?.value
+        await controller.snapshotAdoptionTask?.value
+        await controller.modeResolveTask?.value
+        controller.handleCommit()
+        await controller.dictationTask?.value
+        #expect(hud.states.compactMap(\.destination).last?.name == finder.localizedName)
     }
 
     @Test func lastRecordPopulatedWithHistoryDisabled() async {

@@ -428,7 +428,7 @@ struct AgentDeliveryWiringTests {
     }
 
     private func rosters(_ rig: Rig) -> [AgentRoster?] {
-        rig.hud.states.compactMap { if case .recording(_, _, _, _, let agents) = $0 { agents } else { nil } }
+        rig.hud.states.compactMap { if case .recording(_, _, _, _, let agents, _) = $0 { agents } else { nil } }
     }
 
     private func stoppedRig(

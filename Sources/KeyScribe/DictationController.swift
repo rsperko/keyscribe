@@ -111,6 +111,7 @@ final class DictationController {
         var captureBringUpTask: Task<Void, Never>?
         var modeReady = false
         var snapshotReady = false
+        var destinationApp: (name: String, icon: NSImage?)?
         var effectsBegan = false
         var preconnectFired = false
         // An unconfirmed target is treated as secure: no cloud rewrite, context, or history.
@@ -200,6 +201,7 @@ final class DictationController {
     var snapshotAdoptionTask: Task<Void, Never>? {
         get { session?.snapshotAdoptionTask } set { session?.snapshotAdoptionTask = newValue }
     }
+    var modeResolveTask: Task<Void, Never>? { session?.modeResolveTask }
     var dictationTask: Task<Void, Never>? {
         get { session?.dictationTask } set { session?.dictationTask = newValue }
     }
@@ -281,9 +283,20 @@ final class DictationController {
     }
 
     private func recordingHUD(level: Float) -> HUDState {
-        .recording(
+        let agents = agentTake.roster
+        return .recording(
             mode: activeMode?.name, level: level, latchedTrigger: latchedTriggerName, countdown: recordingCountdown,
-            agents: agentTake.roster)
+            agents: agents, destination: recordingDestination(agents: agents))
+    }
+
+    private func recordingDestination(agents: AgentRoster?) -> HUDDestination? {
+        guard agents == nil, session?.snapshotReady == true, !targetMayHoldSecureText, let app = session?.destinationApp
+        else { return nil }
+        switch activeMode?.output {
+        case .cursor?: return HUDDestination(kind: .app, name: app.name, icon: app.icon)
+        case .replaceSelection?: return HUDDestination(kind: .selection, name: app.name, icon: app.icon)
+        default: return nil
+        }
     }
 
     nonisolated static func seconds(_ duration: Duration) -> Double {
@@ -825,6 +838,7 @@ final class DictationController {
             else {
                 self.session?.targetUnconfirmed = true
                 self.activeMode = self.securePolicyApplied(self.activeMode)
+                self.redrawRecordingHUD()
                 return   // leave the gate closed: no preconnect, no context probe
             }
             self.capturedSnapshot = adopted
@@ -1391,6 +1405,11 @@ final class DictationController {
 
     private func markSnapshotReady() {
         session?.snapshotReady = true
+        let target = capturedSnapshot
+        if let pid = target?.pid, let app = NSRunningApplication(processIdentifier: pid), let name = app.localizedName, !name.isEmpty {
+            session?.destinationApp = (name, app.icon)
+        }
+        redrawRecordingHUD()
         onModeAndSnapshotReady()
     }
 

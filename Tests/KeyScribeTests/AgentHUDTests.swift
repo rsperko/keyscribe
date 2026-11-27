@@ -98,7 +98,7 @@ struct AgentHUDTests {
     }
 
     @Test func thereIsAPreviewOfTheSessionList() {
-        guard case .recording(_, _, _, _, let agents?) = HUDPreview.state(named: "recording-agents") else {
+        guard case .recording(_, _, _, _, let agents?, _) = HUDPreview.state(named: "recording-agents") else {
             Issue.record("no agent preview")
             return
         }

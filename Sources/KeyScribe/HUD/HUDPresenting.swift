@@ -65,10 +65,30 @@ enum VoiceCommandChoiceStatus: Equatable {
     case working
 }
 
+struct HUDDestination: Equatable {
+    enum Kind: Equatable { case conversationInFront, app, selection }
+
+    let kind: Kind
+    let name: String
+    var icon: NSImage?
+
+    var caption: String {
+        switch kind {
+        case .conversationInFront: "To the conversation in front"
+        case .app: "Inserting into"
+        case .selection: "Replacing the selection in"
+        }
+    }
+
+    var spoken: String { "\(caption) \(name)" }
+}
+
 enum HUDState: Equatable {
     case hidden
     case ready(mode: String)
-    case recording(mode: String?, level: Float, latchedTrigger: String?, countdown: RecordingCountdown? = nil, agents: AgentRoster? = nil)
+    case recording(
+        mode: String?, level: Float, latchedTrigger: String?, countdown: RecordingCountdown? = nil, agents: AgentRoster? = nil,
+        destination: HUDDestination? = nil)
     case loadingModel(mode: String)
     case transcribing(mode: String, status: String? = nil)
     case waitingForCheck(mode: String, stalled: Bool)
@@ -146,9 +166,9 @@ extension HUDState {
             return nil
         case .ready(let mode):
             return mode
-        case .recording(_, _, _, _, let agents?):
+        case .recording(_, _, _, _, let agents?, _):
             return agents.targetName.map { "To \($0)" } ?? AgentRecipient.nothingFocused
-        case .recording(let mode, _, _, _, nil):
+        case .recording(let mode, _, _, _, nil, _):
             return mode
         case .loadingModel(let mode):
             return mode
@@ -188,9 +208,14 @@ extension HUDState {
         switch self {
         case .ready:
             return "Next dictation"
-        case .recording(_, _, _, let countdown?, _):
+        case .recording(let mode, _, _, let countdown?, nil, _?):
+            return [mode, "Stops in \(countdown.clockText)"].compactMap { $0 }.joined(separator: " · ")
+        case .recording(let mode, _, let latchedTrigger, nil, nil, _?):
+            return [mode, latchedTrigger.map { "Listening — tap \($0) again to stop" } ?? "Listening"].compactMap { $0 }
+                .joined(separator: " · ")
+        case .recording(_, _, _, let countdown?, _, _):
             return "Stops in \(countdown.clockText)"
-        case .recording(_, _, let latchedTrigger, nil, _):
+        case .recording(_, _, let latchedTrigger, nil, _, _):
             return latchedTrigger.map { "Listening — tap \($0) again to stop" } ?? "Listening"
         case .loadingModel:
             return "Loading speech model…"
@@ -301,7 +326,7 @@ extension HUDState {
     }
 
     var recordingCountdown: RecordingCountdown? {
-        if case .recording(_, _, _, let countdown, _) = self { return countdown }
+        if case .recording(_, _, _, let countdown, _, _) = self { return countdown }
         return nil
     }
 
@@ -357,12 +382,14 @@ extension HUDState {
         switch self {
         case .hidden, .ready:
             return nil
-        case .recording(_, _, _, let countdown?, _):
+        case .recording(_, _, _, let countdown?, _, _):
             return "Recording stops in \(countdown.secondsLeft) seconds"
-        case .recording(_, _, _, nil, let agents?):
+        case .recording(_, _, _, nil, let agents?, _):
             let sessions = agents.rows.count == 1 ? "1 session" : "\(agents.rows.count) sessions"
             let to = agents.targetName.map { "Recording to \($0)" } ?? "Recording. \(AgentRecipient.nothingFocused)"
             return "\(to). \(sessions)"
+        case .recording(_, _, _, nil, nil, let destination?):
+            return "Recording. \(destination.spoken)"
         case .recording:
             return "Recording"
         case .loadingModel:
@@ -382,8 +409,13 @@ extension HUDState {
 
     // A retained list is announced once; later edges announce only what changed about it.
     func voiceOverAnnouncement(after previous: HUDState) -> String? {
-        if case .recording(_, _, _, let countdown, let agents) = self, case .recording(_, _, _, let shown, let before) = previous {
+        if case .recording(_, _, _, let countdown, let agents, let destination) = self,
+           case .recording(_, _, _, let shown, let before, let was) = previous {
             if shown == nil && countdown != nil { return voiceOverAnnouncement }
+            if agents == nil {
+                guard let destination, destination != was else { return nil }
+                return destination.spoken
+            }
             guard let name = agents?.targetName, name != before?.targetName else { return nil }
             return "Recording to \(name)"
         }
@@ -410,9 +442,51 @@ extension HUDState {
     }
 
     var agentRoster: AgentRoster? {
-        if case .recording(_, _, _, _, let agents) = self { return agents }
+        if case .recording(_, _, _, _, let agents, _) = self { return agents }
         return nil
     }
+
+    var destination: HUDDestination? {
+        guard case .recording(_, _, _, _, let agents, let destination) = self else { return nil }
+        guard let agents else { return destination }
+        return agents.targetName.map { HUDDestination(kind: .conversationInFront, name: $0) }
+    }
+
+    var showsDestinationPlate: Bool {
+        guard case .recording = self else { return false }
+        return destination != nil || agentRoster != nil
+    }
+
+    var plateAccessibilityLabel: String? {
+        guard agentRoster == nil else { return nil }
+        return destination?.spoken
+    }
+
+    static var plateNameFont: NSFont { NSFont.systemFont(ofSize: 17, weight: .semibold) }
+    static var plateSmallFont: NSFont { NSFont.systemFont(ofSize: 11) }
+    static let plateTextWidth: CGFloat = 200
+    static let plateLineSpacing: CGFloat = 1
+    static let headerLineSpacing: CGFloat = 2
+
+    static var emptyPlateFont: NSFont { NSFont.systemFont(ofSize: 13, weight: .semibold) }
+    static let emptyPlateInset = CGSize(width: 8, height: 5)
+
+    var listHeaderSlot: CGFloat {
+        guard agentRoster != nil else { return Self.listHeaderHeight }
+        func height(_ text: String, _ font: NSFont, inset: CGFloat = 0) -> CGFloat {
+            ceil(NSAttributedString(string: text, attributes: [.font: font]).boundingRect(
+                with: CGSize(width: Self.plateTextWidth - inset, height: .greatestFiniteMagnitude),
+                options: [.usesLineFragmentOrigin, .usesFontLeading]).height)
+        }
+        let plate = destination.map {
+            height($0.caption, Self.plateSmallFont) + Self.plateLineSpacing + height($0.name, Self.plateNameFont)
+        } ?? height(AgentRecipient.nothingFocused, Self.emptyPlateFont, inset: Self.emptyPlateInset.width * 2)
+            + Self.emptyPlateInset.height * 2
+        let status = secondaryText.map { Self.headerLineSpacing + height($0, Self.plateSmallFont) } ?? 0
+        return max(Self.listHeaderHeight, plate + status)
+    }
+
+    var listHeaderSlotExtent: CGFloat { listHeaderSlot + (Self.listHeaderExtent - Self.listHeaderHeight) }
 
     var agentRosterHint: String? {
         guard let agents = agentRoster else { return nil }
