@@ -1888,6 +1888,13 @@ final class DictationController {
         case .refused(let message, let action):
             finishError(message, action: action)
             return
+        case .held(let message):
+            finish(machine: .finish(.failed), cue: .error, state: .error(message: message, action: nil, pastesLast: true),
+                   hideAfter: 8, record: (.failed, message),
+                   history: HistoryWrite(heard: heard, transformed: transformed, result: transcript, insertion: .failed, rewrite: rewrite,
+                                         failureReason: message, facts: SpokenEdit.historyFacts(session?.spokenEdits)),
+                   completion: DictationCompletion(outcome: .failed, modeId: activeMode?.id, heard: heard, finalText: transcript))
+            return
         case .done(let done):
             outcome = done
             machine.finish(outcome)

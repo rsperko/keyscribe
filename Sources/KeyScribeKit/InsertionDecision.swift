@@ -7,12 +7,16 @@ public struct TargetSnapshot: Equatable, Sendable {
     public var focusedWindowId: String?
     // Best-effort secure-field signal; secure dictation is diverted to concealed clipboard delivery.
     public var isSecureField: Bool
+    public var takesNoText: Bool
 
-    public init(bundleId: String?, pid: Int32? = nil, focusedWindowId: String? = nil, isSecureField: Bool = false) {
+    public init(
+        bundleId: String?, pid: Int32? = nil, focusedWindowId: String? = nil, isSecureField: Bool = false, takesNoText: Bool = false
+    ) {
         self.bundleId = bundleId
         self.pid = pid
         self.focusedWindowId = focusedWindowId
         self.isSecureField = isSecureField
+        self.takesNoText = takesNoText
     }
 }
 
@@ -22,6 +26,18 @@ public enum FallbackReason: Equatable, Sendable {
     case unknownTarget
     case accessibilityDenied
     case secureField
+}
+
+public enum TextTarget {
+    public static let page = "AXWebArea"
+
+    public static func plainlyTakesNoText(role: String?, valueSettable: Bool?, editableAncestor: Bool?) -> Bool {
+        role == page && valueSettable == false && editableAncestor == false
+    }
+
+    public static func pastesNothingInto(captured: TargetSnapshot, current: TargetSnapshot) -> Bool {
+        captured.takesNoText && current.takesNoText
+    }
 }
 
 public enum InsertionDecision: Equatable, Sendable {

@@ -20,6 +20,7 @@ final class InsertOutput {
         case preempted
         case abandoned
         case refused(message: String, action: HUDErrorAction?)
+        case held(message: String)
         case done(DictationOutcome)
     }
 
@@ -79,6 +80,11 @@ final class InsertOutput {
             }
             let refusal = Self.submitRefusal(for: decision)
             return (.refused(message: refusal.message, action: refusal.action), report)
+        case .inserted where method == .paste && TextTarget.pastesNothingInto(captured: captured, current: current):
+            guard lease.stillWanted() else { return (.abandoned, report) }
+            onTextReady(request.text)
+            report.delivery = "held (nothing to type into)"
+            return (.held(message: Self.nothingToTypeInto), report)
         case .inserted, .copied:
             onTextReady(request.text)
             let submitFollows = initialOutcome == .inserted && request.submit != .none
@@ -123,6 +129,8 @@ final class InsertOutput {
         log.notice("submit skipped: focus moved before Return (\(String(describing: decision), privacy: .public))")
         return false
     }
+
+    nonisolated static let nothingToTypeInto = "Nothing to type into. Paste last dictation has it."
 
     static func submitRefusal(for decision: InsertionDecision) -> (message: String, action: HUDErrorAction?) {
         switch decision {

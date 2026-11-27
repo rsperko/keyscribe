@@ -96,6 +96,42 @@ struct DictationRecordWiringTests {
         return m
     }
 
+    @Test func aTakeHeldForAPageThatTakesNoTextIsKeptInHistoryAndForPasteLast() async throws {
+        let supportDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("keyscribe-held-\(UUID().uuidString)", isDirectory: true)
+        let modesDir = supportDir.appendingPathComponent("modes", isDirectory: true)
+        try FileManager.default.createDirectory(at: modesDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: supportDir) }
+        let plain = mode(id: "plain")
+        try ModeStore.write(plain, to: modesDir)
+        var settings = Settings.defaults
+        settings.stt = .init(engine: "fixed", eviction: .frugal)
+        settings.duringDictation = .init(otherAudio: .unchanged, keepDisplayAwake: false, sounds: false)
+        settings.history = .init(enabled: true, retentionDays: 7)
+        let history = HistoryStore(supportDir: supportDir)
+        @MainActor final class Inserted { var count = 0 }
+        let inserted = Inserted()
+        let page = TargetSnapshot(bundleId: "test.bundle", takesNoText: true)
+        let controller = DictationController(
+            settings: settings, provider: try SpeechEngineProvider(engines: [FixedEngine(text: "hello world")], activeId: "fixed"),
+            config: ConfigCache(supportDir: supportDir), history: history, hud: nil, permits: { _ in true },
+            audio: FakeAudio(url: supportDir.appendingPathComponent("capture.wav")),
+            insert: { _, _, _, _, _ in inserted.count += 1; return true },
+            snapshot: { page }, snapshotAsync: { page },
+            micStatus: { .granted }, accessibilityGranted: { true }, llmClient: EchoLLM())
+        controller.setNextModeOverride(id: plain.id)
+        controller.handleStart()
+        await controller.captureBringUpTask?.value
+        controller.handleCommit()
+        await controller.dictationTask?.value
+        controller.waitForHistoryWrites()
+        #expect(inserted.count == 0)
+        #expect(controller.lastResult == "hello world")
+        let entry = try #require(history.entries().first)
+        #expect(entry.outcome == .failed)
+        #expect(entry.result == "hello world")
+    }
+
     @Test func lastRecordPopulatedWithHistoryDisabled() async {
         let record = await run(transcript: "hello world", mode: mode(id: "plain"), historyEnabled: false)
         #expect(record != nil)

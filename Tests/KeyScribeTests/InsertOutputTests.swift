@@ -52,6 +52,69 @@ struct InsertOutputTests {
         return (result, ready)
     }
 
+    @Test(arguments: [(false, false), (true, false), (false, true), (true, true)])
+    func aPagePlainlyTakingNoTextAtThePressAndAtThePasteIsNotPastedInto(atPress: Bool, atPaste: Bool) async {
+        let rig = Rig()
+        rig.snapshots = [TargetSnapshot(bundleId: "app", takesNoText: atPaste)]
+        var held = request("Hello", submit: .return)
+        held = .init(
+            text: held.text, heard: held.heard, mode: nil, captured: TargetSnapshot(bundleId: "app", takesNoText: atPress),
+            trailing: "", submit: .return, submitOverride: nil, stoppedAtLimit: nil, paste: ClipboardPaste())
+        let (result, ready) = await run(rig, held)
+        #expect(ready == "Hello")
+        if atPress && atPaste {
+            #expect(result == .held(message: InsertOutput.nothingToTypeInto))
+            #expect(rig.inserted.isEmpty)
+            #expect(rig.submitted.isEmpty)
+        } else {
+            #expect(result == .done(.inserted))
+            #expect(rig.inserted == ["Hello"])
+        }
+    }
+
+    @Test(arguments: [Mode.Insertion.type, .insert])
+    func aTypingOrInsertingModeIsNeverHeld(method: Mode.Insertion) async {
+        let rig = Rig()
+        rig.snapshots = [TargetSnapshot(bundleId: "app", takesNoText: true)]
+        var mode = Mode(id: "m", name: "m")
+        mode.insertion = method
+        let request = InsertOutput.Request(
+            text: "Hello", heard: "words", mode: mode, captured: TargetSnapshot(bundleId: "app", takesNoText: true), trailing: "",
+            submit: .none, submitOverride: nil, stoppedAtLimit: nil, paste: ClipboardPaste())
+        let (result, _) = await run(rig, request)
+        #expect(result == .done(.inserted))
+        #expect(rig.inserted == ["Hello"])
+    }
+
+    @Test func aTakeNoLongerWantedAfterTheTargetCheckKeepsNothingForPasteLast() async {
+        let rig = Rig()
+        rig.snapshots = [TargetSnapshot(bundleId: "app", takesNoText: true)]
+        let output = InsertOutput(
+            snapshotAsync: { [unowned rig] in
+                rig.wanted = false
+                return rig.snapshots.removeFirst()
+            },
+            accessibilityGranted: { true }, insert: { _, _, _, _, _ in true }, submitKey: { _ in })
+        var ready: String?
+        let request = InsertOutput.Request(
+            text: "Hello", heard: "words", mode: nil, captured: TargetSnapshot(bundleId: "app", takesNoText: true), trailing: "",
+            submit: .none, submitOverride: nil, stoppedAtLimit: nil, paste: ClipboardPaste())
+        let (result, _) = await output.perform(request, lease: rig.lease()) { ready = $0 }
+        #expect(result == .abandoned)
+        #expect(ready == nil)
+    }
+
+    @Test func aReturnAloneIsNeverHeldForAPageThatTakesNoText() async {
+        let rig = Rig()
+        rig.snapshots = [TargetSnapshot(bundleId: "app", takesNoText: true), TargetSnapshot(bundleId: "app", takesNoText: true)]
+        let request = InsertOutput.Request(
+            text: "", heard: "press enter", mode: nil, captured: TargetSnapshot(bundleId: "app", takesNoText: true), trailing: "",
+            submit: .none, submitOverride: .return, stoppedAtLimit: nil, paste: ClipboardPaste())
+        let (result, _) = await run(rig, request)
+        #expect(result == .done(.inserted))
+        #expect(rig.submitted == [.return])
+    }
+
     @Test func aVerifiedInsertCarriesItsTrailingTextThenSubmits() async {
         let rig = Rig()
         let (result, ready) = await run(rig, request("Hello", submit: .return, trailing: " "))

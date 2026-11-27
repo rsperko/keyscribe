@@ -35,10 +35,10 @@ enum ContextProbe {
         guard let pid = front?.processIdentifier else {
             return TargetSnapshot(bundleId: front?.bundleIdentifier, pid: nil)
         }
-        let state = focusedState(pid: pid, excluding: excluded)
+        let state = focusedState(pid: pid, excluding: excluded, readsText: true)
         return TargetSnapshot(
             bundleId: front?.bundleIdentifier, pid: pid,
-            focusedWindowId: state.windowId, isSecureField: state.isSecure)
+            focusedWindowId: state.windowId, isSecureField: state.isSecure, takesNoText: state.takesNoText)
     }
 
     // Off-main variant of `snapshot`: the frontmost-app identity is read on the main actor, then the AX
@@ -50,9 +50,9 @@ enum ContextProbe {
         let pid = front?.processIdentifier
         let snapshot: TargetSnapshot = await Task.detached {
             guard let pid else { return TargetSnapshot(bundleId: bundleId, pid: nil) }
-            let state = focusedState(pid: pid, excluding: excluded)
+            let state = focusedState(pid: pid, excluding: excluded, readsText: true)
             return TargetSnapshot(bundleId: bundleId, pid: pid,
-                                  focusedWindowId: state.windowId, isSecureField: state.isSecure)
+                                  focusedWindowId: state.windowId, isSecureField: state.isSecure, takesNoText: state.takesNoText)
         }.value
         // Focus can move during the (potentially stalling) detached AX walk. If the frontmost process is no
         // longer the one we walked, the window/secure fields describe a stale target — report the CURRENT
@@ -68,14 +68,35 @@ enum ContextProbe {
     // the SAME focused element — a field/window switch between two independent reads can't pair one window
     // with another field's secure status (KS-01). AX failures degrade to a best-effort window id and
     // non-secure; a nil window never blocks insertion.
-    nonisolated static func focusedState(pid: pid_t, excluding excluded: CGWindowID? = nil) -> (windowId: String?, isSecure: Bool) {
+    nonisolated static func focusedState(
+        pid: pid_t, excluding excluded: CGWindowID? = nil, readsText: Bool = false
+    ) -> (windowId: String?, isSecure: Bool, takesNoText: Bool) {
         let app = AXUIElementCreateApplication(pid)
         AXUIElementSetMessagingTimeout(app, 0.1)
         guard let focused = axChild(app, attribute: kAXFocusedUIElementAttribute) else {
-            return (appFocusedWindowId(app: app, excluding: excluded), false)
+            return (appFocusedWindowId(app: app, excluding: excluded), false, false)
         }
         let isSecure = subrole(of: focused) == (kAXSecureTextFieldSubrole as String)
-        return (windowId(ofElement: focused, app: app, excluding: excluded), isSecure)
+        let noText = readsText && plainlyTakesNoText(focused)
+        return (windowId(ofElement: focused, app: app, excluding: excluded), isSecure, noText)
+    }
+
+    nonisolated private static func plainlyTakesNoText(_ element: AXUIElement) -> Bool {
+        var role: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(element, kAXRoleAttribute as CFString, &role) == .success,
+              (role as? String) == TextTarget.page
+        else { return false }
+        var settable = DarwinBoolean(false)
+        let valueSettable = AXUIElementIsAttributeSettable(element, kAXValueAttribute as CFString, &settable) == .success
+            ? settable.boolValue : nil
+        guard valueSettable == false else { return false }
+        var ancestor: CFTypeRef?
+        let editableAncestor: Bool? = switch AXUIElementCopyAttributeValue(element, "AXEditableAncestor" as CFString, &ancestor) {
+        case .success: true
+        case .noValue, .attributeUnsupported: false
+        default: nil
+        }
+        return TextTarget.plainlyTakesNoText(role: TextTarget.page, valueSettable: valueSettable, editableAncestor: editableAncestor)
     }
 
     // The window id string for a given element's containing window, honoring the HUD exclusion. Falls back to

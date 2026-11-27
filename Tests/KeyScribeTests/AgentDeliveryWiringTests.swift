@@ -2782,7 +2782,7 @@ struct AgentDeliveryWiringTests {
     @Test(arguments: restartOrders, RestartWhen.allCases)
     func aTakeStartedBeforeItsUltimateWasListedWaitsForIt(steps: [RestartStep], when: RestartWhen) async {
         let (submitted, hud, _, _) = await takeDuringUltimateRestart(
-            steps: steps, when: when, listedBeforePress: false, grace: .milliseconds(300))
+            steps: steps, when: when, listedBeforePress: false, grace: when == .whileSpeaking ? .milliseconds(300) : .seconds(1))
         let id61 = AgentSessionID.make(
             agent: "ultimate", native: AgentHostLocation(host: "ultimate", instance: "/u/.ultimate/projects/app-1234", native: "61").conversationKey)
         #expect(submitted == [id61], "\(hud.compactMap { if case .error(let message, _, _, _) = $0 { message } else { nil } })")
@@ -2800,8 +2800,8 @@ struct AgentDeliveryWiringTests {
     @Test(arguments: RestartWhen.allCases)
     func anAddressReadThatMissesRightAfterThePageReportsStillDelivers(when: RestartWhen) async {
         let (submitted, hud, _, _) = await takeDuringUltimateRestart(
-            steps: [.listed, .hello, .reported], when: when, listedBeforePress: false, grace: .milliseconds(300),
-            addressMissesOnceWhenReported: true)
+            steps: [.listed, .hello, .reported], when: when, listedBeforePress: false,
+            grace: when == .whileSpeaking ? .milliseconds(300) : .seconds(1), addressMissesOnceWhenReported: true)
         let id61 = AgentSessionID.make(
             agent: "ultimate", native: AgentHostLocation(host: "ultimate", instance: "/u/.ultimate/projects/app-1234", native: "61").conversationKey)
         #expect(submitted == [id61], "\(hud.compactMap { if case .error(let message, _, _, _) = $0 { message } else { nil } })")

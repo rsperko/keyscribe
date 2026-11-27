@@ -30,6 +30,18 @@ Read before changing text insertion, pasteboard capture or restore, selection ca
   held key focus. Do not add an arming HUD to "restore" ESC.
   `CorrectionPanelController` solves the same problem by capturing `previousApp`
   + selection first, then orderOut → activate → wait → paste.
+- **A paste is held only where the page plainly takes no text.** The insertion snapshots read whether the focused
+  element is a page (`AXWebArea`) that answers that its value is not settable and that it has no editable ancestor
+  (`ContextProbe.focusedState(readsText:)`, `TextTarget.plainlyTakesNoText`); any other role or an unanswered read is
+  not that. When the press-time and the paste-time reads both say so, a paste mode sends
+  no ⌘V: the words stay for Paste last dictation, the HUD says so with its Paste last button, and History records
+  the take as failed with the reason (`TextTarget.pastesNothingInto`, `InsertOutput.Result.held`). The target
+  decision, the pre-⌘V recheck and a Return are unaffected, and typing and AX-insert modes are never held. The
+  accepted cost: a page that handles a paste on the page itself (a canvas or whiteboard taking pasted text as an
+  object) reads the same way to Accessibility, so a take there is held too and lands with one click on Paste last
+  dictation, which pastes without this check. Which browsers report a focused page body this way was not surveyed. Surveyed
+  2026-11-27 over the apps running on one Mac: terminals (Ghostty, Terminal, iTerm) report a text area; windows,
+  groups and apps that answer nothing are not pages, so they paste as before.
 - **A clipboard snapshot is read in a child process.** Another app
   renders a promised flavor (a large image, typically) only when it is read, and macOS offers no bounded or
   cancellable read, so a read in the app blocks the main thread, and with it the HUD and every hotkey, for the
