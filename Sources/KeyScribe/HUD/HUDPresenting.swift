@@ -209,7 +209,7 @@ extension HUDState {
         case .rewriteSkipped(_, _, let seconds):
             return Self.skippedLine(seconds)
         case .complete(.copied(let copied), _, let notice, let edits):
-            let line = notice.map { Self.joined(Self.copiedSecondary(copied), Self.noticeLine($0)) } ?? Self.copiedSecondary(copied)
+            let line = notice.map { Self.joined(Self.copiedSecondary(copied), $0) } ?? Self.copiedSecondary(copied)
             return edits.map { Self.joined(line, Self.spokenEditsLine($0)) } ?? line
         case .localFallback(.copied(let reason), _, _, _), .stoppedAtLimit(.copied(let reason), _, _):
             return Self.copiedSecondary(reason)
@@ -218,7 +218,7 @@ extension HUDState {
                 ? "Inserted without rewriting — dictate again to continue"
                 : "Inserted — dictate again to continue"
         case .complete(_, let mode, let notice, let edits):
-            let line = notice.map(Self.noticeLine) ?? mode
+            let line = notice ?? mode
             return edits.map { Self.joined(line, Self.spokenEditsLine($0)) } ?? line
         case .commandDone(_, let detail):
             return detail
@@ -324,6 +324,17 @@ extension HUDState {
         guard hasLongSecondary, let secondaryText else { return 0 }
         let lines = (Double(secondaryText.count) / 40).rounded(.up)
         return CGFloat(max(0, lines - 1)) * 14
+    }
+
+    func noting(_ line: String) -> HUDState? {
+        switch self {
+        case .complete(let outcome, let mode, let notice, let edits):
+            return .complete(outcome: outcome, mode: mode, notice: notice.map { Self.joined($0, line) } ?? line, spokenEdits: edits)
+        case .error(let message, let action, let heard, let pastesLast):
+            return .error(message: Self.joined(message, line), action: action, heard: heard, pastesLast: pastesLast)
+        default:
+            return nil
+        }
     }
 
     var hidesAfterSeconds: Double {
@@ -499,10 +510,6 @@ extension HUDState {
 
     private static func spokenEditsLine(_ edits: String) -> String {
         "Spoken edits: " + edits
-    }
-
-    private static func noticeLine(_ notice: String) -> String {
-        ReasoningOutcome.noticeTitle + ". " + notice
     }
 
     static func skippedLine(_ seconds: Double) -> String {

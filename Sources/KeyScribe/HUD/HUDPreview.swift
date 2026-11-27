@@ -6,7 +6,7 @@ enum HUDPreview {
         "rewriting", "rewriting-three-badges", "redacted-rewrite", "rewriting-with-local-transcript",
         "inserted", "copied", "copied-long-reason", "no-speech", "nothing-heard", "failed", "rewrite-fallback",
         "rewrite-fallback-reasoning", "rewrite-fallback-copied", "rewrite-fallback-copied-accessibility", "rewrite-skipped",
-        "reasoning-notice",
+        "reasoning-notice", "clipboard-not-kept",
         "microphone-error", "command-not-recognized", "command-not-recognized-long", "accessibility-error",
         "recording-countdown", "stopped-at-limit", "stopped-at-limit-local", "choice", "choice-five",
         "choice-listening", "choice-retry", "choice-heard", "choice-heard-long", "recording-agents", "recording-agents-long",
@@ -137,7 +137,9 @@ enum HUDPreview {
         case "reasoning-notice":
             .complete(
                 outcome: .inserted, mode: "Cleanup",
-                notice: ReasoningOutcome(kind: .notSettable).notice(service: "Example Service", model: "example-model"))
+                notice: ReasoningOutcome(kind: .notSettable).titledNotice(service: "Example Service", model: "example-model"))
+        case "clipboard-not-kept":
+            .complete(outcome: .inserted, mode: "Cleanup", notice: ClipboardLoss.textOnly.message)
         case "microphone-error":
             .error(message: "Nothing heard — check your microphone", action: .openMicrophoneSettings)
         case "command-not-recognized":

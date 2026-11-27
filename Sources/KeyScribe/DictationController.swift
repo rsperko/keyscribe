@@ -127,6 +127,7 @@ final class DictationController {
         var agentSnapshot: AgentSnapshot?
         var agentDestination: String?
         var agentFacts: [HistoryEntry.Fact] = []
+        var clipboardLoss: ClipboardLoss?
     }
     private final class PendingPress {
         let confirmed = SignalLatch()
@@ -1867,7 +1868,9 @@ final class DictationController {
             submit: session?.stoppedAtLimit == true ? .none : submitOverride ?? activeMode?.submit ?? .none,
             submitOverride: submitOverride, stoppedAtLimit: session?.stoppedAtLimit == true ? limitPhrase : nil,
             paste: clipboardPaste(for: activeMode))
-        let (result, report) = await inserter.perform(request, lease: lease) { [weak self] in self?.lastResult = $0 }
+        let (result, report) = await TextInserter.$clipboardChanged.withValue(clipboardNoter()) {
+            await inserter.perform(request, lease: lease) { [weak self] in self?.lastResult = $0 }
+        }
         if report.targetCheckMs != nil {
             building.stageMillis[.targetCheck] = report.targetCheckMs
             building.stageMillis[.insert] = report.insertMs
@@ -2050,7 +2053,7 @@ final class DictationController {
     // Shown on the completion HUD itself, so a following dictation cannot cancel it unseen.
     private func reasoningNotice(for rewrite: RewriteDetails?) -> String? {
         guard let rewrite, !rewrite.fellBack, let reasoning = rewrite.reasoning,
-              let notice = reasoning.notice(service: rewrite.connection, model: rewrite.model),
+              let notice = reasoning.titledNotice(service: rewrite.connection, model: rewrite.model),
               noticedReasoning.insert(rewrite.connectionId + "\n" + rewrite.model).inserted else { return nil }
         return notice
     }
@@ -2129,17 +2132,19 @@ final class DictationController {
         guard accessibilityGranted() else {
             return (.abort("Accessibility is off — \(Branding.appName) can't read the selected text.", .openAccessibilitySettings), nil)
         }
+        guard let connection = connection(for: mode) else {
+            return (.abort("\(mode.name) needs an AI connection", nil), nil)
+        }
         // The selection-capture ⌘C must reach the target, so drop key focus held for ESC-cancel; the
         // subsequent .rewriting render re-takes it so ESC still cancels the rewrite.
         hud.relinquishKeyFocus()
         let captureStart = DispatchTime.now()
-        let captured = await captureSelection(mode.copyKeystroke)
+        let captured = await TextInserter.$clipboardChanged.withValue(clipboardNoter()) {
+            await captureSelection(mode.copyKeystroke)
+        }
         building.stageMillis[.selection] = elapsedMs(since: captureStart)
         guard let selection = captured, !selection.isEmpty else {
             return (.abort("Select some text first", nil), nil)
-        }
-        guard let connection = connection(for: mode) else {
-            return (.abort("\(mode.name) needs an AI connection", nil), nil)
         }
         // Tokenization is pure CPU and a selection can be a whole document, so it runs off the main actor.
         let liveEdits = mode.commands.liveEdits
@@ -2523,6 +2528,19 @@ final class DictationController {
     // pending idle eviction, so a terminal that skipped it would pin the model. onBecameIdle fires exactly
     // once (only from releaseCapturedPlan). A caller that already ran its machine transition (finishInsertion) passes .alreadyTransitioned, and one that
     // must report the mode it used builds `completion` before calling in (activeMode is gone after release).
+    private static let clipboardLineSeconds = 5.0
+
+    private func clipboardNoter() -> @MainActor @Sendable (TextInserter.ClipboardChange) -> Void {
+        let identity = session?.identity
+        return { [weak self] change in
+            guard let self, let identity, self.session?.identity === identity else { return }
+            switch change {
+            case .notKept(let loss): self.session?.clipboardLoss = loss
+            case .holdsTheWords: self.session?.clipboardLoss = nil
+            }
+        }
+    }
+
     private func finish(
         machine terminal: MachineTerminal,
         cue: DuringDictationEffects.EndCue?,
@@ -2547,6 +2565,14 @@ final class DictationController {
         }
         var state = state
         var hideAfter = hideAfter
+        var clipboardFact: HistoryEntry.Fact?
+        if let loss = session?.clipboardLoss {
+            if let noted = state?.noting(loss.message) {
+                state = noted
+                hideAfter = max(hideAfter ?? 0, Self.clipboardLineSeconds)
+            }
+            clipboardFact = loss.historyFact
+        }
         var resumedChoice: Int?
         if let id = session?.choiceId, voiceCommands.resumeChoice(id) {
             if let prompt = commandOutput.prompt, prompt.id == id {
@@ -2568,7 +2594,8 @@ final class DictationController {
                           insertion: history.insertion, rewrite: history.rewrite,
                           failureReason: history.failureReason, reported: history.reported,
                           commandStillRunning: history.commandStillRunning,
-                          outcome: history.outcome, summary: history.summary, facts: history.facts,
+                          outcome: history.outcome, summary: history.summary,
+                          facts: clipboardFact.map { (history.facts ?? []) + [$0] } ?? history.facts,
                           onRecorded: history.onRecorded)
         }
         if activeMode?.answersAloud == true { answers?.takeEnded() }

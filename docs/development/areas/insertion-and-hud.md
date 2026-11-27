@@ -48,11 +48,24 @@ Read before changing text insertion, pasteboard capture or restore, selection ca
   whole render. `PasteboardSnapshot.read` runs `PasteboardReader`: a copy of the app binary started with
   `--read-pasteboard`, which reads the named pasteboard, sends its `changeCount` and plain text first and then
   every flavor, and is killed at the deadline (`readBudgetSeconds`, 1 s: it overlaps transcription for a take;
-  a paste whose prefetch got nothing reads once more, so a declined paste waits at most two budgets). The child's read is bounded by memory (`maxChildSnapshotBytes`), not by
-  `maxSnapshotBytes`, which exists only to keep the in-process read from stalling the main thread: a 26.6 MB TIFF
-  alone on the clipboard was emptied by a paste while the child kept the in-process cap (downstream, 2026-11-27), and is
-  restored whole now (`aLargeImageIsRestoredWhole`). A read cut short, or one over its cap, keeps
-  the plain text. A read that got nothing in time (the owner is slow to render even its plain text) returns
+  a paste whose prefetch got nothing reads once more, so a declined paste waits at most two budgets). The child's read is bounded by memory
+  (`maxChildSnapshotBytes`), not by `maxSnapshotBytes`, which keeps the in-process read, the fallback for a
+  child that cannot start, from going on to render a further promised flavor after a large one: a 26.6 MB TIFF
+  alone on the clipboard was emptied by a paste while the child kept the in-process cap (downstream, 2026-11-27),
+  and is restored whole now (`aLargeImageIsRestoredWhole`). A read cut short, or one over its cap, keeps the plain
+  text, and says so (`PasteboardSnapshot.loss`). The clipboard operations report what they did to the take
+  through one channel, `TextInserter.clipboardChanged`, bound to the take that started them: a paste or selection
+  capture that accepts such a snapshot reports `notKept`, and a copy, or a paste into a mode that syncs the
+  clipboard, that leaves the take's own words there reports `holdsTheWords`, which clears it.
+  `DictationController.finish` adds what is left to the ending's completion or error line, keeping that ending up
+  at least five seconds, and to its History entry as a "Clipboard" fact
+  (`aPasteThatCouldKeepOnlyTheClipboardsTextSaysSo`, `aPasteThatLeavesItsWordsOnTheClipboardSaysSoAfterTheLoss`,
+  `aLargeImageReadInThisProcessIsNotKeptAndSaysSo`,
+  `aClipboardThatCouldNotBeKeptIsSaidOnEveryEndingThatDoesNotLeaveTheWordsOnIt`). It says what the read could
+  keep, not what a later restore did, which is still true when the user copies something newer first. A
+  selection capture's restored snapshot, kept for the next paste, holds only what it put back, so that paste
+  reports nothing again. A restore whose full write is refused, which also falls
+  back to the text, happens after the take ends and is not reported. A read that got nothing in time (the owner is slow to render even its plain text) returns
   nil and the paste is declined, keeping the user's clipboard; the words stay for Paste last dictation. Even a
   plain-text-only clipboard goes to the child: its types say nothing about whether its text is already rendered
   (`aSlowPlainTextOnlyClipboardIsReadInTheChildToo`). A full read through the child took 0.02 s, a 4 MB PNG

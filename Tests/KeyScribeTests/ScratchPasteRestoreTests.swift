@@ -482,6 +482,71 @@ struct ScratchPasteRestoreTests {
         #expect(pb.data(forType: SlowPasteboardSource.slowType) == Data("slow bytes".utf8))
     }
 
+    @Test func aPasteThatCouldKeepOnlyTheClipboardsTextSaysSo() async throws {
+        let pb = makePasteboard()
+        defer { pb.releaseGlobally() }
+        let source = try await SlowPasteboardSource(on: pb, delay: 30)
+        defer { source.stop() }
+        let changes = OSAllocatedUnfairLock(initialState: [TextInserter.ClipboardChange]())
+
+        await TextInserter.PasteboardSnapshot.$readBudgetSeconds.withValue(2) {
+            await TextInserter.$frontmostApp.withValue({ 1 }) {
+                await TextInserter.$keystrokeSink.withValue({ _ in }) {
+                    await TextInserter.$clipboardChanged.withValue({ change in changes.withLock { $0.append(change) } }) {
+                        #expect(await TextInserter.insertViaPaste("dictation", awaitSettle: false, on: pb, helper: PasteboardReaderTests.helper))
+                    }
+                }
+            }
+        }
+        await TextInserter.drainPendingRestore()
+
+        #expect(changes.withLock { $0 } == [.notKept(.textOnly)])
+        #expect(pb.string(forType: .string) == "plain fallback")
+    }
+
+    @Test func aPasteThatKeptTheWholeClipboardSaysNothing() async {
+        let pb = makePasteboard()
+        defer { pb.releaseGlobally() }
+        pb.clearContents()
+        pb.setString("USER_ORIGINAL", forType: .string)
+        let changes = OSAllocatedUnfairLock(initialState: [TextInserter.ClipboardChange]())
+
+        await TextInserter.$frontmostApp.withValue({ 1 }) {
+            await TextInserter.$keystrokeSink.withValue({ _ in }) {
+                await TextInserter.$clipboardChanged.withValue({ change in changes.withLock { $0.append(change) } }) {
+                    #expect(await TextInserter.insertViaPaste("dictation", awaitSettle: false, on: pb, helper: PasteboardReaderTests.helper))
+                }
+            }
+        }
+        await TextInserter.drainPendingRestore()
+
+        #expect(changes.withLock { $0 }.isEmpty)
+        #expect(pb.string(forType: .string) == "USER_ORIGINAL")
+    }
+
+    @Test func aPasteThatLeavesItsWordsOnTheClipboardSaysSoAfterTheLoss() async throws {
+        let pb = makePasteboard()
+        defer { pb.releaseGlobally() }
+        let source = try await SlowPasteboardSource(on: pb, delay: 30)
+        defer { source.stop() }
+        let changes = OSAllocatedUnfairLock(initialState: [TextInserter.ClipboardChange]())
+        var paste = ClipboardPaste()
+        paste.syncsClipboard = true
+
+        await TextInserter.PasteboardSnapshot.$readBudgetSeconds.withValue(2) {
+            await TextInserter.$frontmostApp.withValue({ 1 }) {
+                await TextInserter.$keystrokeSink.withValue({ _ in }) {
+                    await TextInserter.$clipboardChanged.withValue({ change in changes.withLock { $0.append(change) } }) {
+                        _ = await TextInserter.insertViaPaste("dictation", paste: paste, awaitSettle: false, on: pb, helper: PasteboardReaderTests.helper)
+                    }
+                }
+            }
+        }
+
+        #expect(changes.withLock { $0 } == [.notKept(.textOnly), .holdsTheWords])
+        #expect(pb.string(forType: .string) == "dictation")
+    }
+
     @Test func aTargetThatReadsThePasteLateStillGetsThatPastesText() async {
         let name = "keyscribe-test-\(UUID().uuidString)"
         let pb = NSPasteboard(name: NSPasteboard.Name(name))

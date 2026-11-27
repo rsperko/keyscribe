@@ -1,4 +1,5 @@
 import AppKit
+import KeyScribeKit
 import Testing
 @testable import KeyScribeApp
 
@@ -92,21 +93,23 @@ struct PasteboardSnapshotTests {
         #expect(pb.string(forType: .string) == nil)
     }
 
-    @Test func oversizedSnapshotFallsBackToPlainText() {
+    @Test func aClipboardOverTheSizeLimitKeepsOnlyItsPlainTextAndSaysSo() {
         let pb = NSPasteboard.withUniqueName()
         let binaryType = NSPasteboard.PasteboardType("com.keyscribe.test.large")
         let item = NSPasteboardItem()
         item.setString("plain fallback", forType: .string)
-        item.setData(Data(repeating: 7, count: 9 * 1024 * 1024), forType: binaryType)
+        item.setData(Data(repeating: 7, count: 4096), forType: binaryType)
         pb.clearContents()
         pb.writeObjects([item])
 
-        let snapshot = TextInserter.PasteboardSnapshot.capture(from: pb)
+        let snapshot = TextInserter.PasteboardSnapshot.capture(
+            from: pb, renderDeadline: TextInserter.PasteboardSnapshot.renderDeadline(), maxBytes: 1024)
 
         pb.clearContents()
         pb.setString("scratch", forType: .string)
         snapshot.restore(to: pb)
 
+        #expect(snapshot.loss == .textOnly)
         #expect(pb.string(forType: .string) == "plain fallback")
         #expect(pb.data(forType: binaryType) == nil)
     }
@@ -119,7 +122,6 @@ struct PasteboardSnapshotTests {
         NSBezierPath(rect: NSRect(x: 0, y: 0, width: 4, height: 4)).fill()
         image.unlockFocus()
         let tiff = image.tiffRepresentation!
-        #expect(tiff.count < 8 * 1024 * 1024)  // well under the byte cap
 
         let item = NSPasteboardItem()
         item.setString("plain fallback", forType: .string)

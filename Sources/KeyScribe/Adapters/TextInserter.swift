@@ -66,6 +66,7 @@ enum TextInserter {
             guard await waitForChange(since: snapshot.changeCount) else { return nil }
             let copied = pb.string(forType: .string)
             let editorData = pb.pasteboardItems?.first?.data(forType: webCustomDataType)
+            if let loss = snapshot.loss { clipboardChanged?(.notKept(loss)) }
             if let claimed = snapshot.restore(to: pb), pb.changeCount == claimed {
                 let restored = snapshot.stamped(claimed)
                 prefetch = (pb, Task { restored })
@@ -165,6 +166,13 @@ enum TextInserter {
     // with Paste Last and the correction panel, and reentrancy lets one task clobber another's closure.
     @TaskLocal static var shouldAbortInsertion: (@Sendable () -> Bool)?
     @TaskLocal static var targetStillFocused: (@MainActor @Sendable () async -> Bool)?
+
+    enum ClipboardChange: Equatable, Sendable {
+        case notKept(ClipboardLoss)
+        case holdsTheWords
+    }
+
+    @TaskLocal static var clipboardChanged: (@MainActor @Sendable (ClipboardChange) -> Void)?
     private static let waitWorthRechecking: Duration = .milliseconds(30)
 
     private static var insertionAborted: Bool { shouldAbortInsertion?() ?? false }
@@ -192,10 +200,15 @@ enum TextInserter {
             // A secure-field divert conceals the copy so clipboard managers do not retain the password;
             // every other fallback is a normal copy the user can paste back.
             if case .clipboardFallback(.secureField) = decision {
-                return copyToClipboard(text, concealed: true)
+                return copied(copyToClipboard(text, concealed: true))
             }
-            return copyToClipboard(text)
+            return copied(copyToClipboard(text))
         }
+    }
+
+    private static func copied(_ landed: Bool) -> Bool {
+        if landed { clipboardChanged?(.holdsTheWords) }
+        return landed
     }
 
     // A syncing target (VM guest, remote session) reads the clipboard through its own agent, so the scratch
@@ -250,7 +263,10 @@ enum TextInserter {
                 restoreIfScratchIntact(scratch)
                 return nil
             }
-            guard !paste.syncsClipboard else { return false }
+            guard !paste.syncsClipboard else {
+                clipboardChanged?(.holdsTheWords)
+                return false
+            }
             detachRestore(scratch, restoreMs: paste.restoreMs, pastedAt: .now)
             return true
         }
@@ -350,6 +366,7 @@ enum TextInserter {
         // A still-unstable clipboard means a copy is landing right now; skip the paste (recoverable via Paste
         // Last) rather than write scratch over that copy and later restore a stale snapshot.
         guard let snapshot, pb.changeCount == snapshot.changeCount else { return nil }
+        if let loss = snapshot.loss { clipboardChanged?(.notKept(loss)) }
         let provider = lazy ? ScratchProvider(text: text) : nil
         guard writeScratchVerified(text, to: pb, concealed: concealed, provider: provider) else {
             snapshot.restore(to: pb)
@@ -675,17 +692,29 @@ enum TextInserter {
         return pb.writeObjects([item]) && pb.string(forType: .string) == text
     }
 
-    // Captures all pasteboard item types up to a size cap; oversized clipboards fall back to plain text so
-    // image/file-heavy clipboards don't stall the main actor.
+    // Captures all pasteboard item types up to a size cap; a clipboard over it, or slower to render than the
+    // read allows, keeps only its plain text, and `loss` says so.
     struct PasteboardSnapshot {
         let changeCount: Int
         private let storage: Storage
         private(set) var readInChild = false
 
-        func stamped(_ changeCount: Int) -> PasteboardSnapshot {
-            PasteboardSnapshot(changeCount: changeCount, storage: storage, readInChild: readInChild)
+        var loss: ClipboardLoss? {
+            switch storage {
+            case .full: nil
+            case .plainText(let text): text == nil ? .cleared : .textOnly
+            }
         }
-        private static let maxSnapshotBytes = 8 * 1024 * 1024
+
+        func stamped(_ changeCount: Int) -> PasteboardSnapshot {
+            let restored: Storage = switch storage {
+            case .full: storage
+            case .plainText(let text?): .full([[.string: Data(text.utf8)]])
+            case .plainText(nil): .full([])
+            }
+            return PasteboardSnapshot(changeCount: changeCount, storage: restored, readInChild: readInChild)
+        }
+        static let maxSnapshotBytes = 8 * 1024 * 1024
         // The child's read never blocks the app, so it is bounded by memory, not by what main can stand.
         static let maxChildSnapshotBytes = 256 * 1024 * 1024
         // Bounds the render ACROSS flavors, checked between them (see capture): eager images render fully, a
@@ -736,10 +765,12 @@ enum TextInserter {
         // flavors, and no render outlives the call. `data(forType:)` fully renders a promised/lazy flavor (a
         // cross-process TIFF can be 50–100 MB) and macOS exposes no bounded pasteboard read, so the budget is
         // checked BEFORE each one — the aggregate is bounded, but one wedged flavor blocks main for its render.
-        // A spent budget, the 8 MB cap, or nothing renderable fall back to the plain-text snapshot, which still
+        // A spent budget, the size cap, or nothing renderable fall back to the plain-text snapshot, which still
         // clears the scratch on restore so no dictated/redacted text leaks. changeCount guards a concurrent copy.
         @MainActor
-        static func capture(from pb: NSPasteboard, renderDeadline: ContinuousClock.Instant) -> PasteboardSnapshot {
+        static func capture(
+            from pb: NSPasteboard, renderDeadline: ContinuousClock.Instant, maxBytes: Int = maxSnapshotBytes
+        ) -> PasteboardSnapshot {
             let changeCount = pb.changeCount
             let plainText = pb.string(forType: .string)
             var total = 0
@@ -752,7 +783,7 @@ enum TextInserter {
                     }
                     guard let data = item.data(forType: type) else { continue }
                     total += data.count
-                    guard total <= maxSnapshotBytes else {
+                    guard total <= maxBytes else {
                         return PasteboardSnapshot(changeCount: changeCount, storage: .plainText(plainText))
                     }
                     byType[type] = data

@@ -1,4 +1,5 @@
 import AppKit
+import KeyScribeKit
 import Testing
 @testable import KeyScribeApp
 
@@ -109,6 +110,7 @@ struct PasteboardReaderTests {
         restored(snapshot, to: pb)
 
         #expect(snapshot?.readInChild == true)
+        #expect(snapshot?.loss == nil)
         #expect(snapshot?.changeCount == before)
         #expect(pb.string(forType: .string) == "the user's note")
         #expect(pb.data(forType: binaryType) == Data([0xDE, 0xAD, 0xBE, 0xEF]))
@@ -145,6 +147,40 @@ struct PasteboardReaderTests {
         #expect(pb.string(forType: .string) == text)
     }
 
+    @Test func aLargeImageReadInThisProcessIsNotKeptAndSaysSo() async {
+        let image = Data((0..<(9 * 1024 * 1024)).map { UInt8(truncatingIfNeeded: $0 &* 31) })
+        let pb = pasteboard {
+            let item = NSPasteboardItem()
+            item.setData(image, forType: .tiff)
+            $0.clearContents()
+            $0.writeObjects([item])
+        }
+        defer { pb.releaseGlobally() }
+
+        let snapshot = await TextInserter.PasteboardSnapshot.read(
+            from: pb, deadline: .now.advanced(by: .seconds(30)), helper: URL(fileURLWithPath: "/nonexistent/KeyScribe"))
+
+        #expect(snapshot?.readInChild == false)
+        #expect(snapshot?.loss == .cleared)
+    }
+
+    @Test(arguments: [nil, "a caption"])
+    func aReadInThisProcessOutOfTimeSaysWhatItCouldNotKeep(text: String?) {
+        let pb = pasteboard {
+            let item = NSPasteboardItem()
+            item.setData(Data([1, 2, 3]), forType: .tiff)
+            if let text { item.setString(text, forType: .string) }
+            $0.clearContents()
+            $0.writeObjects([item])
+        }
+        defer { pb.releaseGlobally() }
+
+        let snapshot = TextInserter.PasteboardSnapshot.capture(from: pb, renderDeadline: .now)
+
+        #expect(snapshot.loss == (text == nil ? .cleared : .textOnly))
+        #expect(snapshot.stamped(snapshot.changeCount).loss == nil)
+    }
+
     @Test func aSlowImageInAnotherAppIsRenderedForTheChild() async throws {
         let pb = pasteboard()
         defer { pb.releaseGlobally() }
@@ -171,6 +207,7 @@ struct PasteboardReaderTests {
         restored(snapshot, to: pb)
 
         #expect(elapsed < .seconds(25))
+        #expect(snapshot?.loss == .textOnly)
         #expect(pb.string(forType: .string) == "plain fallback")
         #expect(pb.data(forType: SlowPasteboardSource.slowType) == nil)
     }

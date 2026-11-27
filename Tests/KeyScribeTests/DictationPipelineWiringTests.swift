@@ -859,7 +859,7 @@ struct DictationPipelineWiringTests {
             snapshot: { TargetSnapshot(bundleId: "test.bundle") },
             micStatus: { .granted }, accessibilityGranted: { true },
             llmClient: ReasoningReportingLLM(outcome: outcome))
-        let notice = outcome.notice(service: "C", model: "m")
+        let notice = outcome.titledNotice(service: "C", model: "m")
         func noticesShown() -> Int {
             hud.states.filter { if case .complete(.inserted, _, let shown?, _) = $0 { shown == notice } else { false } }.count
         }

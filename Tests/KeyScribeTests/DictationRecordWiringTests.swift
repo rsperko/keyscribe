@@ -44,6 +44,12 @@ struct DictationRecordWiringTests {
         }
     }
 
+    private final class HUDSpy: HUDPresenting {
+        private(set) var states: [HUDState] = []
+        func render(_ state: HUDState) { states.append(state) }
+        var offersLocalTranscript: Bool { false }
+    }
+
     private func run(
         transcript: String, mode: Mode, connection: Connection? = nil,
         llm: any LLMClient = EchoLLM(), historyEnabled: Bool, pressedAt: DispatchTime? = nil,
@@ -130,6 +136,54 @@ struct DictationRecordWiringTests {
         let entry = try #require(history.entries().first)
         #expect(entry.outcome == .failed)
         #expect(entry.result == "hello world")
+    }
+
+    enum ClipboardEnding: CaseIterable, Sendable { case inserted, insertFailed, held, copied }
+
+    @Test(arguments: ClipboardEnding.allCases)
+    func aClipboardThatCouldNotBeKeptIsSaidOnEveryEndingThatDoesNotLeaveTheWordsOnIt(ending: ClipboardEnding) async throws {
+        let supportDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("keyscribe-clip-\(UUID().uuidString)", isDirectory: true)
+        let modesDir = supportDir.appendingPathComponent("modes", isDirectory: true)
+        try FileManager.default.createDirectory(at: modesDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: supportDir) }
+        let plain = mode(id: "plain")
+        try ModeStore.write(plain, to: modesDir)
+        var settings = Settings.defaults
+        settings.stt = .init(engine: "fixed", eviction: .frugal)
+        settings.duringDictation = .init(otherAudio: .unchanged, keepDisplayAwake: false, sounds: false)
+        settings.history = .init(enabled: true, retentionDays: 7)
+        let history = HistoryStore(supportDir: supportDir)
+        let hud = HUDSpy()
+        let target = TargetSnapshot(bundleId: "test.bundle", takesNoText: ending == .held)
+        let controller = DictationController(
+            settings: settings, provider: try SpeechEngineProvider(engines: [FixedEngine(text: "hello world")], activeId: "fixed"),
+            config: ConfigCache(supportDir: supportDir), history: history, hud: hud, permits: { _ in true },
+            audio: FakeAudio(url: supportDir.appendingPathComponent("capture.wav")),
+            insert: { decision, _, _, _, _ in
+                if case .clipboardFallback = decision { await TextInserter.clipboardChanged?(.holdsTheWords) }
+                return ending != .insertFailed
+            },
+            snapshot: { target },
+            snapshotAsync: {
+                TextInserter.clipboardChanged?(.notKept(.textOnly))
+                return target
+            },
+            micStatus: { .granted }, accessibilityGranted: { ending != .copied }, llmClient: EchoLLM())
+        controller.setNextModeOverride(id: plain.id)
+        controller.handleStart()
+        await controller.captureBringUpTask?.value
+        controller.handleCommit()
+        await controller.dictationTask?.value
+        controller.waitForHistoryWrites()
+        let message = ClipboardLoss.textOnly.message
+        let said = hud.states.last.map { state in
+            if case .error(let shown, _, _, _) = state { return shown.hasSuffix(message) }
+            return state.secondaryText?.hasSuffix(message) == true
+        }
+        #expect(said == (ending != .copied))
+        let entry = try #require(history.entries().first)
+        #expect((entry.facts?.contains(ClipboardLoss.textOnly.historyFact) == true) == (ending != .copied))
     }
 
     @Test func lastRecordPopulatedWithHistoryDisabled() async {

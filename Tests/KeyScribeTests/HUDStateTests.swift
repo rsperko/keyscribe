@@ -11,7 +11,7 @@ struct HUDStateTests {
             "rewriting", "rewriting-three-badges", "redacted-rewrite", "rewriting-with-local-transcript",
             "inserted", "copied", "copied-long-reason", "no-speech", "nothing-heard", "failed", "rewrite-fallback",
             "rewrite-fallback-reasoning", "rewrite-fallback-copied", "rewrite-fallback-copied-accessibility", "rewrite-skipped",
-            "reasoning-notice",
+            "reasoning-notice", "clipboard-not-kept",
             "microphone-error", "command-not-recognized", "command-not-recognized-long", "accessibility-error",
             "recording-countdown", "stopped-at-limit", "stopped-at-limit-local", "choice", "choice-five",
             "choice-listening", "choice-retry", "choice-heard", "choice-heard-long", "recording-agents", "recording-agents-long",
@@ -185,7 +185,7 @@ struct HUDStateTests {
     }
 
     @Test func aReasoningNoticeRidesTheCompletionAndStaysFiveSeconds() {
-        let state = HUDState.complete(outcome: .inserted, mode: "Polish", notice: "Example didn't accept a reasoning setting.")
+        let state = HUDState.complete(outcome: .inserted, mode: "Polish", notice: "Reasoning setting not applied. Example didn't accept a reasoning setting.")
         #expect(state.primaryText == "Inserted")
         #expect(state.secondaryText == "Reasoning setting not applied. Example didn't accept a reasoning setting.")
         #expect(state.hidesAfterSeconds == 5)
@@ -196,8 +196,23 @@ struct HUDStateTests {
         let state = HUDState.complete(outcome: .inserted, mode: "Polish", spokenEdits: "scratch that")
         #expect(state.secondaryText == "Polish. Spoken edits: scratch that")
         #expect(state.voiceOverAnnouncement == "Inserted. Polish. Spoken edits: scratch that")
-        let noticed = HUDState.complete(outcome: .inserted, mode: "Polish", notice: "Example didn't accept it.", spokenEdits: "tab")
+        let noticed = HUDState.complete(outcome: .inserted, mode: "Polish", notice: "Reasoning setting not applied. Example didn't accept it.", spokenEdits: "tab")
         #expect(noticed.secondaryText == "Reasoning setting not applied. Example didn't accept it. Spoken edits: tab")
+    }
+
+    @Test func aClipboardThatCouldNotBeKeptWholeIsSaidOnTheCompletion() {
+        let state = HUDState.complete(outcome: .inserted, mode: "Polish", notice: ClipboardLoss.textOnly.message)
+        #expect(state.secondaryText == ClipboardLoss.textOnly.message)
+        #expect(state.hidesAfterSeconds == 5)
+    }
+
+    @Test func aClipboardLineJoinsACompletionAndAnError() {
+        let line = ClipboardLoss.cleared.message
+        #expect(HUDState.complete(outcome: .inserted, mode: "Polish", notice: "Before.").noting(line)
+            == .complete(outcome: .inserted, mode: "Polish", notice: "Before. " + line))
+        #expect(HUDState.error(message: "Select some text first", action: nil).noting(line)
+            == .error(message: "Select some text first. " + line, action: nil))
+        #expect(HUDState.hidden.noting(line) == nil)
     }
 
     @Test func aSpokenEditConfirmationStaysFiveSeconds() {
@@ -209,13 +224,13 @@ struct HUDStateTests {
         let copied = HUDState.complete(outcome: .copied(.focusChanged), mode: "Polish", spokenEdits: "tab")
         #expect(copied.secondaryText == "Focus changed while \(Branding.appName) was working. Spoken edits: tab")
         let noticed = HUDState.complete(
-            outcome: .copied(.focusChanged), mode: "Polish", notice: "Example didn't accept it.", spokenEdits: "tab")
+            outcome: .copied(.focusChanged), mode: "Polish", notice: "Reasoning setting not applied. Example didn't accept it.", spokenEdits: "tab")
         #expect(noticed.secondaryText?.hasPrefix("Focus changed while \(Branding.appName) was working. Reasoning setting not applied.") == true)
         #expect(noticed.secondaryText?.hasSuffix("Spoken edits: tab") == true)
     }
 
     @Test func aCopiedCompletionCarriesTheNoticeAfterSayingWhereTheTextWent() {
-        let state = HUDState.complete(outcome: .copied(.focusChanged), mode: "Polish", notice: "Example didn't accept it.")
+        let state = HUDState.complete(outcome: .copied(.focusChanged), mode: "Polish", notice: "Reasoning setting not applied. Example didn't accept it.")
         #expect(state.secondaryText
             == "Focus changed while \(Branding.appName) was working. Reasoning setting not applied. Example didn't accept it.")
         #expect(state.offersPasteLast)

@@ -421,6 +421,10 @@ public struct ReasoningOutcome: Codable, Equatable, Sendable {
 
     public static let noticeTitle = "Reasoning setting not applied"
 
+    public func titledNotice(service: String, model: String) -> String? {
+        notice(service: service, model: model).map { Self.noticeTitle + ". " + $0 }
+    }
+
     public func notice(service: String, model: String) -> String? {
         switch kind {
         case .notSettable:
