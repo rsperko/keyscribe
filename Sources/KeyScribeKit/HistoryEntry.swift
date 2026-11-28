@@ -73,9 +73,17 @@ public struct HistoryEntry: Codable, Equatable, Sendable {
         public struct Rendering: Codable, Equatable, Sendable {
             public var voice: String
             public var sentences: [String]
-            public init(voice: String, sentences: [String]) {
+            public var pausesAfter: [Double]?
+
+            enum CodingKeys: String, CodingKey {
+                case voice, sentences
+                case pausesAfter = "pauses_after"
+            }
+
+            public init(voice: String, sentences: [String], pausesAfter: [Double] = []) {
                 self.voice = voice
                 self.sentences = sentences
+                self.pausesAfter = pausesAfter.contains { $0 > 0 } ? pausesAfter : nil
             }
         }
 

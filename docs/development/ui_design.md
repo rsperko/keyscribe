@@ -2368,7 +2368,9 @@ speaker and instruction are kept; turning it back on applies to the next reply a
 The **Read Agent Replies Aloud** item in the menu bar menu (§6) is the same switch. The rest
 of the section shows only while it is on.
 
-A notice is a fixed sentence after the conversation's name, in the session list's own words: "Waiting for
+A spoken result that names its conversation says the name first, then a short pause before the rest, so the
+name stands apart from what follows; an answer
+about a conversation names it inside its own sentence instead. A notice is a fixed sentence after the conversation's name, in the session list's own words: "Waiting for
 approval." and "Waiting for an answer." when the agent's own state says so (`AgentLiveState`), and
 "Disconnected before it finished." when the connector, or the conversation itself, stays gone for
 `AgentHub.defaultDisconnectGrace`, so a reload does not announce itself; a conversation that vanished is still

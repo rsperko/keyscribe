@@ -38,12 +38,18 @@ final class SpokenAttempts {
     }
 
     func addSegment(_ id: String?, text: String, audio: SpokenAudio) {
-        guard let id, log.attempt(id, now: now()) != nil else { return }
-        let sentences = (parts[id]?.sentences ?? []) + [audio.samples]
-        parts[id] = (audio.sampleRate, sentences)
+        addSegments(id, [SpokenPart(text: text, audio: audio)], played: audio.wav)
+    }
+
+    func addSegments(_ id: String?, _ added: [SpokenPart], played: Data) {
+        guard let id, let rate = added.first?.audio.sampleRate, log.attempt(id, now: now()) != nil else { return }
+        let first = parts[id] == nil
+        parts[id] = (rate, (parts[id]?.sentences ?? []) + [added.flatMap(\.samples)])
         update(id) {
-            if sentences.count == 1 { $0.audio = audio.wav }
-            if let synthesis = audio.synthesis { $0.segments.append(.init(text: text, synthesis: synthesis)) }
+            if first { $0.audio = played }
+            for part in added {
+                if let synthesis = part.audio.synthesis { $0.segments.append(.init(text: part.text, synthesis: synthesis, pauseAfter: part.pauseAfter)) }
+            }
         }
     }
 

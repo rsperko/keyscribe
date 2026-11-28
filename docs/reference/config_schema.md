@@ -167,8 +167,9 @@
   Optional fields come later, written in place by `id`: `check` (`{heard, error_rate, checker}`), what on-device
   speech recognition heard the last time Check Audio listened to the natural voice's generated audio for that reply,
   its error rate against the text read, and the speech engine that checked it (see "Spoken reply checks"); `kept: true` once the reply's evidence was written under
-  `history/spoken-replies/`; and `rendering` (`{voice, sentences}`), the natural voice's id and the sentences it
-  read one at a time, written when the reply is kept, so Render Again can repeat the same inputs after the generated
+  `history/spoken-replies/`; and `rendering` (`{voice, sentences, pauses_after}`), the natural voice's id, the pieces it
+  read one at a time, and, only when some piece was followed by silence, the seconds of silence after each
+  (the pause after a conversation's name), written when the reply is kept, so Render Again can repeat the same inputs after the generated
   audio is gone. A reply never kept falls back to the current voice reading it in one piece. Evidence is written only while the entry is still on disk, under the same
   lock as delete and retention. Deleting the entry deletes its folder there first; if the folder cannot be removed,
   the delete fails and the entry stays, so it can be retried. Retention drops those folders by day with the day files,
@@ -1814,7 +1815,8 @@ paste_last_dictation = ""                        # canonical chord; "" = off (de
 > `connection` that names no saved service speaks it as unavailable. A redacted span is never
 > restored into speech: the summary says "a hidden value" in its place. Every result starts with the name of
 > the conversation that produced it, joined by who the reply answered when the turn says it came after a message
-> someone other than the user sent ("{name}, answering another agent:"); a reply that came right after the user's
+> someone other than the user sent ("{name}, answering another agent:"), and when it is read aloud as it arrives, a pause of
+> `SpokenResult.leadPause` separates that opening from the rest in either voice; a reply that came right after the user's
 > own dictation, once the user has moved on from it (`AgentHub.movedOnAfter` has passed since it was sent, the user
 > dictated to another conversation since, or other replies are being read or summarized), is summarized with that dictation, bounded to `SpokenResult.askedCharacterLimit` characters and
 > redacted with the reply, so the summary can open by naming it; a changed `prompt` is then also told which part is

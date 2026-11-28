@@ -258,15 +258,25 @@ struct SpokenResultTests {
     }
 
     @Test func aSenderCueJoinsTheConversationNameWithoutAddingASentence() {
-        #expect(SpokenResult.prefaced("Done.", name: "auth", cause: .sender(.agent)) == "auth, answering another agent: Done.")
-        #expect(SpokenResult.prefaced("Done.", name: "", cause: .sender(.task)) == "After a background task: Done.")
-        #expect(SpokenResult.prefaced("Done.", name: "auth", cause: .request("Fix it.")) == "auth: Done.")
-        #expect(SpokenResult.prefaced("Done.", name: "auth", cause: nil) == "auth: Done.")
+        #expect(SpokenResult.line("Done.", name: "auth", cause: .sender(.agent)).text == "auth, answering another agent: Done.")
+        #expect(SpokenResult.line("Done.", name: "", cause: .sender(.task)).text == "After a background task: Done.")
+        #expect(SpokenResult.line("Done.", name: "auth", cause: .request("Fix it.")).text == "auth: Done.")
+        #expect(SpokenResult.line("Done.", name: "auth", cause: nil).text == "auth: Done.")
         for sender in AgentTurnInput.Sender.allCases {
-            let cue = SpokenResult.prefaced("Done.", name: "auth", cause: .sender(sender))
+            let cue = SpokenResult.line("Done.", name: "auth", cause: .sender(sender)).text
             #expect(cue.split(separator: " ").count <= 6)
             #expect(cue.filter { ".!?".contains($0) }.count == 1)
         }
+    }
+
+    @Test func theConversationAndItsCueAreSpokenApartFromTheReply() {
+        #expect(SpokenResult.line("Done.", name: "auth") == SpokenLine(lead: "auth", body: "Done."))
+        #expect(SpokenResult.line("Done.", name: "auth", cause: .request("Fix it.")) == SpokenLine(lead: "auth", body: "Done."))
+        #expect(SpokenResult.line("Done.", name: "auth", cause: .sender(.agent)) == SpokenLine(lead: "auth, answering another agent", body: "Done."))
+        #expect(SpokenResult.line("Done.", name: "", cause: .sender(.task)) == SpokenLine(lead: "After a background task", body: "Done."))
+        #expect(SpokenResult.line("Done.", name: "") == SpokenLine(lead: nil, body: "Done."))
+        let merged = SpokenResult.unavailable(names: ["api", "docs", "auth"])
+        #expect(SpokenResult.line(merged.body, name: merged.name).lead == "api, docs and auth")
     }
 
     @Test func theSummarizerSeesTheRequestBeforeTheReplyBothRedacted() {
@@ -392,8 +402,8 @@ struct SpokenResultEnablementTests {
     }
 
     @Test func aResultStartsWithItsConversationAndAFailedSummarySaysSo() {
-        #expect(SpokenResult.prefaced("Done.", name: "keyscribe blue") == "keyscribe blue: Done.")
-        #expect(SpokenResult.prefaced("Done.", name: "") == "Done.")
+        #expect(SpokenResult.line("Done.", name: "keyscribe blue").text == "keyscribe blue: Done.")
+        #expect(SpokenResult.line("Done.", name: "").text == "Done.")
     }
 
     @Test func aConversationNeedingAttentionIsSpokenInTheSessionListsOwnWords() {
@@ -414,7 +424,7 @@ struct SpokenResultEnablementTests {
     @Test func unavailableSummariesWaitingTogetherAreNamedInOneNotice() {
         func notice(_ names: [String]) -> String {
             let merged = SpokenResult.unavailable(names: names)
-            return SpokenResult.prefaced(merged.body, name: merged.name)
+            return SpokenResult.line(merged.body, name: merged.name).text
         }
         #expect(notice(["keyscribe blue"]) == "keyscribe blue: No summary of the long reply. Open the conversation for the result.")
         #expect(notice([""]) == "No summary of the long reply. Open the conversation for the result.")

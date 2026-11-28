@@ -27,7 +27,8 @@ final class SpokenResultOutput {
         var reply: String?
         var mergedReplies: [Queued] = []
         var progress = false
-        var text: String { standalone ? body : SpokenResult.prefaced(body, name: name, cause: cause) }
+        var line: SpokenLine { standalone ? SpokenLine(lead: nil, body: body) : SpokenResult.line(body, name: name, cause: cause) }
+        var text: String { line.text }
         var unheard: [Source] {
             guard !replayed, !notice, !standalone, !heardAlready else { return [] }
             return merged.isEmpty ? [Source(origin: origin, failure: failure, agent: agent)] : merged
@@ -806,7 +807,7 @@ final class SpokenResultOutput {
         }
         resident = true
         playing = item
-        silencer.speak(item.text, voice: settings().voice, with: speech)
+        silencer.speak(item.line, voice: settings().voice, with: speech)
         if !speech.isSpeaking, playing == item {
             report([item]) { _ in .notStarted }
             playing = nil

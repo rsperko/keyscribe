@@ -4310,7 +4310,7 @@ struct AgentDeliveryWiringTests {
         var onFinished: (() -> Void)?
         var isSpeaking = false
         var spoken: [String] = []
-        func speak(_ text: String, voice: String?) { spoken.append(text) }
+        func speak(_ line: SpokenLine, voice: String?) { spoken.append(line.text) }
         func stop() {}
     }
 

@@ -120,7 +120,7 @@ final class SpokenReplyDiagnostics {
         if held != nil || !history.evidence.isKept(entry: id, at: timestamp) {
             files.append(.init(name: "reply report.txt", data: Data(report.utf8)))
         }
-        let rendering = held.flatMap { $0.segments.isEmpty ? nil : HistoryEntry.SpokenReply.Rendering(voice: $0.voice, sentences: $0.segments.map(\.text)) }
+        let rendering = held.flatMap { $0.segments.isEmpty ? nil : HistoryEntry.SpokenReply.Rendering(voice: $0.voice, sentences: $0.segments.map(\.text), pausesAfter: $0.segments.map(\.pauseAfter)) }
         switch history.keepSpokenReply(id: id, near: timestamp, files: files, rendering: rendering) {
         case .saved:
             onChange?()
@@ -151,28 +151,32 @@ final class SpokenReplyDiagnostics {
         }
         let held = attempts.attempt(forEntry: id)
         let texts: [String]
+        var pauses: [TimeInterval] = []
         let voice: String
         var note: String?
         if let held, !held.segments.isEmpty {
             texts = held.segments.map(\.text)
+            pauses = held.segments.map(\.pauseAfter)
             voice = held.voice
         } else if let rendering = reply.rendering, !rendering.sentences.isEmpty {
             texts = rendering.sentences
+            pauses = rendering.pausesAfter ?? []
             voice = rendering.voice
         } else {
             texts = [reply.text]
             voice = currentVoice()
             note = "Rendered with the current voice as one piece; the original voice and sentences weren\u{2019}t recorded."
         }
-        var parts: [SpokenAudio] = []
+        var parts: [SpokenPart] = []
         var notes: [String] = note.map { [$0] } ?? []
-        for text in texts {
+        for (index, text) in texts.enumerated() {
+            let pauseAfter = pauses.indices.contains(index) ? pauses[index] : 0
             switch await renderWaiting(text, voice: voice) {
-            case .success(let audio): parts.append(audio)
+            case .success(let audio): parts.append(SpokenPart(text: text, audio: audio, pauseAfter: pauseAfter))
             case .failure(let unusable as SpokenAudio.Unusable):
                 guard let audio = unusable.audio else { return .failed("The natural voice made \(unusable.problem.rawValue).") }
                 notes.append("The natural voice made \(unusable.problem.rawValue) for \u{201C}\(text)\u{201D}.")
-                parts.append(audio)
+                parts.append(SpokenPart(text: text, audio: audio, pauseAfter: pauseAfter))
             case .failure(is KokoroVoice.NotInstalled):
                 return .failed("The natural voice isn\u{2019}t installed.")
             case .failure(is WorkBusy):
@@ -183,22 +187,22 @@ final class SpokenReplyDiagnostics {
                 return .failed("The natural voice failed to render this reply.")
             }
         }
-        guard let joined = SpokenAudio.joined(parts) else {
+        guard let wav = SpokenAudio.wav(parts) else {
             return .failed("The natural voice failed to render this reply.")
         }
-        var attempt = SpokenAttempt(at: Date(), text: texts.joined(separator: " "), voice: voice)
+        var attempt = SpokenAttempt(at: Date(), text: reply.text, voice: voice)
         attempt.reader = .natural
-        attempt.segments = zip(texts, parts).compactMap { text, part in part.synthesis.map { .init(text: text, synthesis: $0) } }
+        attempt.segments = parts.compactMap { part in part.audio.synthesis.map { .init(text: part.text, synthesis: $0, pauseAfter: part.pauseAfter) } }
         attempt.details = SpokenAttempts.environment(includingOutput: false).filter { $0.label != "Output" }
         attempt.notes = ["Rendered again from History; this audio was not played when it was made."] + notes
         let gone = Rendered.failed("This entry was deleted, so the new render wasn\u{2019}t saved.")
         if keep(entry) == .nothingHeard { return gone }
         switch history.addSpokenRender(
-            id: id, near: entry.timestamp, wav: joined.wav, report: Data(attempt.report(appName: Branding.appName).utf8)
+            id: id, near: entry.timestamp, wav: wav, report: Data(attempt.report(appName: Branding.appName).utf8)
         ) {
         case .saved(let number):
             onChange?()
-            return .rendered(number: number, wav: joined.wav, note: note)
+            return .rendered(number: number, wav: wav, note: note)
         case .entryGone: return gone
         case .failed: return .failed("The new render couldn\u{2019}t be saved.")
         }

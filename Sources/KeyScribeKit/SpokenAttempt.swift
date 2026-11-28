@@ -52,9 +52,11 @@ public struct SpokenAttempt: Sendable, Equatable, Identifiable {
     public struct Segment: Sendable, Equatable {
         public var text: String
         public var synthesis: Synthesis
-        public init(text: String, synthesis: Synthesis) {
+        public var pauseAfter: TimeInterval
+        public init(text: String, synthesis: Synthesis, pauseAfter: TimeInterval = 0) {
             self.text = text
             self.synthesis = synthesis
+            self.pauseAfter = pauseAfter
         }
     }
 
@@ -127,6 +129,7 @@ public struct SpokenAttempt: Sendable, Equatable, Identifiable {
                     format: "Audio: %.2f s at %d Hz, peak %.3f, RMS %.3f, clipped samples %d", measured.seconds, synthesis.sampleRate,
                     measured.peak, measured.rms, measured.clippedSamples),
             ]
+            if segment.pauseAfter > 0 { lines.append(String(format: "Silence after it: %.2f s", segment.pauseAfter)) }
             lines += (synthesis.conditions?.details ?? []).map { "\($0.label): \($0.value)" }
         }
         if !segments.isEmpty { lines += ["", Self.determinismNote] }

@@ -84,6 +84,19 @@ struct SpokenReplyCheckTests {
         #expect(decoded.spokenReply?.rendering == .init(voice: "af_heart", sentences: ["Done."]))
         #expect(try entry.jsonLine().contains("\"error_rate\""))
     }
+
+    @Test func aRenderingKeepsThePauseAfterEachPartAndOneWithoutPausesStoresNone() throws {
+        var entry = HistoryEntry(
+            timestamp: Date(timeIntervalSince1970: 1_800_000_000), modeName: "Agent", heard: "", result: "", outcome: .inserted,
+            cloudInvolved: false, redaction: false, contextCategories: [])
+        entry.spokenReply = .init(at: Date(timeIntervalSince1970: 1_800_000_000), conversation: "docs", text: "docs: Done.")
+        entry.spokenReply?.rendering = .init(voice: "af_heart", sentences: ["docs", "Done."], pausesAfter: [0.35, 0])
+        #expect(try HistoryEntry(jsonLine: entry.jsonLine()).spokenReply?.rendering?.pausesAfter == [0.35, 0])
+        #expect(try entry.jsonLine().contains("\"pauses_after\""))
+        entry.spokenReply?.rendering = .init(voice: "af_heart", sentences: ["Done."], pausesAfter: [0])
+        #expect(entry.spokenReply?.rendering?.pausesAfter == nil)
+        #expect(try !entry.jsonLine().contains("pauses"))
+    }
 }
 
 struct SynthesisBaselineTests {
@@ -406,6 +419,16 @@ struct SpokenAttemptReportTests {
             "Check of the generated audio by speech recognition (Parakeet Ultra): did not match its text (50% heard), error rate 0.50 · heard: one blah"))
         #expect(report.contains(SpokenAttempt.determinismNote))
         #expect(attempt.synthesis?.phonemes == "wˈʌn")
+    }
+
+    @Test func theReportSaysHowLongTheSilenceAfterAPartLasts() {
+        var attempt = SpokenAttempt(id: "a", at: Date(timeIntervalSince1970: 1_800_000_000), text: "docs: Done.", voice: "af_heart")
+        let synthesis = SpokenAttempt.Synthesis(
+            normalizedText: "docs", phonemes: "dˈɑks", predictedDurations: [1], stageMilliseconds: [], sampleRate: 24_000,
+            measurements: .init(seconds: 0.4, peak: 0.5, rms: 0.1, clippedSamples: 0))
+        attempt.segments = [.init(text: "docs", synthesis: synthesis, pauseAfter: 0.35), .init(text: "Done.", synthesis: synthesis)]
+        let report = attempt.report(appName: "KeyScribe")
+        #expect(report.components(separatedBy: "Silence after it: 0.35 s").count == 2)
     }
 
     @Test func aLaterCheckReplacesTheCheckLineInASavedReport() {

@@ -41,10 +41,12 @@ struct SpokenResultOutputTests {
         var onFinished: (() -> Void)?
         var isSpeaking = false
         var spoken: [(text: String, voice: String?)] = []
+        var lines: [SpokenLine] = []
         var stops = 0
         var refuses = false
-        func speak(_ text: String, voice: String?) {
-            spoken.append((text, voice))
+        func speak(_ line: SpokenLine, voice: String?) {
+            lines.append(line)
+            spoken.append((line.text, voice))
             isSpeaking = !refuses
         }
         func stop() {
@@ -126,6 +128,20 @@ struct SpokenResultOutputTests {
         #expect(llm.requests.isEmpty)
         speech.start()
         #expect(heard().map(\.text) == ["api, answering another agent: The cache has a race."])
+    }
+
+    @Test func theConversationIsSpokenApartFromTheReplyAndHeardAsOneLine() async {
+        let (output, speech, _) = make()
+        let heard = listening(output)
+        output.finished(conversation: "pi:s1", handle: "api", answer: "The cache has a race.", origin: "r1", cause: .sender(.agent))
+        await settled()
+        #expect(speech.lines == [SpokenLine(lead: "api, answering another agent", body: "The cache has a race.")])
+        speech.start()
+        #expect(heard().map(\.text) == ["api, answering another agent: The cache has a race."])
+        speech.finish()
+        #expect(output.answer(conversation: "pi:s2", handle: "docs", "docs is working.", whileTrue: { true }))
+        await settled()
+        #expect(speech.lines.last == SpokenLine(lead: nil, body: "docs is working."))
     }
 
     @Test func aLongReplyToADictationIsSummarizedWithTheDictationAndAReplyToAnotherSenderWithout() async {

@@ -36,6 +36,8 @@ struct NaturalSpeechTests {
         var fails = false
         var failsOn: String?
         var holdsOn: String?
+        var busyOn: String?
+        var unusableOn: String?
         var error: (any Error)?
         var exclusive = false
         var detailed = false
@@ -43,6 +45,10 @@ struct NaturalSpeechTests {
         var calls: [(text: String, voice: String)] { lock.withLock { _calls } }
         func run(_ text: String, _ voice: String) async throws -> SpokenAudio {
             let busy = lock.withLock { () -> Bool in
+                if busyOn.map({ text.contains($0) }) == true {
+                    _calls.append((text, voice))
+                    return true
+                }
                 if exclusive && running > 0 { return true }
                 running += 1
                 _calls.append((text, voice))
@@ -60,6 +66,9 @@ struct NaturalSpeechTests {
             }
             if let error { throw error }
             if fails || failsOn.map({ text.contains($0) }) == true { throw CocoaError(.fileReadCorruptFile) }
+            if unusableOn.map({ text.contains($0) }) == true {
+                throw SpokenAudio.Unusable(problem: .silent, audio: SpokenReplyDiagnosticsTests.audio(text))
+            }
             return detailed ? SpokenReplyDiagnosticsTests.audio(text) : SpokenAudio(wav: Data(text.utf8))
         }
         func release() {
@@ -682,6 +691,99 @@ struct NaturalSpeechTests {
         speech.speak("Two.", voice: nil)
         #expect(recorded(speech, in: attempts)?.notes == ["Started while an earlier synthesis was still finishing."])
         synth.release()
+    }
+
+    enum Ordering: CaseIterable, Sendable {
+        case plays, nameFails, nameBusy, replyFails, replyUnusable, playbackFails, stopDuringName, stopDuringReply, stopDuringPlayback
+    }
+
+    @Test(arguments: Ordering.allCases, [false, true])
+    func aNamedLineNeverLosesItsNameOrItsRecordInAnyOrdering(_ ordering: Ordering, sentenceAtATime: Bool) async throws {
+        let synth = Synth()
+        synth.detailed = true
+        let attempts = SpokenAttempts()
+        let (speech, player, fallback, _) = make(synth: synth, attempts: attempts, busyWait: .milliseconds(40), sentenceAtATime: sentenceAtATime)
+        var events: [String] = []
+        speech.onStarted = { events.append("started") }
+        speech.onFinished = { events.append("finished") }
+        let line = SpokenLine(lead: "api", body: "The build passed. All tests pass too.")
+        let first = sentenceAtATime ? "The build passed." : line.body
+        let samples = { (text: String) in SpokenReplyDiagnosticsTests.audio(text).samples }
+        let named = samples("api") + [Float](repeating: 0, count: Int((SpokenResult.leadPause * 24_000).rounded()))
+        let opening = try #require(SpokenAudio.wav([named, samples(first)], sampleRate: 24_000))
+        switch ordering {
+        case .nameFails: synth.failsOn = "api"
+        case .nameBusy: synth.busyOn = "api"
+        case .replyFails: synth.failsOn = "build"
+        case .replyUnusable: synth.unusableOn = "build"
+        case .stopDuringName: synth.holdsOn = "api"
+        case .stopDuringReply: synth.holdsOn = "build"
+        case .plays, .playbackFails, .stopDuringPlayback: break
+        }
+        speech.speak(line, voice: nil)
+        let id = try #require(speech.attempt)
+        attempts.awaitLink(id)
+        switch ordering {
+        case .stopDuringName, .stopDuringReply:
+            await until { synth.calls.count == (ordering == .stopDuringName ? 1 : 2) }
+            speech.stop()
+            synth.release()
+        case .stopDuringPlayback:
+            await until { player.isPlaying }
+            speech.stop()
+        case .playbackFails:
+            await until { player.isPlaying }
+            player.lastPlaybackFailed = true
+            player.finish()
+        case .plays:
+            await until { player.isPlaying }
+            #expect(attempts.attempt(id)?.audio == opening)
+        case .nameFails, .nameBusy, .replyFails, .replyUnusable: break
+        }
+        await until { fallback.isSpeaking || player.isPlaying || !speech.isSpeaking }
+        await settled()
+        if fallback.isSpeaking {
+            fallback.start()
+            fallback.finish()
+        }
+        while player.isPlaying {
+            player.finish()
+            await until { player.isPlaying || !speech.isSpeaking }
+        }
+        await settled()
+
+        let rest = sentenceAtATime ? [SpokenReplyDiagnosticsTests.audio("All tests pass too.").wav] : []
+        let toMacOS = [line]
+        let expected: (played: [Data], fallback: [SpokenLine], events: [String], segments: [String]) = switch ordering {
+        case .plays: ([opening] + rest, [], ["started", "finished"], ["api", first] + (sentenceAtATime ? ["All tests pass too."] : []))
+        case .nameFails, .nameBusy, .replyFails: ([], toMacOS, ["started", "finished"], [])
+        case .replyUnusable: ([], toMacOS, ["started", "finished"], [first])
+        case .playbackFails: ([opening], sentenceAtATime ? toMacOS : [], ["started", "finished"], ["api", first])
+        case .stopDuringName, .stopDuringReply: ([], [], ["finished"], [])
+        case .stopDuringPlayback: ([opening], [], ["started", "finished"], ["api", first])
+        }
+        #expect(player.played == expected.played)
+        #expect(fallback.lines == expected.fallback)
+        #expect(events == expected.events)
+        let attempt = try #require(attempts.attempt(id))
+        #expect(attempt.text == line.text)
+        #expect(attempt.segments.map(\.text) == expected.segments)
+        if expected.segments.first == "api" {
+            #expect(attempt.segments.map(\.pauseAfter) == [SpokenResult.leadPause] + Array(repeating: 0, count: expected.segments.count - 1))
+            #expect(attempt.normalizedText?.hasPrefix("api ") == true)
+        }
+        if ordering == .plays {
+            let all = [named, samples(first)] + (sentenceAtATime ? [samples("All tests pass too.")] : [])
+            #expect(attempt.audio == SpokenAudio.wav(all, sampleRate: 24_000))
+        }
+        switch ordering {
+        case .nameBusy:
+            #expect(attempt.macOSReason == "the natural voice was still busy with earlier audio")
+            #expect(synth.calls.allSatisfy { $0.text == "api" })
+        case .replyUnusable: #expect(attempt.macOSReason == "the natural voice made silent audio")
+        case .stopDuringName: #expect(synth.calls.map(\.text) == ["api"])
+        default: break
+        }
     }
 }
 

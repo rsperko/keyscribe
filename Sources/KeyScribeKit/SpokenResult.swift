@@ -56,6 +56,18 @@ public struct SpokenResultSettings: Codable, Equatable, Sendable {
     public var effectivePrompt: String { prompt ?? Self.defaultPrompt }
 }
 
+public struct SpokenLine: Equatable, Sendable {
+    public let lead: String?
+    public let body: String
+
+    public init(lead: String?, body: String) {
+        self.lead = lead
+        self.body = body
+    }
+
+    public var text: String { lead.map { "\($0): \(body)" } ?? body }
+}
+
 public enum SpokenResult {
     public static let verbatimWordLimit = 40
     public static let runawayWordLimit = 120
@@ -130,10 +142,12 @@ public enum SpokenResult {
         return Held(text: kept.joined(separator: " ") + "…", shortened: true)
     }
 
-    public static func prefaced(_ text: String, name: String, cause: Cause? = nil) -> String {
-        guard case .sender(let sender) = cause else { return name.isEmpty ? text : "\(name): \(text)" }
+    public static let leadPause: TimeInterval = 0.35
+
+    public static func line(_ text: String, name: String, cause: Cause? = nil) -> SpokenLine {
+        guard case .sender(let sender) = cause else { return SpokenLine(lead: name.isEmpty ? nil : name, body: text) }
         let cue = cue(for: sender)
-        return name.isEmpty ? "\(cue.alone): \(text)" : "\(name), \(cue.joined): \(text)"
+        return SpokenLine(lead: name.isEmpty ? cue.alone : "\(name), \(cue.joined)", body: text)
     }
 
     public enum Cause: Equatable, Sendable {

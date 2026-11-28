@@ -53,12 +53,22 @@ struct SpokenAudio: Sendable, Equatable {
         try? AudioWAV.data(from: sentences.flatMap { $0 }, sampleRate: Double(sampleRate), normalize: false)
     }
 
-    static func joined(_ parts: [SpokenAudio]) -> SpokenAudio? {
-        guard let first = parts.first else { return nil }
-        guard parts.count > 1 else { return first }
-        let samples = parts.flatMap(\.samples)
-        guard let wav = try? AudioWAV.data(from: samples, sampleRate: Double(first.sampleRate), normalize: false) else { return nil }
-        return SpokenAudio(wav: wav, synthesis: first.synthesis, samples: samples, sampleRate: first.sampleRate)
+    static func wav(_ parts: [SpokenPart]) -> Data? {
+        guard let first = parts.first?.audio else { return nil }
+        guard parts.count > 1 || parts[0].pauseAfter > 0 else { return first.wav }
+        guard first.sampleRate > 0, parts.allSatisfy({ $0.audio.sampleRate == first.sampleRate }) else { return nil }
+        return wav(parts.map(\.samples), sampleRate: first.sampleRate)
+    }
+}
+
+struct SpokenPart: Sendable, Equatable {
+    var text: String
+    var audio: SpokenAudio
+    var pauseAfter: TimeInterval = 0
+
+    var samples: [Float] {
+        guard pauseAfter > 0, audio.sampleRate > 0 else { return audio.samples }
+        return audio.samples + [Float](repeating: 0, count: Int((pauseAfter * Double(audio.sampleRate)).rounded()))
     }
 }
 

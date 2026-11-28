@@ -7,7 +7,7 @@ protocol SpeechSynthesizing: AnyObject {
     var onStarted: (() -> Void)? { get set }
     var onFinished: (() -> Void)? { get set }
     var isSpeaking: Bool { get }
-    func speak(_ text: String, voice: String?)
+    func speak(_ line: SpokenLine, voice: String?)
     func stop()
     var attempt: String? { get }
     var reader: SpokenAttempt.Reader? { get }
@@ -15,61 +15,88 @@ protocol SpeechSynthesizing: AnyObject {
 }
 
 extension SpeechSynthesizing {
+    func speak(_ text: String, voice: String?) { speak(SpokenLine(lead: nil, body: text), voice: voice) }
     var attempt: String? { nil }
     var reader: SpokenAttempt.Reader? { nil }
     var macOSReason: String? { nil }
 }
 
+protocol UtteranceSpeaker: AnyObject {
+    var delegate: (any AVSpeechSynthesizerDelegate)? { get set }
+    func speak(_ utterance: AVSpeechUtterance)
+    @discardableResult func stopSpeaking(at boundary: AVSpeechBoundary) -> Bool
+}
+
+extension AVSpeechSynthesizer: UtteranceSpeaker {}
+
 @MainActor
 final class SystemSpeech: NSObject, SpeechSynthesizing, AVSpeechSynthesizerDelegate {
-    private let synthesizer = AVSpeechSynthesizer()
-    private var current: AVSpeechUtterance?
+    private let synthesizer: any UtteranceSpeaker
+    private var queued: [AVSpeechUtterance] = []
+    private var startReported = false
     var onStarted: (() -> Void)?
     var onFinished: (() -> Void)?
 
-    override init() {
+    init(synthesizer: any UtteranceSpeaker = AVSpeechSynthesizer()) {
+        self.synthesizer = synthesizer
         super.init()
         synthesizer.delegate = self
     }
 
-    var isSpeaking: Bool { current != nil }
+    var isSpeaking: Bool { !queued.isEmpty }
 
-    func speak(_ text: String, voice: String?) {
+    func speak(_ line: SpokenLine, voice: String?) {
         stop()
-        let utterance = AVSpeechUtterance(string: text)
-        if let voice, let chosen = AVSpeechSynthesisVoice(identifier: voice) { utterance.voice = chosen }
-        current = utterance
-        synthesizer.speak(utterance)
+        let chosen = voice.flatMap(AVSpeechSynthesisVoice.init(identifier:))
+        let utterances = [line.lead, line.body].compactMap { $0 }.map { text in
+            let utterance = AVSpeechUtterance(string: text)
+            if let chosen { utterance.voice = chosen }
+            return utterance
+        }
+        if utterances.count > 1 { utterances[0].postUtteranceDelay = SpokenResult.leadPause }
+        queued = utterances
+        startReported = false
+        for utterance in utterances { synthesizer.speak(utterance) }
     }
 
     func stop() {
-        guard current != nil else { return }
-        current = nil
+        guard !queued.isEmpty else { return }
+        queued = []
         synthesizer.stopSpeaking(at: .immediate)
         onFinished?()
+    }
+
+    private func isQueued(_ utterance: ObjectIdentifier) -> Bool {
+        queued.contains { ObjectIdentifier($0) == utterance }
     }
 
     nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didStart utterance: AVSpeechUtterance) {
         let started = ObjectIdentifier(utterance)
         Task { @MainActor in
-            guard let current = self.current, ObjectIdentifier(current) == started else { return }
+            guard self.isQueued(started), !self.startReported else { return }
+            self.startReported = true
             self.onStarted?()
         }
     }
 
     nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) {
         let finished = ObjectIdentifier(utterance)
-        Task { @MainActor in self.ended(finished) }
+        Task { @MainActor in
+            guard let last = self.queued.last, ObjectIdentifier(last) == finished else { return }
+            self.ended()
+        }
     }
 
     nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didCancel utterance: AVSpeechUtterance) {
         let cancelled = ObjectIdentifier(utterance)
-        Task { @MainActor in self.ended(cancelled) }
+        Task { @MainActor in
+            guard self.isQueued(cancelled) else { return }
+            self.stop()
+        }
     }
 
-    private func ended(_ utterance: ObjectIdentifier) {
-        guard let current, ObjectIdentifier(current) == utterance else { return }
-        self.current = nil
+    private func ended() {
+        queued = []
         onFinished?()
     }
 }
@@ -105,6 +132,10 @@ final class SpeechSilencer {
     }
 
     func speak(_ text: String, voice: String?, with speech: any SpeechSynthesizing, resumingInterrupted: Bool = false) {
+        speak(SpokenLine(lead: nil, body: text), voice: voice, with: speech, resumingInterrupted: resumingInterrupted)
+    }
+
+    func speak(_ line: SpokenLine, voice: String?, with speech: any SpeechSynthesizing, resumingInterrupted: Bool = false) {
         guard !isRecording else { return }
         owner = speech
         claiming = true
@@ -113,7 +144,7 @@ final class SpeechSilencer {
         for entry in entries where entry.speech !== speech { entry.speech?.stop() }
         claiming = false
         resuming = false
-        speech.speak(text, voice: voice)
+        speech.speak(line, voice: voice)
     }
 
     var mayInterrupt: Bool { !isRecording && !claiming && !dictationHUDVisible }
@@ -240,7 +271,8 @@ final class NaturalSpeech: SpeechSynthesizing {
     private let busyWait: Duration
     private let sentenceAtATime: Bool
     private let followingLimit: (String) -> Duration
-    private var playingSentence: String?
+    private var playingSentence: SpokenLine?
+    private var startReported = false
     private var following: [String] = []
     private var prepared: [SpokenAudio] = []
     private var restFailed = false
@@ -276,7 +308,7 @@ final class NaturalSpeech: SpeechSynthesizing {
         player.onFinished = { [weak self] in
             guard let self, self.active == .player else { return }
             if self.sentenceAtATime, self.player.lastPlaybackFailed, let sentence = self.playingSentence {
-                return self.readWithMacOS([sentence] + self.following)
+                return self.readWithMacOS(SpokenLine(lead: sentence.lead, body: ([sentence.body] + self.following).joined(separator: " ")))
             }
             guard self.following.isEmpty else { return self.playFollowing() }
             self.record { $0.playback = self.player.lastPlaybackFailed ? .failed : .finished }
@@ -286,7 +318,7 @@ final class NaturalSpeech: SpeechSynthesizing {
         fallback.onStarted = { [weak self] in
             guard let self, self.active == .fallback else { return }
             self.record { $0.playback = .playing }
-            self.onStarted?()
+            self.reportStarted()
         }
         fallback.onFinished = { [weak self] in
             guard let self, self.active == .fallback else { return }
@@ -309,17 +341,35 @@ final class NaturalSpeech: SpeechSynthesizing {
     private static let unfinishedLimit = 2
     static let busyWait: Duration = .seconds(2)
 
+    private struct UnusablePart: Error {
+        let text: String
+        let unusable: SpokenAudio.Unusable
+    }
+
+    private struct Unjoinable: Error {}
+
     nonisolated private static func waitingWhileBusy<T: Sendable>(
-        upTo wait: Duration, _ work: @escaping @Sendable () async throws -> T
+        until deadline: ContinuousClock.Instant, _ work: @escaping @Sendable () async throws -> T
     ) async throws -> T {
-        let clock = ContinuousClock()
-        let deadline = clock.now + wait
         while true {
+            try Task.checkCancellation()
             do {
                 return try await work()
-            } catch is WorkBusy where clock.now < deadline {
+            } catch is WorkBusy where ContinuousClock.now < deadline {
                 try await Task.sleep(for: .milliseconds(25))
             }
+        }
+    }
+
+    nonisolated private static func part(
+        _ text: String, voice: String, pauseAfter: TimeInterval = 0, until deadline: ContinuousClock.Instant,
+        _ synthesize: @escaping @Sendable (String, String) async throws -> SpokenAudio
+    ) async throws -> SpokenPart {
+        do {
+            let audio = try await waitingWhileBusy(until: deadline) { try await synthesize(text, voice) }
+            return SpokenPart(text: text, audio: audio, pauseAfter: pauseAfter)
+        } catch let unusable as SpokenAudio.Unusable {
+            throw UnusablePart(text: text, unusable: unusable)
         }
     }
 
@@ -331,22 +381,23 @@ final class NaturalSpeech: SpeechSynthesizing {
         .seconds(10) + .milliseconds(600 * text.split(whereSeparator: { $0.isWhitespace }).count)
     }
 
-    func speak(_ text: String, voice: String?) {
+    func speak(_ line: SpokenLine, voice: String?) {
         silence()
         let voice = SpokenVoices.resolved(voice)
-        let sentences = sentenceAtATime ? SpokenSentences.split(text) : []
-        let first = sentences.count > 1 ? sentences[0] : text
+        let sentences = sentenceAtATime ? SpokenSentences.split(line.body) : []
+        let first = sentences.count > 1 ? sentences[0] : line.body
         following = sentences.count > 1 ? Array(sentences.dropFirst()) : []
         macOSReason = nil
-        attempt = attempts?.begin(text: text, voice: voice)
+        attempt = attempts?.begin(text: line.text, voice: voice)
         if unfinished.count > 0 { record { $0.notes.append("Started while an earlier synthesis was still finishing.") } }
-        guard ready() else { return speakWholeWithFallback(text, because: "the natural voice isn\u{2019}t installed") }
+        guard ready() else { return speakWholeWithFallback(line, because: "the natural voice isn\u{2019}t installed") }
         guard unfinished.count < Self.unfinishedLimit else {
-            return speakWholeWithFallback(text, because: "the natural voice was still finishing earlier replies")
+            return speakWholeWithFallback(line, because: "the natural voice was still finishing earlier replies")
         }
         let synthesize = synthesize
         let unfinished = unfinished
-        let limit = synthesisLimit(first)
+        let lead = line.lead
+        let limit = synthesisLimit(SpokenLine(lead: lead, body: first).text)
         let seconds = Double(limit.components.seconds) + Double(limit.components.attoseconds) / 1e18
         active = .making
         unfinished.begin()
@@ -354,13 +405,17 @@ final class NaturalSpeech: SpeechSynthesizing {
         let busyWait = busyWait
         let details = details
         started.task = Task { [weak self] in
-            let made: Result<(SpokenAudio, [SpokenAttempt.Detail]), any Error>
+            let made: Result<([SpokenPart], Data, [SpokenAttempt.Detail]), any Error>
             do {
                 made = .success(try await runWithDeadline(
                     seconds: seconds,
                     operation: {
-                        let audio = try await Self.waitingWhileBusy(upTo: busyWait) { try await synthesize(first, voice) }
-                        return (audio, details(true))
+                        let deadline = ContinuousClock.now + busyWait
+                        var parts: [SpokenPart] = []
+                        if let lead { parts.append(try await Self.part(lead, voice: voice, pauseAfter: SpokenResult.leadPause, until: deadline, synthesize)) }
+                        parts.append(try await Self.part(first, voice: voice, until: deadline, synthesize))
+                        guard let wav = SpokenAudio.wav(parts) else { throw Unjoinable() }
+                        return (parts, wav, details(true))
                     },
                     onSettled: { unfinished.end() }))
             } catch {
@@ -368,37 +423,37 @@ final class NaturalSpeech: SpeechSynthesizing {
             }
             guard !Task.isCancelled, let self, self.making == started.task else { return }
             self.making = nil
-            var reason = Self.reason(for: made.map(\.0))
-            if case .success(let (audio, details)) = made {
+            var reason = Self.reason(for: made.map(\.1))
+            if case .success(let (parts, wav, details)) = made {
                 self.record { $0.details = details }
-                self.attempts?.addSegment(self.attempt, text: first, audio: audio)
+                self.attempts?.addSegments(self.attempt, parts, played: wav)
                 self.active = .player
-                self.playingSentence = first
-                if self.player.play(audio.wav) {
+                self.playingSentence = SpokenLine(lead: lead, body: first)
+                if self.player.play(wav) {
                     self.record {
                         $0.reader = .natural
                         $0.playback = .playing
                     }
                     self.outcome(true, nil, self.attempt)
-                    self.onStarted?()
+                    self.reportStarted()
                     self.prepareFollowing(voice: voice)
                     return
                 }
                 reason = "the audio couldn\u{2019}t be played"
-            } else if case .failure(let error as SpokenAudio.Unusable) = made, let audio = error.audio {
-                self.attempts?.addSegment(self.attempt, text: first, audio: audio)
+            } else if case .failure(let error as UnusablePart) = made, let audio = error.unusable.audio {
+                self.attempts?.addSegment(self.attempt, text: error.text, audio: audio)
             }
             Log.agents.error("natural voice unavailable; using the system voice")
             self.outcome(false, reason, self.attempt)
-            self.speakWholeWithFallback(text, because: reason)
+            self.speakWholeWithFallback(line, because: reason)
         }
         making = started.task
     }
 
-    private static func reason(for made: Result<SpokenAudio, any Error>) -> String {
+    private static func reason(for made: Result<Data, any Error>) -> String {
         guard case .failure(let error) = made else { return "" }
         switch error {
-        case let unusable as SpokenAudio.Unusable: return "the natural voice made \(unusable.problem.rawValue)"
+        case let part as UnusablePart: return "the natural voice made \(part.unusable.problem.rawValue)"
         case is WorkBusy: return "the natural voice was still busy with earlier audio"
         case is DeadlineExceeded: return "the natural voice took too long"
         case is KokoroVoice.NotInstalled: return "the natural voice isn\u{2019}t installed"
@@ -411,9 +466,9 @@ final class NaturalSpeech: SpeechSynthesizing {
         attempts?.update(attempt, change)
     }
 
-    private func speakWholeWithFallback(_ text: String, because reason: String) {
+    private func speakWholeWithFallback(_ line: SpokenLine, because reason: String) {
         following = []
-        speakWithFallback(text, because: reason)
+        speakWithFallback(line, because: reason)
     }
 
     private func prepareFollowing(voice: String) {
@@ -430,7 +485,7 @@ final class NaturalSpeech: SpeechSynthesizing {
                 unfinished.begin()
                 let audio = try? await runWithDeadline(
                     seconds: seconds,
-                    operation: { try await Self.waitingWhileBusy(upTo: busyWait) { try await synthesize(text, voice) } },
+                    operation: { try await Self.waitingWhileBusy(until: ContinuousClock.now + busyWait) { try await synthesize(text, voice) } },
                     onSettled: { unfinished.end() })
                 guard !Task.isCancelled, let self, self.prefetch == started.task else { return }
                 if let audio { self.prepared.append(audio) } else { self.restFailed = true }
@@ -449,7 +504,7 @@ final class NaturalSpeech: SpeechSynthesizing {
             let audio = prepared.removeFirst()
             let sentence = following.removeFirst()
             if player.play(audio.wav) {
-                playingSentence = sentence
+                playingSentence = SpokenLine(lead: nil, body: sentence)
                 attempts?.addSegment(attempt, text: sentence, audio: audio)
                 return
             }
@@ -460,20 +515,26 @@ final class NaturalSpeech: SpeechSynthesizing {
             awaitingNext = true
             return
         }
-        readWithMacOS(following)
+        readWithMacOS(SpokenLine(lead: nil, body: following.joined(separator: " ")))
     }
 
-    private func readWithMacOS(_ sentences: [String]) {
+    private func readWithMacOS(_ line: SpokenLine) {
         following = []
         prepared = []
         playingSentence = nil
         prefetch?.cancel()
         prefetch = nil
         Log.agents.error("natural voice could not read a sentence; using the system voice")
-        speakWithFallback(sentences.joined(separator: " "), because: "the natural voice failed")
+        speakWithFallback(line, because: "the natural voice failed")
     }
 
-    private func speakWithFallback(_ text: String, because reason: String) {
+    private func reportStarted() {
+        guard !startReported else { return }
+        startReported = true
+        onStarted?()
+    }
+
+    private func speakWithFallback(_ line: SpokenLine, because reason: String) {
         macOSReason = reason
         record {
             $0.reader = .macOS
@@ -481,8 +542,8 @@ final class NaturalSpeech: SpeechSynthesizing {
             if $0.details.isEmpty { $0.details = details(false) }
         }
         active = .fallback
-        fallback.speak(text, voice: nil)
-        let limit = fallbackLimit(text)
+        fallback.speak(line, voice: nil)
+        let limit = fallbackLimit(line.text)
         let started = StartedTask()
         started.task = Task { [weak self] in
             try? await Task.sleep(for: limit)
@@ -512,6 +573,7 @@ final class NaturalSpeech: SpeechSynthesizing {
         following = []
         prepared = []
         playingSentence = nil
+        startReported = false
         restFailed = false
         awaitingNext = false
         watchdog?.cancel()

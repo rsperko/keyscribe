@@ -1,4 +1,5 @@
 import Foundation
+import KeyScribeKit
 
 @MainActor
 final class HeldAudioSpeech: SpeechSynthesizing {
@@ -16,7 +17,7 @@ final class HeldAudioSpeech: SpeechSynthesizing {
 
     func prepare(_ audio: Data) { self.audio = audio }
 
-    func speak(_ text: String, voice: String?) {
+    func speak(_ line: SpokenLine, voice: String?) {
         guard let audio else { return }
         self.audio = nil
         guard player.play(audio) else { return ended() }

@@ -273,6 +273,34 @@ struct SpokenReplyDiagnosticsTests {
         #expect(calls.voices == ["bf_emma", "bf_emma"])
     }
 
+    @Test(arguments: [true, false])
+    func renderingANamedReplyAgainKeepsTheSilenceAfterTheName(audioHeld: Bool) async throws {
+        let store = try store()
+        var entry = try entry(in: store, text: "docs: Done.")
+        let attempts = SpokenAttempts()
+        if audioHeld {
+            let id = attempts.begin(text: "docs: Done.", voice: "af_heart")
+            attempts.awaitLink(id)
+            let parts = [SpokenPart(text: "docs", audio: Self.audio("docs"), pauseAfter: 0.35), SpokenPart(text: "Done.", audio: Self.audio("Done."))]
+            attempts.addSegments(id, parts, played: try #require(SpokenAudio.wav(parts)))
+            attempts.link(id, to: "e1")
+            attempts.ended(id)
+        } else {
+            entry.spokenReply?.rendering = .init(voice: "af_heart", sentences: ["docs", "Done."], pausesAfter: [0.35, 0])
+            _ = store.update(id: "e1", near: at) { _ in entry }
+        }
+        let diagnostics = make(store, attempts: attempts, heard: [])
+        diagnostics.render = { text, _ in Self.audio(text) }
+        guard case .rendered = await diagnostics.renderAgain(entry) else { Issue.record("not rendered"); return }
+        let silence = [Float](repeating: 0, count: Int((0.35 * 24_000).rounded()))
+        let expected = SpokenAudio.wav([Self.audio("docs").samples + silence, Self.audio("Done.").samples], sampleRate: 24_000)
+        let render = try #require(store.evidence.renders(entry: "e1", at: at).first)
+        #expect(try Data(contentsOf: render) == expected)
+        let report = try report(store, "render 2 report.txt")
+        #expect(report.contains("Text read: docs: Done."))
+        #expect(report.contains("Silence after it: 0.35 s"))
+    }
+
     @Test func renderingAgainWithoutARecordSaysTheInputsChanged() async throws {
         let store = try store()
         let entry = try entry(in: store)
