@@ -11,7 +11,7 @@ struct HUDChannelTests {
         func relinquishKeyFocus() { relinquished += 1 }
     }
 
-    private let prompt = VoiceCommandChoicePrompt(id: 7, title: "Which one?", rows: [], hint: "Say a number")
+    private let prompt = VoiceCommandChoicePrompt(id: 7, title: "Which one?", rows: [], note: nil, shortcut: nil)
 
     @Test func withNoChoiceEveryStateIsDrawnAsIs() {
         let spy = HUDSpy()

@@ -1022,8 +1022,8 @@ never asks for permission itself. Those reads stay on your Mac. A script or shor
 request, which may name KeyScribe, and may reuse a permission you already gave KeyScribe without asking
 again ([details](PRIVACY.md#programs-and-shortcuts-you-run-by-voice)).
 
-When a command fails because it was not allowed to control an app, its error offers **Open Automation
-Settings**. Nothing is retried; check the setting, then say the command again. If KeyScribe is missing from that
+When a command fails because it was not allowed to control an app, its error offers **Automation
+Settings…**. Nothing is retried; check the setting, then say the command again. If KeyScribe is missing from that
 list, macOS may have tied the request to a different identity, such as an earlier build's signature, rather than
 to a switched-off toggle.
 

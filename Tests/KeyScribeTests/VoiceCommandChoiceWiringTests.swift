@@ -148,7 +148,6 @@ struct VoiceCommandChoiceWiringTests {
                 accessibilityGranted: { true },
                 voiceCommands: runner)
             controller.choiceExpirySleep = { await timer.sleep($0) }
-            controller.help.escape = EscapeClaim(registrar: FakeChordRegistrar())
             controller.runningAppNames = { ["Safari", "Ghostty"] }
         }
 
@@ -197,7 +196,8 @@ struct VoiceCommandChoiceWiringTests {
         let prompt = try #require(waiting(h.hud.last))
         #expect(prompt.title == "Which one?")
         #expect(prompt.rows.map(\.name) == ["Personal Mail", "Work Mail"])
-        #expect(prompt.hint.hasPrefix("Use Right-\u{2325} and say"))
+        #expect(prompt.shortcut?.displayString == "Right-\u{2325}")
+        #expect(prompt.hint(.waiting(note: nil))?.text.hasPrefix("Press Right-\u{2325} and say") == true)
         #expect(h.hud.last?.holdsKeyFocus == false)
         #expect(h.hud.last?.isWaitingForChoice == true)
         #expect(h.captured.inserted.isEmpty)
@@ -734,14 +734,12 @@ struct VoiceCommandChoiceWiringTests {
     @Test(arguments: ["What can I say?", "please show commands"])
     func askingForHelpInDictationShowsItAndInsertsNothing(text: String) async throws {
         let h = try Harness(places: [])
-        let escape = FakeChordRegistrar()
-        h.controller.help.escape = EscapeClaim(registrar: escape)
         await h.dictate(text, trigger: "right_command")
         let shown = try #require(help(h.hud.last))
         #expect(shown.title == "Email")
         #expect(h.captured.inserted.isEmpty)
         #expect(h.history.entries().isEmpty)
-        #expect(escape.lastRegistrations.map(\.keyCode) == [53])
+        #expect(h.controller.help.showing)
     }
 
     @Test func aLongerSentenceAboutHelpIsDictatedAsUsual() async throws {
@@ -812,34 +810,30 @@ struct VoiceCommandChoiceWiringTests {
         #expect(h.controller.help.duration > h.controller.help.seconds)
     }
 
-    @Test func escapeOrTheNextRecordingClosesHelpAndReleasesEscape() async throws {
+    @Test func closingOrTheNextRecordingEndsHelp() async throws {
         let h = try Harness(places: [])
-        let escape = FakeChordRegistrar()
-        h.controller.help.escape = EscapeClaim(registrar: escape)
         await h.dictate("what can I say", trigger: "right_command")
-        try #require(escape.lastRegistrations.first).onPressed()
+        h.controller.help.dismiss()
         #expect(h.hud.last == .hidden)
-        #expect(escape.lastRegistrations.isEmpty)
+        #expect(!h.controller.help.showing)
 
         await h.dictate("what can I say", trigger: "right_command")
-        #expect(escape.lastRegistrations.count == 1)
+        #expect(h.controller.help.showing)
         h.engine.text = "hello"
         await h.press("right_command")
-        #expect(escape.lastRegistrations.isEmpty)
+        #expect(!h.controller.help.showing)
         #expect(help(h.hud.last) == nil)
     }
 
     @Test func helpGivesWayToAnotherSurfaceAndLeavesNothingBehind() async throws {
         let h = try Harness(places: [])
-        let escape = FakeChordRegistrar()
-        h.controller.help.escape = EscapeClaim(registrar: escape)
         h.controller.help.seconds = 0.05
         await h.dictate("what can I say", trigger: "right_command")
         #expect(h.controller.canClearHUD)
 
         h.controller.clearPassiveHUD()
         #expect(h.hud.last == .hidden)
-        #expect(escape.lastRegistrations.isEmpty)
+        #expect(!h.controller.help.showing)
         let drawn = h.hud.states.count
         try await Task.sleep(for: .milliseconds(150))
         #expect(h.hud.states.count == drawn)
@@ -884,16 +878,14 @@ struct VoiceCommandChoiceWiringTests {
         #expect(h.hud.last == .hidden)
     }
 
-    @Test func anotherMessageOverHelpReleasesEscapeAndKeepsItsOwnTimer() async throws {
+    @Test func anotherMessageOverHelpEndsItAndKeepsItsOwnTimer() async throws {
         let h = try Harness(places: [])
-        let escape = FakeChordRegistrar()
-        h.controller.help.escape = EscapeClaim(registrar: escape)
         h.controller.help.seconds = 0.05
         await h.dictate("what can I say", trigger: "right_command")
-        #expect(escape.lastRegistrations.count == 1)
+        #expect(h.controller.help.showing)
         h.controller.newConfigProblems = { [.unusedKeys("settings.toml", [])] }
         h.controller.announceConfigProblems()
-        #expect(escape.lastRegistrations.isEmpty)
+        #expect(!h.controller.help.showing)
         try await Task.sleep(for: .milliseconds(200))
         guard case .advisory = h.hud.last else {
             Issue.record("help's timer hid the newer message, got \(String(describing: h.hud.last))"); return

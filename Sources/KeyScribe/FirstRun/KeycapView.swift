@@ -5,6 +5,7 @@ import KeyScribeKit
 // button) falls back to plain text.
 struct KeycapView: View {
     let descriptor: KeyDescriptor
+    var compact = false
 
     var body: some View {
         let tokens = descriptor.keycapTokens
@@ -30,17 +31,19 @@ struct KeycapView: View {
             }
             Text(token)
         }
-        .font(.callout.weight(.medium))
-        .padding(.horizontal, 6)
-        .padding(.vertical, 2)
+        .font(compact ? .system(size: 10, weight: .medium) : .callout.weight(.medium))
+        .foregroundStyle(.primary)
+        .padding(.horizontal, compact ? 4 : 6)
+        .padding(.vertical, compact ? 1 : 2)
         .background(
-            RoundedRectangle(cornerRadius: 5)
-                .fill(Color(nsColor: .controlBackgroundColor))
+            RoundedRectangle(cornerRadius: compact ? 4 : 5)
+                .fill(compact ? Color.primary.opacity(0.08) : Color(nsColor: .controlBackgroundColor))
                 .overlay(
-                    RoundedRectangle(cornerRadius: 5).strokeBorder(Color(nsColor: .separatorColor)))
+                    RoundedRectangle(cornerRadius: compact ? 4 : 5)
+                        .strokeBorder(compact ? Color.primary.opacity(0.3) : Color(nsColor: .separatorColor)))
                 .overlay(alignment: .bottom) {
-                    Rectangle().fill(Color(nsColor: .separatorColor)).frame(height: 1)
-                        .clipShape(RoundedRectangle(cornerRadius: 5))
+                    Rectangle().fill(compact ? Color.primary.opacity(0.3) : Color(nsColor: .separatorColor)).frame(height: 1)
+                        .clipShape(RoundedRectangle(cornerRadius: compact ? 4 : 5))
                 })
     }
 

@@ -1199,16 +1199,16 @@ every rule above applies to it, with these sharpenings:
   it. Each copy keeps its own last report of what it shows (`AgentHub` keys those by host and data folder), so
   switching between copies needs no new report. The app's file name, as Finder shows it, is what Settings and every message call it. A take with
   nothing in front while a copy of bb is the app in front says why, from that copy's own data folder
-  (`AgentHub.hostCopyNotReadyInFront`), naming the copy, with **Open Agent Settings**. An app whose launch environment
+  (`AgentHub.hostCopyNotReadyInFront`), naming the copy, with **Agent Settings…**. An app whose launch environment
   names a bb data folder counts as a copy even when that folder is not one bb has set up; that take says the folder
   isn't set up and offers no Settings button, since Settings lists only set-up folders. Otherwise the plugin is missing when
   the copy's folder is not enrolled; otherwise the copy is not connected, and Agent settings, which checks the
   plugin when it opens, shows why. A connected copy names the first step still missing, in the order a send needs
-  them: Accessibility is off, so its window can't be read (with **Open Accessibility Settings**); its window in front
+  them: Accessibility is off, so its window can't be read (with **Accessibility Settings…**); its window in front
   can't be read; it hasn't shown a conversation (a page with no thread, such as settings, or a window its plugin has
   not reported yet: the plugin reports on load, on focus and blur, and every few seconds while visible, so this
   passes on its own); it shows a thread its list doesn't have yet; or it shows its New thread page but its plugin can't
-  start a conversation. Only the plugin steps offer **Open Agent Settings** (`AgentTake.action(for:mode:)`). The step is
+  start a conversation. Only the plugin steps offer **Agent Settings…** (`AgentTake.action(for:mode:)`). The step is
   read once, when the take starts, and says why that take found nothing; each line says what to do before trying
   again, since the state can change while the user speaks. The take never checks the plugin itself, since enrollment outlives a failed
   install and a removal inside bb and only that check could tell them apart. Telling which copy is in front uses

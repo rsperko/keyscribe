@@ -83,9 +83,6 @@ final class SpeakingHUDController {
         let panel = panel ?? makePanel()
         if wasHidden { pinned = displays.focused() }
         panel.appearance = appearance.nsAppearance()
-        place(panel)
-        panel.alphaValue = 1
-        panel.orderFrontRegardless()
         if !escapeClaimed {
             escapeClaimed = escape.claim { [weak self] in self?.escapePressed() }
         }
@@ -93,6 +90,8 @@ final class SpeakingHUDController {
             ? (escapeClaimed ? SpeakingHUDLayout.textOnlyWithEscape : SpeakingHUDLayout.textOnlyStatus)
             : SpeakingHUDLayout.status(preparing: preparing, escape: escapeClaimed)
         place(panel)
+        panel.alphaValue = 1
+        panel.orderFrontRegardless()
         if wasHidden || textOnly {
             NSAccessibility.post(
                 element: panel, notification: .announcementRequested,
@@ -217,12 +216,14 @@ final class SpeakingHUDController {
         guard let screen = displays.frame(pinned: pinned, panel: panel) else { return }
         let anchor = HUDAnchorStore.load(defaults)
         let rowSize = NSHostingView(rootView: SpeakingRow(model: model, onStop: {}, onToggleSummary: {})).fittingSize
-        let captionHeight = model.showsCaption
-            ? NSHostingView(rootView: SpeakingCaption(text: model.caption, above: true)).fittingSize.height : nil
-        let capped = captionHeight.map { min($0, HUDAnchor.listCap(screenHeight: screen.height)) }
+        let textHeight = model.showsCaption
+            ? NSHostingView(rootView: SpeakingCaption(text: model.caption)).fittingSize.height : nil
+        let body = textHeight.map { $0 + HUDDrawerGeometry.visibleChrome }
+        let capped = body.map { min($0, HUDAnchor.listCap(screenHeight: screen.height)) }
         let placement = anchor.placement(in: screen, header: rowSize, body: capped)
         model.captionAbove = placement.bodyAbove
-        model.captionLimit = placement.body < (captionHeight ?? 0) ? placement.body : nil
+        model.captionLimit = placement.body < (body ?? 0)
+            ? max(0, placement.body - HUDDrawerGeometry.visibleChrome) : nil
         if let dragSnap {
             dragSnap.place { panel.setFrame(placement.panel, display: true) }
         } else {
@@ -236,8 +237,6 @@ enum SpeakingHUDLayout {
     static let width: CGFloat = 280
     static let padding: CGFloat = 14
     static let verticalPadding: CGFloat = 10
-    static let captionGap: CGFloat = 8
-    static let dividerHeight: CGFloat = 1
     static let spacing: CGFloat = 12
     static let button: CGFloat = 30
     static let chevron: CGFloat = 16
@@ -280,17 +279,11 @@ private struct SpeakingHUDView: View {
     let onHover: (Bool) -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            if model.showsCaption, model.captionAbove {
-                SpeakingCaption(text: model.caption, above: true, limit: model.captionLimit)
-            }
+        HUDDrawer(opensAbove: model.captionAbove, width: SpeakingHUDLayout.width, showsDrawer: model.showsCaption) {
             SpeakingRow(model: model, onStop: onStop, onToggleSummary: onToggleSummary, onClose: onClose, onCopy: onCopy)
-            if model.showsCaption, !model.captionAbove {
-                SpeakingCaption(text: model.caption, above: false, limit: model.captionLimit)
-            }
+        } content: {
+            SpeakingCaption(text: model.caption, limit: model.captionLimit)
         }
-        .frame(width: SpeakingHUDLayout.width, alignment: .leading)
-        .modifier(HUDCardBackground())
         .onHover(perform: onHover)
         .accessibilityElement(children: .contain)
         .accessibilityLabel(model.textOnly ? model.name : "Speaking \(model.name)")
@@ -300,44 +293,16 @@ private struct SpeakingHUDView: View {
 
 struct SpeakingCaption: View {
     let text: String
-    let above: Bool
     var limit: CGFloat?
 
     var body: some View {
-        VStack(spacing: 0) {
-            if !above { divider }
-            Group {
-                if let limit {
-                    ScrollView(.vertical) { words }
-                        .scrollIndicators(.visible)
-                        .frame(height: max(0, limit - SpeakingHUDLayout.verticalPadding
-                            - SpeakingHUDLayout.captionGap - SpeakingHUDLayout.dividerHeight))
-                } else {
-                    words
-                }
-            }
-            .padding(above ? .top : .bottom, SpeakingHUDLayout.verticalPadding)
-            .padding(above ? .bottom : .top, SpeakingHUDLayout.captionGap)
-            if above { divider }
+        HUDListScroller(height: limit) {
+            Text(text)
+                .font(.system(size: 12))
+                .frame(width: HUDDrawerGeometry.contentWidth(panel: SpeakingHUDLayout.width), alignment: .leading)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier(AccessibilityID.HUD.speakingSummary)
         }
-        .frame(height: limit)
-        .clipped()
-    }
-
-    private var divider: some View {
-        Divider()
-            .frame(height: SpeakingHUDLayout.dividerHeight)
-            .padding(.horizontal, SpeakingHUDLayout.padding)
-            .accessibilityHidden(true)
-    }
-
-    private var words: some View {
-        Text(text)
-            .font(.system(size: 12))
-            .frame(width: SpeakingHUDLayout.width - SpeakingHUDLayout.padding * 2, alignment: .leading)
-            .fixedSize(horizontal: false, vertical: true)
-            .padding(.horizontal, SpeakingHUDLayout.padding)
-            .accessibilityIdentifier(AccessibilityID.HUD.speakingSummary)
     }
 }
 
@@ -362,7 +327,7 @@ struct SpeakingRow: View {
                 Text(model.status)
                     .font(Font(HUDState.statusFont))
                     .fixedSize(horizontal: false, vertical: true)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(HUDContentForeground.secondary)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             if model.answerMode {
@@ -386,7 +351,7 @@ struct SpeakingRow: View {
             Image(systemName: "chevron.right")
                 .font(.system(size: 11, weight: .semibold))
                 .rotationEffect(.degrees(chevronAngle))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(HUDContentForeground.secondary)
                 .frame(width: SpeakingHUDLayout.chevron, height: SpeakingHUDLayout.button)
                 .contentShape(Rectangle())
         }
@@ -408,7 +373,7 @@ private struct SpeakingIconButton: View {
         Button(action: action) {
             Image(systemName: symbol)
                 .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(HUDContentForeground.secondary)
                 .frame(width: SpeakingHUDLayout.button, height: SpeakingHUDLayout.button)
                 .contentShape(Rectangle())
         }
@@ -429,7 +394,7 @@ private struct SpeakingCopyButton: View {
         } label: {
             Image(systemName: copied ? "checkmark" : "doc.on.doc")
                 .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(HUDContentForeground.secondary)
                 .frame(width: SpeakingHUDLayout.button, height: SpeakingHUDLayout.button)
                 .contentShape(Rectangle())
         }

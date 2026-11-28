@@ -25,8 +25,8 @@ struct EscapeClaimTests {
 
 @MainActor
 struct HelpPresenterTests {
-    private func presenter(_ registrar: FakeChordRegistrar = FakeChordRegistrar(), hides: @escaping () -> Void = {}) -> HelpPresenter {
-        let help = HelpPresenter(escape: EscapeClaim(registrar: registrar), hide: hides)
+    private func presenter(hides: @escaping () -> Void = {}) -> HelpPresenter {
+        let help = HelpPresenter(hide: hides)
         help.seconds = 0.05
         help.voiceOverRunning = { false }
         return help
@@ -36,16 +36,14 @@ struct HelpPresenterTests {
         for _ in 0..<100 where !done() { try await Task.sleep(for: .milliseconds(20)) }
     }
 
-    @Test func itClosesOnItsOwnAndReleasesEscape() async throws {
-        let registrar = FakeChordRegistrar()
+    @Test func itClosesOnItsOwn() async throws {
         var hides = 0
-        let help = presenter(registrar) { hides += 1 }
+        let help = presenter { hides += 1 }
         help.shown()
-        #expect(registrar.lastRegistrations.count == 1)
+        #expect(help.showing)
         try await waitUntil { hides > 0 }
         #expect(hides == 1)
         #expect(!help.showing)
-        #expect(registrar.lastRegistrations.isEmpty)
     }
 
     @Test func aLongerListStaysOpenLongerUpToACap() {
@@ -88,19 +86,17 @@ struct HelpPresenterTests {
         #expect(hides == 1)
     }
 
-    @Test func escapeClosesItAndReleasingWithoutDrawingLeavesNothingBehind() async throws {
-        let registrar = FakeChordRegistrar()
+    @Test func closingItAndReleasingWithoutDrawingLeavesNothingBehind() async throws {
         var hides = 0
-        let help = presenter(registrar) { hides += 1 }
+        let help = presenter { hides += 1 }
         help.shown()
-        registrar.lastRegistrations.first?.onPressed()
+        help.dismiss()
         #expect(hides == 1)
-        #expect(registrar.lastRegistrations.isEmpty)
         help.shown()
         help.release()
         try await Task.sleep(for: .milliseconds(150))
         #expect(hides == 1)
-        #expect(registrar.lastRegistrations.isEmpty)
+        #expect(!help.showing)
         help.hover(false)
         try await Task.sleep(for: .milliseconds(150))
         #expect(hides == 1)

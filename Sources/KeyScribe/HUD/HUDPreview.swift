@@ -11,8 +11,8 @@ enum HUDPreview {
         "microphone-error", "command-not-recognized", "command-not-recognized-long", "accessibility-error",
         "recording-countdown", "stopped-at-limit", "stopped-at-limit-local", "choice", "choice-five",
         "choice-listening", "choice-retry", "choice-heard", "choice-heard-long", "recording-agents", "recording-agents-long",
-        "recording-agents-unfocused", "recording-agents-mixed", "agent-sending", "agent-sent",
-        "help-agent", "help-agent-unfocused", "help-dictation", "help-voice", "help-short",
+        "recording-agents-long-name", "choice-paths", "choice-long-titles", "recording-agents-unfocused", "recording-agents-mixed", "agent-sending", "agent-sent",
+        "help-agent", "help-agent-unfocused", "help-dictation", "help-voice", "help-short", "help-long-phrase",
     ]
 
     static let reasoningLimitReason = ProviderTransportError.limitBeforeAnswer(reasoningEvidence: true).rewriteFailureReason
@@ -23,7 +23,7 @@ enum HUDPreview {
             VoiceCommandChoiceRow(number: 1, name: "Personal Mail", detail: "Safari \u{00B7} mail.example.net", identity: "place:personal mail"),
             VoiceCommandChoiceRow(number: 2, name: "Work Mail", detail: "Google Chrome \u{00B7} inbox.example.org", identity: "place:work mail"),
         ],
-        hint: "Use Right-\u{2325} and say \u{201C}two\u{201D} or \u{201C}the second one\u{201D}. Say \u{201C}cancel\u{201D} to dismiss, or give a new command.")
+        note: nil, shortcut: try? KeyDescriptor(parsing: "right_option"))
 
     static let fiveChoicePrompt = VoiceCommandChoicePrompt(
         id: 2, title: "Which one?",
@@ -32,7 +32,7 @@ enum HUDPreview {
                 number: $0, name: $0 == 3 ? "Quarterly Planning Notes for the Platform Infrastructure Team" : "Notes \($0)",
                 detail: $0 == 4 ? "com.example.notes.enterprise.preview" : "App", identity: "app:\($0)")
         },
-        hint: choicePrompt.hint)
+        note: nil, shortcut: choicePrompt.shortcut)
 
     static func state(from arguments: [String], allowsDevelopmentTools: Bool = KeyScribePaths.allowsDevelopmentTools) -> HUDState? {
         guard allowsDevelopmentTools,
@@ -78,6 +78,32 @@ enum HUDPreview {
         }
         return HUDAppearance(rawValue: arguments[index + 1])
     }
+
+    static func anchor(from arguments: [String], allowsDevelopmentTools: Bool = KeyScribePaths.allowsDevelopmentTools) -> HUDAnchor? {
+        guard allowsDevelopmentTools,
+              let index = arguments.firstIndex(of: "--hud-anchor"), index + 1 < arguments.count else {
+            return nil
+        }
+        return HUDAnchor(rawValue: arguments[index + 1])
+    }
+
+    static let pathChoicePrompt = VoiceCommandChoicePrompt(
+        id: 3, title: "Which one?",
+        rows: [
+            VoiceCommandChoiceRow(number: 1, name: "Notes", detail: "~/Documents/Projects/Quarterly planning", identity: "file:1"),
+            VoiceCommandChoiceRow(number: 2, name: "Notes", detail: "~/Documents/Archive/2025/Quarterly planning", identity: "file:2"),
+        ],
+        note: nil, shortcut: choicePrompt.shortcut)
+
+    static let longTitleChoicePrompt = VoiceCommandChoicePrompt(
+        id: 4, title: "Which one?",
+        rows: [
+            VoiceCommandChoiceRow(
+                number: 1, name: "Quarterly Planning \u{2014} Platform Infrastructure Team \u{2014} Draft", detail: "Pages", identity: "window:1"),
+            VoiceCommandChoiceRow(
+                number: 2, name: "Quarterly Planning \u{2014} Platform Reliability Team \u{2014} Draft", detail: "Pages", identity: "window:2"),
+        ],
+        note: nil, shortcut: choicePrompt.shortcut)
 
     static func state(named name: String) -> HUDState? {
         switch name {
@@ -173,6 +199,18 @@ enum HUDPreview {
             .recording(mode: "Agent", level: 0.7, latchedTrigger: nil, agents: AgentRoster(
                 frozen: longAgentConversations, live: longAgentConversations, focused: "web",
                 apps: Dictionary(uniqueKeysWithValues: longAgentConversations.map { ($0.id, "com.apple.Terminal") })))
+        case "recording-agents-long-name":
+            .recording(mode: "Agent", level: 0.7, latchedTrigger: nil, agents: AgentRoster(
+                frozen: longNameConversations, live: longNameConversations, focused: "long"))
+        case "choice-long-titles":
+            .choice(longTitleChoicePrompt, status: .waiting(note: nil))
+        case "help-long-phrase":
+            .help(SpokenHelp(title: "Voice Commands", groups: [.init(heading: SpokenHelp.Heading.saved, rows: [
+                SpokenHelp.Row(said: "open the quarterly planning document for the platform infrastructure team", effect: "Opens it in Pages"),
+                SpokenHelp.Row(said: "deploy", effect: "Runs Deploy"),
+            ])]))
+        case "choice-paths":
+            .choice(pathChoicePrompt, status: .waiting(note: nil))
         case "recording-agents-unfocused":
             .recording(mode: "Agent", level: 0.7, latchedTrigger: nil, agents: AgentRoster(
                 frozen: agentConversations, live: agentConversations, focused: nil))
@@ -234,6 +272,12 @@ enum HUDPreview {
         AgentConversation(id: "c", agent: sampleAgent, pid: 3, cwd: "/src/web", handle: "frontend", state: .waitingApproval, connectorLive: true),
         AgentConversation(id: "d", agent: sampleAgent, pid: 4, cwd: "/src/docs", handle: "docs", state: .idle, connectorLive: false),
     ]
+
+    static let longNameConversations = [
+        AgentConversation(
+            id: "long", agent: sampleAgent, pid: 1, cwd: "/src/platform",
+            handle: "platform infrastructure migration review green", state: .working, connectorLive: true),
+    ] + agentConversations
 
     static let mixedAgentKinds: [AgentKind] = {
         let integrations = AgentIntegrations.builtIn

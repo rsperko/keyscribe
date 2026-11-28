@@ -22,7 +22,7 @@ struct HUDModelTests {
 
     @Test func hidingKeepsTheLastCardOnScreenWhileThePanelFades() {
         let model = HUDModel()
-        let prompt = VoiceCommandChoicePrompt(id: 1, title: "Which one?", rows: [], hint: "")
+        let prompt = VoiceCommandChoicePrompt(id: 1, title: "Which one?", rows: [], note: nil, shortcut: nil)
         let choice = HUDState.choice(prompt, status: .waiting(note: nil))
         model.state = choice
         model.state = .hidden

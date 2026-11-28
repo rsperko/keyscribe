@@ -22,7 +22,6 @@ final class EscapeClaim {
 
 @MainActor
 final class HelpPresenter {
-    var escape: EscapeClaim
     var seconds: Double = 15
     private(set) var duration: Double = 15
     static let rowsPerBase = 10
@@ -32,8 +31,7 @@ final class HelpPresenter {
     private var timer: Task<Void, Never>?
     private let hide: () -> Void
 
-    init(escape: EscapeClaim, hide: @escaping () -> Void) {
-        self.escape = escape
+    init(hide: @escaping () -> Void) {
         self.hide = hide
     }
 
@@ -44,7 +42,6 @@ final class HelpPresenter {
     func shown(rows: Int = 0) {
         duration = Self.duration(base: seconds, rows: rows)
         showing = true
-        escape.claim { [weak self] in self?.dismiss() }
         scheduleHide()
     }
 
@@ -63,7 +60,6 @@ final class HelpPresenter {
         guard showing else { return }
         showing = false
         timer?.cancel()
-        escape.release()
     }
 
     private func scheduleHide() {

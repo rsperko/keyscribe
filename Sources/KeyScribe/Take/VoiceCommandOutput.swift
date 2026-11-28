@@ -10,7 +10,7 @@ protocol VoiceCommandHost: AnyObject {
     var voiceCommandsEnabled: Bool { get }
     var voiceCommandsAvailable: Bool { get }
     var savedCommands: VoiceCommandConfig { get }
-    var voiceCommandShortcut: String? { get }
+    var voiceCommandShortcut: KeyDescriptor? { get }
     func cancelTake()
     func whenIdle(_ work: @escaping () -> Void)
     func hide(after seconds: Double)
@@ -269,11 +269,9 @@ final class VoiceCommandOutput {
     }
 
     private func prompt(for pending: VoiceCommandPendingChoice) -> VoiceCommandChoicePrompt {
-        let use = host?.voiceCommandShortcut.map { "Use \($0)" } ?? "Use your Voice Commands shortcut"
-        let hint = (pending.choice.note.map { "\($0) " } ?? "")
-            + "\(use) and say \u{201C}two\u{201D} or \u{201C}the second one\u{201D}. "
-            + "Say \u{201C}cancel\u{201D} to dismiss, or give a new command."
-        return VoiceCommandChoicePrompt(id: pending.id, title: pending.choice.title, rows: pending.rows, hint: hint)
+        VoiceCommandChoicePrompt(
+            id: pending.id, title: pending.choice.title, rows: pending.rows, note: pending.choice.note,
+            shortcut: host?.voiceCommandShortcut)
     }
 
     static func selectionPrefix(_ selection: VoiceCommandSelection) -> String {

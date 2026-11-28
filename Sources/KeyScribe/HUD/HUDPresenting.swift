@@ -14,12 +14,12 @@ enum HUDErrorAction: Equatable {
 
     var buttonTitle: String {
         switch self {
-        case .openMicrophoneSettings: "Open Microphone Settings"
-        case .openAccessibilitySettings: "Open Accessibility Settings"
-        case .openAutomationSettings: "Open Automation Settings"
-        case .openSpeechModels: "Open Speech Models"
-        case .openAIService: "AI Service Settings…"
-        case .openAgents: "Open Agent Settings"
+        case .openMicrophoneSettings: "Microphone Settings\u{2026}"
+        case .openAccessibilitySettings: "Accessibility Settings\u{2026}"
+        case .openAutomationSettings: "Automation Settings\u{2026}"
+        case .openSpeechModels: "Speech Models\u{2026}"
+        case .openAIService: "AI Service Settings\u{2026}"
+        case .openAgents: "Agent Settings\u{2026}"
         }
     }
 }
@@ -51,11 +51,50 @@ struct VoiceCommandChoicePrompt: Equatable {
     let id: Int
     let title: String
     let rows: [VoiceCommandChoiceRow]
-    let hint: String
+    let note: String?
+    let shortcut: KeyDescriptor?
+
+    struct Hint: Equatable {
+        let lead: String
+        let shortcut: KeyDescriptor?
+        let tail: String
+
+        var text: String { lead + (shortcut?.displayString ?? "") + tail }
+    }
+
+    func hint(_ status: VoiceCommandChoiceStatus) -> Hint? {
+        let lead = note.map { "\($0) " } ?? ""
+        let example = "\u{201C}two\u{201D}"
+        switch status {
+        case .working:
+            return nil
+        case .listening:
+            return Hint(lead: "\(lead)Say a number, such as \(example).", shortcut: nil, tail: "")
+        case .waiting:
+            let tail = " and say \(example), or click a row."
+            guard let shortcut else { return Hint(lead: "\(lead)Use your Voice Commands shortcut", shortcut: nil, tail: tail) }
+            return Hint(lead: "\(lead)Press ", shortcut: shortcut, tail: tail)
+        }
+    }
 
     var announcement: String {
         let rows = rows.map { "\($0.number), \($0.name), \($0.detail)" }
-        return ([title] + rows + [hint]).joined(separator: ". ")
+        return ([title] + rows + [hint(.waiting(note: nil))?.text].compactMap { $0 }).joined(separator: ". ")
+    }
+}
+
+enum HUDDrawerExit: Equatable {
+    case cancelRecording
+    case cancelAnswer
+    case dismissChoice(Int)
+    case closeHelp
+
+    var title: String {
+        switch self {
+        case .cancelRecording: "Cancel recording"
+        case .cancelAnswer, .dismissChoice: "Cancel"
+        case .closeHelp: "Close"
+        }
     }
 }
 
@@ -273,7 +312,7 @@ extension HUDState {
         return false
     }
 
-    var claimsEscapeWithoutFocus: Bool { offersDiscard }
+    var claimsEscapeWithoutFocus: Bool { offersDiscard || isWaitingForChoice || spokenHelp != nil }
 
     var offersPasteLast: Bool {
         switch self {
@@ -427,23 +466,33 @@ extension HUDState {
 
     static var titleFont: NSFont { NSFont.systemFont(ofSize: 15, weight: .semibold) }
     static var statusFont: NSFont { NSFont.systemFont(ofSize: 13) }
-    static let headerTextWidth: CGFloat = 200
+    static let cardHorizontalPadding: CGFloat = 14
+    static let indicatorWidth: CGFloat = 30
+    static let headerSpacing: CGFloat = 10
+    var headerTextWidth: CGFloat { panelWidth - 2 * Self.cardHorizontalPadding - Self.indicatorWidth - Self.headerSpacing }
     static let hostIconSize: CGFloat = 16
     static let headerLineSpacing: CGFloat = 2
 
-    var listHeaderSlot: CGFloat {
-        guard agentRoster != nil else { return Self.listHeaderHeight }
-        func height(_ text: String, _ font: NSFont) -> CGFloat {
-            ceil((text as NSString).boundingRect(
-                with: CGSize(width: Self.headerTextWidth, height: .greatestFiniteMagnitude),
-                options: [.usesLineFragmentOrigin, .usesFontLeading], attributes: [.font: font]).height)
+    var drawerExit: HUDDrawerExit? {
+        switch self {
+        case .recording(_, _, _, _, _?): .cancelRecording
+        case .choice(let prompt, .waiting, _): .dismissChoice(prompt.id)
+        case .choice(_, .listening, _): .cancelRecording
+        case .choice(_, .working, _): .cancelAnswer
+        case .help: .closeHelp
+        default: nil
         }
-        let title = height(primaryText ?? "", Self.titleFont)
-        let status = secondaryText.map { Self.headerLineSpacing + height($0, Self.statusFont) } ?? 0
-        return max(Self.listHeaderHeight, title + status)
     }
 
-    var listHeaderSlotExtent: CGFloat { listHeaderSlot + (Self.listHeaderExtent - Self.listHeaderHeight) }
+    @MainActor var listHeaderSlot: CGFloat {
+        guard hasList else { return Self.listHeaderHeight }
+        let text = HUDHeaderText(primary: primaryText ?? "", secondary: secondaryText, heardExcerpt: secondaryIsHeardExcerpt)
+        return max(Self.listHeaderHeight, HUDHeaderText.height(of: text, width: headerTextWidth))
+    }
+
+    static let plateVerticalPadding: CGFloat = 10
+
+    @MainActor var plateHeight: CGFloat { listHeaderSlot + 2 * Self.plateVerticalPadding }
 
     var agentRosterHint: String? {
         guard let agents = agentRoster else { return nil }
@@ -452,71 +501,90 @@ extension HUDState {
         guard let first = available.first else { return "Connect a conversation in Agent settings." }
         let namesOff = "Names are off until they can be loaded"
         let example = agents.namesAvailable ? Self.addressExample : Self.rowExample
-        guard let target = agents.rows.first(where: \.target) else {
-            return agents.namesAvailable ? "Start with \(example(first))." : "\(namesOff). Start with \(example(first))."
+        guard let target = agents.rows.first(where: { $0.target && $0.available }) else {
+            guard agents.namesAvailable else { return "\(namesOff). Start with \(Self.rowExample(first))." }
+            let examples = example(first) == Self.rowExample(first)
+                ? example(first) : "\(example(first)) or \(Self.rowExample(first))"
+            return "Start with \(examples)."
         }
         guard let other = available.filter({ !$0.target }).min(by: {
             abs($0.number - target.number) < abs($1.number - target.number)
         }) else {
             return agents.namesAvailable ? nil : "\(namesOff)."
         }
-        guard agents.namesAvailable else { return "\(namesOff). Say \(example(other)) to send elsewhere." }
-        return "Say \(example(other)) to send elsewhere."
+        let speak = "Speak to \(target.name.count > Self.addressableLength ? "this conversation" : target.name), or say \(example(other))."
+        return agents.namesAvailable ? speak : "\(namesOff). \(speak)"
     }
+
+    private static let addressableLength = 24
 
     private static func rowExample(_ row: AgentRoster.Row) -> String {
         "\u{201C}tell conversation \(row.number) \u{2026}\u{201D}"
     }
 
     private static func addressExample(_ row: AgentRoster.Row) -> String {
-        row.name.count > 24 ? rowExample(row) : "\u{201C}tell \(row.name) \u{2026}\u{201D}"
+        row.name.count > addressableLength ? rowExample(row) : "\u{201C}tell \(row.name) \u{2026}\u{201D}"
     }
 
-    static let agentRowHeight: CGFloat = 28
     static let listHeaderHeight: CGFloat = 44
-    static let listHeaderExtent: CGFloat = listHeaderHeight + 10
-    static let agentRowStep: CGFloat = agentRowHeight + 2
 
-    var hasList: Bool { spokenHelp != nil || agentRoster != nil }
+    var hasList: Bool {
+        if case .choice = self { return true }
+        return spokenHelp != nil || agentRoster != nil
+    }
 
-    static let helpRowSpacing: CGFloat = 6
-    static let helpGroupGap: CGFloat = 6
-    static let helpScrollGutter: CGFloat = 14
-    static let helpRowWidth: CGFloat = 252
+    static let listWidth = HUDDrawerGeometry.contentWidth(panel: 280)
 
     static func helpDetail(_ row: SpokenHelp.Row) -> String {
         [row.effect, row.note].compactMap { $0 }.joined(separator: " \u{00B7} ")
     }
 
-    static func helpListHeight(_ help: SpokenHelp, screenHeight: CGFloat) -> CGFloat? {
+    static func listHeight(content: CGFloat, screenHeight: CGFloat) -> CGFloat? {
         let cap = HUDAnchor.listCap(screenHeight: screenHeight)
-        return helpContentHeight(help) > cap ? cap : nil
+        return content > cap ? cap : nil
+    }
+
+    static func helpListHeight(_ help: SpokenHelp, screenHeight: CGFloat) -> CGFloat? {
+        listHeight(content: helpContentHeight(help), screenHeight: screenHeight)
+    }
+
+    static func helpRow(_ row: SpokenHelp.Row) -> HUDListRowContent {
+        HUDListRowContent(name: row.said, detail: helpDetail(row))
+    }
+
+    static func helpDetailBelow(_ help: SpokenHelp) -> Bool {
+        HUDListRowMetrics.detailBelow(help.groups.flatMap(\.rows).map(helpRow), width: listWidth)
     }
 
     static func helpContentHeight(_ help: SpokenHelp) -> CGFloat {
-        func height(_ text: String, _ font: NSFont) -> CGFloat {
-            ceil(NSAttributedString(string: text, attributes: [.font: font]).boundingRect(
-                with: CGSize(width: helpRowWidth, height: .greatestFiniteMagnitude),
-                options: [.usesLineFragmentOrigin, .usesFontLeading]).height)
-        }
-        let said = NSFont.systemFont(ofSize: 13, weight: .medium)
-        let detail = NSFont.systemFont(ofSize: 11)
-        let heading = NSFont.systemFont(ofSize: 11, weight: .semibold)
+        let below = helpDetailBelow(help)
         let heights = help.groups.enumerated().flatMap { index, group in
-            [(index == 0 ? 0 : helpGroupGap) + height(group.heading, heading)]
-                + group.rows.map { height($0.said, said) + 1 + height(helpDetail($0), detail) }
+            [(index == 0 ? 0 : HUDListRowMetrics.headingGap) + HUDListRowMetrics.headingHeight(group.heading, width: listWidth)]
+                + group.rows.map { HUDListRowMetrics.height(helpRow($0), detailBelow: below, width: listWidth) }
         }
-        return heights.reduce(0, +) + CGFloat(max(0, heights.count - 1)) * helpRowSpacing
+        return heights.reduce(0, +) + CGFloat(max(0, heights.count - 1)) * HUDListRowMetrics.spacing
+    }
+
+    static func choiceRow(_ row: VoiceCommandChoiceRow) -> HUDListRowContent {
+        HUDListRowContent(number: row.number, name: row.name, detail: row.detail.isEmpty ? nil : row.detail)
+    }
+
+    static func choiceDetailBelow(_ prompt: VoiceCommandChoicePrompt) -> Bool {
+        HUDListRowMetrics.detailBelow(prompt.rows.map(choiceRow), width: listWidth)
+    }
+
+    static func choiceListHeight(_ prompt: VoiceCommandChoicePrompt, screenHeight: CGFloat) -> CGFloat? {
+        listHeight(content: HUDListRowMetrics.listHeight(prompt.rows.map(choiceRow), width: listWidth), screenHeight: screenHeight)
     }
 
     static func agentRowsShown(screenHeight: CGFloat) -> Int {
-        max(1, min(5, Int(HUDAnchor.listCap(screenHeight: screenHeight) / agentRowStep)))
+        max(1, min(5, Int(HUDAnchor.listCap(screenHeight: screenHeight) / HUDListRowMetrics.step)))
     }
 
     static func agentListHeight(rows: Int, screenHeight: CGFloat) -> CGFloat? {
         let visible = agentRowsShown(screenHeight: screenHeight)
         guard rows > visible else { return nil }
-        return CGFloat(visible) * agentRowStep
+        return CGFloat(visible) * HUDListRowMetrics.step
     }
 
     static func spoken(_ row: AgentRoster.Row) -> String {
@@ -525,7 +593,6 @@ extension HUDState {
     }
 
     var panelWidth: CGFloat {
-        if case .choice = self { return 320 }
         if offersPasteLast && errorAction != nil { return 380 }
         return 280
     }

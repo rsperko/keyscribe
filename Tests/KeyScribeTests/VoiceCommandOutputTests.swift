@@ -26,7 +26,7 @@ struct VoiceCommandOutputTests {
         var voiceCommandsEnabled = true
         var voiceCommandsAvailable = true
         var savedCommands = VoiceCommandConfig()
-        var voiceCommandShortcut: String?
+        var voiceCommandShortcut: KeyDescriptor?
         var hides: [Double] = []
         func cancelTake() {}
         func whenIdle(_ work: @escaping () -> Void) { work() }

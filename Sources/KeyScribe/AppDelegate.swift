@@ -154,12 +154,17 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
             hud.appearance = HUDPreview.appearance(from: CommandLine.arguments) ?? .system
             hud.canCancel = { true }
             hud.onEscapeCancel = { NSApp.terminate(nil) }
+            hud.onCancelVoiceCommandChoice = { _ in NSApp.terminate(nil) }
+            hud.onCloseHelp = { NSApp.terminate(nil) }
+            if let anchor = HUDPreview.anchor(from: CommandLine.arguments) { hud.previewAnchor(anchor) }
             hud.render(hudPreview)
             return
         }
-        if let preview = HUDPreview.speaking(from: CommandLine.arguments) {
+        if let preview = HUDPreview.speaking(from: CommandLine.arguments),
+           let previewDefaults = UserDefaults(suiteName: "speaking-preview-\(UUID().uuidString)") {
+            if let anchor = HUDPreview.anchor(from: CommandLine.arguments) { HUDAnchorStore.save(anchor, previewDefaults) }
             let hud = SpeakingHUDController(
-                defaults: UserDefaults(suiteName: "speaking-preview-\(UUID().uuidString)") ?? .standard,
+                defaults: previewDefaults,
                 displays: HUDDisplays.live.withVisibleHeight(preview.screenHeight.map { CGFloat($0) }))
             hud.appearance = HUDPreview.appearance(from: CommandLine.arguments) ?? .system
             hud.show(name: preview.name, summary: preview.summary)

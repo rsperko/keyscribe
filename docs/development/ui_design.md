@@ -304,6 +304,50 @@ macOS microphone indicator lights briefly when that key turns out to be part of 
 from that press is kept. A Bluetooth headset input is the exception: it starts when the press is confirmed,
 because opening its mic switches it to call mode.
 
+### HUD lists
+
+HUD text uses the same opaque foreground colors in every state: a strong title and a quieter, readable
+status, detail, or hint. Light and dark surfaces keep enough tint to prevent the app underneath from
+washing out either foreground. Increase Contrast gives secondary text the primary foreground. Shadows
+belong to the surface, never to its text or controls. Warning text uses a darker amber in light appearance
+and a lighter amber in dark appearance so its words remain readable as well as distinct in color.
+
+Every list the HUD shows (the Agent session list, a voice command choice, “What you can say”, and the
+spoken reply's text) is the same two surfaces, so a list looks and behaves the same wherever it appears:
+
+- **The plate** holds the indicator, the title and status line, and the state's own controls. It is the HUD
+  card, in front, with a soft shadow toward the list. It never moves when the list appears, changes height,
+  scrolls, or leaves: its edge stays at the anchor.
+- **The drawer** holds the list, its hint, and any buttons that act on the list (a choice's Cancel and
+  repair action). It sits behind the plate, slightly narrower on each side, one material step away from the
+  plate, with the same border rule under Increase Contrast and a tint that still separates the two under
+  Reduce Transparency. It opens away from the anchored edge: above the plate for a bottom anchor, below it for
+  a top anchor, and below it at the middle of a side unless only above fits. Only an empty edge of the drawer
+  tucks behind the plate; rows, hints, headings and the scroll bar always start clear of it.
+- **One row.** A number when the user answers by number, a 16-point mark only when it tells rows apart, the
+  name, and a short detail at the trailing edge, orange when it means the row cannot be used. A choice or a
+  phrase to say is never shortened: its name wraps, because two options can differ only in the middle and a
+  phrase cut short cannot be said. Only the Agent session list keeps one line per row and truncates a name in
+  the middle (the full text on hover, VoiceOver reads it whole), since its rows are status, not something to
+  pick or say. When any row's name and detail do not fit side by side, every detail in that list sits under its
+  name and wraps, so one list never mixes the two layouts and a detail that tells rows apart is never cut. The
+  highlighted row has an accent fill; a clickable row fills on hover. VoiceOver reaches the plate before the
+  drawer at every anchor.
+- **One scroll rule.** A list as tall as its rows until the shared cap (`HUDAnchor.listCap`; the Agent session
+  list also stops at five rows), then it scrolls inside the drawer with the scroll bar in the drawer's
+  trailing margin. Nothing scrolls on its own except the Agent session list's move to the conversation in front.
+- **One footer.** Every drawer ends the same way, outside the scrolling rows: at most one short line saying what
+  to do now, with the real names, numbers and shortcut (a shortcut shows as keycaps), then the way out as a
+  neutral button at the leading edge, with a choice's repair button before it. Escape does exactly what the way
+  out does: **Cancel recording** while a take records (the Agent session list, or answering a choice,
+  which keeps the question), **Cancel** while a choice waits or its answer is being processed, **Close** for
+  “What you can say”. The spoken reply keeps its own controls on the plate. Repair buttons name where they go in
+  a few words (`HUDErrorAction.buttonTitle`, “Microphone Settings…”). A plate alone has no footer: an ordinary
+  recording stays as compact as it is (a hold-to-talk hand is on the key, not the pointer), and Escape still
+  cancels it, the same key every list uses.
+- Lists keep the HUD's usual width. A state with no list (an ordinary recording, the outcomes and their actions)
+  is the plate alone. The drawer adds no animation: it changes with the panel's height.
+
 ### HUD states
 
 Every HUD state, and the speaking panel, shares one header: an indicator in a 30 pt column, a title
@@ -331,21 +375,21 @@ that offers a button stays eight seconds, so the button can be reached.
 | Rewriting | Mode name | “Rewriting with [connection name]”. Boundary badges: `Cloud rewrite`, then `Best-effort redaction` or the exact shared context categories | Insert without rewriting after timeout (the shortcut does the same once it is shown) |
 | Answering (a `speak` mode) | Mode name | “Answering with [connection name]” and the same badges as Rewriting | Escape cancels; nothing is inserted |
 | Complete | “Inserted” | Mode name, followed by “Spoken edits: …” naming the live edits that ran, each once in the order first used with a count when repeated (“Spoken edits: new line ×2, scratch that”), so a user can tell a spoken edit worked; it stays five seconds. A copied completion keeps its explanation first and names the edits after it | None; dismiss automatically |
-| Target changed | “Copied instead of inserting” | “Focus changed while KeyScribe was working”, or “Accessibility is off — copied to the clipboard. Paste with ⌘V.” when the copy is due to a missing Accessibility grant | Paste last dictation; when Accessibility is off, **Open Accessibility Settings** instead, since synthetic ⌘V can’t fire (the same for every ending copied for that reason) |
+| Target changed | “Copied instead of inserting” | “Focus changed while KeyScribe was working”, or “Accessibility is off — copied to the clipboard. Paste with ⌘V.” when the copy is due to a missing Accessibility grant | Paste last dictation; when Accessibility is off, **Accessibility Settings…** instead, since synthetic ⌘V can’t fire (the same for every ending copied for that reason) |
 | Nothing to type into | “Nothing to type into. Paste last dictation has it.” (the error headline) | none; nothing is pasted and the clipboard is left alone | Paste last dictation |
 | Stopped at the limit | “Stopped at the [limit] limit” (e.g. “5-minute”) | “Inserted without rewriting — dictate again to continue” when the mode rewrites, “Inserted — dictate again to continue” when it does not, or the copied explanation | Paste last dictation when copied |
 | Rewrite fallback | “Inserted without rewriting” — or “Copied without rewriting” if the target also changed | A short cause, such as “The model reached its output limit while reasoning.”, or “Rewrite could not be completed” when none was recorded. History keeps the full reason and advice. When copied, the focus-change or Accessibility explanation comes first. Stays five seconds when it carries a reason | AI Service Settings… opens the affected service when the failure names one. Paste last dictation also remains available when copied and Accessibility permits it |
 | Rewrite skipped | “Inserted without rewriting” — or “Copied without rewriting”; “Dictation failed” when the local text then could not be inserted | “You skipped the rewrite after 17.5 seconds.”, timed from when the rewrite started. The user chose this, so a delivered skip has its own neutral indicator, never success or failure styling; a failed delivery shows the failure styling first and keeps this line as context. When copied, the focus-change or Accessibility explanation comes first. Stays five seconds | No AI Service Settings… action. Paste last dictation remains available when copied and Accessibility permits it |
 | Reasoning setting not applied | The completed state’s own title (“Inserted”, or “Copied instead of inserted”) | “Reasoning setting not applied.” followed by a plain explanation naming the service and model — e.g. “[service] didn't accept a reasoning setting for [model], so the model uses its own. Rewrites may be slower.” Stays five seconds | None. Carried by the completion itself — never a second, delayed HUD that a following dictation could cancel unseen — once per connection and model each time the app runs. Shown when a requested reasoning setting had to be dropped and the service did not confirm the model used no reasoning, when no lower level was accepted, or when the model reasoned with reasoning off. Also shown when an OpenRouter route could only be found without guaranteeing the setting. Never after a fallback, whose reason already says what happened. On a copied completion it follows the explanation of where the text went, which is read first |
 | Clipboard not kept whole | The ending’s own title | “Your clipboard was too large or too slow to read in time, so only its text could be kept.”, or “… so it could not be kept.” when it held no text. On a completion it follows any reasoning notice and the completion stays five seconds; on an error it follows the error’s message, and the error stays at least five seconds | None. Recorded in History as a “Clipboard” fact on every ending that writes History. Shown when a paste or selection capture of the take read a clipboard over the size limit or slower than the read allows. Not shown when the take leaves its own words on the clipboard (a copied ending, or a paste into a mode that syncs the clipboard), and only in History on endings with no completion or error line (a rewrite fallback, a skipped rewrite, the length limit, an answer read aloud) |
-| What you can say (any mode) | The mode's name with a neutral `info.circle` in the recording icon's place (no green, no pulse), and “What you can say” beneath it; an agent mode adds “Unnamed instructions go to name” or “No conversation focused. Open one, or name a conversation in your instruction.” | The phrases for that mode (`SpokenHelp`), each with what it does, in ordered groups, each under a small heading that VoiceOver reads as a header; an empty group is not shown, and the status line sits above every group. **Commands** come first, ordered by task as the cheat sheet orders them. In an agent mode: send (“tell” and a name with an instruction, an instruction with no name, “ask” and a name with a question, and “tell conversation one …”, which says it uses the numbers shown while recording, since the help appears after the take), then “open”, “check on” a conversation and all conversations, “rename this conversation to …”, “repeat that” and “that sounded wrong” while Read Agent Replies Aloud is on, and “go back” and “cancel” last. In Voice Commands: “open” and “switch to” with apps that are running, “open” and a running app followed by “…” while **Find items in apps by voice** is on (a running app whose tabs the command reads, from the same `VoiceCommandSystem.tabBrowsers` it uses, when one is running, worded “Finds the open tab or window in … that best matches what you say”, otherwise the first running app, worded “Finds a window or sidebar item you name in …”), the two reply commands while replies are read aloud, and “go back” and “cancel” last. **Saved commands** (Voice Commands only) lists every saved place and saved action with its verb and sample input, alphabetically. **Spoken edits**, when the mode has spoken edits on (in an agent mode too, worded for the message being sent), in a fixed order: new line, new paragraph, tab, “scratch that”, “insert clipboard contents”, “insert clipboard as code”, “begin verbatim … end verbatim”. **Replacements**: the mode's replacement rules as verified examples (`RuleExample`: a pattern rule shows the phrases its own pattern matches completely, an open-ended capture as “…”; a pattern outside the supported forms is left out), alphabetically, each kept only when running it through the mode's own text stages, up to and including its rules, gives that output, so a rule a spoken edit or help itself would beat is not shown, while later polishing (numbers, the dictionary) never hides a rule that works; a rule never appears under Commands. **End your dictation with**: other modes’ spoken suffixes, alphabetically, each shown as “… ” and the configured phrase exactly as written, one per mode, and only a phrase that routes there from this mode; a pattern phrase is left out. Each command has one row and one phrase: other wordings stay on the cheat sheet's “Other ways to say it” page, and every command on a mode's main cheat-sheet page has a row (`SpokenHelpCoverageTests`). No row shows a bracket placeholder or an invented app or conversation name: agent rows use the name of the conversation in front, or another conversation's when none is, and leave out the name-led and numbered rows when there is no conversation; free text shows as “…”. A row that cannot work right now keeps its place and says why: “repeat that” notes “There’s nothing to repeat yet”, and with no conversation in front the unnamed instruction and the rename note “Open a conversation first”. A mode with nothing to show says so (“No spoken commands in this mode. Turn on spoken edits in its settings to add some.”) instead of an empty list. An edit-selection mode shows no rows, only how to give an instruction (“Select text first, then say how to change it …”), since its words are an instruction, not text the stages change. The list keeps the HUD's usual width, and the header with the close button never scrolls. A list that fits is as tall as its rows; a longer one scrolls from the first view at the shared list cap (`HUDAnchor.listCap`, about half the screen's height within fixed bounds), with the scroll bar at the panel's trailing edge. There is no “Show more”. Invisible output reads “New line”, “New paragraph”, “Tab”, “then presses Return”; a whole-take rule notes “Say alone”. The rows grow toward the screen's middle, above the header when the HUD sits at the bottom | Close button; closes after about 15 seconds, stretched for a longer list (the base time for every ten rows, up to three times it, `HelpPresenter.duration`), held while the pointer is over it and not timed at all while VoiceOver runs; Escape closes it from any app while it shows (the Escape claim is released when it closes); the next recording replaces it. Never takes key focus, never read aloud, nothing sent, run, inserted or recorded in History. Shown for a whole take of “what can I say” or “show commands” (optional “please”, `VoiceCommandGrammar.help`), checked before any rule runs; a longer take is ordinary text. While a voice command choice waits, the request is that choice's answer: the choice stays and its note says how to answer |
-| Voice command ran (Voice Commands mode, experimental) | Where it went — the app, the place and its browser (“Gmail · Google Chrome”), or the window and its app (“Budget — Numbers · Numbers”) — or the script or shortcut it ran (“Deploy”); a script that reported a result shows that message instead (“Switched to Inbox”) | “Voice command”, or “Started, still running” when the action has not finished; under a reported result, the script's name. A script's informational result (“Nothing waiting”) shows as an Advisory instead, with no failure styling. A window that closed, moved to another desktop, or could not be confirmed in front, and a search where some app did not list its windows, show an Error saying so (Accessibility off adds **Open Accessibility Settings**). A browser that refused control, and a script whose error output carries the Apple Events not-permitted code (`-1743`) on an error line, show an Error with **Open Automation Settings** (“Manager couldn’t control another app. Check Automation access for KeyScribe.”, followed by the script's denial line, which names the app that refused, even when later error lines follow); the button only opens that pane, never retries or asks again; if an action later fails, an Error naming the failure follows unless a dictation is in progress or a voice command choice is on screen, in which case History alone records it | None; dismiss automatically |
-| Voice command needs a choice (Voice Commands mode) | “Which one?” for apps, places, and a script's own options, “Which action?” for `run` | Numbered rows, each a name over a detail that tells it apart (app, browser and host, app identity where names repeat, a window's app plus its document or site when two titles are the same, Script/Shortcut, or the name of the script that offered the option), then how to answer with the actual Voice Commands shortcut, led by one line when window rows still read the same (“Same name; the lower number is further forward.” within one app instance, else “Same name; these windows can’t be told apart.”) | Click a row; Cancel. Stays until answered, dismissed, or idle for the timeout |
+| What you can say (any mode) | The mode's name with a neutral `info.circle` in the recording icon's place (no green, no pulse), and “What you can say” beneath it; an agent mode adds “Unnamed instructions go to name” or “No conversation focused. Open one, or name a conversation in your instruction.” | The phrases for that mode (`SpokenHelp`), each with what it does, in ordered groups, each under a small heading that VoiceOver reads as a header; an empty group is not shown, and the status line sits above every group. **Commands** come first, ordered by task as the cheat sheet orders them. In an agent mode: send (“tell” and a name with an instruction, an instruction with no name, “ask” and a name with a question, and “tell conversation one …”, which says it uses the numbers shown while recording, since the help appears after the take), then “open”, “check on” a conversation and all conversations, “rename this conversation to …”, “repeat that” and “that sounded wrong” while Read Agent Replies Aloud is on, and “go back” and “cancel” last. In Voice Commands: “open” and “switch to” with apps that are running, “open” and a running app followed by “…” while **Find items in apps by voice** is on (a running app whose tabs the command reads, from the same `VoiceCommandSystem.tabBrowsers` it uses, when one is running, worded “Finds the open tab or window in … that best matches what you say”, otherwise the first running app, worded “Finds a window or sidebar item you name in …”), the two reply commands while replies are read aloud, and “go back” and “cancel” last. **Saved commands** (Voice Commands only) lists every saved place and saved action with its verb and sample input, alphabetically. **Spoken edits**, when the mode has spoken edits on (in an agent mode too, worded for the message being sent), in a fixed order: new line, new paragraph, tab, “scratch that”, “insert clipboard contents”, “insert clipboard as code”, “begin verbatim … end verbatim”. **Replacements**: the mode's replacement rules as verified examples (`RuleExample`: a pattern rule shows the phrases its own pattern matches completely, an open-ended capture as “…”; a pattern outside the supported forms is left out), alphabetically, each kept only when running it through the mode's own text stages, up to and including its rules, gives that output, so a rule a spoken edit or help itself would beat is not shown, while later polishing (numbers, the dictionary) never hides a rule that works; a rule never appears under Commands. **End your dictation with**: other modes’ spoken suffixes, alphabetically, each shown as “… ” and the configured phrase exactly as written, one per mode, and only a phrase that routes there from this mode; a pattern phrase is left out. Each command has one row and one phrase: other wordings stay on the cheat sheet's “Other ways to say it” page, and every command on a mode's main cheat-sheet page has a row (`SpokenHelpCoverageTests`). No row shows a bracket placeholder or an invented app or conversation name: agent rows use the name of the conversation in front, or another conversation's when none is, and leave out the name-led and numbered rows when there is no conversation; free text shows as “…”. A row that cannot work right now keeps its place and says why: “repeat that” notes “There’s nothing to repeat yet”, and with no conversation in front the unnamed instruction and the rename note “Open a conversation first”. A mode with nothing to show says so (“No spoken commands in this mode. Turn on spoken edits in its settings to add some.”) instead of an empty list. An edit-selection mode shows no rows, only how to give an instruction (“Select text first, then say how to change it …”), since its words are an instruction, not text the stages change. The list is a HUD list (§5 HUD lists): the phrase is the row's name and what it does is its detail, and the plate never scrolls. There is no “Show more”. Invisible output reads “New line”, “New paragraph”, “Tab”, “then presses Return”; a whole-take rule notes “Say alone”. | **Close** in the footer; closes after about 15 seconds, stretched for a longer list (the base time for every ten rows, up to three times it, `HelpPresenter.duration`), held while the pointer is over it and not timed at all while VoiceOver runs; Escape closes it from any app while it shows (the Escape claim is released when it closes); the next recording replaces it. Never takes key focus, never read aloud, nothing sent, run, inserted or recorded in History. Shown for a whole take of “what can I say” or “show commands” (optional “please”, `VoiceCommandGrammar.help`), checked before any rule runs; a longer take is ordinary text. While a voice command choice waits, the request is that choice's answer: the choice stays and its note says how to answer |
+| Voice command ran (Voice Commands mode, experimental) | Where it went — the app, the place and its browser (“Gmail · Google Chrome”), or the window and its app (“Budget — Numbers · Numbers”) — or the script or shortcut it ran (“Deploy”); a script that reported a result shows that message instead (“Switched to Inbox”) | “Voice command”, or “Started, still running” when the action has not finished; under a reported result, the script's name. A script's informational result (“Nothing waiting”) shows as an Advisory instead, with no failure styling. A window that closed, moved to another desktop, or could not be confirmed in front, and a search where some app did not list its windows, show an Error saying so (Accessibility off adds **Accessibility Settings…**). A browser that refused control, and a script whose error output carries the Apple Events not-permitted code (`-1743`) on an error line, show an Error with **Automation Settings…** (“Manager couldn’t control another app. Check Automation access for KeyScribe.”, followed by the script's denial line, which names the app that refused, even when later error lines follow); the button only opens that pane, never retries or asks again; if an action later fails, an Error naming the failure follows unless a dictation is in progress or a voice command choice is on screen, in which case History alone records it | None; dismiss automatically |
+| Voice command needs a choice (Voice Commands mode) | “Which one?” for apps, places, and a script's own options, “Which action?” for `run` | A HUD list (§5 HUD lists) of numbered rows, each a name with a detail that tells it apart (app, browser and host, app identity where names repeat, a window's app plus its document or site when two titles are the same, Script/Shortcut, or the name of the script that offered the option), then the footer: how to answer right now (waiting: “Press [shortcut] and say “two”, or click a row.” with the real Voice Commands shortcut as keycaps; while answering: “Say a number, such as “two”.”; while the answer is processed, no line, since the plate says so) and Cancel, led by one line when window rows still read the same (“Same name; the lower number is further forward.” within one app instance, else “Same name; these windows can’t be told apart.”) | Click a row; Cancel. Stays until answered, dismissed, or idle for the timeout |
 | Voice command not recognized (Voice Commands mode) | “Command not recognized” | What the speech model heard, before any replacement: “Heard “stitch to Mail”” — omitted when the target was a password field or could not be confirmed | None; dismiss automatically |
 | Voice command matched nothing (Voice Commands mode) | What found nothing: “No script or shortcut is called “sorb legs”.”, “No matching app, place, or window found for “kiwi”.”, or “No open tab matches …” | The heard excerpt, under the same rules as above | None; dismiss automatically |
 | No speech (real audio, none spoken) | “No speech detected” | Mode name | None; dismiss automatically |
-| Nothing heard (mic muted/dead) | “Nothing heard — check your microphone” | — | Open Microphone Settings |
-| Error | Plain-language failure | Single next action | Retry, open permissions, Open Speech Models when the selected model is not installed, or dismiss as applicable |
+| Nothing heard (mic muted/dead) | “Nothing heard — check your microphone” | — | Microphone Settings… |
+| Error | Plain-language failure | Single next action | Retry, open permissions, Speech Models… when the selected model is not installed, or dismiss as applicable |
 | Config problem (after an external edit, or a Settings change that couldn't be saved) | “Couldn’t read [file] — [parser message] — previous version still in use” (or “— ignored until fixed”), or “[file] — “[key]” (did you mean “[key]”?) has no effect”, or “Couldn’t save settings.toml — [reason]” | — | None; dismisses automatically. During a dictation it waits until the dictation's result has shown, and is shown only if the problem still stands |
 | Settings replaced (after an edit to `settings.toml` that sets something else, while app-wide changes made in Settings were not saved) | “settings.toml was changed outside [app], so its contents replaced Settings changes that hadn’t been saved. Check Settings and make them again.” | — | None; dismisses after eight seconds. Shown in place of that reload's config-problem notice, which Settings still lists. During a dictation it waits until the dictation's result has shown, or until a cancelled dictation ends; a dictation that ends on a question shows it as the question's note |
 
@@ -550,8 +594,8 @@ message retry offers only a conversation that can take a message now (its connec
 offers any conversation still running, since bringing a terminal forward needs no connector. Disconnected
 conversations are never offered, and when none qualifies the line ends at the problem. A conversation is
 offered under its current name, so a pane renamed during the take is offered by its new label, never the one
-it left. Its Open Agent
-Settings button shows every name and renames a conversation; the spoken rename is not offered here, because
+it left. Its Agent
+Settings… button shows every name and renames a conversation; the spoken rename is not offered here, because
 it renames the conversation in front, not the one the user meant. History records only
 “No conversation named “architect”. Nothing sent.”, since the names offered change as conversations come and go. A status
 question about an unknown name never reaches this line: it is a message (see below). Whenever a message is held
@@ -671,7 +715,7 @@ run on the words after it before the name is read (`AgentRename.request`, then `
 conversation to docs, scratch that, notes” names it notes. The HUD shows “Renamed keyscribe to auth refactor” long enough to read, so a misheard name is caught
 and fixed by saying it again. A name another conversation holds, or a row name such as “conversation three” or “session three”,
 is refused with the reason and nothing changes; with no conversation in front it says “Switch to a
-conversation, then say the rename command again” with **Open Agent Settings**. History records Rename, the conversation, the new name and how it was chosen. After “tell” and a
+conversation, then say the rename command again” with **Agent Settings…**. History records Rename, the conversation, the new name and how it was chosen. After “tell” and a
 name it is message text.
 
 A status check is an explicit command, never a question: questions are what people say to agents, so a
@@ -712,8 +756,8 @@ even with the conversation in front; speech that has to wait (for the dictation 
 prepared) is dropped if what it reports stopped being true, its state, prompt, connection or freshness,
 while “repeat that” still replays it as heard. An answer replaces a notice about the same conversation that
 is still waiting to play or being described, so the same news is not heard twice; finished replies stay
-queued. A conversation the user disconnected is reported as disconnected, with **Open Agent
-Settings**. Checking all conversations counts the conversations waiting for input, typed turns and
+queued. A conversation the user disconnected is reported as disconnected, with **Agent
+Settings…**. Checking all conversations counts the conversations waiting for input, typed turns and
 conversations without a connector included, and names them in recording order (“Status for all
 conversations: two need you: docs and backend. Nothing sent.”); a state carried over from an earlier
 check is not counted. When some agents could not be checked, a state is carried over, or a conversation
@@ -770,8 +814,7 @@ fell short: the terminal’s tab (its pane, in a terminal whose route calls its 
 confirm docs’s Zellij pane” when a session open in several windows cannot say which one moved), or a
 terminal with no tab route, where the next step is the user’s (“Select docs’s terminal yourself”). These
 stay up long enough to read. A multiplexer command counts only when it succeeded, or when its own answer
-says the pane was already selected — never on an exit status another failure shares. When Automation for that terminal was refused, the HUD is an error with **Open
-Automation Settings**, held long enough to use. Cancelling the take stops every pane, tab, or window change
+says the pane was already selected — never on an exit status another failure shares. When Automation for that terminal was refused, the HUD is an error with **Automation Settings…**, held long enough to use. Cancelling the take stops every pane, tab, or window change
 KeyScribe has not started. A request already handed to a connector is best effort: it is withdrawn if the
 connector has not collected it, and it carries an expiry, so a connector that collects it late (or after a
 reconnect) refuses it instead of moving the terminal seconds later.
@@ -810,7 +853,7 @@ KeyScribe plugin. Nothing sent. Agent settings shows how to install it.” when 
 “bb Work’s data folder isn’t set up yet. Nothing sent. Reopen bb Work to set it up.”, with no button, when the
 folder its app names is not a bb data folder, and “bb Work isn’t connected. Nothing sent. Agent settings shows its status.”
 when its plugin isn't connected. A connected copy says which step is missing instead: “Accessibility is off — {appName} can’t read which bb
-Work window is in front. Nothing sent.”, with **Open Accessibility Settings**; “{appName} can’t read which bb Work
+Work window is in front. Nothing sent.”, with **Accessibility Settings…**; “{appName} can’t read which bb Work
 window is in front. Nothing sent. Click in bb Work’s window, then try again.”; “bb Work hasn’t shown {appName} a
 conversation. Nothing sent. Open or click in one in bb Work, then try again.”; “bb Work’s conversation in front isn’t in its list
 yet. Nothing sent. Try again in a moment.”, or “bb Work’s plugin can’t start conversations. Nothing sent. Agent
@@ -821,8 +864,8 @@ for while the user is still speaking, and when it comes back the take goes to th
 or, when no earlier report is known, to the conversation the page's address names, and to no other: otherwise
 “Ultimate for app restarted while you spoke, and {appName} couldn’t confirm the conversation in front. Nothing sent.” A
 page that had moved to a new side chat or a problem before its server stopped is not waited for.
-The plugin-missing, not-connected, and can't-start lines have **Open Agent
-Settings**, where the plugin's check says why; the Accessibility line has **Open Accessibility Settings**; the others
+The plugin-missing, not-connected, and can't-start lines have **Agent
+Settings…**, where the plugin's check says why; the Accessibility line has **Accessibility Settings…**; the others
 have no button. Any other bb page that shows no thread, such as its settings, has no conversation in front. A Codex
 conversation is in front when the terminal pane of the `codex` process whose title holds its thread id is in front,
 as for other agents, or, in a terminal whose pane titles cannot be read, when the focused window's title holds the
@@ -840,7 +883,7 @@ all read the same captured conversation; input after the read never does, howeve
 KeyScribe itself takes as a shortcut, such as the stop press of a chord, never reaches the app and is not
 counted. With nothing focused, an unnamed take is held: “No conversation focused. Nothing sent. Open one, or
 name a conversation in your instruction.” When input cannot be observed at all (no Accessibility), the hold,
-and “check on this conversation” or a rename of it, say so instead and offer **Open Accessibility Settings**. A spoken name or conversation number still
+and “check on this conversation” or a rename of it, say so instead and offer **Accessibility Settings…**. A spoken name or conversation number still
 wins and never waits for the read, and neither does a take that reaches an agent mode only through a spoken
 phrase after the press. When the read lands, only the highlight and the headline change: the list keeps its
 order and numbers, a list that scrolls brings the conversation into view, and VoiceOver hears its name once.
@@ -860,10 +903,12 @@ Ready, Working and other live states remain at the trailing edge. The list is fr
 order, and names never change for that take, new sessions do not join it, and a session that ended keeps
 its row marked Ended rather than handing its number to a neighbour. Live states update in place. A state
 that means the session cannot receive (Not connected, Disconnected, Ended) is orange, and the
-word itself says so, so colour is never the only signal. The line under the list offers one short addressing
-example for an available conversation near the focused row, when there is another conversation,
-or says how to start when nothing is in front. A single focused conversation needs no hint. Long names use
-an example with the conversation number to keep the hint short. When names cannot be loaded, the hint
+word itself says so, so colour is never the only signal. The footer line says where unnamed words go and offers one short
+addressing example for an available conversation near the focused row (“Speak to api blue, or say “tell docs …”.”),
+when there is another conversation; a name too long to repeat reads “this conversation”, since the plate already
+shows it whole. With nothing in front, or a conversation in front that cannot receive, it says how to start, by
+name and by number (“Start with “tell api …” or “tell conversation 1 …”.”). A single focused conversation needs no line. Long names use
+only the example with the conversation number to keep the line short. When names cannot be loaded, the hint
 says so and uses only a number. With no available conversations, it asks the user to connect one in Agent
 settings. The roster shows at most five rows, fewer on a small display, with the rest
 scrollable. On each recording it scrolls the conversation in front into view without changing its number.
@@ -873,7 +918,8 @@ every other recording shows them: the panel keeps its usual width, and when the 
 screen the list opens above the header instead of below it. A conversation name long enough to wrap still grows
 the header. At the middle of a screen edge the header stays at the anchor and the list opens below it unless
 only above fits, the same rule as the spoken-reply panel and “What you can say”. Wherever the list
-sits, VoiceOver reaches the header first. Ordinary dictation never shows the list.
+sits, VoiceOver reaches the header first. Ordinary dictation never shows the list. The list is a HUD list
+(§5 HUD lists): the row's detail is its live state.
 
 **Agent delivery.** Receipts below are quoted as History records them (“Sent to docs”); the HUD shows the same
 receipt as the conversation’s name over its outcome (“docs” over “Sent”, “Queued. Sends when it finishes”).
@@ -963,7 +1009,7 @@ reply, or the turn the message starts when the running one ended first; it is he
 
 A take addressed to a conversation that is not connected, or that the user disconnected, says so by name
 (“docs isn’t connected to {app}. Nothing sent.”, “docs is disconnected. Nothing sent.”, or “The conversation in front is
-disconnected”) with **Open Agent Settings**, and never falls through to another conversation. A
+disconnected”) with **Agent Settings…**, and never falls through to another conversation. A
 disconnected conversation's name is still recognized for this, but it never appears in the numbered list.
 "The conversation in front is disconnected" needs the conversation's terminal facts, which only a connected
 conversation sends; one disconnected since before the app last started, in a multiplexer pane, may not be
@@ -971,7 +1017,7 @@ recognized as the one in front, and the take then says no conversation is focuse
 A running agent whose connector has not connected has no name the app could match, so a spoken name meant for
 it asks like any unknown name. While such a process is listed in Settings, a spoken name that matches no
 conversation, or only sounds like one, but is that process's folder or its whole description, says so with
-**Open Agent Settings**, where the process's row says what to do. Only it is named (“Pi in
+**Agent Settings…**, where the process's row says what to do. Only it is named (“Pi in
 reviews isn’t connected yet. Nothing sent.”); when several processes share that name, all of them are named and none is
 picked (“Claude Code in reviews and 2 Pi conversations in reviews aren’t connected yet. Nothing sent.”). The button
 scrolls Settings to the first named row and highlights every named row briefly (no animation with Reduce
@@ -1008,9 +1054,10 @@ microphone-only HUD — and during microphone bring-up the question stays exactl
 contract above still holds. A reply that is neither a number nor a command keeps the list and shows
 what was heard in place of its subtitle (“Heard “tube””), without repeating the answer hint below the
 rows; a number outside the list keeps the list and says which numbers are valid. The next answer
-recording replaces that line, and nothing restores it afterwards. Silence, a failed transcription, or cancelling the answer recording also keep it; a failure that offers a repair (such as **Open Microphone Settings**) keeps the list and shows its message as the subtitle with the repair button beside **Cancel**. The question is
+recording replaces that line, and nothing restores it afterwards. Silence, a failed transcription, or cancelling the answer recording also keep it; a failure that offers a repair (such as **Microphone Settings…**) keeps the list and shows its message as the subtitle with the repair button beside **Cancel**. The question is
 neither success nor failure, so it plays no cue. It is dismissed by an answer, spoken or clicked
-**Cancel**, a new command, the idle timeout (`VoiceCommandRunner.choiceIdleSeconds`, restarted each
+**Cancel** or Escape (claimed from any app while the question waits and released when it goes, without taking
+key focus), a new command, the idle timeout (`VoiceCommandRunner.choiceIdleSeconds`, restarted each
 time the list is shown again), starting another mode, switching to an app other than the one the
 command was given in (any app, when it was given in KeyScribe's own window), locking the screen,
 sleep, turning Voice Commands off, or editing its saved commands. More matches than
@@ -1019,8 +1066,8 @@ A clicked row runs only if no new dictation starts while its destination is bein
 result appears once any interrupted answer recording has finished unwinding.
 **Focus:** the waiting question never takes key focus, including when a row is clicked, so typing
 keeps reaching the app the user was in; it holds key focus only while an answer is recording or being
-transcribed, exactly like Recording. There is no keyboard selection — no number keys, arrows, Return,
-or Escape for the list — because the answer is spoken (see §9).
+transcribed, exactly like Recording. There is no keyboard selection — no number keys, arrows, or Return
+for the list — because the answer is spoken (see §9); Escape only dismisses it, like Cancel.
 
 Badges and explanations never truncate: the badge row wraps to as many rows as needed and the HUD
 grows vertically (its per-state height is a minimum, not a cap).
@@ -1028,10 +1075,10 @@ grows vertically (its per-state height is a minimum, not a cap).
 **Heard excerpt.** An unrecognized voice command, a command whose script, shortcut, app, place, window,
 or tab matched nothing, and an answer to a choice that was not understood, show what the speech model heard so a mishearing is visible at a glance. It is the raw transcript,
 never the text after vocabulary replacements, and the HUD does not claim it is what the command
-reader received: Preview a command (§7) shows how a typed phrase reads after replacements. It is the one HUD text
+reader received: Preview a command (§7) shows how a typed phrase reads after replacements. Besides a name in the Agent session list, it is the one HUD text
 that truncates. Whitespace is folded to single spaces, the phrase is cut to
 `HeardExcerpt.characterBudget` characters, and it shows at most two lines; a shortened excerpt keeps
-its start and ends in a single ellipsis. Titles, choice rows, hints, and actions keep wrapping. The
+its start and ends in a single ellipsis. Titles, list details, hints, and actions keep wrapping. The
 excerpt is not shown, read by VoiceOver, or kept in a note when the take's target was a password
 field or could not be confirmed, the same rule that keeps such a take out of History; History being
 off or the mode being excluded from it does not hide it. VoiceOver reads the title, then the excerpt,
@@ -1065,10 +1112,9 @@ the voice.
 Showing the spoken text adds the complete text the moment playback starts: exactly the words handed to speech,
 after redaction and cleanup, without the spoken conversation-name prefix the header already shows. The text
 wraps at the panel's width and is never truncated or highlighted word by word.
-A subtle inset divider separates the expanded caption from the controls, with space on either side; it stays
-at that boundary even when the caption scrolls and is absent when the caption is hidden. The divider and an
-8-point gap sit outside the scrolling viewport, so clipped text never meets the divider; both are included
-in the caption's height budget. The outer card padding also stays outside the viewport while text scrolls.
+The text is a HUD list's drawer (§5 HUD lists) with the controls as its plate: no divider, the drawer's edge
+is the boundary. The gap past the plate and the drawer's outer padding stay outside the scrolling viewport, so
+clipped text never runs under the plate, and both are included in the text's height budget.
 
 Showing or hiding the text changes only the panel's height, and never moves the stop button: the header keeps
 its screen position and the text opens away from the anchored edge, the same way the Agent session list
@@ -1510,7 +1556,7 @@ then shows an advisory `IssueText` naming what changed — for example *Moonshin
 longer included in KeyScribe. Now using Apple Speech.* — or, when nothing usable is installed, asks for a
 download. The notice clears when the user selects a model. It does not return after a relaunch, because
 the replacement is already saved. A saved model that is known but merely not installed is never
-rewritten; dictation shows the not-installed error with **Open Speech Models**.
+rewritten; dictation shows the not-installed error with **Speech Models…**.
 
 ### Dictionary and Replacements
 
@@ -2264,7 +2310,7 @@ saved choices rather than a live check, so it does not move while Settings is op
 cannot be read or the build's integrations conflict, those problem sections (below) appear just above both.
 
 Nothing in Settings chooses where instructions go: each recording goes to the conversation it names, else
-the conversation in front when it started (§5 states the routing). The **HUD**'s **Open Agent Settings** opens
+the conversation in front when it started (§5 states the routing). The **HUD**'s **Agent Settings…** opens
 this editor, and opens the conversation list when the notice names conversations, with the **Not available**
 group open and the first of them scrolled into view.
 

@@ -531,6 +531,8 @@ enum AccessibilityID {
         static let panel = "hud.panel"
         static let speaking = "hud.speaking"
         static let speakingSummary = "hud.speakingSummary"
+        static let drawer = "hud.drawer"
+        static let cancelTake = "hud.cancelTake"
         static let speakingSummaryToggle = "hud.action.speakingSummaryToggle"
         static let stopSpeaking = "hud.action.stopSpeaking"
         static let closeSpeaking = "hud.action.closeSpeaking"

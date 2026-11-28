@@ -649,7 +649,7 @@ final class DictationController {
     }
 
     var pressConfirmationBackstop: Duration = .seconds(1)
-    lazy var help = HelpPresenter(escape: EscapeClaim()) { [weak self] in self?.hud.present(.hidden) }
+    lazy var help = HelpPresenter { [weak self] in self?.hud.present(.hidden) }
     var runningAppNames: () -> [String] = {
         NSWorkspace.shared.runningApplications
             .filter { $0.activationPolicy == .regular && $0.bundleIdentifier != Bundle.main.bundleIdentifier }
@@ -2703,9 +2703,9 @@ extension DictationController: VoiceCommandHost {
         voiceCommandsEnabled && config.modes.contains { $0.runsVoiceCommands && $0.enabled }
     }
     var savedCommands: VoiceCommandConfig { config.voiceCommands }
-    var voiceCommandShortcut: String? {
+    var voiceCommandShortcut: KeyDescriptor? {
         plan.modes.first { $0.runsVoiceCommands }?.triggerKeys.first(where: \.startsDictation)
-            .flatMap { try? KeyDescriptor(parsing: $0.key) }?.displayString
+            .flatMap { try? KeyDescriptor(parsing: $0.key) }
     }
     func cancelTake() { cancel() }
     func whenIdle(_ work: @escaping () -> Void) { runWhenIdle(work) }

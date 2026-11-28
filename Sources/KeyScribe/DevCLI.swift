@@ -178,6 +178,8 @@ public enum DevCLI {
                                       rewrite-fallback-copied, reasoning-notice, microphone-error,
                                       accessibility-error (HUDPreview.names lists every fixture).
               --hud-appearance <a>   With --hud-preview: render under system, opposite, light, or dark.
+              --hud-anchor <a>       With --hud-preview or --speaking-preview: place it at this anchor (topLeft …
+                                      bottomRight) without changing the saved position.
                 --seconds <n>           Record for n seconds (default 5).
                 --tone <hz>             Expected input tone in Hz (default 440).
               --mem-probe             Measure each installed engine's in-memory footprint (phys_footprint) on the

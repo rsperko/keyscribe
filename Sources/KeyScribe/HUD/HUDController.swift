@@ -90,10 +90,7 @@ final class HUDController: HUDPresenting {
     private func syncEscapeClaim() {
         let wanted = (keyFocusFree && model.state.holdsKeyFocus) || model.state.claimsEscapeWithoutFocus
         if wanted, !escapeClaimed {
-            escapeClaimed = escape.claim { [weak self] in
-                guard let self, self.canCancel?() == true else { return }
-                self.onEscapeCancel?()
-            }
+            escapeClaimed = escape.claim { [weak self] in self?.pressEscape() }
         } else if !wanted, escapeClaimed {
             escape.release()
             escapeClaimed = false
@@ -131,10 +128,11 @@ final class HUDController: HUDPresenting {
             levelModel.level = level
         }
         model.state = state
+        let isHidden: Bool = { if case .hidden = state { return true } else { return false } }()
+        if wasHidden, !isHidden { onVisibilityChange?(true) }
         syncEscapeClaim()
         announce(state, after: previous)
-        let isHidden: Bool = { if case .hidden = state { return true } else { return false } }()
-        if isHidden != wasHidden { onVisibilityChange?(!isHidden) }
+        if isHidden, !wasHidden { onVisibilityChange?(false) }
         if case .hidden = state {
             if panel?.isKeyWindow == true { relinquishKeyFocus() }
             fadeOutPanel()
@@ -195,8 +193,7 @@ final class HUDController: HUDPresenting {
                 }
             },
             onChoose: { [weak self] id, identity in self?.onChooseVoiceCommand?(id, identity) },
-            onCancelChoice: { [weak self] id in self?.onCancelVoiceCommandChoice?(id) },
-            onCloseHelp: { [weak self] in self?.onCloseHelp?() },
+            onLeave: { [weak self] exit in self?.leave(exit) },
             onHelpHover: { [weak self] hovering in self?.onHelpHover?(hovering) }))
         // Let the panel grow to the content's intrinsic height (badges wrap, text never ellipsizes); the
         // width comes from the state. `resize` reads fittingSize and grows upward.
@@ -250,7 +247,7 @@ final class HUDController: HUDPresenting {
 
     static func placement(of state: HUDState, size: CGSize, in screen: CGRect, anchor: HUDAnchor) -> HUDPlacement {
         guard state.hasList else { return anchor.placement(in: screen, header: size, body: nil) }
-        let header = CGSize(width: size.width, height: state.listHeaderSlotExtent)
+        let header = CGSize(width: size.width, height: state.plateHeight)
         return anchor.placement(in: screen, header: header, body: max(0, size.height - header.height))
     }
 
@@ -323,9 +320,27 @@ final class HUDController: HUDPresenting {
         return self.routeLocalKey(event)
     }
 
+    private func pressEscape() {
+        guard let exit = model.state.drawerExit else {
+            if canCancel?() == true { onEscapeCancel?() }
+            return
+        }
+        leave(exit)
+    }
+
+    private func leave(_ exit: HUDDrawerExit) {
+        switch exit {
+        case .cancelRecording, .cancelAnswer:
+            if canCancel?() == true { onEscapeCancel?() }
+        case .dismissChoice(let id): onCancelVoiceCommandChoice?(id)
+        case .closeHelp: onCloseHelp?()
+        }
+    }
+
     private func routeLocalKey(_ event: NSEvent) -> NSEvent? {
-        if event.type == .keyDown, event.keyCode == 53, canCancel?() == true {
-            onEscapeCancel?()
+        if event.type == .keyDown, event.keyCode == 53,
+           canCancel?() == true || model.state.drawerExit != nil {
+            pressEscape()
             return nil
         }
         if Self.tookKey(eventWindow: event.window, panel: panel), let cgEvent = event.cgEvent {
@@ -358,13 +373,18 @@ final class HUDController: HUDPresenting {
         guard let screen = currentDisplay else { return }
         var header = panel.frame
         if model.state.hasList {
-            header.size.height = model.state.listHeaderSlotExtent
+            header.size.height = model.state.plateHeight
             if !model.listAbove { header.origin.y = panel.frame.maxY - header.height }
         }
         setAnchor(HUDAnchor.nearest(toCenter: CGPoint(x: header.midX, y: header.midY), in: screen, size: header.size))
     }
 
     func resetAnchor() { setAnchor(.default) }
+
+    func previewAnchor(_ anchor: HUDAnchor) {
+        self.anchor = anchor
+        if let panel { reposition(panel) }
+    }
 
     func setAnchor(_ anchor: HUDAnchor) {
         self.anchor = anchor
@@ -374,28 +394,6 @@ final class HUDController: HUDPresenting {
 
     func placementScreen() -> NSScreen? {
         FocusedDisplay.screen() ?? panel?.screen ?? NSScreen.main
-    }
-}
-
-// A minimal flow layout: wraps to a new row when the next subview would exceed the proposed width. Used
-// for the HUD's data-boundary badges so they wrap instead of clipping the fixed-width panel.
-private struct VerticalStack: Layout {
-    var spacing: CGFloat
-    var reversed: Bool
-
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        let sizes = subviews.map { $0.sizeThatFits(ProposedViewSize(width: proposal.width, height: nil)) }
-        let height = sizes.map(\.height).reduce(0, +) + spacing * CGFloat(max(sizes.count - 1, 0))
-        return CGSize(width: proposal.width ?? sizes.map(\.width).max() ?? 0, height: height)
-    }
-
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        var y = bounds.minY
-        for subview in reversed ? Array(subviews.reversed()) : Array(subviews) {
-            let size = subview.sizeThatFits(ProposedViewSize(width: bounds.width, height: nil))
-            subview.place(at: CGPoint(x: bounds.minX, y: y), proposal: ProposedViewSize(width: bounds.width, height: size.height))
-            y += size.height + spacing
-        }
     }
 }
 
@@ -410,23 +408,39 @@ private struct HUDView: View {
     let onDiscard: () -> Void
     let onErrorAction: (HUDErrorAction) -> Void
     let onChoose: (Int, String) -> Void
-    let onCancelChoice: (Int) -> Void
-    let onCloseHelp: () -> Void
+    let onLeave: (HUDDrawerExit) -> Void
     let onHelpHover: (Bool) -> Void
 
     var body: some View {
         if case .choice(let prompt, _, _) = model.shown {
-            card(choiceBody(prompt))
+            drawer(plate: standardHeader, content: choiceList(prompt))
         } else if let help = model.shown.spokenHelp {
-            card(helpBody(help)).onHover(perform: onHelpHover)
+            drawer(plate: standardHeader, content: helpList(help)).onHover(perform: onHelpHover)
+        } else if let agents = model.shown.agentRoster {
+            drawer(plate: standardHeader, content: agentList(agents))
         } else {
             card(standardBody)
         }
     }
 
+    private func drawer(plate: some View, content: some View) -> some View {
+        HUDDrawer(opensAbove: model.listAbove, width: model.shown.panelWidth) {
+            plate
+                .frame(minHeight: model.shown.listHeaderSlot)
+                .padding(.horizontal, HUDState.cardHorizontalPadding)
+                .padding(.vertical, HUDState.plateVerticalPadding)
+                .frame(width: model.shown.panelWidth, alignment: .leading)
+        } content: {
+            content
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(accessibilityLabel)
+        .accessibilityIdentifier(AccessibilityID.HUD.panel)
+    }
+
     private func card(_ content: some View) -> some View {
         content
-            .padding(.horizontal, 14)
+            .padding(.horizontal, HUDState.cardHorizontalPadding)
             .padding(.vertical, 10)
             .frame(width: model.shown.panelWidth, alignment: .leading)
             .frame(minHeight: model.shown.contentHeight, alignment: .leading)
@@ -436,139 +450,84 @@ private struct HUDView: View {
             .accessibilityIdentifier(AccessibilityID.HUD.panel)
     }
 
-    private func choiceBody(_ prompt: VoiceCommandChoicePrompt) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            header
-            VStack(alignment: .leading, spacing: 2) {
-                ForEach(prompt.rows, id: \.identity) { row in
-                    Button { onChoose(prompt.id, row.identity) } label: {
-                        HStack(alignment: .firstTextBaseline, spacing: 8) {
-                            Text("\(row.number)")
-                                .font(.system(size: 13, weight: .semibold).monospacedDigit())
-                                .frame(minWidth: 14, alignment: .trailing)
-                            VStack(alignment: .leading, spacing: 1) {
-                                Text(row.name).font(.system(size: 13))
-                                    .fixedSize(horizontal: false, vertical: true)
-                                Text(row.detail).font(.system(size: 11)).foregroundStyle(.secondary)
-                                    .fixedSize(horizontal: false, vertical: true)
-                            }
-                            Spacer(minLength: 0)
-                        }
-                        .padding(.vertical, 4).padding(.horizontal, 6)
-                        .contentShape(Rectangle())
+    private func choiceList(_ prompt: VoiceCommandChoicePrompt) -> some View {
+        let detailBelow = HUDState.choiceDetailBelow(prompt)
+        return VStack(alignment: .leading, spacing: 8) {
+            HUDListScroller(height: HUDState.choiceListHeight(prompt, screenHeight: model.screenHeight)) {
+                VStack(alignment: .leading, spacing: HUDListRowMetrics.spacing) {
+                    ForEach(prompt.rows, id: \.identity) { row in
+                        HUDListRow(
+                            content: HUDState.choiceRow(row),
+                            detailBelow: detailBelow,
+                            tooltip: [row.name, row.detail].filter { !$0.isEmpty }.joined(separator: "\n"),
+                            label: "\(row.number), \(row.name), \(row.detail)",
+                            identifier: AccessibilityID.HUD.choiceRow,
+                            action: { onChoose(prompt.id, row.identity) })
                     }
-                    .buttonStyle(HUDChoiceRowButtonStyle())
-                    .accessibilityLabel("\(row.number), \(row.name), \(row.detail)")
-                    .accessibilityIdentifier(AccessibilityID.HUD.choiceRow)
                 }
             }
-            Text(prompt.hint).font(.system(size: 11)).foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
+            if case .choice(_, let status, _) = model.shown, let hint = prompt.hint(status) { HUDChoiceHint(hint: hint) }
+            footer
+        }
+    }
+
+    @ViewBuilder private var footer: some View {
+        if let exit = model.shown.drawerExit {
             HStack(spacing: 8) {
-                if let action = model.shown.errorAction {
+                if case .choice = model.shown, let action = model.shown.errorAction {
                     Button { onErrorAction(action) } label: {
                         Label(action.buttonTitle, systemImage: "gearshape")
                     }
                     .accessibilityIdentifier(AccessibilityID.HUD.repairAction)
                 }
-                Button { onCancelChoice(prompt.id) } label: { Text("Cancel") }
+                Button { onLeave(exit) } label: { Text(exit.title) }
                     .buttonStyle(HUDActionButtonStyle(prominent: false))
-                    .accessibilityIdentifier(AccessibilityID.HUD.choiceCancel)
+                    .accessibilityIdentifier(Self.identifier(exit))
             }
             .buttonStyle(HUDActionButtonStyle())
+            .padding(.horizontal, HUDListRowMetrics.horizontalPadding)
         }
     }
 
-    private func helpBody(_ help: SpokenHelp) -> some View {
-        VerticalStack(spacing: 10, reversed: model.listAbove) {
-            HStack(spacing: 10) {
-                icon
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(primary).font(Font(HUDState.titleFont))
-                        .fixedSize(horizontal: false, vertical: true)
-                    if let secondary { secondaryText(secondary) }
-                }
-                Spacer(minLength: 0)
-                Button(action: onCloseHelp) { Image(systemName: "xmark") }
-                    .buttonStyle(.borderless)
-                    .accessibilityLabel("Close")
-                    .accessibilityIdentifier(AccessibilityID.HUD.helpClose)
-            }
-            .frame(minHeight: HUDState.listHeaderHeight)
-            helpList(help)
+    private static func identifier(_ exit: HUDDrawerExit) -> String {
+        switch exit {
+        case .cancelRecording, .cancelAnswer: AccessibilityID.HUD.cancelTake
+        case .dismissChoice: AccessibilityID.HUD.choiceCancel
+        case .closeHelp: AccessibilityID.HUD.helpClose
         }
     }
 
     private func helpList(_ help: SpokenHelp) -> some View {
-        let list = VStack(alignment: .leading, spacing: HUDState.helpRowSpacing) {
-            ForEach(Array(help.groups.enumerated()), id: \.offset) { index, group in
-                Text(group.heading)
-                    .font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary)
-                    .padding(.top, index == 0 ? 0 : HUDState.helpGroupGap)
-                    .accessibilityAddTraits(.isHeader)
-                    .accessibilityIdentifier(AccessibilityID.HUD.helpHeading)
-                ForEach(Array(group.rows.enumerated()), id: \.offset) { helpRow($0.element) }
+        let detailBelow = HUDState.helpDetailBelow(help)
+        return VStack(alignment: .leading, spacing: 8) {
+            if let status = help.status { HUDListHint(text: status) }
+            if !help.groups.isEmpty {
+                HUDListScroller(height: HUDState.helpListHeight(help, screenHeight: model.screenHeight)) {
+                    VStack(alignment: .leading, spacing: HUDListRowMetrics.spacing) {
+                        ForEach(Array(help.groups.enumerated()), id: \.offset) { index, group in
+                            HUDListHeading(text: group.heading, first: index == 0)
+                                .accessibilityIdentifier(AccessibilityID.HUD.helpHeading)
+                            ForEach(Array(group.rows.enumerated()), id: \.offset) { _, row in
+                                HUDListRow(
+                                    content: HUDState.helpRow(row),
+                                    detailBelow: detailBelow,
+                                    tooltip: [row.said, HUDState.helpDetail(row)].joined(separator: "\n"),
+                                    label: [row.said, HUDState.helpDetail(row)].joined(separator: ", "),
+                                    identifier: AccessibilityID.HUD.helpRow)
+                            }
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
             }
+            footer
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        return VStack(alignment: .leading, spacing: 6) {
-            if let status = help.status {
-                Text(status).font(Font(HUDState.statusFont)).foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            if let height = HUDState.helpListHeight(help, screenHeight: model.screenHeight) {
-                ScrollView(.vertical) { list.padding(.trailing, HUDState.helpScrollGutter) }
-                    .frame(height: height)
-                    .padding(.trailing, -HUDState.helpScrollGutter)
-            } else if !help.groups.isEmpty {
-                list
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    private func helpRow(_ row: SpokenHelp.Row) -> some View {
-        VStack(alignment: .leading, spacing: 1) {
-            Text(row.said).font(.system(size: 13, weight: .medium))
-                .fixedSize(horizontal: false, vertical: true)
-            Text(HUDState.helpDetail(row))
-                .font(.system(size: 11)).foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .accessibilityElement(children: .combine)
-        .accessibilityIdentifier(AccessibilityID.HUD.helpRow)
-    }
-
-    private var header: some View {
-        HStack(spacing: 10) {
-            icon
-            VStack(alignment: .leading, spacing: 2) {
-                Text(primary).font(Font(HUDState.titleFont))
-                    .fixedSize(horizontal: false, vertical: true)
-                if let secondary { secondaryText(secondary) }
-            }
-            Spacer(minLength: 0)
-        }
-    }
-
-    private func secondaryText(_ text: String) -> some View {
-        Text(text).font(Font(HUDState.statusFont)).foregroundStyle(.secondary)
-            .lineLimit(model.shown.secondaryIsHeardExcerpt ? 2 : nil)
-            .truncationMode(.tail)
-            .fixedSize(horizontal: false, vertical: true)
     }
 
     private var standardBody: some View {
         VStack(spacing: 8) {
-            if let agents = model.shown.agentRoster {
-                VerticalStack(spacing: 8, reversed: model.listAbove) {
-                    standardHeader.frame(minHeight: model.shown.listHeaderSlot)
-                    agentList(agents)
-                }
-            } else {
-                standardHeader
-            }
+            standardHeader
             if hasAction {
                 HStack(spacing: 8) { actionButtons }
                     .buttonStyle(HUDActionButtonStyle())
@@ -577,12 +536,10 @@ private struct HUDView: View {
     }
 
     private var standardHeader: some View {
-        HStack(spacing: 10) {
-            icon
+        HStack(spacing: HUDState.headerSpacing) {
+            icon.frame(width: HUDState.indicatorWidth)
             VStack(alignment: .leading, spacing: HUDState.headerLineSpacing) {
-                Text(primary).font(Font(HUDState.titleFont))
-                    .fixedSize(horizontal: false, vertical: true)
-                if let secondary { secondaryText(secondary) }
+                HUDHeaderText(primary: primary, secondary: secondary, heardExcerpt: model.shown.secondaryIsHeardExcerpt)
                 if !model.shown.dataBoundaryBadges.isEmpty {
                     // Wrap to as many rows as needed so badges never clip; each is `.fixedSize()` so a
                     // label never ellipsizes.
@@ -593,7 +550,7 @@ private struct HUDView: View {
                     }
                 }
             }
-            Spacer(minLength: 0)
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 
@@ -650,59 +607,39 @@ private struct HUDView: View {
     }
 
     private func agentList(_ agents: AgentRoster) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 8) {
             if let height = HUDState.agentListHeight(rows: agents.rows.count, screenHeight: model.screenHeight) {
                 ScrollViewReader { proxy in
-                    ScrollView(.vertical) {
-                        LazyVStack(alignment: .leading, spacing: HUDState.agentRowStep - HUDState.agentRowHeight) {
+                    HUDListScroller(height: height) {
+                        LazyVStack(alignment: .leading, spacing: HUDListRowMetrics.spacing) {
                             ForEach(agents.rows, id: \.id) { agentRow($0) }
                         }
                     }
-                        .frame(height: height)
-                        .onChange(of: model.recordingAdmission, initial: true) { _, _ in scrollToTarget(agents, proxy) }
-                        .onChange(of: agents.rows.first(where: \.target)?.id) { _, _ in scrollToTarget(agents, proxy) }
+                    .onChange(of: model.recordingAdmission, initial: true) { _, _ in scrollToTarget(agents, proxy) }
+                    .onChange(of: agents.rows.first(where: \.target)?.id) { _, _ in scrollToTarget(agents, proxy) }
                 }
             } else if !agents.rows.isEmpty {
-                agentRows(agents)
+                VStack(alignment: .leading, spacing: HUDListRowMetrics.spacing) {
+                    ForEach(agents.rows, id: \.id) { agentRow($0) }
+                }
             }
-            if let hint = model.shown.agentRosterHint {
-                Text(hint).font(.system(size: 11)).foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
+            if let hint = model.shown.agentRosterHint { HUDListHint(text: hint) }
+            footer
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private func agentRows(_ agents: AgentRoster) -> some View {
-        VStack(alignment: .leading, spacing: HUDState.agentRowStep - HUDState.agentRowHeight) {
-            ForEach(agents.rows, id: \.id) { agentRow($0).id($0.id) }
-        }
-    }
-
     private func agentRow(_ row: AgentRoster.Row) -> some View {
-        HStack(alignment: .center, spacing: 8) {
-            Text("\(row.number)")
-                .font(.system(size: 13, weight: .semibold).monospacedDigit())
-                .frame(minWidth: 14, alignment: .trailing)
-            HStack(spacing: 6) {
-                if let mark = row.mark { rowMark(mark) }
-                Text(row.name).font(.system(size: 13, weight: row.target ? .semibold : .regular))
-                    .lineLimit(1).truncationMode(.middle)
-            }
-            Spacer(minLength: 8)
-            if let state = row.visibleState {
-                Text(state).font(.system(size: 11))
-                    .foregroundStyle(row.available ? AnyShapeStyle(.secondary) : AnyShapeStyle(.orange))
-                    .fixedSize()
-            }
+        HUDListRow(
+            content: HUDListRowContent(number: row.number, name: row.name, emphasized: row.target, detail: row.visibleState),
+            wrapsName: false,
+            highlighted: row.target,
+            warning: !row.available,
+            tooltip: row.tooltip,
+            label: HUDState.spoken(row),
+            identifier: AccessibilityID.HUD.agentRow) {
+            if let mark = row.mark { rowMark(mark) }
         }
-        .padding(.horizontal, 6)
-        .frame(maxWidth: .infinity, minHeight: HUDState.agentRowHeight, maxHeight: HUDState.agentRowHeight, alignment: .leading)
-        .background(row.target ? Color.accentColor.opacity(0.15) : .clear, in: RoundedRectangle(cornerRadius: 6))
-        .help(row.tooltip)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(HUDState.spoken(row))
-        .accessibilityIdentifier(AccessibilityID.HUD.agentRow)
     }
 
     private var hasAction: Bool {
@@ -741,11 +678,11 @@ private struct HUDView: View {
     @ViewBuilder private var icon: some View {
         switch model.shown.indicator {
         case .ready:
-            indicatorSymbol("mic", .secondary)
+            indicatorSymbol("mic", HUDContentForeground.secondary)
         case .choice:
             Image(systemName: "list.number")
                 .font(.system(size: 15, weight: .semibold))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(HUDContentForeground.secondary)
                 .frame(width: 30, height: 30)
         case .preparing:
             PreparingIcon()
@@ -768,11 +705,11 @@ private struct HUDView: View {
         case .error:
             indicatorSymbol("exclamationmark.triangle", .orange)
         case .advisory:
-            indicatorSymbol("info.circle", .secondary)
+            indicatorSymbol("info.circle", HUDContentForeground.secondary)
         case .help:
             Image(systemName: "info.circle")
                 .font(.system(size: 20))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(HUDContentForeground.secondary)
                 .frame(width: 30, height: 30)
         case .none:
             EmptyView()
@@ -789,7 +726,7 @@ private struct HUDView: View {
             } else {
                 Image(systemName: "forward.end.circle")
                     .font(.system(size: 20, weight: .semibold))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(HUDContentForeground.secondary)
                     .frame(width: 30, height: 30)
             }
         }
@@ -827,7 +764,7 @@ private struct HUDView: View {
         case .copied:
             return AnyShapeStyle(Color.accentColor)
         case .noSpeech:
-            return AnyShapeStyle(.secondary)
+            return AnyShapeStyle(HUDContentForeground.secondary)
         case .failed:
             return AnyShapeStyle(.orange)
         }
@@ -861,13 +798,6 @@ private struct PreparingIcon: View {
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.9).repeatForever(autoreverses: true), value: pulse)
         .onAppear { pulse = true }
         .accessibilityLabel("Loading speech model")
-    }
-}
-
-private struct HUDChoiceRowButtonStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .background(Color.primary.opacity(configuration.isPressed ? 0.12 : 0.04), in: RoundedRectangle(cornerRadius: 7))
     }
 }
 

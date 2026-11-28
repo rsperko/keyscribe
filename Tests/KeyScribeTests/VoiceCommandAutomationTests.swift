@@ -72,7 +72,7 @@ struct VoiceCommandAutomationTests {
     }
 
     @Test func theRepairOpensAutomationSettings() {
-        #expect(HUDErrorAction.openAutomationSettings.buttonTitle == "Open Automation Settings")
+        #expect(HUDErrorAction.openAutomationSettings.buttonTitle == "Automation Settings\u{2026}")
         #expect(Permissions.SettingsPane.automation.urlString.hasSuffix("?Privacy_Automation"))
     }
 }

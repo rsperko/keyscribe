@@ -1,4 +1,5 @@
 import AppKit
+import SwiftUI
 import Testing
 @testable import KeyScribeApp
 @testable import KeyScribeKit
@@ -15,8 +16,8 @@ struct HUDStateTests {
             "microphone-error", "command-not-recognized", "command-not-recognized-long", "accessibility-error",
             "recording-countdown", "stopped-at-limit", "stopped-at-limit-local", "choice", "choice-five",
             "choice-listening", "choice-retry", "choice-heard", "choice-heard-long", "recording-agents", "recording-agents-long",
-            "recording-agents-unfocused", "recording-agents-mixed", "agent-sending", "agent-sent",
-            "help-agent", "help-agent-unfocused", "help-dictation", "help-voice", "help-short",
+            "recording-agents-long-name", "choice-paths", "choice-long-titles", "recording-agents-unfocused", "recording-agents-mixed", "agent-sending", "agent-sent",
+            "help-agent", "help-agent-unfocused", "help-dictation", "help-voice", "help-short", "help-long-phrase",
         ])
         for name in HUDPreview.names {
             #expect(HUDPreview.state(named: name) != nil)
@@ -35,25 +36,122 @@ struct HUDStateTests {
         #expect(HUDState.helpListHeight(long, screenHeight: 900) == HUDAnchor.listCap(screenHeight: 900))
         #expect(HUDState.helpListHeight(long, screenHeight: 500) == HUDAnchor.listCap(screenHeight: 500))
         #expect(HUDState.help(long).panelWidth == HUDState.recording(mode: "Email", level: 0, latchedTrigger: nil).panelWidth)
-        #expect(HUDState.helpRowWidth == HUDState.help(long).panelWidth - 28)
+        #expect(HUDState.listWidth == HUDDrawerGeometry.contentWidth(panel: HUDState.help(long).panelWidth))
     }
 
+    static let drawerStates: [HUDState] = {
+        let help = HUDState.help(SpokenHelp(title: "Email", groups: [.init(
+            heading: SpokenHelp.Heading.edits, rows: [SpokenHelp.Row(said: "insert new line", effect: "New line")])]))
+        let conversations = [AgentConversation(
+            id: "a", agent: AgentKind.claude.id, pid: 1, cwd: "/p", handle: "a conversation with a really very long name that wraps",
+            state: .idle, connectorLive: true)]
+        let longName = HUDState.recording(mode: "Agent", level: 0, latchedTrigger: nil, agents: AgentRoster(
+            frozen: conversations, live: conversations, focused: "a"))
+        return [
+            help, longName, HUDPreview.state(named: "recording-agents")!, HUDPreview.state(named: "recording-agents-long")!,
+            HUDPreview.state(named: "choice")!, HUDPreview.state(named: "choice-heard-long")!,
+        ]
+    }()
+
     @Test(arguments: HUDAnchor.allCases)
-    func aListNeverMovesTheHeaderAwayFromTheAnchor(_ anchor: HUDAnchor) {
+    func everyListOpensADrawerAwayFromAPlateThatNeverLeavesTheAnchor(_ anchor: HUDAnchor) {
         let screen = CGRect(x: 0, y: 0, width: 1440, height: 900)
-        let help = HUDState.help(SpokenHelp(title: "Email", groups: [.init(heading: SpokenHelp.Heading.edits, rows: [SpokenHelp.Row(said: "insert new line", effect: "New line")])]))
-        let header = CGSize(width: help.panelWidth, height: HUDState.listHeaderExtent)
-        let expected = CGRect(origin: anchor.origin(in: screen, size: header), size: header)
-        for height in [CGFloat(140), 300, 420] {
-            let placed = HUDController.placement(of: help, size: CGSize(width: help.panelWidth, height: height), in: screen, anchor: anchor)
-            #expect(placed.header == expected)
-            #expect(placed.panel.height == height)
-            #expect(placed.bodyAbove == anchor.keepsBottomEdge)
+        for state in Self.drawerStates {
+            #expect(state.hasList, "\(state)")
+            let plate = CGSize(width: state.panelWidth, height: state.plateHeight)
+            let expected = CGRect(origin: anchor.origin(in: screen, size: plate), size: plate)
+            for height in [plate.height + 40, 300, 420] {
+                let placed = HUDController.placement(of: state, size: CGSize(width: state.panelWidth, height: height), in: screen, anchor: anchor)
+                #expect(placed.header == expected, "\(state)")
+                #expect(placed.panel.height == height)
+                #expect(placed.bodyAbove == anchor.keepsBottomEdge)
+            }
         }
         let plain = HUDState.complete(outcome: .inserted, mode: "Polish")
+        #expect(!plain.hasList)
         let size = CGSize(width: plain.panelWidth, height: 64)
         #expect(HUDController.placement(of: plain, size: size, in: screen, anchor: anchor).panel
             == CGRect(origin: anchor.origin(in: screen, size: size), size: size))
+    }
+
+    @Test func everyListIsOneWidth() {
+        for state in Self.drawerStates {
+            #expect(state.panelWidth == HUDState.recording(mode: "Polish", level: 0, latchedTrigger: nil).panelWidth, "\(state)")
+        }
+    }
+
+    @Test(arguments: [false, true])
+    func theDrawerTucksOnlyItsEmptyEdgeBehindThePlate(_ opensAbove: Bool) {
+        let frames = HUDDrawerGeometry.frames(plate: 64, drawer: 120, opensAbove: opensAbove)
+        #expect(frames.height == 64 + 120 - HUDDrawerGeometry.tuck)
+        let plate = (frames.plateY, frames.plateY + 64)
+        let drawer = (frames.drawerY, frames.drawerY + 120)
+        #expect(opensAbove ? plate.1 == frames.height : plate.0 == 0)
+        let overlap = min(plate.1, drawer.1) - max(plate.0, drawer.0)
+        #expect(overlap == HUDDrawerGeometry.tuck)
+        #expect(HUDDrawerGeometry.tuck > 0)
+        #expect(HUDDrawerGeometry.chrome - HUDDrawerGeometry.padding - overlap == HUDDrawerGeometry.gap)
+        #expect(HUDDrawerGeometry.gap > 0)
+    }
+
+    @Test func aListKeepsDetailsBesideTheNamesOnlyWhileEveryRowFitsOnOneLine() {
+        let width = HUDState.listWidth
+        let short = [HUDListRowContent(number: 1, name: "Inbox", detail: "Notes"), HUDListRowContent(number: 2, name: "Drafts", detail: "Notes")]
+        #expect(!HUDListRowMetrics.detailBelow(short, width: width))
+        #expect(HUDListRowMetrics.listHeight(short, width: width) == 2 * HUDListRowMetrics.height + HUDListRowMetrics.spacing)
+        let crowded = short + [HUDListRowContent(number: 3, name: "Quarterly planning notes for the team", detail: "Waiting for an answer")]
+        #expect(HUDListRowMetrics.detailBelow(crowded, width: width))
+        let path = HUDListRowContent(number: 1, name: "Notes", detail: "~/Documents/Projects/Quarterly planning/Notes")
+        #expect(HUDListRowMetrics.detailBelow([path], width: width))
+        let below = HUDListRowMetrics.height(path, detailBelow: true, width: width)
+        #expect(below > HUDListRowMetrics.height)
+        #expect(HUDListRowMetrics.listHeight(crowded, width: width)
+            == crowded.map { HUDListRowMetrics.height($0, detailBelow: true, width: width) }.reduce(0, +) + 2 * HUDListRowMetrics.spacing)
+        #expect(!HUDListRowMetrics.detailBelow([HUDListRowContent(number: 1, name: String(repeating: "long ", count: 20))], width: width))
+    }
+
+    @Test func eachRowIsMeasuredAtTheHeightItIsDrawn() {
+        let width = HUDState.listWidth
+        func drawn(_ row: HUDListRowContent, below: Bool) -> CGFloat {
+            let view = NSHostingView(rootView: HUDListRow(content: row, detailBelow: below, label: "", identifier: "").frame(width: width))
+            return view.fittingSize.height
+        }
+        var names = ["Inbox", "Quarterly Planning Notes for the Platform Infrastructure Team, draft three"]
+        for count in stride(from: 16, through: 34, by: 1) { names.append(String(repeating: "m", count: count)) }
+        for name in names {
+            for detail in [nil, "Notes", "Google Chrome \u{00B7} inbox.example.org"] as [String?] {
+                let row = HUDListRowContent(number: 1, name: name, detail: detail)
+                let below = HUDListRowMetrics.detailBelow([row], width: width)
+                #expect(abs(drawn(row, below: below) - HUDListRowMetrics.height(row, detailBelow: below, width: width)) <= 1,
+                        "\(name) / \(detail ?? "-") / below \(below)")
+            }
+        }
+    }
+
+    @Test func thePlateIsMeasuredAtTheHeightItIsDrawn() {
+        let titles = ["api", "platform infrastructure migration review green", "a conversation with a really very long name that wraps"]
+            + stride(from: 14, through: 26, by: 1).map { String(repeating: "w", count: $0) }
+        for title in titles {
+            let conversations = [AgentConversation(id: "a", agent: AgentKind.claude.id, pid: 1, cwd: "/p", handle: title, state: .idle, connectorLive: true)]
+            let state = HUDState.recording(mode: "Agent", level: 0, latchedTrigger: nil, agents: AgentRoster(
+                frozen: conversations, live: conversations, focused: "a"))
+            let text = NSHostingView(rootView: HUDHeaderText(primary: state.primaryText ?? "", secondary: state.secondaryText)
+                .frame(width: state.headerTextWidth))
+            #expect(max(HUDState.listHeaderHeight, text.fittingSize.height) == state.listHeaderSlot, "\(title) drawn \(text.fittingSize.height) measured \(state.listHeaderSlot)")
+        }
+    }
+
+    @Test func aLongNameWrapsAndItsRowGrowsToHoldIt() {
+        let width = HUDState.listWidth
+        let name = "Quarterly Planning Notes for the Platform Infrastructure Team, draft three"
+        let alone = HUDListRowMetrics.height(HUDListRowContent(number: 1, name: name), detailBelow: false, width: width)
+        #expect(alone > HUDListRowMetrics.height)
+        let withDetail = HUDListRowMetrics.height(HUDListRowContent(number: 1, name: name, detail: "Notes"), detailBelow: true, width: width)
+        #expect(withDetail > alone)
+        let help = SpokenHelp(title: "Email", groups: [.init(heading: SpokenHelp.Heading.saved, rows: [
+            SpokenHelp.Row(said: "open the quarterly planning document for the infrastructure team", effect: "Opens it"),
+        ])])
+        #expect(HUDState.helpContentHeight(help) > HUDListRowMetrics.height + HUDListRowMetrics.headingHeight(SpokenHelp.Heading.saved, width: width))
     }
 
     @Test func helpMeasuresEveryHeadingItsGapAndWrappedText() {
@@ -63,11 +161,11 @@ struct HUDStateTests {
         }
         let one = HUDState.helpContentHeight(help([[row]]))
         let two = HUDState.helpContentHeight(help([[row, row]]))
-        let rowHeight = two - one - HUDState.helpRowSpacing
-        let headingHeight = one - rowHeight - HUDState.helpRowSpacing
+        let rowHeight = two - one - HUDListRowMetrics.spacing
+        let headingHeight = one - rowHeight - HUDListRowMetrics.spacing
         #expect(rowHeight > 0 && headingHeight > 0)
         let grouped = HUDState.helpContentHeight(help([[row], [row]]))
-        #expect(grouped == one * 2 + HUDState.helpRowSpacing + HUDState.helpGroupGap)
+        #expect(grouped == one * 2 + HUDListRowMetrics.spacing + HUDListRowMetrics.headingGap)
         let wrapped = HUDState.helpContentHeight(help([[
             SpokenHelp.Row(said: "insert new line", effect: String(repeating: "Wraps across several lines. ", count: 5)),
         ]]))
@@ -284,7 +382,7 @@ struct HUDStateTests {
         }
         let long = state("a conversation with a really very long name that wraps")
         #expect(long.listHeaderSlot > state("backend").listHeaderSlot)
-        #expect(long.listHeaderSlotExtent - long.listHeaderSlot == HUDState.listHeaderExtent - HUDState.listHeaderHeight)
+        #expect(long.plateHeight == long.listHeaderSlot + 2 * HUDState.plateVerticalPadding)
     }
 
     @Test func aSpokenEditConfirmationStaysFiveSeconds() {
@@ -705,13 +803,44 @@ struct HUDStateTests {
         #expect(cancels == 0)
     }
 
+    @Test func escapeDoesWhatEachDrawersWayOutDoes() throws {
+        let escape = FakeChordRegistrar()
+        let hud = HUDController(defaults: UserDefaults(suiteName: "hud-\(UUID().uuidString)")!, escape: escape)
+        defer { hud.render(.hidden) }
+        var dismissed: [Int] = []
+        var cancels = 0
+        hud.canCancel = { false }
+        hud.onEscapeCancel = { cancels += 1 }
+        hud.onCancelVoiceCommandChoice = { dismissed.append($0) }
+        let prompt = HUDPreview.choicePrompt
+        hud.render(.choice(prompt, status: .waiting(note: nil)))
+        #expect(escape.lastRegistrations.map(\.keyCode) == [EscapeClaim.keyCode])
+        escape.lastRegistrations.first?.onPressed()
+        #expect(dismissed == [prompt.id])
+        #expect(cancels == 0)
+        hud.canCancel = { true }
+        hud.setKeyFocusFree(true)
+        hud.render(.choice(prompt, status: .listening(latchedTrigger: nil)))
+        escape.lastRegistrations.first?.onPressed()
+        #expect(dismissed == [prompt.id])
+        #expect(cancels == 1)
+        var closed = 0
+        hud.onCloseHelp = { closed += 1 }
+        hud.render(try #require(HUDPreview.state(named: "help-short")))
+        #expect(escape.lastRegistrations.map(\.keyCode) == [EscapeClaim.keyCode])
+        escape.lastRegistrations.first?.onPressed()
+        #expect(closed == 1)
+        hud.render(.complete(outcome: .inserted, mode: "Polish"))
+        #expect(escape.lastRegistrations.isEmpty)
+    }
+
     @Test func aQuestionRendersEveryRowWithinTheScreen() {
         let hud = HUDController()
         hud.render(HUDPreview.state(named: "choice-five")!)
         let height = hud.panelFrame?.height ?? 0
         #expect(height > 200)
         #expect(height < 600)
-        #expect(hud.panelFrame?.width == 320)
+        #expect(hud.panelFrame?.width == HUDState.recording(mode: "Polish", level: 0, latchedTrigger: nil).panelWidth)
         hud.render(.hidden)
     }
 
