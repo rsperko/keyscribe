@@ -26,7 +26,7 @@ case "$OUTPUT" in
   *) echo "error: app output path must end in .app" >&2; exit 1 ;;
 esac
 
-if [ -z "${TOOLCHAINS:-}" ]; then
+if [ -z "${TOOLCHAINS:-}" ] && ! xcrun -sdk macosx metal --version >/dev/null 2>&1; then
   while IFS= read -r plist; do
     [ -f "$plist" ] || continue
     metal_id="$(/usr/libexec/PlistBuddy -c 'Print :Identifier' "$plist" 2>/dev/null || true)"

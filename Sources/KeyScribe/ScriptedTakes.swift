@@ -193,8 +193,7 @@ final class ScriptedReplies {
 
     private func write(_ data: Data) {
         guard let ledger else { return }
-        var line = data
-        line.append(0x0A)
+        let line = data + [0x0A]
         writer.async {
             guard let handle = FileHandle(forWritingAtPath: ledger.path) ?? {
                 FileManager.default.createFile(atPath: ledger.path, contents: nil)
