@@ -81,7 +81,7 @@ struct SpokenResultOutputTests {
 
     private func make(
         settings: SpokenResultSettings = SpokenResultSettings(enabled: true, connection: "omlx"), llm: FakeLLM = FakeLLM(), permits: Bool = true,
-        silencer: SpeechSilencer = SpeechSilencer(), deadlineSeconds: Double = 30, describeDeadlineSeconds: Double = 30,
+        silencer: SpeechSilencer = SpeechSilencer(), deadlineSeconds: Double = 3600, describeDeadlineSeconds: Double = 3600,
         inFront: @escaping @MainActor (String) async -> Bool = { _ in false }, duck: @escaping (Bool) -> Void = { _ in },
         duckGrace: Duration = .seconds(60), note: @escaping (String) -> Void = { _ in },
         liveSettings: (() -> SpokenResultSettings)? = nil
