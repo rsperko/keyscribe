@@ -861,7 +861,7 @@ struct DictationPipelineWiringTests {
             llmClient: ReasoningReportingLLM(outcome: outcome))
         let notice = outcome.titledNotice(service: "C", model: "m")
         func noticesShown() -> Int {
-            hud.states.filter { if case .complete(.inserted, _, let shown?, _, _) = $0 { shown == notice } else { false } }.count
+            hud.states.filter { if case .complete(.inserted, _, let shown?, _) = $0 { shown == notice } else { false } }.count
         }
         for _ in 0..<2 {
             controller.setNextModeOverride(id: "polish")

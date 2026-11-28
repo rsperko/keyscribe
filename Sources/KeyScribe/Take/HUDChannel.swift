@@ -29,9 +29,8 @@ final class HUDChannel {
 
     func presentLevel(_ level: Float) {
         switch lastPresented {
-        case .recording(let mode, _, let latched, let countdown, let agents, let destination):
-            draw(.recording(
-                mode: mode, level: level, latchedTrigger: latched, countdown: countdown, agents: agents, destination: destination))
+        case .recording(let mode, _, let latched, let countdown, let agents):
+            draw(.recording(mode: mode, level: level, latchedTrigger: latched, countdown: countdown, agents: agents))
         case .choice(let prompt, .listening(let latched), _):
             draw(.choice(prompt, status: .listening(latchedTrigger: latched), level: level))
         default:
@@ -59,7 +58,7 @@ final class HUDChannel {
         let choices = choices()
         if let prompt = choices.answering {
             switch state {
-            case .recording(_, let level, let latched, _, _, _):
+            case .recording(_, let level, let latched, _, _):
                 return .choice(prompt, status: .listening(latchedTrigger: latched), level: level)
             case .transcribing, .loadingModel:
                 return .choice(prompt, status: .working)
@@ -69,7 +68,7 @@ final class HUDChannel {
         }
         guard let prompt = choices.answering ?? choices.pending else { return state }
         switch state {
-        case .hidden, .error, .advisory, .complete(.noSpeech, _, _, _, _):
+        case .hidden, .error, .advisory, .complete(.noSpeech, _, _, _):
             return .choice(prompt, status: Self.choiceWaiting(after: state))
         default:
             return state
@@ -80,7 +79,7 @@ final class HUDChannel {
         switch state {
         case .error(let message, let action, _, _): .waiting(note: message, action: action)
         case .advisory(let message): .waiting(note: message)
-        case .complete(.noSpeech, _, _, _, _): .waiting(note: "No speech detected")
+        case .complete(.noSpeech, _, _, _): .waiting(note: "No speech detected")
         case .choice(_, .waiting(let note, let heard, let action), _): .waiting(note: note, heard: heard, action: action)
         default: .waiting(note: nil)
         }

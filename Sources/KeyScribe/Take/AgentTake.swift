@@ -412,10 +412,9 @@ final class AgentTake {
             frozen: snapshot.conversations, live: agents.directory.conversations, focused: host.agentFocus?.id,
             namesAvailable: snapshot.namesAvailable, disconnected: snapshot.namesAvailable ? agents.disconnected : [],
             prompts: agents.openPrompts, starting: host.agentNewConversation.flatMap { agents.newConversationName($0.id) },
-            agentNames: agents.agentNames,
+            agentNames: agents.agentNames, agentSymbols: agents.agentSymbols,
             apps: Dictionary(snapshot.conversations.compactMap { conversation in agents.hostApp(of: conversation).map { (conversation.id, $0) } },
-                             uniquingKeysWith: { first, _ in first }),
-            frontApp: (host.agentFocus ?? host.agentNewConversation)?.app.flatMap { InstalledApps.withKnownIcon($0.bundle) })
+                             uniquingKeysWith: { first, _ in first }))
     }
 
     func finish(routed: PhaseBResult, heard: String, mode: Mode) async {
@@ -553,18 +552,18 @@ final class AgentTake {
         case .open(let id):
             agents.noteUsed(id)
             let handle = agents.handle(of: id) ?? "it"
-            hud.present(.transcribing(mode: mode.name, status: "Opening \(handle)\u{2026}"))
+            hud.present(.transcribing(mode: handle, status: "Opening\u{2026}"))
             let lease = host.lease(for: .agents, stopsAtPress: nil)
             let place = host.captureOrigin
             let shown = place == nil ? nil : await agents.sessionInFront { [weak self] app in
                 guard !Task.isCancelled else { return }
-                self?.hud.present(.transcribing(mode: mode.name, status: "Allow access to \(app) to remember where you were"))
+                self?.hud.present(.transcribing(mode: handle, status: "Allow access to \(app) to remember where you were"))
             }
             let origin = place?.leaving(shown)
             if Task.isCancelled { return }
             let result = await agents.open(id, stillWanted: { lease.stillWanted() }) { [weak self] app in
                 guard !Task.isCancelled else { return }
-                self?.hud.present(.transcribing(mode: mode.name, status: "Allow access to \(app) to open the tab for \(handle)"))
+                self?.hud.present(.transcribing(mode: handle, status: "Allow access to \(app) to open its tab"))
             }
             let after = DictationController.origin(of: await snapshotAsync())
             let movedSession = result == .exact && origin?.session != nil && origin?.session != id
@@ -789,7 +788,7 @@ final class AgentTake {
         guard let before = observed() else { return fail("That conversation has ended. \(AgentOutput.nothingSent)") }
         var description: String?
         if let prompt = before.prompt, AgentStatusAnswer.question(in: prompt) == nil, let spoken = host.spokenUpdates {
-            hud.present(.transcribing(mode: mode.name, status: "Checking \(before.conversation.handle)\u{2026}"))
+            hud.present(.transcribing(mode: before.conversation.handle, status: "Checking\u{2026}"))
             description = await spoken.describe(prompt, handle: before.conversation.handle)
             if Task.isCancelled { return }
             guard lease.keepActing() else { return stopQuietly() }
@@ -889,7 +888,7 @@ final class AgentTake {
         let lease = host.lease(for: .agents, stopsAtPress: nil)
         guard lease.keepActing() else { return }
         host.rememberResult(text)
-        hud.present(.transcribing(mode: mode.name, status: "Sending to \(agents.handle(of: id) ?? agents.newConversationName(id) ?? "it")"))
+        hud.present(.transcribing(mode: agents.handle(of: id) ?? agents.newConversationName(id) ?? mode.name, status: "Sending\u{2026}"))
         let clipboard = agentClipboard.note(for: text, attached: agents.takesImages(id))
         let images = agentClipboard.images(in: text)
         if agents.newConversationName(id) != nil {
@@ -902,6 +901,7 @@ final class AgentTake {
             finishAgent(state: AgentOutput.receiptState(receipt, mode: mode.name, heard: text, settingsMode: mode.id, clipboard: clipboard),
                         outcome: AgentOutput.dictationOutcome(receipt),
                         heard: heard, body: text, transformed: transformed, rewrite: rewrite, transitioned: true,
+                        summary: AgentOutput.receiptSummary(receipt, clipboard: clipboard),
                         facts: facts, awaitingReceipt: (request, receipt))
             speakRefusal(receipt, conversation: id)
             return
@@ -925,6 +925,7 @@ final class AgentTake {
         finishAgent(state: AgentOutput.receiptState(receipt, mode: mode.name, heard: text, settingsMode: mode.id, clipboard: clipboard),
                     outcome: AgentOutput.dictationOutcome(receipt),
                     heard: heard, body: text, transformed: transformed, rewrite: rewrite, transitioned: true,
+                    summary: AgentOutput.receiptSummary(receipt, clipboard: clipboard),
                     facts: facts + [agents.deliveryFact(of: request)].compactMap { $0 }, awaitingReceipt: (request, receipt))
         speakRefusal(receipt, conversation: id)
     }

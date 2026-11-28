@@ -4,6 +4,7 @@ import SwiftUI
 struct SpokenResultSection: View {
     @ObservedObject var model: AgentsSettingsModel
     let connections: [Connection]
+    @State private var showingCustomization = false
 
     var body: some View {
         Section("Replies") {
@@ -18,6 +19,34 @@ struct SpokenResultSection: View {
             }
             if model.spokenResult.enabled {
                 serviceRows
+                if let voice = model.voice {
+                    SpokenVoiceRows(
+                        voice: voice, selection: $model.voiceChoice, spokenVoice: model.chosenVoice,
+                        sharedNote: "This choice also applies to Ask modes\u{2019} answers.")
+                }
+                SettingRow(
+                    title: "Say when a long turn is still working",
+                    result: "After a minute, then every five minutes, unless the conversation is in front.")
+                {
+                    Toggle("", isOn: stillWorking)
+                        .labelsHidden().toggleStyle(.switch)
+                        .accessibilityIdentifier(AccessibilityID.Mode.Agents.spokenResultStillWorking)
+                }
+                if let voice = model.voice {
+                    ObservingVoice(voice: voice) { customization(voiceFiles: $0 ? voice : nil) }
+                } else {
+                    customization(voiceFiles: nil)
+                }
+            }
+        }
+    }
+
+    @ViewBuilder private func customization(voiceFiles: SpokenVoiceModel?) -> some View {
+        if chosen != nil || voiceFiles != nil {
+            DisclosureSection(
+                "Customize replies", isExpanded: $showingCustomization,
+                headerID: AccessibilityID.Mode.Agents.spokenResultCustomization
+            ) {
                 if chosen != nil {
                     PromptEditor(
                         title: "Summary instruction",
@@ -37,20 +66,7 @@ struct SpokenResultSection: View {
                             .accessibilityIdentifier(AccessibilityID.Mode.Agents.spokenResultReset)
                     }
                 }
-                if let voice = model.voice {
-                    SpokenVoiceRows(
-                        voice: voice, selection: $model.voiceChoice, spokenVoice: model.chosenVoice,
-                        sharedNote: "This choice also applies to Ask modes\u{2019} answers.")
-                    SpokenVoiceFiles(voice: voice)
-                }
-                SettingRow(
-                    title: "Say when a long turn is still working",
-                    result: "After a minute, then every five minutes, unless the conversation is in front.")
-                {
-                    Toggle("", isOn: stillWorking)
-                        .labelsHidden().toggleStyle(.switch)
-                        .accessibilityIdentifier(AccessibilityID.Mode.Agents.spokenResultStillWorking)
-                }
+                if let voiceFiles { SpokenVoiceFiles(voice: voiceFiles) }
             }
         }
     }
@@ -263,6 +279,13 @@ struct SpokenVoiceRows: View {
             Text(phase)
         }
     }
+}
+
+private struct ObservingVoice<Content: View>: View {
+    @ObservedObject var voice: SpokenVoiceModel
+    @ViewBuilder let content: (Bool) -> Content
+
+    var body: some View { content(voice.canDelete) }
 }
 
 private struct SpokenVoiceFiles: View {

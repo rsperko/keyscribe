@@ -5,7 +5,9 @@ import KeyScribeKit
 
 @MainActor
 final class UltimateHost: AgentHost {
-    nonisolated static let kind = AgentKind(id: "ultimate", displayName: "Ultimate", connectorName: "Ultimate extension")
+    nonisolated static let kind = AgentKind(
+        id: "ultimate", displayName: "Ultimate", connectorName: "Ultimate extension",
+        symbol: AgentSymbol(glyph: "U", colors: ["#7953B8"], darkColors: ["#B9A2F2"], artwork: "ultimate"))
     nonisolated static let integration: AgentHostIntegration = {
         var integration = AgentHostIntegration(kind: kind, make: { UltimateHost() })
         integration.connector = { UltimateConnector(agentsDir: $0, pluginName: $1) }

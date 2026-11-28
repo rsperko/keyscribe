@@ -475,8 +475,14 @@ final class AgentHub {
         directory.listed(id: id)?.handle
     }
 
+    private var kinds: [AgentKind] { discoveries.map(\.kind) + hosts.map(\.kind) }
+
     var agentNames: [String: String] {
-        Dictionary(discoveries.map { ($0.kind.id, $0.kind.displayName) }, uniquingKeysWith: { first, _ in first })
+        Dictionary(kinds.map { ($0.id, $0.displayName) }, uniquingKeysWith: { first, _ in first })
+    }
+
+    var agentSymbols: [String: AgentSymbol] {
+        Dictionary(kinds.compactMap { kind in kind.symbol.map { (kind.id, $0) } }, uniquingKeysWith: { first, _ in first })
     }
 
     func kind(of id: String) -> AgentKind? {

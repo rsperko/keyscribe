@@ -55,6 +55,26 @@ struct AgentConversationListTests {
         #expect(model.conversationGroups(matching: "nothing like it") == .init(connected: [], notConnected: [], disconnected: []))
     }
 
+    @Test func aSearchMatchInHiddenMetadataExplainsWhyTheConversationIsShown() throws {
+        let model = model()
+        model.show([AgentConversation(
+            id: "a", agent: "claude", pid: 1, cwd: "/src/platform/api", handle: "backend", state: .idle,
+            connectorLive: true, title: "Review the database migration")])
+        let row = try #require(model.rows.first)
+        #expect(model.searchContext(for: row, matching: "database") == "Title: Review the database migration")
+        #expect(model.searchContext(for: row, matching: "platform") == "Folder: /src/platform/api")
+        #expect(model.searchContext(for: row, matching: "backend") == nil)
+        #expect(model.searchContext(for: row, matching: "api") == nil)
+        #expect(model.searchContext(for: row, matching: "claude") == nil)
+        #expect(model.searchContext(for: row, matching: " ") == nil)
+        let home = FileManager.default.homeDirectoryForCurrentUser.path
+        model.show([AgentConversation(
+            id: "a", agent: "claude", pid: 1, cwd: home + "/projects/api", handle: "backend", state: .idle, connectorLive: true)])
+        let atHome = try #require(model.rows.first)
+        #expect(model.searchContext(for: atHome, matching: home) == "Folder: ~/projects/api")
+        #expect(model.searchContext(for: atHome, matching: "~/projects") == "Folder: ~/projects/api")
+    }
+
     @Test func revealingAConversationOpensTheList() {
         let model = model()
         crowded(model)

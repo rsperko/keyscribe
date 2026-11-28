@@ -306,19 +306,32 @@ because opening its mic switches it to call mode.
 
 ### HUD states
 
+Every HUD state, and the speaking panel, shares one header: an indicator in a 30 pt column, a title
+(`HUDState.titleFont`) and a status line (`HUDState.statusFont`). The title says what the take is: the mode
+while an ordinary take runs and the outcome when it ends. Where the target is not on screen it is the
+title instead: in the Agent mode, the conversation the take goes to, from recording through sending and the
+receipt; in the speaking panel, the conversation being read. The HUD never names the app an ordinary take
+types into: that app is in front of the user, the name cannot tell two windows of one app apart, and the
+endings already say when the words did not land (copied, nothing to type into, a password field). The title
+carries no icon. The status line says what is happening now. Completion notices use an amber notice
+indicator, distinct from the error triangle, even when insertion succeeded; a failed completion keeps its
+failure indicator. Recovery actions prioritize insertion permissions over rewrite settings, and Paste last
+dictation over secondary service maintenance. Choice-panel Cancel is a neutral secondary button. An ending
+that offers a button stays eight seconds, so the button can be reached.
+
 | State | Primary content | Secondary content | Available action |
 |---|---|---|---|
 | Ready (one-shot mode picked from the menu) | Mode name | “Next dictation” | None; replaced when recording starts |
-| Recording | Mode name + a red level circle (halo + dot; Reduce Motion: intensity-only dot); for a mode that inserts or replaces the selection, the destination plate in the mode name's place: “Inserting into” or “Replacing the selection in” over the app's icon and name, large, once the press-time target is read and confirmed (never for a password field or a target that moved before it was read). It names where the take was pressed; a spoken suffix, a voice command or a focus change can still end elsewhere | “Listening”, or “Listening — tap [trigger] again to stop” for a latched tap-to-toggle recording; with the destination plate, the mode name first (“Cleanup · Listening”) | Stop if tap-to-toggle |
-| Recording (Agent mode, experimental) | The destination plate: “To the conversation in front” over the conversation's name, large, after the icon of the app it runs in when that is known (“[name], disconnected” when it is a disconnected conversation in front), or “No conversation focused” inside a dashed outline, + the level circle; VoiceOver still reads “Recording to [name]”; a name said in the take is reflected only in the result, once resolved | “Listening” as above, then the open sessions as numbered rows (a small icon of the app each runs in, when known, before its name, over agent and project, live state at the trailing edge, the conversation in front highlighted and marked In front), then one line saying it is the conversation in front and how to name another | As Recording; rows are not clickable while recording |
+| Recording | Mode name + a red level circle (halo + dot; Reduce Motion: intensity-only dot) | “Listening”, or “Listening — tap [trigger] again to stop” for a latched tap-to-toggle recording | Stop if tap-to-toggle |
+| Recording (Agent mode, experimental) | The conversation in front's name (“[name], disconnected” when it is a disconnected conversation in front), or “No conversation focused”, + the level circle; VoiceOver reads “Recording to [name]”. After release the title stays that conversation until a name said in the take resolves to another, which then takes the title before anything is sent (“docs” over “Sending…”), and the receipt keeps it (“docs” over “Sent”) | “Listening” as above, then the open sessions as numbered rows (a small agent or host mark before its name only when the list mixes them, over the project, live state at the trailing edge, the conversation in front highlighted), then one short addressing example when another conversation can be named | As Recording; rows are not clickable while recording |
 | Recording, near the limit | Same, plus an orange ring around the level circle that drains to empty | “Stops in 0:SS”, counting down | As Recording |
-| Transcribing | “Transcribing” | Mode name | Cancel when safe |
+| Transcribing | Mode name (the conversation in the Agent mode) | “Transcribing” | Cancel when safe |
 | Waiting for Check Audio (a dictation committed while a check the user started in History holds the speech model) | Mode name | “Waiting for Check Audio to finish… Esc discards this dictation.” After 10 seconds (`DictationController.checkStallSeconds`) it turns to the error triangle and says Check Audio is taking longer than expected, the recording is held until the check ends, and quitting the app discards it (quitting cancels the take) | **Discard Dictation**; Escape does the same from any app (claimed without taking key focus, so typing elsewhere is not swallowed). Transcription resumes on its own when the check ends |
 | Voice command opening an app | Mode name | “Opening [app]…” only while “open” starts an app, then “Looking in [app]…” while its tabs or sidebar fill; “switch to” never starts one, so never shows it | None; shown only once the command is acting, so it is not cancellable and does not take key focus away from the app being opened |
-| Rewriting | “Rewriting with [connection name]” | Boundary badges: `Cloud rewrite`, then `Best-effort redaction` or the exact shared context categories | Insert without rewriting after timeout (the shortcut does the same once it is shown) |
-| Answering (a `speak` mode) | “Answering with [connection name]” | Same badges as Rewriting | Escape cancels; nothing is inserted |
-| Complete | “Inserted”; for a mode that inserts or replaces the selection, the destination plate instead: “Inserted into” over the icon and name of the app the take was read from, once that read was confirmed. Not for a password field, a typing mode (typed keys can finish in another app), or a take that inserted no text (a Return alone); a copied, failed or no-speech ending, a rewrite fallback, a skipped rewrite and the length limit keep their own title | Mode name, followed by “Spoken edits: …” naming the live edits that ran, each once in the order first used with a count when repeated (“Spoken edits: new line ×2, scratch that”), so a user can tell a spoken edit worked; it stays five seconds. A copied completion keeps its explanation first and names the edits after it | None; dismiss automatically |
-| Target changed | “Copied instead of inserting” | “Focus changed while KeyScribe was working”, or “Accessibility is off — copied to the clipboard. Paste with ⌘V.” when the copy is due to a missing Accessibility grant | Paste last dictation (suppressed when Accessibility is off, since synthetic ⌘V can’t fire) |
+| Rewriting | Mode name | “Rewriting with [connection name]”. Boundary badges: `Cloud rewrite`, then `Best-effort redaction` or the exact shared context categories | Insert without rewriting after timeout (the shortcut does the same once it is shown) |
+| Answering (a `speak` mode) | Mode name | “Answering with [connection name]” and the same badges as Rewriting | Escape cancels; nothing is inserted |
+| Complete | “Inserted” | Mode name, followed by “Spoken edits: …” naming the live edits that ran, each once in the order first used with a count when repeated (“Spoken edits: new line ×2, scratch that”), so a user can tell a spoken edit worked; it stays five seconds. A copied completion keeps its explanation first and names the edits after it | None; dismiss automatically |
+| Target changed | “Copied instead of inserting” | “Focus changed while KeyScribe was working”, or “Accessibility is off — copied to the clipboard. Paste with ⌘V.” when the copy is due to a missing Accessibility grant | Paste last dictation; when Accessibility is off, **Open Accessibility Settings** instead, since synthetic ⌘V can’t fire (the same for every ending copied for that reason) |
 | Nothing to type into | “Nothing to type into. Paste last dictation has it.” (the error headline) | none; nothing is pasted and the clipboard is left alone | Paste last dictation |
 | Stopped at the limit | “Stopped at the [limit] limit” (e.g. “5-minute”) | “Inserted without rewriting — dictate again to continue” when the mode rewrites, “Inserted — dictate again to continue” when it does not, or the copied explanation | Paste last dictation when copied |
 | Rewrite fallback | “Inserted without rewriting” — or “Copied without rewriting” if the target also changed | A short cause, such as “The model reached its output limit while reasoning.”, or “Rewrite could not be completed” when none was recorded. History keeps the full reason and advice. When copied, the focus-change or Accessibility explanation comes first. Stays five seconds when it carries a reason | AI Service Settings… opens the affected service when the failure names one. Paste last dictation also remains available when copied and Accessibility permits it |
@@ -474,8 +487,14 @@ separate from generated titles, and a fresh registry rename can supersede the la
 Pi, the name is the session name its user set (`/name`), as the connector reports it; for omp, the name its
 user set (`/rename`), never the title omp generates, read by the connector at each run boundary because omp
 announces no rename.
-Each row's second line is the agent's title for the conversation, when it differs from the
-name (one the user gave it, else the one the agent generated), and the project folder; the agent is named only when the list mixes agents. A connector that can
+A recording HUD row carries one small mark before its name, and only when it tells the rows apart: when the
+list mixes agents, each row's agent mark (`AgentRoster.Mark`): the symbol the agent's own definition gives
+(`AgentKind.symbol`, vector artwork for a built-in integration, otherwise its supplied glyph), else the
+shortest start of the agent's name that no other agent in the list shares (“Cl” beside “Co”) on a color taken
+from its id, so a new agent needs no artwork; otherwise, when the
+list mixes host apps, the app's icon. A list of one agent in one host shows no marks. An unknown host does not
+confirm a uniform roster. VoiceOver reads the agent's name with the row.
+Recording rows stay on one line: number, optional 16 pt identity mark, spoken name, and a live status only when it differs from Ready. Rows are 28 pt high, with the same five-row cap and frozen order. The full spoken name, agent identity when shown, and working directory are available on hover; VoiceOver retains the project and full state. Directories and generated titles remain in conversation details and search results instead of taking a second line in the recording roster. A connector that can
 show it labels its own session with the same name (the name in quotes on the agent's status line, after the
 connector's name, which Claude Code adds and the Pi connector writes itself), so the
 terminal on screen can be matched to its row; the label is display only and never renames the agent's
@@ -834,17 +853,20 @@ when a take is sent to it, when it is opened by voice, or when the user submits 
 a prompt sent from another device through Claude Code's Remote
 Control counts the same way. Slash commands and `!` shell commands never reach the connector, so they are not
 use: they do not reorder the list, and they do not hold a queued take for review. Settings keeps its list alphabetical: it is an inventory, not
-an addressing surface. The conversation in front is highlighted across the whole row with a subtle accent background and a semibold name. A separate
-**In front** label stays visible even when the conversation title truncates; Ready, Working and other
-live states remain at the trailing edge. The list is frozen when recording starts — numbers,
+an addressing surface. The conversation in front is highlighted across the whole row with a subtle accent
+background and a semibold name. The title names that conversation once; the row needs no extra In front
+label.
+Ready, Working and other live states remain at the trailing edge. The list is frozen when recording starts — numbers,
 order, and names never change for that take, new sessions do not join it, and a session that ended keeps
 its row marked Ended rather than handing its number to a neighbour. Live states update in place. A state
 that means the session cannot receive (Not connected, Disconnected, Ended) is orange, and the
-word itself says so, so colour is never the only signal. The line under the list says “The conversation in
-front of you” only when one was confirmed — followed by a real example of both address forms taken from the
-list (“docs …” or “session 4 …”; a bare “four” starts the message, and “tell four” reaches only a conversation
-named four). With nothing in front, nothing is highlighted and the line says how to start with a name. A list
-taller than the screen allows scrolls to the conversation in front each time recording starts, and keeps its numbers.
+word itself says so, so colour is never the only signal. The line under the list offers one short addressing
+example for an available conversation near the focused row, when there is another conversation,
+or says how to start when nothing is in front. A single focused conversation needs no hint. Long names use
+an example with the conversation number to keep the hint short. When names cannot be loaded, the hint
+says so and uses only a number. With no available conversations, it asks the user to connect one in Agent
+settings. The roster shows at most five rows, fewer on a small display, with the rest
+scrollable. On each recording it scrolls the conversation in front into view without changing its number.
 Live status changes do not scroll the list again. A session changing state
 during the take is not announced again to VoiceOver. In the usual layout the level circle and title stay where
 every other recording shows them: the panel keeps its usual width, and when the HUD sits at the bottom of the
@@ -853,7 +875,9 @@ the header. At the middle of a screen edge the header stays at the anchor and th
 only above fits, the same rule as the spoken-reply panel and “What you can say”. Wherever the list
 sits, VoiceOver reaches the header first. Ordinary dictation never shows the list.
 
-**Agent delivery.** A take is sent only to a conversation that is ready for it. While a turn is
+**Agent delivery.** Receipts below are quoted as History records them (“Sent to docs”); the HUD shows the same
+receipt as the conversation’s name over its outcome (“docs” over “Sent”, “Queued. Sends when it finishes”).
+A take is sent only to a conversation that is ready for it. While a turn is
 running, the take goes into that turn when the agent takes messages during a turn, the way typing there does
 (“Sent to docs”); otherwise it waits and is sent when the turn finishes (“Queued for docs”, “Sends when it
 finishes”), unless that conversation is the one in front and its connector can enter it for the user, below.
@@ -2209,8 +2233,8 @@ master/detail conversation list. Its everyday view is, in order:
    the build's integration inventory (`AgentsSettingsModel.integrationIDs`), separated by the form's native
    separators; no card or section per integration. Each row has the integration's name and, under it, a
    short status line (`ConnectionSummary`): what is available (N conversations available; when none is, how many
-   are open (“2 open, none connected”), or No conversations open when none is), led by the setup only when it needs reading (Not set up, the agent's own turned-off
-   wording, a lifecycle step in progress, or the failing status; a healthy installed connector or a host
+   are open (“2 open, none connected”), or No conversations open when none is). A failing status or a lifecycle step in progress always leads; Not set up or the agent's own turned-off
+   wording leads only when no conversation can receive ( a healthy installed connector or a host
    that is on says nothing about setup, since its folders already show it), then, only when more than one
    configuration folder is listed, how many (“2 configuration folders”). Beyond that open count, conversations that are not
    available are not counted here: ones that need a step are handled inside the expanded row (below), and
@@ -2226,7 +2250,7 @@ master/detail conversation list. Its everyday view is, in order:
    (`AgentsSettingsModel.conversationsSummary`; conversations that can't are explained by the agents'
    warnings and the list itself, not counted here) and **Manage…**, the one permanent entry to the
    conversation list (below), then any problem with saved conversation names or disconnections.
-4. **Replies** — **Read Agent Replies Aloud**, then, while it is on, the rest of its settings in view (below).
+4. **Replies** — **Read Agent Replies Aloud**, then its everyday settings while on, with **Customize replies** collapsed (below).
 5. **Advanced** — one collapsed `DisclosureSection` (“Vocabulary, rewriting before sending, and history”)
    that, when open, shows **Words**, **Rewrite instructions before sending** (an optional AI rewrite with its
    **Rewrite service** and instruction), **Data sent with AI** (best-effort redaction of that rewrite request,
@@ -2249,8 +2273,8 @@ one line saying it manages conversation names and connections and sends no instr
 warning's link, a line naming the filter (“Showing Claude Code conversations that need the connector loaded.”)
 with a **Show All** link, the **Not available** group open, and only those conversations listed, a filter
 that ends when the sheet closes; any saved-names problem
-with **Try Again** and **Details**, and a search field over a list. The list has **Conversations** that can
-receive, then a collapsed **Not available (N)** group (`DisclosureSection` header, open while searching)
+with **Try Again** and **Details**, and a search field over a list. The list starts with conversations that can
+receive, without repeating the sheet title as a section heading, then a collapsed **Not available (N)** group (`DisclosureSection` header, open while searching)
 holding conversations found without a working connector and the ones the user disconnected. Rows are ordered
 by name, so a status change never moves a row; they are keyed by process and start time, so a found
 conversation that later identifies itself keeps its row, and live updates never move focus, the search, the
@@ -2258,7 +2282,8 @@ open group, or the scroll position. Each row is two lines: the name (truncated i
 by status), then agent · project · live state (orange semibold only when it waits on the user); when the
 agent has more than one configuration folder listed, the row's folder joins that line before the state, and
 its details always name it, so otherwise identical conversations can be told apart. Search also matches the
-folder. Rows carry no
+folder, titles and other spoken names; a match outside the visible name and context adds that matching
+detail to the row and its VoiceOver label. Rows carry no
 checkmark and clicking one does nothing. Each row has a **⋯** menu with **Rename…**, **Show Conversation**
 (connected rows; brings it forward), and **Details…**; a Not available row also shows its one step:
 **Connect…**, **How to Connect…** (its details, with the reload step), or **Reconnect**. The sheet's footer
@@ -2266,6 +2291,10 @@ has **Check Again** and **Missing one?** leading, and **Done** trailing. Rename,
 consent open over the list, so closing them returns to it exactly as it was. Rows carry no numbers: row
 numbers appear only on the recording HUD, where they are said. An empty list explains how to open a
 conversation instead of inventing a name.
+
+**Rename…** shows the editable spoken name and live example without a scrolling form. Naming provenance
+and the rule for future conversations live under **About this name**; validation and read failures remain
+visible.
 
 **Details…** is a sheet with the conversation's name, agent and state, **Show Conversation**, the one thing it
 needs or an example under **Say** taken from `SpokenHelp.agentPhrases`, **Location and details** (the folder
@@ -2287,12 +2316,12 @@ conversation, reported by the connector, else the title Claude Code generated, r
 of the session's own transcript (only the title is kept, and it is never logged); a brand-new conversation has
 neither yet.
 
-**Replies** collapses nothing, like a mode's AI section: every setting that decides what is sent stays in view. **Read Agent Replies Aloud** is its own switch, off by default.
+**Replies** keeps its everyday controls and the summary service's data boundary in view. Advanced
+customization is collapsed by default. **Read Agent Replies Aloud** is its own switch, off by default.
 Its caption says what it does while off ("Get replies to messages you dictate or ask the agent to report, and
 know when it needs you.") and, while on, the current voice in one line ("Read aloud with the Heart voice.
 Longer replies are summarized by {service}." or "Shown as text, not read aloud. …"). While the switch is on, the
-section shows **Summary service**, the **Summary instruction** (only while a service is chosen, as a mode's
-writing instruction shows only with its AI service), then **Voice** and the voice's files, then **Say when a long turn
+section shows **Summary service**, **Voice** with Preview, and **Say when a long turn
 is still working** (off by default; its caption "After a minute, then every five minutes, unless the conversation is in
 front."): a turn a dictation started gets a "{name}: Still working." notice once it runs past a minute and again every
 five minutes until it ends, skipped while that conversation is in front, while it waits on a prompt, or when
@@ -2415,8 +2444,9 @@ preparing its audio after that same limit hands the text to the macOS voice, and
 while stalled preparations are still running. Progress, failures and that
 advisory always sit at the Voice row, never with the voice files below it.
 
-The **Summary instruction** prompt editor is seeded with the default instruction, with **Reset to Default**
-under it, enabled only once it was changed. Below the Voice row, once the voice has files to delete, sit its language and size on this Mac, a note that
+A collapsed **Customize replies** disclosure holds the **Summary instruction** prompt editor, shown only
+with a chosen summary service, seeded with the default instruction, and **Reset to Default**, enabled only
+once it was changed. It also holds the voice's language and size on this Mac once it has files to delete, a note that
 deleting returns playback to the macOS voice until it is downloaded again and keeps the speaker and summary
 settings, and the red trailing **Delete Voice**, which confirms first and stops anything the voice is speaking.
 A missing voice file is never fetched in the background: only **Download** or **Reinstall voice** downloads.

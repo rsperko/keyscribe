@@ -1,5 +1,6 @@
 import Foundation
 import KeyScribeKit
+import Synchronization
 import Testing
 @testable import KeyScribeApp
 
@@ -87,6 +88,25 @@ struct UltimateNamingTests {
         return AgentRecipient.resolve(address, focused: nil, rows: snapshot.rows, names: snapshot.addressable, shared: snapshot.sharedNames)
     }
 
+    private func rescan(_ hub: AgentHub) async {
+        let originalSleep = hub.sleep
+        let timers = Mutex<[AsyncStream<Void>.Continuation]?>([])
+        hub.sleep = { _ in
+            let timer = AsyncStream<Void>.makeStream()
+            guard timers.withLock({ $0?.append(timer.continuation) }) != nil else { return }
+            for await _ in timer.stream {}
+        }
+        defer {
+            timers.withLock {
+                $0?.forEach { $0.finish() }
+                $0 = nil
+            }
+            hub.sleep = originalSleep
+        }
+        await hub.rescan()
+        #expect(hub.discoveryProblems.isEmpty)
+    }
+
     func id(_ native: String, in project: Projects = .one, at index: Int = 0) -> String {
         AgentSessionID.make(agent: "ultimate", native: AgentHostLocation(
             host: "ultimate", instance: Self.projects(project)[index].home, native: native).conversationKey)
@@ -122,13 +142,13 @@ struct UltimateNamingTests {
                 hub.handle(.hello(hello))
             }
         }
-        await hub.rescan()
+        await rescan(hub)
         greet()
-        await hub.rescan()
+        await rescan(hub)
         return (hub, {
             order.reversed = true
             greet()
-            await hub.rescan()
+            await rescan(hub)
         })
     }
 
@@ -162,7 +182,7 @@ struct UltimateNamingTests {
         let hub = AgentHub(
             transport: transport, discovery: [AgentHubTests.FakeDiscovery(kind: .claude)], names: nil,
             hosts: [integration(host)], hostAllowed: { _ in true })
-        await hub.rescan()
+        await rescan(hub)
         let visible: [String] = switch shows {
         case .nothing: []
         case .first: [id("61")]
@@ -198,7 +218,7 @@ struct UltimateNamingTests {
         let hub = AgentHub(
             transport: transport, discovery: [AgentHubTests.FakeDiscovery(kind: .claude)], names: nil,
             hosts: [integration(host)], hostAllowed: { _ in true })
-        await hub.rescan()
+        await rescan(hub)
         hub.handle(.shown(session: app, on: false, visible: [app]))
         hub.handle(.shown(session: web, on: false, visible: [web]))
         #expect(hub.onScreen == [app, web])
@@ -224,7 +244,7 @@ struct UltimateNamingTests {
         hello.agent = "ultimate"
         hello.title = "release notes"
         hub.handle(.hello(hello))
-        await hub.rescan()
+        await rescan(hub)
         #expect(hub.directory.conversations.contains { $0.id == session && $0.handle == "release notes" })
         for said in ["tell ultimate 61 run the tests", "tell ultimate sixty one run the tests", "tell ultimate conversation 61 run the tests"] {
             #expect(resolve(said, through: hub) == .deliver(id: session, body: "run the tests", source: .spoken), "\(said)")
@@ -274,7 +294,7 @@ struct UltimateNamingTests {
         hello.agent = "ultimate"
         hello.title = "release notes"
         hub.handle(.hello(hello))
-        await hub.rescan()
+        await rescan(hub)
         #expect(hub.directory.conversations.first { $0.id == titled }?.handle == "release notes")
         #expect(hub.directory.conversations.first { $0.id == untitled }?.handle == "web ultimate 61")
         #expect(resolve("tell ultimate 61 run the tests", through: hub)

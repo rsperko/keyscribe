@@ -466,9 +466,27 @@ final class AgentsSettingsModel: ObservableObject {
     }
 
     private func matches(_ row: Row, _ query: String) -> Bool {
-        ([row.name, agentName(row), row.folder, row.location, row.title, row.setup.map { ($0 as NSString).abbreviatingWithTildeInPath }] + row.otherNames.map(Optional.some))
+        ([row.name, agentName(row), row.folder, (row.folder as NSString).abbreviatingWithTildeInPath, row.location, row.title, row.setup.map { ($0 as NSString).abbreviatingWithTildeInPath }] + row.otherNames.map(Optional.some))
             .compactMap { $0 }
             .contains { $0.localizedCaseInsensitiveContains(query) }
+    }
+
+    func searchContext(for row: Row, matching query: String) -> String? {
+        let query = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        let visible = [row.name, agentName(row), (row.folder as NSString).lastPathComponent, configurationFolder(of: row)]
+        guard !query.isEmpty, !visible.compactMap({ $0 }).contains(where: { $0.localizedCaseInsensitiveContains(query) }) else { return nil }
+        let fields: [(String, String?)] = [
+            ("Title", row.title), ("Folder", row.folder),
+            ("Location", row.location), ("Configuration folder", row.setup),
+        ] + row.otherNames.map { ("Also answers to", Optional($0)) }
+        let paths: Set<String> = ["Folder", "Configuration folder"]
+        func shown(_ label: String, _ value: String) -> String {
+            paths.contains(label) ? (value as NSString).abbreviatingWithTildeInPath : value
+        }
+        guard let (label, value) = fields.first(where: { label, value in
+            value.map { $0.localizedCaseInsensitiveContains(query) || shown(label, $0).localizedCaseInsensitiveContains(query) } == true
+        }), let value else { return nil }
+        return "\(label): \(shown(label, value))"
     }
 
     func example(for row: Row) -> SpokenHelp.Row? {

@@ -2,7 +2,8 @@ import Foundation
 
 extension AgentKind {
     public static let pi = AgentKind(
-        id: "pi", displayName: "Pi", connectorName: "Pi connector", reloadCommand: "/reload")
+        id: "pi", displayName: "Pi", connectorName: "Pi connector", reloadCommand: "/reload",
+        symbol: AgentSymbol(glyph: "\u{03C0}", artwork: "pi"))
 }
 
 extension AgentProcesses.Rule {

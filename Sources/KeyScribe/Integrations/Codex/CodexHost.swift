@@ -10,7 +10,8 @@ final class CodexHost: AgentHost {
     typealias Panes = @Sendable (_ home: String) async -> HostPanes
 
     nonisolated static let homeVariable = AgentProcesses.Rule.codex.setupVariable
-    nonisolated static let kind = AgentKind(id: CodexThread.agent, displayName: "Codex", connectorName: "Codex plugin")
+    nonisolated static let kind = AgentKind(
+        id: CodexThread.agent, displayName: "Codex", connectorName: "Codex plugin", symbol: AgentSymbol(glyph: ">_", artwork: "codex"))
     nonisolated static let integration: AgentHostIntegration = {
         var integration = AgentHostIntegration(kind: kind, make: { CodexHost(enrolled: { [] }) })
         integration.connector = { CodexConnector(agentsDir: $0, pluginName: $1) }

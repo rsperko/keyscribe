@@ -104,9 +104,9 @@ final class HUDController: HUDPresenting {
     func render(_ state: HUDState) {
         // Same mode/latch, only the level changed: push just the level so the card chrome isn't rebuilt
         // on every audio tick.
-        if case .recording(let mode, let level, let latched, let countdown, let agents, let destination) = state,
-           case .recording(let currentMode, _, let currentLatched, let currentCountdown, let currentAgents, let currentDestination) = model.state,
-           mode == currentMode, latched == currentLatched, agents == currentAgents, destination == currentDestination {
+        if case .recording(let mode, let level, let latched, let countdown, let agents) = state,
+           case .recording(let currentMode, _, let currentLatched, let currentCountdown, let currentAgents) = model.state,
+           mode == currentMode, latched == currentLatched, agents == currentAgents {
             levelModel.level = level
             if countdown != currentCountdown {
                 model.state = state
@@ -124,7 +124,7 @@ final class HUDController: HUDPresenting {
         guard model.state != state else { return }
         let previous = model.state
         let wasHidden: Bool = { if case .hidden = previous { return true } else { return false } }()
-        if case .recording(_, let level, _, _, _, _) = state {
+        if case .recording(_, let level, _, _, _) = state {
             levelModel.level = level
         }
         if case .choice(_, .listening, let level) = state {
@@ -400,6 +400,7 @@ private struct VerticalStack: Layout {
 }
 
 private struct HUDView: View {
+    @Environment(\.colorScheme) private var colorScheme
     @ObservedObject var model: HUDModel
     // Held, not observed: only the nested RecordingIcon observes it, so a level tick rebuilds that
     // subview alone, not all of `body`.
@@ -471,6 +472,7 @@ private struct HUDView: View {
                     .accessibilityIdentifier(AccessibilityID.HUD.repairAction)
                 }
                 Button { onCancelChoice(prompt.id) } label: { Text("Cancel") }
+                    .buttonStyle(HUDActionButtonStyle(prominent: false))
                     .accessibilityIdentifier(AccessibilityID.HUD.choiceCancel)
             }
             .buttonStyle(HUDActionButtonStyle())
@@ -482,7 +484,8 @@ private struct HUDView: View {
             HStack(spacing: 10) {
                 icon
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(primary).font(.system(size: 13, weight: .semibold))
+                    Text(primary).font(Font(HUDState.titleFont))
+                        .fixedSize(horizontal: false, vertical: true)
                     if let secondary { secondaryText(secondary) }
                 }
                 Spacer(minLength: 0)
@@ -510,7 +513,7 @@ private struct HUDView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         return VStack(alignment: .leading, spacing: 6) {
             if let status = help.status {
-                Text(status).font(.system(size: 11, weight: .medium)).foregroundStyle(.secondary)
+                Text(status).font(Font(HUDState.statusFont)).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
             if let height = HUDState.helpListHeight(help, screenHeight: model.screenHeight) {
@@ -541,7 +544,7 @@ private struct HUDView: View {
         HStack(spacing: 10) {
             icon
             VStack(alignment: .leading, spacing: 2) {
-                Text(primary).font(.system(size: 13, weight: .semibold))
+                Text(primary).font(Font(HUDState.titleFont))
                     .fixedSize(horizontal: false, vertical: true)
                 if let secondary { secondaryText(secondary) }
             }
@@ -550,7 +553,7 @@ private struct HUDView: View {
     }
 
     private func secondaryText(_ text: String) -> some View {
-        Text(text).font(.system(size: 11)).foregroundStyle(.secondary)
+        Text(text).font(Font(HUDState.statusFont)).foregroundStyle(.secondary)
             .lineLimit(model.shown.secondaryIsHeardExcerpt ? 2 : nil)
             .truncationMode(.tail)
             .fixedSize(horizontal: false, vertical: true)
@@ -577,12 +580,8 @@ private struct HUDView: View {
         HStack(spacing: 10) {
             icon
             VStack(alignment: .leading, spacing: HUDState.headerLineSpacing) {
-                if model.shown.showsDestinationPlate {
-                    destinationPlate(model.shown.destination)
-                } else {
-                    Text(primary).font(.system(size: 13, weight: .semibold))
-                        .fixedSize(horizontal: false, vertical: true)
-                }
+                Text(primary).font(Font(HUDState.titleFont))
+                    .fixedSize(horizontal: false, vertical: true)
                 if let secondary { secondaryText(secondary) }
                 if !model.shown.dataBoundaryBadges.isEmpty {
                     // Wrap to as many rows as needed so badges never clip; each is `.fixedSize()` so a
@@ -598,29 +597,52 @@ private struct HUDView: View {
         }
     }
 
-    @ViewBuilder private func destinationPlate(_ destination: HUDDestination?) -> some View {
-        if let destination {
-            VStack(alignment: .leading, spacing: HUDState.plateLineSpacing) {
-                Text(destination.caption).font(Font(HUDState.plateSmallFont)).foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                HStack(alignment: .center, spacing: HUDState.plateIconGap) {
-                    if let icon = destination.icon ?? model.shown.agentRoster?.targetApp.flatMap(InstalledApps.icon(forBundleId:)) {
-                        Image(nsImage: icon).resizable().frame(width: HUDState.plateIconSize, height: HUDState.plateIconSize)
-                            .accessibilityHidden(true)
-                    }
-                    Text(destination.name).font(Font(HUDState.plateNameFont))
-                        .fixedSize(horizontal: false, vertical: true)
+    @ViewBuilder private func rowMark(_ mark: AgentRoster.Mark) -> some View {
+        switch mark {
+        case .agent(_, _, _, let symbol?):
+            Group {
+                if let artwork = symbol.artwork, let image = AgentMarkArtwork.image(artwork) {
+                    Image(nsImage: image).resizable().renderingMode(.template).scaledToFit()
+                } else {
+                    Text(symbol.glyph).font(.system(size: 12, weight: .heavy)).fixedSize()
                 }
             }
-            .accessibilityElement(children: .combine)
-            .accessibilityIdentifier(AccessibilityID.HUD.destination)
-        } else {
-            Text(AgentRecipient.nothingFocused).font(Font(HUDState.emptyPlateFont))
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.horizontal, HUDState.emptyPlateInset.width).padding(.vertical, HUDState.emptyPlateInset.height)
-                .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(.secondary, style: StrokeStyle(lineWidth: 1, dash: [4, 3])))
-                .accessibilityIdentifier(AccessibilityID.HUD.destination)
+            .foregroundStyle(symbolStyle(symbol))
+            .frame(width: HUDState.hostIconSize, height: HUDState.hostIconSize)
+            .accessibilityHidden(true)
+        case .agent:
+            Text(mark.letters ?? "")
+                .font(.system(size: 9, weight: .bold))
+                .foregroundStyle(.white)
+                .fixedSize()
+                .padding(.horizontal, 2)
+                .frame(minWidth: HUDState.hostIconSize, minHeight: HUDState.hostIconSize)
+                .background(Self.markTints[mark.tint % Self.markTints.count], in: RoundedRectangle(cornerRadius: 3))
+                .accessibilityHidden(true)
+        case .host(let bundle):
+            if let icon = InstalledApps.icon(forBundleId: bundle) {
+                Image(nsImage: icon).resizable().frame(width: HUDState.hostIconSize, height: HUDState.hostIconSize)
+                    .accessibilityHidden(true)
+            }
         }
+    }
+
+    private static let markTints: [Color] = [.blue, .purple, .pink, .indigo, .teal, .brown, .orange, .green]
+
+    private func symbolStyle(_ symbol: AgentSymbol) -> AnyShapeStyle {
+        let colors = colorScheme == .dark ? symbol.darkColors ?? symbol.colors : symbol.colors
+        let resolved = colors.compactMap(Self.color(hex:))
+        switch resolved.count {
+        case 0: return AnyShapeStyle(.primary)
+        case 1: return AnyShapeStyle(resolved[0])
+        default: return AnyShapeStyle(LinearGradient(colors: resolved, startPoint: .topLeading, endPoint: .bottomTrailing))
+        }
+    }
+
+    private static func color(hex: String) -> Color? {
+        let digits = hex.hasPrefix("#") ? String(hex.dropFirst()) : hex
+        guard digits.count == 6, let value = UInt32(digits, radix: 16) else { return nil }
+        return Color(red: Double((value >> 16) & 0xFF) / 255, green: Double((value >> 8) & 0xFF) / 255, blue: Double(value & 0xFF) / 255)
     }
 
     private func scrollToTarget(_ agents: AgentRoster, _ proxy: ScrollViewProxy) {
@@ -658,37 +680,26 @@ private struct HUDView: View {
     }
 
     private func agentRow(_ row: AgentRoster.Row) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
+        HStack(alignment: .center, spacing: 8) {
             Text("\(row.number)")
                 .font(.system(size: 13, weight: .semibold).monospacedDigit())
                 .frame(minWidth: 14, alignment: .trailing)
-            VStack(alignment: .leading, spacing: 1) {
-                HStack(spacing: 5) {
-                    if let icon = row.app.flatMap(InstalledApps.icon(forBundleId:)) {
-                        Image(nsImage: icon).resizable().frame(width: HUDState.hostIconSize, height: HUDState.hostIconSize)
-                            .accessibilityHidden(true)
-                    }
-                    Text(row.name).font(.system(size: 13, weight: row.target ? .semibold : .regular))
-                        .lineLimit(1).truncationMode(.middle)
-                }
-                HStack(spacing: 6) {
-                    Text(row.detail)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1).truncationMode(.middle)
-                    if row.target {
-                        Text("In front").fontWeight(.medium).fixedSize()
-                    }
-                }
-                .font(.system(size: 11))
+            HStack(spacing: 6) {
+                if let mark = row.mark { rowMark(mark) }
+                Text(row.name).font(.system(size: 13, weight: row.target ? .semibold : .regular))
+                    .lineLimit(1).truncationMode(.middle)
             }
             Spacer(minLength: 8)
-            Text(row.state).font(.system(size: 11))
-                .foregroundStyle(row.available ? AnyShapeStyle(.secondary) : AnyShapeStyle(.orange))
-                .fixedSize()
+            if let state = row.visibleState {
+                Text(state).font(.system(size: 11))
+                    .foregroundStyle(row.available ? AnyShapeStyle(.secondary) : AnyShapeStyle(.orange))
+                    .fixedSize()
+            }
         }
         .padding(.horizontal, 6)
         .frame(maxWidth: .infinity, minHeight: HUDState.agentRowHeight, maxHeight: HUDState.agentRowHeight, alignment: .leading)
         .background(row.target ? Color.accentColor.opacity(0.15) : .clear, in: RoundedRectangle(cornerRadius: 6))
+        .help(row.tooltip)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(HUDState.spoken(row))
         .accessibilityIdentifier(AccessibilityID.HUD.agentRow)
@@ -715,6 +726,7 @@ private struct HUDView: View {
             Button { onErrorAction(action) } label: {
                 Label(action.buttonTitle, systemImage: "gearshape")
             }
+            .buttonStyle(HUDActionButtonStyle(prominent: !model.shown.offersPasteLast))
             .accessibilityIdentifier(AccessibilityID.HUD.repairAction)
         }
         if model.shown.offersDiscard {
@@ -729,7 +741,7 @@ private struct HUDView: View {
     @ViewBuilder private var icon: some View {
         switch model.shown.indicator {
         case .ready:
-            Image(systemName: "mic").foregroundStyle(.secondary)
+            indicatorSymbol("mic", .secondary)
         case .choice:
             Image(systemName: "list.number")
                 .font(.system(size: 15, weight: .semibold))
@@ -742,7 +754,7 @@ private struct HUDView: View {
         case .processing:
             ProcessingIcon()
         case .complete:
-            if case .complete(let outcome, _, _, _, _) = model.shown {
+            if case .complete(let outcome, _, _, _) = model.shown {
                 Image(systemName: outcomeSymbol(outcome))
                     .font(.system(size: outcomeIconSize(outcome), weight: .semibold))
                     .foregroundStyle(outcomeStyle(outcome))
@@ -754,9 +766,9 @@ private struct HUDView: View {
                     .frame(width: 30, height: 30)
             }
         case .error:
-            Image(systemName: "exclamationmark.triangle").foregroundStyle(.orange)
+            indicatorSymbol("exclamationmark.triangle", .orange)
         case .advisory:
-            Image(systemName: "info.circle").foregroundStyle(.secondary)
+            indicatorSymbol("info.circle", .secondary)
         case .help:
             Image(systemName: "info.circle")
                 .font(.system(size: 20))
@@ -765,9 +777,9 @@ private struct HUDView: View {
         case .none:
             EmptyView()
         case .warning:
-            Image(systemName: "arrow.uturn.backward.circle").foregroundStyle(.orange)
+            indicatorSymbol("exclamationmark.circle", .orange)
         case .limit:
-            Image(systemName: "timer").foregroundStyle(.orange)
+            indicatorSymbol("timer", .orange)
         case .skipped:
             if case .rewriteSkipped(let outcome, _, _) = model.shown, case .copied = outcome {
                 Image(systemName: outcomeSymbol(outcome))
@@ -783,11 +795,15 @@ private struct HUDView: View {
         }
     }
 
+    private func indicatorSymbol(_ name: String, _ style: some ShapeStyle) -> some View {
+        Image(systemName: name).font(.system(size: 20)).foregroundStyle(style).frame(width: 30, height: 30)
+    }
+
     private var primary: String { model.shown.primaryText ?? "" }
     private var secondary: String? { model.shown.secondaryText }
 
     private var accessibilityLabel: String {
-        var parts = [model.shown.plateAccessibilityLabel ?? primary]
+        var parts = [primary]
         if let secondary { parts.append(secondary) }
         if !model.shown.dataBoundaryBadges.isEmpty {
             parts.append(contentsOf: model.shown.dataBoundaryBadges)
@@ -856,14 +872,16 @@ private struct HUDChoiceRowButtonStyle: ButtonStyle {
 }
 
 private struct HUDActionButtonStyle: ButtonStyle {
+    var prominent = true
+
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(.system(size: 11, weight: .semibold))
-            .foregroundStyle(.white)
+            .foregroundStyle(prominent ? Color.white : Color.primary)
             .padding(.horizontal, 11).padding(.vertical, 5)
-            .background(Color.accentColor, in: RoundedRectangle(cornerRadius: 7))
-            .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(.white.opacity(0.18)))
-            .shadow(color: .black.opacity(0.25), radius: 1, y: 0.5)
+            .background(prominent ? Color.accentColor : Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 7))
+            .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(prominent ? Color.white.opacity(0.18) : Color.primary.opacity(0.14)))
+            .shadow(color: .black.opacity(prominent ? 0.25 : 0), radius: 1, y: 0.5)
             .brightness(configuration.isPressed ? -0.08 : 0)
     }
 }

@@ -65,39 +65,21 @@ enum VoiceCommandChoiceStatus: Equatable {
     case working
 }
 
-struct HUDDestination: Equatable {
-    enum Kind: Equatable { case conversationInFront, app, selection, insertedInto }
-
-    let kind: Kind
-    let name: String
-    var icon: NSImage?
-
-    var caption: String {
-        switch kind {
-        case .conversationInFront: "To the conversation in front"
-        case .app: "Inserting into"
-        case .selection: "Replacing the selection in"
-        case .insertedInto: "Inserted into"
-        }
-    }
-
-    var spoken: String { "\(caption) \(name)" }
-}
-
 enum HUDState: Equatable {
     case hidden
     case ready(mode: String)
     case recording(
-        mode: String?, level: Float, latchedTrigger: String?, countdown: RecordingCountdown? = nil, agents: AgentRoster? = nil,
-        destination: HUDDestination? = nil)
+        mode: String?, level: Float, latchedTrigger: String?, countdown: RecordingCountdown? = nil, agents: AgentRoster? = nil)
     case loadingModel(mode: String)
     case transcribing(mode: String, status: String? = nil)
     case waitingForCheck(mode: String, stalled: Bool)
-    case rewriting(connection: String, mode: String, redacted: Bool, contextCategories: [String], offerLocalTranscript: Bool, answering: Bool = false)
+    case rewriting(
+        connection: String, mode: String, redacted: Bool, contextCategories: [String], offerLocalTranscript: Bool,
+        answering: Bool = false)
     case localFallback(outcome: DictationOutcome, mode: String, reason: String? = nil, connectionId: String? = nil)
     case rewriteSkipped(outcome: DictationOutcome, mode: String, seconds: Double)
     case complete(
-        outcome: DictationOutcome, mode: String, notice: String? = nil, spokenEdits: String? = nil, destination: HUDDestination? = nil)
+        outcome: DictationOutcome, mode: String, notice: String? = nil, spokenEdits: String? = nil)
     case commandDone(summary: String, detail: String = HUDState.commandDetail)
     case stoppedAtLimit(outcome: DictationOutcome, limit: String, rewriteSkipped: Bool)
     case error(message: String, action: HUDErrorAction?, heard: HeardExcerpt? = nil, pastesLast: Bool = false)
@@ -137,6 +119,8 @@ extension HUDState {
             return .processing
         case .waitingForCheck(_, true):
             return .error
+        case .complete(let outcome, _, _?, _) where outcome != .failed:
+            return .warning
         case .complete, .commandDone:
             return .complete
         case .rewriteSkipped(.failed, _, _):
@@ -168,9 +152,9 @@ extension HUDState {
             return nil
         case .ready(let mode):
             return mode
-        case .recording(_, _, _, _, let agents?, _):
-            return agents.targetName.map { "To \($0)" } ?? AgentRecipient.nothingFocused
-        case .recording(let mode, _, _, _, nil, _):
+        case .recording(_, _, _, _, let agents?):
+            return agents.targetName ?? AgentRecipient.nothingFocused
+        case .recording(let mode, _, _, _, nil):
             return mode
         case .loadingModel(let mode):
             return mode
@@ -183,7 +167,7 @@ extension HUDState {
         case .localFallback(let outcome, _, _, _), .rewriteSkipped(let outcome, _, _):
             if case .copied = outcome { return "Copied without rewriting" }
             return "Inserted without rewriting"
-        case .complete(let outcome, _, _, _, _):
+        case .complete(let outcome, _, _, _):
             return Self.completePrimary(outcome)
         case .commandDone(let summary, _):
             return summary
@@ -201,6 +185,9 @@ extension HUDState {
     var errorAction: HUDErrorAction? {
         switch self {
         case .error(_, let action, _, _), .choice(_, .waiting(_, _, let action), _): action
+        case .complete(.copied(.accessibilityDenied), _, _, _), .localFallback(.copied(.accessibilityDenied), _, _, _),
+             .stoppedAtLimit(.copied(.accessibilityDenied), _, _), .rewriteSkipped(.copied(.accessibilityDenied), _, _):
+            .openAccessibilitySettings
         case .localFallback(_, _, _?, let connectionId?): .openAIService(connectionId)
         default: nil
         }
@@ -210,14 +197,9 @@ extension HUDState {
         switch self {
         case .ready:
             return "Next dictation"
-        case .recording(let mode, _, _, let countdown?, nil, _?):
-            return [mode, "Stops in \(countdown.clockText)"].compactMap { $0 }.joined(separator: " · ")
-        case .recording(let mode, _, let latchedTrigger, nil, nil, _?):
-            return [mode, latchedTrigger.map { "Listening — tap \($0) again to stop" } ?? "Listening"].compactMap { $0 }
-                .joined(separator: " · ")
-        case .recording(_, _, _, let countdown?, _, _):
+        case .recording(_, _, _, let countdown?, _):
             return "Stops in \(countdown.clockText)"
-        case .recording(_, _, let latchedTrigger, nil, _, _):
+        case .recording(_, _, let latchedTrigger, nil, _):
             return latchedTrigger.map { "Listening — tap \($0) again to stop" } ?? "Listening"
         case .loadingModel:
             return "Loading speech model…"
@@ -235,7 +217,7 @@ extension HUDState {
             return Self.joined(Self.copiedSecondary(copied), Self.skippedLine(seconds))
         case .rewriteSkipped(_, _, let seconds):
             return Self.skippedLine(seconds)
-        case .complete(.copied(let copied), _, let notice, let edits, _):
+        case .complete(.copied(let copied), _, let notice, let edits):
             let line = notice.map { Self.joined(Self.copiedSecondary(copied), $0) } ?? Self.copiedSecondary(copied)
             return edits.map { Self.joined(line, Self.spokenEditsLine($0)) } ?? line
         case .localFallback(.copied(let reason), _, _, _), .stoppedAtLimit(.copied(let reason), _, _):
@@ -244,7 +226,7 @@ extension HUDState {
             return rewriteSkipped
                 ? "Inserted without rewriting — dictate again to continue"
                 : "Inserted — dictate again to continue"
-        case .complete(_, let mode, let notice, let edits, _):
+        case .complete(_, let mode, let notice, let edits):
             let line = notice ?? mode
             return edits.map { Self.joined(line, Self.spokenEditsLine($0)) } ?? line
         case .commandDone(_, let detail):
@@ -295,7 +277,7 @@ extension HUDState {
 
     var offersPasteLast: Bool {
         switch self {
-        case .complete(.copied(let reason), _, _, _, _), .localFallback(.copied(let reason), _, _, _),
+        case .complete(.copied(let reason), _, _, _), .localFallback(.copied(let reason), _, _, _),
              .stoppedAtLimit(.copied(let reason), _, _), .rewriteSkipped(.copied(let reason), _, _):
             // A synthetic ⌘V is itself blocked without Accessibility, so don't offer a button that can't
             // work — the text is already on the clipboard for a manual paste.
@@ -328,7 +310,7 @@ extension HUDState {
     }
 
     var recordingCountdown: RecordingCountdown? {
-        if case .recording(_, _, _, let countdown, _, _) = self { return countdown }
+        if case .recording(_, _, _, let countdown, _) = self { return countdown }
         return nil
     }
 
@@ -349,16 +331,15 @@ extension HUDState {
 
     var fallbackReasonHeight: CGFloat {
         guard hasLongSecondary, let secondaryText else { return 0 }
-        let lines = (Double(secondaryText.count) / 40).rounded(.up)
-        return CGFloat(max(0, lines - 1)) * 14
+        let lines = (Double(secondaryText.count) / 34).rounded(.up)
+        return CGFloat(max(0, lines - 1)) * 16
     }
 
     func noting(_ line: String) -> HUDState? {
         switch self {
-        case .complete(let outcome, let mode, let notice, let edits, let destination):
+        case .complete(let outcome, let mode, let notice, let edits):
             return .complete(
-                outcome: outcome, mode: mode, notice: notice.map { Self.joined($0, line) } ?? line, spokenEdits: edits,
-                destination: destination)
+                outcome: outcome, mode: mode, notice: notice.map { Self.joined($0, line) } ?? line, spokenEdits: edits)
         case .error(let message, let action, let heard, let pastesLast):
             return .error(message: Self.joined(message, line), action: action, heard: heard, pastesLast: pastesLast)
         default:
@@ -367,6 +348,7 @@ extension HUDState {
     }
 
     var hidesAfterSeconds: Double {
+        if errorAction != nil || offersPasteLast { return 8 }
         if hasLongSecondary { return 5 }
         if case .stoppedAtLimit = self { return 5 }
         return 2
@@ -374,7 +356,7 @@ extension HUDState {
 
     private var hasLongSecondary: Bool {
         switch self {
-        case .localFallback(_, _, _?, _), .complete(_, _, _?, _, _), .complete(_, _, _, _?, _), .rewriteSkipped, .waitingForCheck: true
+        case .localFallback(_, _, _?, _), .complete(_, _, _?, _), .complete(_, _, _, _?), .rewriteSkipped, .waitingForCheck: true
         default: false
         }
     }
@@ -386,14 +368,12 @@ extension HUDState {
         switch self {
         case .hidden, .ready:
             return nil
-        case .recording(_, _, _, let countdown?, _, _):
+        case .recording(_, _, _, let countdown?, _):
             return "Recording stops in \(countdown.secondsLeft) seconds"
-        case .recording(_, _, _, nil, let agents?, _):
+        case .recording(_, _, _, nil, let agents?):
             let sessions = agents.rows.count == 1 ? "1 session" : "\(agents.rows.count) sessions"
             let to = agents.targetName.map { "Recording to \($0)" } ?? "Recording. \(AgentRecipient.nothingFocused)"
             return "\(to). \(sessions)"
-        case .recording(_, _, _, nil, nil, let destination?):
-            return "Recording. \(destination.spoken)"
         case .recording:
             return "Recording"
         case .loadingModel:
@@ -402,8 +382,6 @@ extension HUDState {
             return status ?? "Transcribing"
         case .rewriting(let connection, _, _, _, _, let answering):
             return answering ? "Answering with \(connection)" : "Rewriting with \(connection)"
-        case .complete(.inserted, _, _, _, let destination?):
-            return [destination.spoken, secondaryText].compactMap { $0 }.joined(separator: ". ")
         case .localFallback, .rewriteSkipped, .complete, .commandDone, .stoppedAtLimit, .error, .advisory, .waitingForCheck:
             return [primaryText, secondaryText].compactMap { $0 }.joined(separator: ". ")
         case .choice(let prompt, _, _):
@@ -415,13 +393,8 @@ extension HUDState {
 
     // A retained list is announced once; later edges announce only what changed about it.
     func voiceOverAnnouncement(after previous: HUDState) -> String? {
-        if case .recording(_, _, _, let countdown, let agents, let destination) = self,
-           case .recording(_, _, _, let shown, let before, let was) = previous {
+        if case .recording(_, _, _, let countdown, let agents) = self, case .recording(_, _, _, let shown, let before) = previous {
             if shown == nil && countdown != nil { return voiceOverAnnouncement }
-            if agents == nil {
-                guard let destination, destination != was else { return nil }
-                return destination.spoken
-            }
             guard let name = agents?.targetName, name != before?.targetName else { return nil }
             return "Recording to \(name)"
         }
@@ -448,72 +421,47 @@ extension HUDState {
     }
 
     var agentRoster: AgentRoster? {
-        if case .recording(_, _, _, _, let agents, _) = self { return agents }
+        if case .recording(_, _, _, _, let agents) = self { return agents }
         return nil
     }
 
-    var destination: HUDDestination? {
-        switch self {
-        case .recording(_, _, _, _, let agents?, _):
-            return agents.targetName.map { HUDDestination(kind: .conversationInFront, name: $0) }
-        case .recording(_, _, _, _, nil, let destination), .complete(.inserted, _, _, _, let destination):
-            return destination
-        default:
-            return nil
-        }
-    }
-
-    var showsDestinationPlate: Bool { destination != nil || agentRoster != nil }
-
-    var plateAccessibilityLabel: String? {
-        guard agentRoster == nil else { return nil }
-        return destination?.spoken
-    }
-
-    static var plateNameFont: NSFont { NSFont.systemFont(ofSize: 17, weight: .semibold) }
-    static var plateSmallFont: NSFont { NSFont.systemFont(ofSize: 11) }
-    static let plateTextWidth: CGFloat = 200
-    static let plateLineSpacing: CGFloat = 1
-    static let hostIconSize: CGFloat = 13
-    static let plateIconSize: CGFloat = 18
-    static let plateIconGap: CGFloat = 6
+    static var titleFont: NSFont { NSFont.systemFont(ofSize: 15, weight: .semibold) }
+    static var statusFont: NSFont { NSFont.systemFont(ofSize: 13) }
+    static let headerTextWidth: CGFloat = 200
+    static let hostIconSize: CGFloat = 16
     static let headerLineSpacing: CGFloat = 2
-
-    static var emptyPlateFont: NSFont { NSFont.systemFont(ofSize: 13, weight: .semibold) }
-    static let emptyPlateInset = CGSize(width: 8, height: 5)
 
     var listHeaderSlot: CGFloat {
         guard agentRoster != nil else { return Self.listHeaderHeight }
-        func height(_ text: String, _ font: NSFont, inset: CGFloat = 0) -> CGFloat {
-            ceil(NSAttributedString(string: text, attributes: [.font: font]).boundingRect(
-                with: CGSize(width: Self.plateTextWidth - inset, height: .greatestFiniteMagnitude),
-                options: [.usesLineFragmentOrigin, .usesFontLeading]).height)
+        func height(_ text: String, _ font: NSFont) -> CGFloat {
+            ceil((text as NSString).boundingRect(
+                with: CGSize(width: Self.headerTextWidth, height: .greatestFiniteMagnitude),
+                options: [.usesLineFragmentOrigin, .usesFontLeading], attributes: [.font: font]).height)
         }
-        let iconInset = agentRoster?.targetApp == nil ? 0 : Self.plateIconSize + Self.plateIconGap
-        let plate = destination.map {
-            height($0.caption, Self.plateSmallFont) + Self.plateLineSpacing + height($0.name, Self.plateNameFont, inset: iconInset)
-        } ?? height(AgentRecipient.nothingFocused, Self.emptyPlateFont, inset: Self.emptyPlateInset.width * 2)
-            + Self.emptyPlateInset.height * 2
-        let status = secondaryText.map { Self.headerLineSpacing + height($0, Self.plateSmallFont) } ?? 0
-        return max(Self.listHeaderHeight, plate + status)
+        let title = height(primaryText ?? "", Self.titleFont)
+        let status = secondaryText.map { Self.headerLineSpacing + height($0, Self.statusFont) } ?? 0
+        return max(Self.listHeaderHeight, title + status)
     }
 
     var listHeaderSlotExtent: CGFloat { listHeaderSlot + (Self.listHeaderExtent - Self.listHeaderHeight) }
 
     var agentRosterHint: String? {
         guard let agents = agentRoster else { return nil }
-        guard let first = agents.rows.first else { return "No agent sessions are running." }
+        guard agents.rows.contains(where: { $0.state != AgentRoster.ended }) else { return "No agent sessions are running." }
+        let available = agents.rows.filter(\.available)
+        guard let first = available.first else { return "Connect a conversation in Agent settings." }
         let namesOff = "Names are off until they can be loaded"
         let example = agents.namesAvailable ? Self.addressExample : Self.rowExample
-        guard agents.rows.contains(where: \.target) else {
-            return agents.namesAvailable ? "Start with \(example(first)), then your message." : "\(namesOff). Start with \(example(first)), then your message."
+        guard let target = agents.rows.first(where: \.target) else {
+            return agents.namesAvailable ? "Start with \(example(first))." : "\(namesOff). Start with \(example(first))."
         }
-        let source = "The conversation in front of you."
-        guard let other = agents.rows.first(where: { !$0.target }) else {
-            return agents.namesAvailable ? source : "\(source) \(namesOff)."
+        guard let other = available.filter({ !$0.target }).min(by: {
+            abs($0.number - target.number) < abs($1.number - target.number)
+        }) else {
+            return agents.namesAvailable ? nil : "\(namesOff)."
         }
-        guard agents.namesAvailable else { return "\(source) \(namesOff); to talk to another, say \(example(other))." }
-        return "\(source) To talk to another, say \(example(other))."
+        guard agents.namesAvailable else { return "\(namesOff). Say \(example(other)) to send elsewhere." }
+        return "Say \(example(other)) to send elsewhere."
     }
 
     private static func rowExample(_ row: AgentRoster.Row) -> String {
@@ -521,10 +469,10 @@ extension HUDState {
     }
 
     private static func addressExample(_ row: AgentRoster.Row) -> String {
-        "\u{201C}tell \(row.name) \u{2026}\u{201D} or \u{201C}tell conversation \(row.number) \u{2026}\u{201D}"
+        row.name.count > 24 ? rowExample(row) : "\u{201C}tell \(row.name) \u{2026}\u{201D}"
     }
 
-    static let agentRowHeight: CGFloat = 40
+    static let agentRowHeight: CGFloat = 28
     static let listHeaderHeight: CGFloat = 44
     static let listHeaderExtent: CGFloat = listHeaderHeight + 10
     static let agentRowStep: CGFloat = agentRowHeight + 2
@@ -562,7 +510,7 @@ extension HUDState {
     }
 
     static func agentRowsShown(screenHeight: CGFloat) -> Int {
-        max(1, Int(HUDAnchor.listCap(screenHeight: screenHeight) / agentRowStep))
+        max(1, min(5, Int(HUDAnchor.listCap(screenHeight: screenHeight) / agentRowStep)))
     }
 
     static func agentListHeight(rows: Int, screenHeight: CGFloat) -> CGFloat? {
@@ -572,8 +520,8 @@ extension HUDState {
     }
 
     static func spoken(_ row: AgentRoster.Row) -> String {
-        [String(row.number), row.name, row.detail, row.state, row.target ? "in front" : nil]
-            .compactMap { $0 }.joined(separator: ", ")
+        [String(row.number), row.name, row.mark?.agentName, row.detail, row.state, row.target ? "in front" : nil]
+            .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: ", ")
     }
 
     var panelWidth: CGFloat {

@@ -142,7 +142,7 @@ final class AgentOutput {
             return
         }
         guard keepsHistory(), reporter.keepsHistory,
-              let summary = Self.receiptState(receipt, mode: "", heard: "").primaryText else { return stopAwaiting(request) }
+              let summary = Self.receiptSummary(receipt) else { return stopAwaiting(request) }
         let failed = Self.dictationOutcome(receipt) == .failed
         if !Self.mayStillSettle(receipt) { stopAwaiting(request) }
         let now = Date()
@@ -388,6 +388,15 @@ final class AgentOutput {
         return false
     }
 
+    static func receiptSummary(_ receipt: AgentReceipt, clipboard: ClipboardNote = ClipboardNote()) -> String? {
+        switch receipt {
+        case .sent(let handle) where !clipboard.missed: "Sent to \(handle)\(clipboard.suffix)"
+        case .sentWithDraft(let handle) where !clipboard.missed: "Sent to \(handle) with the text in its prompt box\(clipboard.suffix)"
+        case .queued(let handle, _): "Queued for \(handle)\(clipboard.suffix)"
+        default: receiptState(receipt, mode: "", heard: "", clipboard: clipboard).primaryText
+        }
+    }
+
     static func receiptState(
         _ receipt: AgentReceipt, mode: String, heard: String, settingsMode: String? = nil, clipboard: ClipboardNote = ClipboardNote(),
         pastesLast: Bool? = nil
@@ -395,10 +404,10 @@ final class AgentOutput {
         switch receipt {
         case .sent(let handle):
             if clipboard.missed { return .advisory(message: "Sent to \(handle), but \(ClipboardNote.missedLine)") }
-            return .commandDone(summary: "Sent to \(handle)\(clipboard.suffix)", detail: mode)
+            return .commandDone(summary: handle, detail: "Sent\(clipboard.suffix)")
         case .sentWithDraft(let handle):
             if clipboard.missed { return .advisory(message: "Sent to \(handle) with the text in its prompt box, but \(ClipboardNote.missedLine)") }
-            return .commandDone(summary: "Sent to \(handle) with the text in its prompt box\(clipboard.suffix)", detail: mode)
+            return .commandDone(summary: handle, detail: "Sent with the text in its prompt box\(clipboard.suffix)")
         case .queued(let handle, let reason):
             let respond = " Say \u{201C}open \(handle)\u{201D} to respond; this message stays queued"
             let detail = switch reason {
@@ -408,7 +417,7 @@ final class AgentOutput {
             case .userDialog: "Dialog open." + respond
             }
             let missed = clipboard.missed ? ". T" + ClipboardNote.missedLine.dropFirst() : ""
-            return .commandDone(summary: "Queued for \(handle)\(clipboard.suffix)", detail: detail + missed)
+            return .commandDone(summary: handle, detail: "Queued\(clipboard.suffix). " + detail + missed)
         case .kept(let handle, let reason):
             let why = switch reason {
             case .typedSince: "you sent it a message since"

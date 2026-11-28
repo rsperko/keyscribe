@@ -88,7 +88,8 @@ extension ClaudeRegistryEntry {
 
 extension AgentKind {
     public static let claude = AgentKind(
-        id: "claude", displayName: "Claude Code", connectorName: "Claude Code connector", reloadCommand: "/reload-plugins")
+        id: "claude", displayName: "Claude Code", connectorName: "Claude Code connector", reloadCommand: "/reload-plugins",
+        symbol: AgentSymbol(glyph: "\u{273B}", colors: ["#A84427"], darkColors: ["#E99B78"], artwork: "claude"))
 }
 
 extension AgentDirectory {

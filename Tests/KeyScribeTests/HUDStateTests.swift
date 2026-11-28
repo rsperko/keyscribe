@@ -15,7 +15,7 @@ struct HUDStateTests {
             "microphone-error", "command-not-recognized", "command-not-recognized-long", "accessibility-error",
             "recording-countdown", "stopped-at-limit", "stopped-at-limit-local", "choice", "choice-five",
             "choice-listening", "choice-retry", "choice-heard", "choice-heard-long", "recording-agents", "recording-agents-long",
-            "recording-agents-unfocused", "recording-into-app", "recording-into-app-long", "recording-selection", "inserted-into-app",
+            "recording-agents-unfocused", "recording-agents-mixed", "agent-sending", "agent-sent",
             "help-agent", "help-agent-unfocused", "help-dictation", "help-voice", "help-short",
         ])
         for name in HUDPreview.names {
@@ -139,7 +139,7 @@ struct HUDStateTests {
         let noAccessibility = HUDState.localFallback(
             outcome: .copied(.accessibilityDenied), mode: "Cleanup", reason: reason, connectionId: "c")
         #expect(!noAccessibility.offersPasteLast)
-        #expect(noAccessibility.errorAction == .openAIService("c"))
+        #expect(noAccessibility.errorAction == .openAccessibilitySettings)
     }
 
     @Test func explicitlyKeepingTheLocalTextDoesNotOfferAServiceRepair() {
@@ -205,6 +205,40 @@ struct HUDStateTests {
         let state = HUDState.complete(outcome: .inserted, mode: "Polish", notice: ClipboardLoss.textOnly.message)
         #expect(state.secondaryText == ClipboardLoss.textOnly.message)
         #expect(state.hidesAfterSeconds == 5)
+        #expect(state.indicator == .warning)
+    }
+
+    @Test func completionNoticesNeedAttentionWithoutSofteningAFailure() {
+        let cases: [(DictationOutcome, HUDIndicator)] = [
+            (.inserted, .warning), (.copied(.focusChanged), .warning), (.noSpeech, .warning), (.failed, .complete),
+        ]
+        for (outcome, indicator) in cases {
+            #expect(HUDState.complete(outcome: outcome, mode: "Plain Dictation", notice: "Needs attention").indicator == indicator)
+        }
+    }
+
+    @Test func everyEndingCopiedBecauseAccessibilityIsOffOffersItsSettings() {
+        let denied = DictationOutcome.copied(.accessibilityDenied)
+        let states: [HUDState] = [
+            .complete(outcome: denied, mode: "Cleanup"),
+            .localFallback(outcome: denied, mode: "Cleanup", reason: "Rewrite unavailable", connectionId: "service"),
+            .stoppedAtLimit(outcome: denied, limit: "5 minute", rewriteSkipped: false),
+            .rewriteSkipped(outcome: denied, mode: "Cleanup", seconds: 5),
+        ]
+        for state in states {
+            #expect(state.errorAction == .openAccessibilitySettings, "\(state)")
+            #expect(state.hidesAfterSeconds == 8, "\(state)")
+        }
+        #expect(HUDState.complete(outcome: .copied(.focusChanged), mode: "Cleanup").hidesAfterSeconds == 8)
+        #expect(HUDState.complete(outcome: .inserted, mode: "Cleanup").hidesAfterSeconds == 2)
+        #expect(HUDState.complete(outcome: .copied(.focusChanged), mode: "Cleanup").errorAction == nil)
+    }
+
+    @Test func aCopiedFallbackFixesInsertionBeforeTheRewriteService() {
+        let state = HUDState.localFallback(
+            outcome: .copied(.accessibilityDenied), mode: "Cleanup", reason: "Rewrite unavailable", connectionId: "service")
+        #expect(state.errorAction == .openAccessibilitySettings)
+        #expect(!state.offersPasteLast)
     }
 
     @Test func aClipboardLineJoinsACompletionAndAnError() {
@@ -216,61 +250,41 @@ struct HUDStateTests {
         #expect(HUDState.hidden.noting(line) == nil)
     }
 
-    @Test func aRecordingShowsWhereTheWordsGoOnAPlateAndSaysIt() {
-        let notes = HUDDestination(kind: .app, name: "Notes")
-        let state = HUDState.recording(mode: "Cleanup", level: 0, latchedTrigger: nil, destination: notes)
-        #expect(state.showsDestinationPlate)
-        #expect(state.panelWidth == HUDState.recording(mode: "Cleanup", level: 0, latchedTrigger: nil).panelWidth)
-        #expect(state.secondaryText == "Cleanup · Listening")
-        #expect(state.plateAccessibilityLabel == "Inserting into Notes")
-        #expect(state.voiceOverAnnouncement == "Recording. Inserting into Notes")
-        let before = HUDState.recording(mode: "Cleanup", level: 0, latchedTrigger: nil)
-        #expect(!before.showsDestinationPlate)
-        #expect(state.voiceOverAnnouncement(after: before) == "Inserting into Notes")
-        #expect(state.voiceOverAnnouncement(after: state) == nil)
+    @Test func anOrdinaryTakeIsTitledByItsModeFromRecordingToTheEnd() {
+        let states: [HUDState] = [
+            .recording(mode: "Cleanup", level: 0, latchedTrigger: nil), .loadingModel(mode: "Cleanup"),
+            .transcribing(mode: "Cleanup"), .waitingForCheck(mode: "Cleanup", stalled: false),
+            .rewriting(connection: "Service", mode: "Cleanup", redacted: false, contextCategories: [], offerLocalTranscript: false),
+        ]
+        for state in states {
+            #expect(state.primaryText == "Cleanup", "\(state)")
+        }
+        #expect(HUDState.recording(mode: "Cleanup", level: 0, latchedTrigger: nil).secondaryText == "Listening")
+        #expect(HUDState.complete(outcome: .inserted, mode: "Cleanup").primaryText == "Inserted")
+        #expect(HUDState.complete(outcome: .inserted, mode: "Cleanup").secondaryText == "Cleanup")
     }
 
-    @Test func aCompletionNamesWhereTheWordsWentOnThePlateAndSaysIt() {
-        let notes = HUDDestination(kind: .insertedInto, name: "Notes")
-        let state = HUDState.complete(outcome: .inserted, mode: "Cleanup", destination: notes)
-        #expect(state.showsDestinationPlate)
-        #expect(state.destination == notes)
-        #expect(state.secondaryText == "Cleanup")
-        #expect(state.plateAccessibilityLabel == "Inserted into Notes")
-        #expect(state.voiceOverAnnouncement == "Inserted into Notes. Cleanup")
-        #expect(state.noting(ClipboardLoss.textOnly.message)?.destination == notes)
-        #expect(!HUDState.complete(outcome: .inserted, mode: "Cleanup").showsDestinationPlate)
-        #expect(HUDState.complete(outcome: .copied(.focusChanged), mode: "Cleanup", destination: notes).destination == nil)
+    @Test func anAgentRecordingIsTitledByTheConversationOrSaysNoneIsFocused() {
+        let conversations = HUDPreview.agentConversations
+        let unfocused = HUDState.recording(mode: "Agent", level: 0, latchedTrigger: nil, agents: AgentRoster(
+            frozen: conversations, live: conversations, focused: nil))
+        #expect(unfocused.primaryText == AgentRecipient.nothingFocused)
+        #expect(unfocused.listHeaderSlot == HUDState.listHeaderHeight)
+        let focused = HUDState.recording(mode: "Agent", level: 0, latchedTrigger: nil, agents: AgentRoster(
+            frozen: conversations, live: conversations, focused: "b"))
+        #expect(focused.primaryText == conversations[1].handle)
+        #expect(focused.voiceOverAnnouncement == "Recording to \(conversations[1].handle). \(conversations.count) sessions")
     }
 
-    @Test func anAgentRecordingShowsAPlateEvenWithNothingInFront() {
-        let state = HUDState.recording(mode: "Agent", level: 0, latchedTrigger: nil, agents: AgentRoster(
-            frozen: HUDPreview.agentConversations, live: HUDPreview.agentConversations, focused: nil))
-        #expect(state.showsDestinationPlate)
-        #expect(state.destination == nil)
-        #expect(state.primaryText == AgentRecipient.nothingFocused)
-        #expect(state.listHeaderSlot == HUDState.listHeaderHeight)
-    }
-
-    @Test func anAgentPlateNamesTheConversationInFrontFromItsListAndMakesRoomForALongName() {
+    @Test func aLongConversationNameGrowsTheHeaderSlot() {
         func state(_ name: String) -> HUDState {
             let conversations = [AgentConversation(id: "a", agent: AgentKind.claude.id, pid: 1, cwd: "/p", handle: name, state: .idle, connectorLive: true)]
             return .recording(mode: "Agent", level: 0, latchedTrigger: nil, agents: AgentRoster(
                 frozen: conversations, live: conversations, focused: "a"))
         }
-        #expect(state("backend").destination == HUDDestination(kind: .conversationInFront, name: "backend"))
-        #expect(state("backend").plateAccessibilityLabel == nil)
         let long = state("a conversation with a really very long name that wraps")
         #expect(long.listHeaderSlot > state("backend").listHeaderSlot)
         #expect(long.listHeaderSlotExtent - long.listHeaderSlot == HUDState.listHeaderExtent - HUDState.listHeaderHeight)
-        func withIcon(_ name: String) -> HUDState {
-            let conversations = [AgentConversation(id: "a", agent: AgentKind.claude.id, pid: 1, cwd: "/p", handle: name, state: .idle, connectorLive: true)]
-            return .recording(mode: "Agent", level: 0, latchedTrigger: nil, agents: AgentRoster(
-                frozen: conversations, live: conversations, focused: "a", apps: ["a": "com.apple.Terminal"]))
-        }
-        let names = (8...40).map { String(repeating: "m", count: $0) }
-        #expect(names.contains { withIcon($0).listHeaderSlot > state($0).listHeaderSlot })
-        #expect(names.allSatisfy { withIcon($0).listHeaderSlot >= state($0).listHeaderSlot })
     }
 
     @Test func aSpokenEditConfirmationStaysFiveSeconds() {
@@ -292,7 +306,7 @@ struct HUDStateTests {
         #expect(state.secondaryText
             == "Focus changed while \(Branding.appName) was working. Reasoning setting not applied. Example didn't accept it.")
         #expect(state.offersPasteLast)
-        #expect(state.hidesAfterSeconds == 5)
+        #expect(state.hidesAfterSeconds == 8)
     }
 
     @Test func readyAcknowledgesTheOneShotMode() {

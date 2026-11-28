@@ -98,7 +98,7 @@ private struct ConnectorRow: View {
                 ) {
                     DisclosureSummaryLabel(
                         title: connector.kind.displayName,
-                        summary: ConnectionSummary.line(setup: connector.setupStatus, available: available, open: open, folders: connector.setups.count))
+                        summary: ConnectionSummary.line(setup: connector.summarySetup(available: available), available: available, open: open, folders: connector.setups.count))
                 }
                 if let connectable = connector.connectableSetup {
                     Button("Connect\u{2026}") { onConnect(connectable) }
@@ -236,6 +236,11 @@ enum ConnectionSummary {
 }
 
 extension AgentConnectorModel {
+    func summarySetup(available: Int) -> String? {
+        let needsReading = setups.contains { $0.hasError || $0.operation != nil }
+        return available > 0 && !needsReading ? nil : setupStatus
+    }
+
     var setupStatus: String? {
         if let failing = setups.first(where: \.hasError) {
             return setups.count > 1 ? "\(failing.statusText) in \(failing.display)" : failing.statusText
@@ -475,7 +480,7 @@ extension ConnectorSetupModel {
         case .removalUnfinished: "Uninstall not finished"
         case .broken, .needsUser: "Not working"
         case .status(.ready): "Installed"
-        case .status(.notInstalled): "Not installed"
+        case .status(.notInstalled): offersReinstall ? "Missing" : "Not installed"
         case .status(.outdated): "Update available"
         case .status(.disabled): copy.disabledLabel
         case .status(.unknown): "Unknown"

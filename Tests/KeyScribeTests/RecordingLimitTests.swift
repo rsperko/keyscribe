@@ -161,7 +161,7 @@ struct RecordingLimitTests {
 
     private func countdowns(_ hud: HUDSpy) -> [RecordingCountdown?] {
         hud.states.compactMap { state -> RecordingCountdown?? in
-            if case .recording(_, _, _, let countdown, _, _) = state { return countdown } else { return nil }
+            if case .recording(_, _, _, let countdown, _) = state { return countdown } else { return nil }
         }
     }
 
@@ -374,7 +374,7 @@ struct RecordingLimitTests {
         await h.controller.dictationTask?.value
 
         let drawn = zip(h.hud.states, h.hud.times).compactMap { state, time -> (shown: Int, left: Int)? in
-            guard case .recording(_, _, _, let countdown?, _, _) = state else { return nil }
+            guard case .recording(_, _, _, let countdown?, _) = state else { return nil }
             let left = time.duration(to: deadline)
             let seconds = Double(left.components.seconds) + Double(left.components.attoseconds) / 1e18
             return (countdown.secondsLeft, max(0, Int((seconds + 0.05).rounded(.up))))

@@ -370,8 +370,8 @@ struct AgentDeliveryWiringTests {
         return try #require(rep.representation(using: .png, properties: [:]))
     }
 
-    @Test(arguments: [(["images"], "Sent to keyscribe with 1 image"), ([String](), "Sent to keyscribe with the path to 1 image")])
-    func theHUDSaysWhetherTheImageWentWithTheMessage(_ features: [String], _ summary: String) async throws {
+    @Test(arguments: [(["images"], "Sent with 1 image"), ([String](), "Sent with the path to 1 image")])
+    func theHUDSaysWhetherTheImageWentWithTheMessage(_ features: [String], _ detail: String) async throws {
         let png = try Self.png()
         let rig = await rig("Look at insert clipboard contents", focused: "claude:s1", pasteboard: { $0.setData(png, forType: .png) })
         defer { try? FileManager.default.removeItem(at: rig.supportDir) }
@@ -380,7 +380,7 @@ struct AgentDeliveryWiringTests {
         guard case .submit(let request, _, _, _, _, _, _, _) = rig.sent.last?.0 else { Issue.record("nothing handed off"); return }
         rig.hub.handle(.submitted(request: request, turn: ""))
         await rig.controller.dictationTask?.value
-        #expect(rig.hud.states.contains(.commandDone(summary: summary, detail: "Agent")))
+        #expect(rig.hud.states.contains(.commandDone(summary: "keyscribe", detail: detail)))
     }
 
     @Test func anEmptyClipboardSaysItsWordsWereSentAsSaid() async throws {
@@ -393,6 +393,27 @@ struct AgentDeliveryWiringTests {
         await rig.controller.dictationTask?.value
         #expect(rig.hud.states.contains(.advisory(
             message: "Sent to keyscribe, but the clipboard had nothing to insert, so \u{201C}insert clipboard contents\u{201D} went as words")))
+    }
+
+    @Test func anAgentTakeIsTitledByItsConversationFromRecordingThroughTheSend() async throws {
+        let rig = await rig("run the tests", focused: "claude:s1")
+        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        await take(rig)
+        guard case .submit(let request, _, _, _, _, _, _, _) = rig.sent.last?.0 else { Issue.record("nothing handed off"); return }
+        rig.hub.handle(.submitted(request: request, turn: ""))
+        await rig.controller.dictationTask?.value
+        let titles = rig.hud.states.compactMap { state -> String? in
+            switch state {
+            case .loadingModel, .transcribing, .waitingForCheck, .rewriting, .commandDone: state.primaryText
+            default: nil
+            }
+        }
+        let known = titles.drop { $0 == AgentRecipient.nothingFocused }
+        #expect(!known.isEmpty)
+        #expect(known.allSatisfy { $0 == "keyscribe" }, "\(titles)")
+        #expect(rig.hud.states.contains(.transcribing(mode: "keyscribe", status: "Sending\u{2026}")))
+        #expect(rig.hud.states.contains(.commandDone(summary: "keyscribe", detail: "Sent")))
+        #expect((await settledEntry(rig))?.summary == "Sent to keyscribe")
     }
 
     @Test func aCopiedImageReachesTheAgentAsAFileItCanOpen() async throws {
@@ -428,7 +449,7 @@ struct AgentDeliveryWiringTests {
     }
 
     private func rosters(_ rig: Rig) -> [AgentRoster?] {
-        rig.hud.states.compactMap { if case .recording(_, _, _, _, let agents, _) = $0 { agents } else { nil } }
+        rig.hud.states.compactMap { if case .recording(_, _, _, _, let agents) = $0 { agents } else { nil } }
     }
 
     private func stoppedRig(
@@ -2009,7 +2030,7 @@ struct AgentDeliveryWiringTests {
         await rig.controller.dictationTask?.value
         for _ in 0..<200 where rig.controller.isBusy { try? await Task.sleep(for: .milliseconds(5)) }
 
-        #expect(rig.hud.states.contains(.commandDone(summary: "Sent to keyscribe", detail: "Agent")))
+        #expect(rig.hud.states.contains(.commandDone(summary: "keyscribe", detail: "Sent")))
         #expect(rig.hud.states.last != .hidden)
     }
 
@@ -2919,7 +2940,7 @@ struct AgentDeliveryWiringTests {
         #expect(rig.returns.pressed.isEmpty)
         #expect(host.delivered.isEmpty)
         #expect(rosters(rig).last??.targetName == "a new Example conversation")
-        #expect(rig.hud.states.contains(.commandDone(summary: "Sent to a new Example conversation", detail: "Agent")))
+        #expect(rig.hud.states.contains(.commandDone(summary: "a new Example conversation", detail: "Sent")))
     }
 
     @Test(arguments: [
@@ -3469,7 +3490,7 @@ struct AgentDeliveryWiringTests {
         let rig = await rig("Open keyscribe blue.", focused: "claude:s1", focus: Focus())
         defer { try? FileManager.default.removeItem(at: rig.supportDir) }
         await take(rig)
-        #expect(rig.hud.states.contains(.transcribing(mode: "Agent", status: "Opening keyscribe blue\u{2026}")))
+        #expect(rig.hud.states.contains(.transcribing(mode: "keyscribe blue", status: "Opening\u{2026}")))
     }
 
     @Test func whileATerminalAsksForPermissionTheHUDSaysWhatItIsFor() async {
@@ -3477,7 +3498,7 @@ struct AgentDeliveryWiringTests {
         let rig = await rig("Open keyscribe blue.", focused: "claude:s1", focus: focus)
         defer { try? FileManager.default.removeItem(at: rig.supportDir) }
         await take(rig)
-        #expect(rig.hud.states.contains(.transcribing(mode: "Agent", status: "Allow access to Ghostty to open the tab for keyscribe blue")))
+        #expect(rig.hud.states.contains(.transcribing(mode: "keyscribe blue", status: "Allow access to Ghostty to open its tab")))
     }
 
     @Test func anOpenVerbFollowedByAnInstructionIsSentAsSaid() async {
@@ -3546,7 +3567,7 @@ struct AgentDeliveryWiringTests {
         defer { try? FileManager.default.removeItem(at: rig.supportDir) }
         let uncertainA = HUDState.advisory(message: "May not have reached keyscribe: check its terminal")
         let notSentB = AgentDeliveryWiringTests.notSentNotice("keyscribe blue")
-        let sentC = HUDState.commandDone(summary: "Sent to backend", detail: "Agent")
+        let sentC = HUDState.commandDone(summary: "backend", detail: "Sent")
 
         rig.controller.showAgentNotice(.uncertain("keyscribe"))
         rig.controller.showAgentNotice(.notSent("keyscribe blue", reason: .connectorNotRunning))
@@ -3957,7 +3978,7 @@ struct AgentDeliveryWiringTests {
         await take(rig)
         rig.registry.firstStatus = "idle"
         rig.hub.handle(.turnComplete(session: "claude:s1", reason: "answer", answer: ""))
-        let sent = HUDState.commandDone(summary: "Sent to keyscribe", detail: "Agent")
+        let sent = HUDState.commandDone(summary: "keyscribe", detail: "Sent")
         for _ in 0..<200 where !rig.hud.states.contains(sent) { try? await Task.sleep(for: .milliseconds(5)) }
         #expect(rig.hud.states.contains(sent))
         rig.controller.waitForHistoryWrites()
@@ -4223,7 +4244,7 @@ struct AgentDeliveryWiringTests {
         defer { try? FileManager.default.removeItem(at: rig.supportDir) }
         let (output, speaker) = speaking(rig)
         await take(rig)
-        #expect(rig.hud.states.contains(.commandDone(summary: "Sent to keyscribe", detail: "Agent")))
+        #expect(rig.hud.states.contains(.commandDone(summary: "keyscribe", detail: "Sent")))
         #expect(speaker.spoken.isEmpty)
         withExtendedLifetime(output) {}
     }
@@ -4252,17 +4273,17 @@ struct AgentDeliveryWiringTests {
     @Test func aSentOrQueuedTakeSaysWhatTheClipboardAdded() {
         let image = AgentOutput.ClipboardNote(images: 1, files: 0, attached: true)
         #expect(AgentOutput.receiptState(.sent("docs"), mode: "Agent", heard: "", clipboard: image)
-            == .commandDone(summary: "Sent to docs with 1 image", detail: "Agent"))
+            == .commandDone(summary: "docs", detail: "Sent with 1 image"))
         #expect(AgentOutput.receiptState(.queued("docs", waitingOn: .working), mode: "Agent", heard: "", clipboard: image)
-            == .commandDone(summary: "Queued for docs with 1 image", detail: "Sends when it finishes"))
+            == .commandDone(summary: "docs", detail: "Queued with 1 image. Sends when it finishes"))
         let paths = AgentOutput.ClipboardNote(images: 2, files: 1, attached: false)
         #expect(AgentOutput.receiptState(.sent("docs"), mode: "Agent", heard: "", clipboard: paths)
-            == .commandDone(summary: "Sent to docs with the paths to 2 images and 1 file", detail: "Agent"))
+            == .commandDone(summary: "docs", detail: "Sent with the paths to 2 images and 1 file"))
         let pdf = AgentOutput.ClipboardNote(images: 0, files: 1, attached: true)
         #expect(AgentOutput.receiptState(.sent("docs"), mode: "Agent", heard: "", clipboard: pdf)
-            == .commandDone(summary: "Sent to docs with the path to 1 file", detail: "Agent"))
+            == .commandDone(summary: "docs", detail: "Sent with the path to 1 file"))
         #expect(AgentOutput.receiptState(.queued("docs", waitingOn: .working), mode: "Agent", heard: "", clipboard: .init(missed: true))
-            == .commandDone(summary: "Queued for docs", detail: "Sends when it finishes. The clipboard had nothing to insert, so \u{201C}insert clipboard contents\u{201D} went as words"))
+            == .commandDone(summary: "docs", detail: "Queued. Sends when it finishes. The clipboard had nothing to insert, so \u{201C}insert clipboard contents\u{201D} went as words"))
     }
 
     @Test(arguments: [
@@ -4273,7 +4294,7 @@ struct AgentDeliveryWiringTests {
     ])
     func aQueuedTakeSaysWhatTheConversationIsWaitingOn(reason: AgentDeliveryDecision.QueueReason, detail: String) {
         #expect(AgentOutput.receiptState(.queued("docs", waitingOn: reason), mode: "Agent", heard: "")
-            == .commandDone(summary: "Queued for docs", detail: detail))
+            == .commandDone(summary: "docs", detail: "Queued. " + detail))
     }
 
     @Test func aMessageToAConversationWaitingForApprovalQueuesAndSaysWhy() async {

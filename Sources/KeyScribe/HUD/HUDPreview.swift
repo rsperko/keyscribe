@@ -11,7 +11,7 @@ enum HUDPreview {
         "microphone-error", "command-not-recognized", "command-not-recognized-long", "accessibility-error",
         "recording-countdown", "stopped-at-limit", "stopped-at-limit-local", "choice", "choice-five",
         "choice-listening", "choice-retry", "choice-heard", "choice-heard-long", "recording-agents", "recording-agents-long",
-        "recording-agents-unfocused", "recording-into-app", "recording-into-app-long", "recording-selection", "inserted-into-app",
+        "recording-agents-unfocused", "recording-agents-mixed", "agent-sending", "agent-sent",
         "help-agent", "help-agent-unfocused", "help-dictation", "help-voice", "help-short",
     ]
 
@@ -176,18 +176,15 @@ enum HUDPreview {
         case "recording-agents-unfocused":
             .recording(mode: "Agent", level: 0.7, latchedTrigger: nil, agents: AgentRoster(
                 frozen: agentConversations, live: agentConversations, focused: nil))
-        case "recording-into-app":
-            .recording(mode: "Cleanup", level: 0.7, latchedTrigger: nil,
-                       destination: HUDDestination(kind: .app, name: "Notes", icon: previewIcon("com.apple.Notes")))
-        case "recording-into-app-long":
-            .recording(mode: "Cleanup", level: 0.7, latchedTrigger: nil,
-                       destination: HUDDestination(kind: .app, name: "Example Project Planning Workspace"))
-        case "inserted-into-app":
-            .complete(outcome: .inserted, mode: "Cleanup",
-                      destination: HUDDestination(kind: .insertedInto, name: "Notes", icon: previewIcon("com.apple.Notes")))
-        case "recording-selection":
-            .recording(mode: "Edit Selection", level: 0.7, latchedTrigger: nil,
-                       destination: HUDDestination(kind: .selection, name: "TextEdit", icon: previewIcon("com.apple.TextEdit")))
+        case "recording-agents-mixed":
+            .recording(mode: "Agent", level: 0.7, latchedTrigger: nil, agents: AgentRoster(
+                frozen: mixedAgentConversations, live: mixedAgentConversations, focused: mixedAgentKinds.first?.id,
+                agentNames: Dictionary(uniqueKeysWithValues: mixedAgentKinds.map { ($0.id, $0.displayName) }),
+                agentSymbols: Dictionary(uniqueKeysWithValues: mixedAgentKinds.compactMap { kind in kind.symbol.map { (kind.id, $0) } })))
+        case "agent-sending":
+            .transcribing(mode: "backend", status: "Sending\u{2026}")
+        case "agent-sent":
+            .commandDone(summary: "backend", detail: "Sent")
         case "help-agent":
             .help(SpokenHelp.agent(
                 title: "Agent", focused: "backend", example: nil, readsReplies: true, canRepeat: false,
@@ -227,11 +224,7 @@ enum HUDPreview {
         }
     }
 
-    private static let sampleAgent = AgentKind.claude.id
-
-    private static func previewIcon(_ bundleId: String) -> NSImage? {
-        NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleId).map { NSWorkspace.shared.icon(forFile: $0.path) }
-    }
+    private static let sampleAgent = "sample-agent"
 
     static let agentApps = ["a": "com.apple.Terminal", "b": "com.apple.Terminal", "c": "com.apple.Safari", "d": "com.apple.Terminal"]
 
@@ -241,6 +234,19 @@ enum HUDPreview {
         AgentConversation(id: "c", agent: sampleAgent, pid: 3, cwd: "/src/web", handle: "frontend", state: .waitingApproval, connectorLive: true),
         AgentConversation(id: "d", agent: sampleAgent, pid: 4, cwd: "/src/docs", handle: "docs", state: .idle, connectorLive: false),
     ]
+
+    static let mixedAgentKinds: [AgentKind] = {
+        let integrations = AgentIntegrations.builtIn
+        return integrations.agents.map(\.kind) + integrations.hosts.map(\.kind)
+            + [AgentKind(id: "sample-d", displayName: "Sample D", connectorName: "")]
+    }()
+
+    static let mixedAgentConversations = mixedAgentKinds.enumerated().map { index, kind in
+        AgentConversation(
+            id: kind.id, agent: kind.id, pid: index + 1, cwd: "/src/\(["api", "web", "docs", "tests", "api", "web", "docs"][index])",
+            handle: ["keyscribe", "reviews", "docs", "tests", "backend", "frontend", "worker"][index],
+            state: index == 1 ? .working : .idle, connectorLive: true)
+    }
 
     static let longAgentConversations = [
         "api", "api blue", "backend", "backend blue", "build", "docs", "frontend", "frontend blue", "tests", "web", "web blue", "worker",

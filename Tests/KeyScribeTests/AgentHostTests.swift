@@ -3814,7 +3814,7 @@ struct AgentHostTests {
         #expect(hub.takesImages(Self.id("t1")))
         let note = AgentOutput.ClipboardNote(images: 1, files: 0, attached: hub.takesImages(Self.id("t1")))
         #expect(AgentOutput.receiptState(.sent("docs"), mode: "Agent", heard: "", clipboard: note)
-            == .commandDone(summary: "Sent to docs with 1 image", detail: "Agent"))
+            == .commandDone(summary: "docs", detail: "Sent with 1 image"))
     }
 
     @Test func aHostThatTakesNoImagesIsSaidToSendOnlyThePath() async {

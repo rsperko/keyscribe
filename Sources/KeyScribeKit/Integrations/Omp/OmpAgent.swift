@@ -2,7 +2,8 @@ import Foundation
 
 extension AgentKind {
     public static let omp = AgentKind(
-        id: "omp", displayName: "omp", connectorName: "omp connector", resumeCommand: "omp --resume")
+        id: "omp", displayName: "omp", connectorName: "omp connector", resumeCommand: "omp --resume",
+        symbol: AgentSymbol(glyph: "\u{03C0}", artwork: "omp"))
 }
 
 extension AgentProcesses.Rule {

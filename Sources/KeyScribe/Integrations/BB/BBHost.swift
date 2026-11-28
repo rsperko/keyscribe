@@ -13,7 +13,8 @@ enum BBWindows: Equatable, Sendable {
 final class BBHost: AgentHost {
     typealias Run = @Sendable (_ argv: [String], _ subcommand: String, _ input: Data?, _ environment: [String: String]) async throws -> HostCLI.Output
 
-    nonisolated static let kind = AgentKind(id: "bb", displayName: "bb", connectorName: "bb plugin")
+    nonisolated static let kind = AgentKind(
+        id: "bb", displayName: "bb", connectorName: "bb plugin", symbol: AgentSymbol(glyph: "bb", artwork: "bb"))
     nonisolated static let integration: AgentHostIntegration = {
         var integration = AgentHostIntegration(kind: kind, make: { BBHost() })
         integration.connector = { BBPluginConnector(agentsDir: $0, pluginName: $1) }

@@ -1,13 +1,32 @@
 import Foundation
 
+public struct AgentSymbol: Hashable, Sendable {
+    public var glyph: String
+    public var colors: [String]
+    public var darkColors: [String]?
+    public var artwork: String?
+
+    public init(glyph: String, colors: [String] = [], darkColors: [String]? = nil, artwork: String? = nil) {
+        self.glyph = glyph
+        self.colors = colors
+        self.darkColors = darkColors
+        self.artwork = artwork
+    }
+}
+
 public struct AgentKind: Hashable, Sendable {
     public var id: String
     public var displayName: String
     public var connectorName: String
     public var reloadCommand: String?
     public var resumeCommand: String?
+    public var symbol: AgentSymbol?
 
-    public init(id: String, displayName: String, connectorName: String, reloadCommand: String? = nil, resumeCommand: String? = nil) {
+    public init(
+        id: String, displayName: String, connectorName: String, reloadCommand: String? = nil, resumeCommand: String? = nil,
+        symbol: AgentSymbol? = nil
+    ) {
+        self.symbol = symbol
         self.id = id
         self.displayName = displayName
         self.connectorName = connectorName

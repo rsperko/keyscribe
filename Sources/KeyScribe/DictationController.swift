@@ -111,7 +111,6 @@ final class DictationController {
         var captureBringUpTask: Task<Void, Never>?
         var modeReady = false
         var snapshotReady = false
-        var destinationApp: (name: String, icon: NSImage?)?
         var effectsBegan = false
         var preconnectFired = false
         // An unconfirmed target is treated as secure: no cloud rewrite, context, or history.
@@ -283,29 +282,9 @@ final class DictationController {
     }
 
     private func recordingHUD(level: Float) -> HUDState {
-        let agents = agentTake.roster
-        return .recording(
+        .recording(
             mode: activeMode?.name, level: level, latchedTrigger: latchedTriggerName, countdown: recordingCountdown,
-            agents: agents, destination: recordingDestination(agents: agents))
-    }
-
-    private func completedDestination(_ outcome: DictationOutcome, text: String) -> HUDDestination? {
-        guard outcome == .inserted, !text.isEmpty, activeMode?.insertion != .type else { return nil }
-        return confirmedDestination(cursor: .insertedInto, selection: .insertedInto)
-    }
-
-    private func recordingDestination(agents: AgentRoster?) -> HUDDestination? {
-        guard agents == nil else { return nil }
-        return confirmedDestination(cursor: .app, selection: .selection)
-    }
-
-    private func confirmedDestination(cursor: HUDDestination.Kind, selection: HUDDestination.Kind) -> HUDDestination? {
-        guard session?.snapshotReady == true, !targetMayHoldSecureText, let app = session?.destinationApp else { return nil }
-        switch activeMode?.output {
-        case .cursor?: return HUDDestination(kind: cursor, name: app.name, icon: app.icon)
-        case .replaceSelection?: return HUDDestination(kind: selection, name: app.name, icon: app.icon)
-        default: return nil
-        }
+            agents: agentTake.roster)
     }
 
     nonisolated static func seconds(_ duration: Duration) -> Double {
@@ -342,6 +321,11 @@ final class DictationController {
         nextModeOverrideID.flatMap { id in config.modes.first { $0.id == id }?.name }
     }
     private var currentModeName: String { activeMode?.name ?? Self.fallbackModeName }
+
+    private var hudTitle: String {
+        guard activeMode?.output == .agent else { return currentModeName }
+        return agentTake.roster?.targetName ?? AgentRecipient.nothingFocused
+    }
 
     init(
         settings: Settings, provider: SpeechEngineProvider,
@@ -528,7 +512,7 @@ final class DictationController {
     private func awaitSelfTestClearance() async {
         let gate = transcriber.gate
         guard await engines.checkHolds(gate) else { return await engines.awaitSelfTestClearance(on: gate) }
-        let mode = currentModeName
+        let mode = hudTitle
         hud.present(.waitingForCheck(mode: mode, stalled: false))
         let stall = checkStallSeconds
         let stalled = Task { @MainActor [weak self] in
@@ -847,7 +831,6 @@ final class DictationController {
             else {
                 self.session?.targetUnconfirmed = true
                 self.activeMode = self.securePolicyApplied(self.activeMode)
-                self.redrawRecordingHUD()
                 return   // leave the gate closed: no preconnect, no context probe
             }
             self.capturedSnapshot = adopted
@@ -1018,7 +1001,7 @@ final class DictationController {
         machine.beginTranscribing()
         // Flip the HUD to transcribing now so the tail-drain (commit-on-release flush, ~one buffer) is
         // invisible; finishDraining keeps the engine running just long enough to capture the final word.
-        hud.present(.transcribing(mode: currentModeName))
+        hud.present(.transcribing(mode: hudTitle))
         let drainStart = DispatchTime.now()
         dictationTask = Task { @MainActor [weak self] in
             guard let self else { return }
@@ -1414,11 +1397,6 @@ final class DictationController {
 
     private func markSnapshotReady() {
         session?.snapshotReady = true
-        let target = capturedSnapshot
-        if let pid = target?.pid, let app = NSRunningApplication(processIdentifier: pid), let name = app.localizedName, !name.isEmpty {
-            session?.destinationApp = (name, app.icon)
-        }
-        redrawRecordingHUD()
         onModeAndSnapshotReady()
     }
 
@@ -1479,8 +1457,9 @@ final class DictationController {
 
     private func renameTranscribingHUD() {
         switch hud.lastPresented {
-        case .transcribing(_, let status)?: hud.present(.transcribing(mode: currentModeName, status: status))
-        case .loadingModel?: hud.present(.loadingModel(mode: currentModeName))
+        case .transcribing(_, let status)?: hud.present(.transcribing(mode: hudTitle, status: status))
+        case .loadingModel?: hud.present(.loadingModel(mode: hudTitle))
+        case .waitingForCheck(_, let stalled)?: hud.present(.waitingForCheck(mode: hudTitle, stalled: stalled))
         default: break
         }
     }
@@ -1598,7 +1577,7 @@ final class DictationController {
         if Task.isCancelled { try? FileManager.default.removeItem(at: url); return }
         // Flip back to Transcribing for the inference that follows. A no-op (render dedupes) unless the
         // loading-model state was actually shown during a slow load.
-        hud.present(.transcribing(mode: currentModeName))
+        hud.present(.transcribing(mode: hudTitle))
         building.stageMillis[.modelWait] = elapsedMs(since: modelWaitStart)
 
         let transcribeStart = DispatchTime.now()
@@ -1971,7 +1950,7 @@ final class DictationController {
         } else {
             completedState = .complete(
                 outcome: outcome, mode: currentModeName, notice: textLanded ? reasoningNotice(for: rewrite) : nil,
-                spokenEdits: textLanded ? session?.spokenEdits : nil, destination: completedDestination(outcome, text: transcript))
+                spokenEdits: textLanded ? session?.spokenEdits : nil)
         }
         finish(machine: .alreadyTransitioned, cue: endCue,
                state: completedState,
@@ -2486,7 +2465,7 @@ final class DictationController {
         Task { @MainActor [weak self, delay = loadingModelHUDDelayOverride ?? Self.loadingModelHUDDelay] in
             try? await Task.sleep(for: delay)
             guard let self, !Task.isCancelled, self.machine.state == .transcribing else { return }
-            self.hud.present(.loadingModel(mode: self.currentModeName))
+            self.hud.present(.loadingModel(mode: self.hudTitle))
         }
     }
 

@@ -43,14 +43,10 @@ struct AgentConversationList: View {
             .padding([.horizontal, .top], 20).padding(.bottom, 10)
             ScrollViewReader { scroll in
                 List {
-                    Section {
-                        ForEach(groups.connected, id: \.key) { row in availableRow(row) }
-                        if groups.connected.isEmpty {
-                            Text(query.isEmpty ? model.emptyState : "No conversations match \u{201C}\(query)\u{201D}.")
-                                .foregroundStyle(.secondary)
-                        }
-                    } header: {
-                        PaneListSectionHeader("Conversations")
+                    ForEach(groups.connected, id: \.key) { row in availableRow(row) }
+                    if groups.connected.isEmpty {
+                        Text(query.isEmpty ? model.emptyState : "No conversations match \u{201C}\(query)\u{201D}.")
+                            .foregroundStyle(.secondary)
                     }
                     if !unavailable.isEmpty {
                         let open = showingUnavailable || !query.isEmpty || model.listFilter != nil
@@ -158,6 +154,10 @@ struct AgentConversationList: View {
                     .layoutPriority(1)
             }
             .font(.callout)
+            if let context = model.searchContext(for: row, matching: query) {
+                Text(context).font(.caption).foregroundStyle(.secondary)
+                    .lineLimit(2).truncationMode(.middle)
+            }
         }
     }
 
@@ -186,7 +186,7 @@ struct AgentConversationList: View {
     }
 
     private func spoken(_ row: AgentsSettingsModel.Row) -> String {
-        [row.name, context(row), row.state].joined(separator: ", ")
+        [row.name, context(row), row.state, model.searchContext(for: row, matching: query)].compactMap { $0 }.joined(separator: ", ")
     }
 
     private func context(_ row: AgentsSettingsModel.Row) -> String {
@@ -451,6 +451,7 @@ private struct ConversationNameEditor: View {
     let onDone: () -> Void
     @State private var name: String
     @State private var showingFailureDetails = false
+    @State private var showingNameDetails = false
     @FocusState private var nameFocused: Bool
 
     init(row: AgentsSettingsModel.Row, model: AgentsSettingsModel, onDone: @escaping () -> Void) {
@@ -465,7 +466,7 @@ private struct ConversationNameEditor: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             Text("Rename conversation").font(.title2.bold())
-            Text("Choose a short name you can say. This changes its name in \(Branding.appName); the agent keeps its own title.")
+            Text("Choose a short name to say in \(Branding.appName). The agent keeps its own title.")
                 .foregroundStyle(.secondary)
             VStack(alignment: .leading, spacing: 4) {
                 if let title = row.title, !title.isEmpty {
@@ -475,38 +476,50 @@ private struct ConversationNameEditor: View {
                     .lineLimit(1).truncationMode(.middle).help(row.folder)
             }
             .font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
-            Form {
-                TextField("Name you say", text: $name)
-                    .focused($nameFocused)
-                    .formFieldLabel("Name you say")
-                    .accessibilityIdentifier(AccessibilityID.Mode.Agents.renameName)
-                    .onSubmit(commit)
+            VStack(alignment: .leading, spacing: 8) {
+                SettingRow(
+                    title: "Name you say", help: issue == nil ? model.renameExample(row.id, name: name) : nil,
+                    combinesAccessibilityChildren: false, controlBelowLabel: true, hasError: issue != nil
+                ) {
+                    TextField("Name you say", text: $name)
+                        .labelsHidden().multilineTextAlignment(.leading)
+                        .textFieldStyle(.roundedBorder)
+                        .focused($nameFocused)
+                        .accessibilityIdentifier(AccessibilityID.Mode.Agents.renameName)
+                        .onSubmit(commit)
+                }
                 if let issue {
                     IssueText(issue).accessibilityIdentifier(AccessibilityID.Mode.Agents.renameProblem)
-                } else {
-                    Text(model.renameExample(row.id, name: name))
-                        .font(.caption).foregroundStyle(.secondary)
                 }
                 if let details = model.renameDetails {
                     DisclosureSection("Technical details", isExpanded: $showingFailureDetails) {
-                        Text(details).font(.caption).textSelection(.enabled)
+                        ScrollView {
+                            Text(details).font(.caption).textSelection(.enabled)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                        .frame(maxHeight: 120)
                     }
                 }
             }
-            .formStyle(.grouped)
-            .frame(height: model.renameDetails == nil ? 130 : showingFailureDetails ? 260 : 190)
-            VStack(alignment: .leading, spacing: 4) {
-                if let note = model.defaultNameNote(row) {
-                    Text(note).accessibilityIdentifier(AccessibilityID.Mode.Agents.defaultName)
-                }
-                if let note = AgentsSettingsModel.placeNote(row) {
-                    Text(note)
-                }
-                if let trouble = AgentsSettingsModel.placeTrouble(row) {
-                    Text(trouble)
+            let defaultNote = model.defaultNameNote(row)
+            let placeNote = AgentsSettingsModel.placeNote(row)
+            if defaultNote != nil || placeNote != nil {
+                DisclosureSection(
+                    "About this name", isExpanded: $showingNameDetails,
+                    headerID: AccessibilityID.Mode.Agents.renameNameDetails
+                ) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        if let defaultNote {
+                            Text(defaultNote).accessibilityIdentifier(AccessibilityID.Mode.Agents.defaultName)
+                        }
+                        if let placeNote { Text(placeNote) }
+                    }
+                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
             }
-            .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            if let trouble = AgentsSettingsModel.placeTrouble(row) {
+                IssueText(trouble, severity: .advisory)
+            }
             HStack {
                 if row.renamed {
                     Button("Use Default Name") {

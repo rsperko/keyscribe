@@ -107,12 +107,14 @@ final class SpeakingHUDController {
     func speaking() {
         guard shownName != nil else { return }
         model.status = SpeakingHUDLayout.status(preparing: false, escape: escapeClaimed)
+        if let panel { place(panel) }
     }
 
     func finished() {
         guard shownName != nil else { return }
         model.finished = true
         model.status = escapeClaimed ? SpeakingHUDLayout.finishedWithEscape : SpeakingHUDLayout.finishedStatus
+        if let panel { place(panel) }
         scheduleAutoClose()
     }
 
@@ -355,10 +357,11 @@ struct SpeakingRow: View {
             }
             VStack(alignment: .leading, spacing: 2) {
                 Text(model.name)
-                    .font(.system(size: 13, weight: .semibold))
+                    .font(Font(HUDState.titleFont))
                     .fixedSize(horizontal: false, vertical: true)
                 Text(model.status)
-                    .font(.system(size: 11))
+                    .font(Font(HUDState.statusFont))
+                    .fixedSize(horizontal: false, vertical: true)
                     .foregroundStyle(.secondary)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
