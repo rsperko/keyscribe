@@ -501,8 +501,7 @@ final class AgentHub {
     var onScreen: Set<String> {
         let shown = visibleByHost.values.reduce(into: Set<String>()) { $0.formUnion($1) }.filter { !exclusions.excludes($0) }
         guard !shown.isEmpty else { return [] }
-        if let liveness, shown.isSubset(of: liveness.asked.sessions) { return shown.intersection(liveness.live.sessions) }
-        return shown.intersection(transport.liveness(sessions: shown, instances: []).sessions)
+        return pluginHeld(shown)
     }
 
     private func forgetVisible(of agents: Set<String>) {
@@ -685,8 +684,9 @@ final class AgentHub {
         if !focus.allowsNewConversation {
             newConversationShown[slot] = nil
         } else if newConversationShown[slot] == nil {
+            let held = pluginHeld(mine.map(\.id))
             newConversationShown[slot] = mine.first {
-                liveSession($0.id) && features(of: $0.id).contains("start") && !exclusions.excludes($0.id)
+                held.contains($0.id) && pluginFeatures(of: $0.id).contains("start") && !exclusions.excludes($0.id)
             }?.id
         }
     }
@@ -714,24 +714,20 @@ final class AgentHub {
         guard copy.answering else { return .notAnswering(copy.name) }
         guard copy.setUp else { return .notSetUp(copy.name) }
         guard copy.enrolled else { return .missing(copy.name) }
-        let carrier = AgentSessionID.make(
-            agent: source.kind.id,
-            native: AgentHostLocation(host: source.kind.id, instance: copy.instance, native: Self.newConversationNative).conversationKey)
-        let heard = liveSession(carrier) || directory.conversations.contains {
-            $0.connectorLive && $0.host?.host == source.kind.id && $0.host?.instance == copy.instance
-        }
-        guard heard else { return .notConnected(copy.name) }
+        let reported = sessionInstances.keys.filter { AgentSessionID.agent(of: $0) == source.kind.id && Self.instance(of: $0) == copy.instance }
+        let held = pluginHeld(reported)
+        guard !held.isEmpty else { return .notConnected(copy.name) }
         guard accessibilityTrusted() else { return .needsAccessibility(copy.name) }
         guard let window = focus.app, window.window != nil, window.instance == copy.instance else {
             return .windowUnknown(copy.name)
         }
         let slot = Self.slot(source.kind.id, copy.instance)
-        if let thread = shownByHost[slot], liveSession(thread),
+        if let thread = shownByHost[slot], held.contains(thread),
            focus.conversation.map({ AgentSessionID.make(agent: source.kind.id, native: $0.conversationKey) == thread }) ?? !focus.resolvesConversation {
             return (directory.conversations + disconnected).contains { $0.id == thread } ? nil : .notListed(copy.name)
         }
-        if focus.allowsNewConversation, let page = newConversationShown[slot], liveSession(page) {
-            return features(of: page).contains("start") ? nil : .cannotStart(copy.name)
+        if focus.allowsNewConversation, let page = newConversationShown[slot], held.contains(page) {
+            return pluginFeatures(of: page).contains("start") ? nil : .cannotStart(copy.name)
         }
         return focus.pageSilent ? .pageSilent(copy.name) : .nothingShown(copy.name)
     }
@@ -827,8 +823,8 @@ final class AgentHub {
 
     private func startCarrier(_ source: HostDiscovery, instance: String?) -> String? {
         guard source.isEnabled, let carrier = shown(in: newConversationShown, host: source.kind.id, instance: instance),
-              liveSession(carrier),
-              features(of: carrier).contains("start"), !exclusions.excludes(carrier)
+              pluginHolds(carrier),
+              pluginFeatures(of: carrier).contains("start"), !exclusions.excludes(carrier)
         else { return nil }
         return carrier
     }
@@ -921,13 +917,13 @@ final class AgentHub {
         if let focus, focus.resolvesConversation {
             guard let location = focus.conversation, let app = focus.app else { return nil }
             let reported = shown(in: shownByHost, by: source, instance: app.instance)
-                .flatMap { id in liveSession(id) ? mine.first { $0.id == id }?.host : nil }
+                .flatMap { id in pluginHolds(id) ? mine.first { $0.id == id }?.host : nil }
             guard reported == location, locations.contains(location), let shown = mine.first(where: { $0.host == location }) else { return nil }
             return FrontSession(id: shown.id, app: FrontApp(bundle: app.bundle, pid: app.pid, name: app.name, window: app.window))
         }
         let app = focus?.app
         let reported = shown(in: shownByHost, by: source, instance: app?.instance)
-            .flatMap { id in liveSession(id) ? mine.first { $0.id == id }?.host : nil }
+            .flatMap { id in pluginHolds(id) ? mine.first { $0.id == id }?.host : nil }
         guard case .shown(let location, let app) = await within(
             hostDeadline, otherwise: AgentHostFront.unknown, { await source.host.front(among: locations, reported: reported, in: app) }),
               let shown = mine.first(where: { $0.host == location })
@@ -1425,6 +1421,7 @@ final class AgentHub {
         var unplaced: Set<String>
         var unreadSince: [String: Date]
         var rememberedRunning: Set<String>
+        var hostPluginHeld: Set<String>
     }
 
     private var built: (inputs: RosterInputs, revision: Int, positions: [String: Int], ids: Set<String>)?
@@ -1504,13 +1501,18 @@ final class AgentHub {
     }
 
     private static func row(for entry: AgentSession, id: String, in inputs: RosterInputs) -> AgentDirectory.Row {
-        row(for: entry, live: inputs.live.contains(id), title: inputs.titles[id], unreadSince: inputs.unreadSince[id])
+        row(
+            for: entry, live: inputs.live.contains(id), hostPluginLive: inputs.hostPluginHeld.contains(id), title: inputs.titles[id],
+            unreadSince: inputs.unreadSince[id])
     }
 
-    private static func row(for entry: AgentSession, live: Bool, title: String?, unreadSince: Date?) -> AgentDirectory.Row {
+    private static func row(
+        for entry: AgentSession, live: Bool, hostPluginLive: Bool, title: String?, unreadSince: Date?
+    ) -> AgentDirectory.Row {
         AgentDirectory.Row(
             state: entry.state, connectorLive: live, title: title, setup: entry.setup,
-            placeUnreadSince: unreadSince, host: entry.host, innerAgent: entry.innerAgent, prominence: entry.prominence)
+            placeUnreadSince: unreadSince, host: entry.host, innerAgent: entry.innerAgent, prominence: entry.prominence,
+            hostPluginLive: hostPluginLive)
     }
 
     func refresh(namesReportedFor: Set<String> = [], scannedAt: [String: Date] = [:]) {
@@ -1534,6 +1536,7 @@ final class AgentHub {
             built?.inputs.entries[plan.index] = plan.entry
             built?.inputs.titles[plan.id] = plan.title
             if plan.live { built?.inputs.live.insert(plan.id) } else { built?.inputs.live.remove(plan.id) }
+            if plan.hostPluginLive { built?.inputs.hostPluginHeld.insert(plan.id) } else { built?.inputs.hostPluginHeld.remove(plan.id) }
             if placeTracker != nil { built?.inputs.unreadSince[plan.id] = plan.unreadSince }
             if plan.row != plan.was { changed[plan.id] = plan.row }
         }
@@ -1557,6 +1560,7 @@ final class AgentHub {
         let entry: AgentSession
         let title: String?
         let live: Bool
+        let hostPluginLive: Bool
         let unreadSince: Date?
         let row: AgentDirectory.Row
         let was: AgentDirectory.Row
@@ -1573,7 +1577,12 @@ final class AgentHub {
         }
         guard !ending, built.ids.isSubset(of: liveness.asked.sessions) else { return nil }
         let liveNow = { (id: String) in built.ids.contains(id) && answered.contains(id) && !built.inputs.excluded.contains(id) }
-        guard Self.sameOutside(ids, built.inputs.live, answered, live: liveNow) else { return nil }
+        let pluginNow = { (id: String) in
+            !built.inputs.excluded.contains(id) && self.plugin(of: id).map(liveness.live.instances.contains) == true
+        }
+        guard Self.sameOutside(ids, built.inputs.live, answered, live: liveNow),
+              built.ids.allSatisfy({ ids.contains($0) || pluginNow($0) == built.inputs.hostPluginHeld.contains($0) })
+        else { return nil }
         var planned: [RowPlan] = []
         for id in ids {
             guard let (agent, native) = AgentSessionID.split(id), discoveries.contains(where: { $0.kind.id == agent }),
@@ -1595,9 +1604,10 @@ final class AgentHub {
             }
             let title = name ?? entry.title.generatedTitle
             let live = liveNow(id)
+            let hostPluginLive = pluginNow(id)
             planned.append(RowPlan(
-                id: id, index: index, entry: entry, title: title, live: live, unreadSince: unreadSince,
-                row: Self.row(for: entry, live: live, title: title, unreadSince: unreadSince),
+                id: id, index: index, entry: entry, title: title, live: live, hostPluginLive: hostPluginLive, unreadSince: unreadSince,
+                row: Self.row(for: entry, live: live, hostPluginLive: hostPluginLive, title: title, unreadSince: unreadSince),
                 was: Self.row(for: was, id: id, in: built.inputs)))
         }
         return planned
@@ -1678,7 +1688,7 @@ final class AgentHub {
                 tracker.unchecked(entries.map { AgentSessionID.make(agent: $0.agent, native: $0.id) })
                     .subtracting(tracker.places.keys).subtracting(hostListed)
             } ?? [], unreadSince: placeTracker?.failingSince ?? [:],
-            rememberedRunning: Set(verdicts.filter(\.value.running).keys))
+            rememberedRunning: Set(verdicts.filter(\.value.running).keys), hostPluginHeld: pluginHeld(entryIds.subtracting(excluded)))
         if built?.inputs != inputs || built?.revision != directory.revision {
             if let built, built.revision == directory.revision, let rows = Self.rowChanges(from: built.inputs, to: inputs) {
                 directory.patch(rows)
@@ -1688,7 +1698,8 @@ final class AgentHub {
                 directory.update(
                     entries: inputs.entries, live: inputs.live, titles: inputs.titles, nativeNames: inputs.nativeNames,
                     running: { [weak self] saved in running[saved] ?? self?.stillRunning(saved) ?? false },
-                    excluded: inputs.excluded, places: inputs.places, unplaced: inputs.unplaced, unreadSince: inputs.unreadSince)
+                    excluded: inputs.excluded, places: inputs.places, unplaced: inputs.unplaced, unreadSince: inputs.unreadSince,
+                    hostPluginHeld: inputs.hostPluginHeld)
             }
             let positions = Dictionary(
                 inputs.entries.enumerated().map { (AgentSessionID.make(agent: $0.element.agent, native: $0.element.id), $0.offset) },
@@ -2004,7 +2015,7 @@ final class AgentHub {
                 hostFollows[id, default: []].append(HostFollow(prompt: AgentPromptDigest.of(text), request: request, expires: nil, sentAt: now()))
                 if hostFollows[id, default: []].count > Self.hostFollowLimit { hostFollows[id]?.removeFirst() }
             }
-            let joins = pluginHolds(id) && features(of: id).contains("merge")
+            let joins = pluginHolds(id) && pluginFeatures(of: id).contains("merge")
             let draft = showsDraft(id)
             Log.agents.info(
                 "sending to \(handle, privacy: .private) through \(source.kind.displayName, privacy: .public): \(draft ? "text in its box, in front \(inFront)" : "its box empty", privacy: .public), images \(images.count), \(self.pluginState(id), privacy: .public)")
@@ -2202,6 +2213,7 @@ final class AgentHub {
         defer {
             switch event {
             case .shown, .hello:
+                if case .hello(let hello) = event, !hosts.contains(where: { $0.kind.id == hello.agent }) { break }
                 if let session = event.session, let agent = AgentSessionID.agent(of: session),
                    hosts.contains(where: { $0.kind.id == agent }), let instance = Self.instance(of: session) {
                     heardHostReport(from: Self.slot(agent, instance))
@@ -3259,10 +3271,26 @@ final class AgentHub {
 
     private func pluginHolds(_ session: String) -> Bool { plugin(of: session).map { liveInstance($0) } ?? false }
 
+    private func pluginFeatures(of session: String) -> Set<String> {
+        plugin(of: session).flatMap { connectors[$0]?.features } ?? []
+    }
+
+    private func pluginHeld(_ sessions: some Collection<String>) -> Set<String> {
+        let plugins = sessions.reduce(into: [String: String]()) { found, session in found[session] = plugin(of: session) }
+        guard !plugins.isEmpty else { return [] }
+        let instances = Set(plugins.values)
+        let live = if let liveness, instances.isSubset(of: liveness.asked.instances) {
+            liveness.live.instances
+        } else {
+            transport.liveness(sessions: [], instances: instances).instances
+        }
+        return Set(plugins.filter { live.contains($0.value) }.keys)
+    }
+
     private func pluginState(_ session: String) -> String {
         guard hasHostPlugin(session) else { return "no plugin has said hello for it" }
         guard pluginHolds(session) else { return "its plugin is not connected" }
-        return features(of: session).contains("merge") ? "its plugin holds it and joins drafts" : "its plugin holds it but does not join drafts"
+        return pluginFeatures(of: session).contains("merge") ? "its plugin holds it and joins drafts" : "its plugin holds it but does not join drafts"
     }
 
     private func send(_ command: AgentCommand, to session: String, via holder: String? = nil) {

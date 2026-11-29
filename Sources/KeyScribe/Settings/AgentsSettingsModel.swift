@@ -308,7 +308,7 @@ final class AgentsSettingsModel: ObservableObject {
                 if let hosted = conversation.host {
                     guard hosted.host == connector.kind.id else { return nil }
                     return AgentConnectorModel.Use(
-                        folder: hosted.instance, name: conversation.handle, connected: !connector.connector.keepsConnection || conversation.connectorLive)
+                        folder: hosted.instance, name: conversation.handle, connected: !connector.connector.keepsConnection || conversation.hostPluginLive)
                 }
                 guard conversation.runningAgent == connector.kind.id, let setup = conversation.setup else { return nil }
                 return AgentConnectorModel.Use(

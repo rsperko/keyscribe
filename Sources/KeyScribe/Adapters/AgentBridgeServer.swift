@@ -311,7 +311,7 @@ final class AgentBridgeServer: @unchecked Sendable {
         queue.sync {
             let now = Date()
             return AgentLiveness(
-                sessions: sessions.intersection(commands.liveSessions(at: now)),
+                sessions: sessions.isEmpty ? [] : sessions.intersection(commands.liveSessions(at: now)),
                 instances: instances.filter { commands.isLive(instance: $0, at: now) })
         }
     }

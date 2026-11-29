@@ -199,9 +199,10 @@ struct UltimateHostTests {
         transport.live.insert(id)
         var hello = AgentHostTests.hello(id)
         hello.agent = "ultimate"
+        hello.instance = "plugin/" + hello.session
         hello.cwd = "/w/app"
         greeted.on = true
-        hub.handle(.hello(hello))
+        hub.handle(.hello(transport.register(hello)))
         hub.handle(.shown(session: id, on: true))
         await hub.refreshHostsForPress()
         #expect(await hub.sessionInFrontWithoutAsking()?.id == id)
@@ -573,9 +574,10 @@ struct UltimateHostTests {
         transport.live.insert(id)
         var hello = AgentHostTests.hello(id)
         hello.agent = "ultimate"
+        hello.instance = "plugin/" + hello.session
         hello.features = ["shown", "readiness"]
         await hub.rescan()
-        hub.handle(.hello(hello))
+        hub.handle(.hello(transport.register(hello)))
         hub.handle(.shown(session: id, on: true))
         #expect(await hub.hostShows(id) == true)
         front.pages["cg:400"] = "https://example.com/"
@@ -603,8 +605,9 @@ struct UltimateHostTests {
         for id in [id61, id53] {
             var hello = AgentHostTests.hello(id)
             hello.agent = "ultimate"
+            hello.instance = "plugin/" + hello.session
             hello.features = ["shown", "readiness"]
-            hub.handle(.hello(hello))
+            hub.handle(.hello(transport.register(hello)))
         }
         await hub.rescan()
         hub.handle(.shown(session: id61, on: true))
@@ -645,11 +648,12 @@ struct UltimateHostTests {
         transport.live.insert(id)
         var hello = AgentHostTests.hello(id)
         hello.agent = "ultimate"
+        hello.instance = "plugin/" + hello.session
         hello.features = ["shown", "readiness"]
         for event in order {
             switch event {
             case "scan": await hub.rescan()
-            case "hello": hub.handle(.hello(hello))
+            case "hello": hub.handle(.hello(transport.register(hello)))
             default: hub.handle(.shown(session: id, on: true))
             }
         }

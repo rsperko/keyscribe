@@ -2503,6 +2503,7 @@ struct AgentDeliveryWiringTests {
         for id in [id53, id61] {
             var hello = AgentHostTests.hello(id)
             hello.agent = "ultimate"
+            hello.instance = "plugin/" + hello.session
             hello.features = ["shown", "readiness"]
             rig.hub.handle(.hello(hello))
         }
@@ -2741,6 +2742,7 @@ struct AgentDeliveryWiringTests {
         func hello(_ native: String) -> AgentEvent.Hello {
             var hello = AgentHostTests.hello(id(native))
             hello.agent = "ultimate"
+            hello.instance = "plugin/" + hello.session
             hello.features = ["shown", "readiness"]
             return hello
         }
@@ -2913,6 +2915,7 @@ struct AgentDeliveryWiringTests {
         let id61 = AgentSessionID.make(agent: "ultimate", native: AgentHostLocation(host: "ultimate", instance: home, native: "61").conversationKey)
         var hello = AgentHostTests.hello(id61)
         hello.agent = "ultimate"
+        hello.instance = "plugin/" + hello.session
         hello.features = ["shown", "readiness"]
         rig.hub.handle(.hello(hello))
         rig.controller.setNextModeOverride(id: Mode.agentModeId)
@@ -2993,6 +2996,11 @@ struct AgentDeliveryWiringTests {
         host.window = AgentHostApp(bundle: "dev.example.app", pid: 50, name: "Example", window: "cg:7", instance: "/Users/a/.work")
         let rig = await rig("Plan the release.", front: FrontWindow(Self.hostApp), hosts: [AgentHostIntegration(kind: AgentHostTests.kind, make: { host })])
         defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        var hello = AgentHostTests.hello(AgentSessionID.make(
+            agent: "example", native: AgentHostLocation(host: "example", instance: "/Users/a/.work", native: "new conversation").conversationKey))
+        hello.agent = "example"
+        hello.instance = "plugin/" + hello.session
+        rig.hub.handle(.hello(hello))
         await take(rig, readingTheFront: true)
         #expect(starts(rig).isEmpty)
         let line = "Example Work hasn\u{2019}t shown \(Branding.appName) a conversation. Nothing sent."

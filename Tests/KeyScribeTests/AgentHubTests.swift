@@ -23,7 +23,14 @@ struct AgentHubTests {
         var liveCalls = 0
         func isLive(instance: String) -> Bool {
             liveCalls += 1
-            return liveInstances.contains(instance) || sessionsOf(instance).contains(where: live.contains)
+            return instanceLive(instance)
+        }
+        private func instanceLive(_ instance: String) -> Bool {
+            liveInstances.contains(instance) || sessionsOf(instance).contains(where: live.contains)
+        }
+        func register(_ hello: AgentEvent.Hello) -> AgentEvent.Hello {
+            liveInstances.insert(hello.instance)
+            return hello
         }
         var collected: Set<String> = []
         func withdraw(_ id: String) -> Bool {
@@ -39,7 +46,7 @@ struct AgentHubTests {
             snapshots += 1
             return AgentLiveness(
                 sessions: sessions.intersection(live),
-                instances: instances.filter { liveInstances.contains($0) || sessionsOf($0).contains(where: live.contains) })
+                instances: instances.filter(instanceLive))
         }
         var forgotten: [String] = []
         func forget(session: String) { forgotten.append(session) }

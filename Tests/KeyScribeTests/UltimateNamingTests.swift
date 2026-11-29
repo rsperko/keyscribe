@@ -137,9 +137,10 @@ struct UltimateNamingTests {
                 let session = AgentSessionID.make(agent: "ultimate", native: AgentHostLocation(host: "ultimate", instance: project.home, native: "75").conversationKey)
                 var hello = AgentHostTests.hello(session)
                 hello.agent = "ultimate"
+                hello.instance = "plugin/" + hello.session
                 hello.title = "release notes"
                 transport.live.insert(session)
-                hub.handle(.hello(hello))
+                hub.handle(.hello(transport.register(hello)))
             }
         }
         await rescan(hub)
@@ -183,6 +184,7 @@ struct UltimateNamingTests {
             transport: transport, discovery: [AgentHubTests.FakeDiscovery(kind: .claude)], names: nil,
             hosts: [integration(host)], hostAllowed: { _ in true })
         await rescan(hub)
+        AgentHostTests.pluginsGreet(hub, transport, [id("61"), id("70"), id("80")], agent: "ultimate")
         let visible: [String] = switch shows {
         case .nothing: []
         case .first: [id("61")]
@@ -219,10 +221,12 @@ struct UltimateNamingTests {
             transport: transport, discovery: [AgentHubTests.FakeDiscovery(kind: .claude)], names: nil,
             hosts: [integration(host)], hostAllowed: { _ in true })
         await rescan(hub)
+        AgentHostTests.pluginsGreet(hub, transport, [app, web], agent: "ultimate")
         hub.handle(.shown(session: app, on: false, visible: [app]))
         hub.handle(.shown(session: web, on: false, visible: [web]))
         #expect(hub.onScreen == [app, web])
         transport.live.remove(app)
+        transport.liveInstances.remove("plugin/" + app)
         await hub.hungUp(agents: ["ultimate"])
         #expect(hub.onScreen == [web])
         #expect(hub.unnameable(onScreen: hub.onScreen) == [app])

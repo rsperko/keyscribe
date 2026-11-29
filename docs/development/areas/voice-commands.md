@@ -130,7 +130,7 @@ every rule above applies to it, with these sharpenings:
   (`leaseOf`, through the page's existing heartbeat, which runs only while the page is visible), so a background tab
   and a page that died without leaving both lapse. The connector sends the union with every `shown` event (`visible`),
   and its sweep timer covers the lapse. The app reads that set at the take (`AgentHub.onScreen`), counting only
-  conversations whose connector reads live, as `shownByHost` does, so a project whose connector stopped shows nothing
+  conversations whose host connector reads live, as `shownByHost` does, so a project whose connector stopped shows nothing
   while a sibling project keeps its own. It drops a host's copy when the host is turned off, and a conversation from
   it when it is disconnected, its installation retired, or it ended. Settings is told when the set changes which
   conversations are hidden. The connector's sweep lapses expired pages before it arms its next timer, so a lapse
@@ -1203,7 +1203,13 @@ every rule above applies to it, with these sharpenings:
   names a bb data folder counts as a copy even when that folder is not one bb has set up; that take says the folder
   isn't set up and offers no Settings button, since Settings lists only set-up folders. Otherwise the plugin is missing when
   the copy's folder is not enrolled; otherwise the copy is not connected, and Agent settings, which checks the
-  plugin when it opens, shows why. A connected copy names the first step still missing, in the order a send needs
+  plugin when it opens, shows why. Only the copy's own plugin connects it. An agent running inside one of its threads
+  keeps that thread reachable through the agent's own connector, but says nothing about the plugin, so everything only
+  the plugin reports — the copy is connected, the thread it shows, the threads on screen, its New thread page — is
+  believed only while the plugin's own connection is live (`AgentHub.pluginHolds`, `pluginHeld`), never because the
+  thread is. Each hosted row carries that fact (`AgentConversation.hostPluginLive`), so the plugin dropping or returning
+  while the thread stays live changes the row and tells Settings, whose reload hint reads it.
+  A connected copy names the first step still missing, in the order a send needs
   them: Accessibility is off, so its window can't be read (with **Accessibility Settings…**); its window in front
   can't be read; it hasn't shown a conversation (a page with no thread, such as settings, or a window its plugin has
   not reported yet: the plugin reports on load, on focus and blur, and every few seconds while visible, so this

@@ -9,6 +9,7 @@ public struct AgentConversation: Equatable, Sendable {
     public var handle: String
     public var state: AgentLiveState
     public var connectorLive: Bool
+    public var hostPluginLive: Bool
     public var title: String?
     public var startedAt: Date?
     public var setup: String?
@@ -27,8 +28,9 @@ public struct AgentConversation: Equatable, Sendable {
         id: String, agent: String, pid: Int?, cwd: String, handle: String, state: AgentLiveState, connectorLive: Bool,
         title: String? = nil, startedAt: Date? = nil, setup: String? = nil, nameSource: AgentNameSource = .folder,
         placeName: AgentPlaceName? = nil, placeSurface: String? = nil, otherNames: [String] = [], placeUnreadSince: Date? = nil,
-        host: AgentHostLocation? = nil, innerAgent: String? = nil, prominence: AgentProminence = []
+        host: AgentHostLocation? = nil, innerAgent: String? = nil, prominence: AgentProminence = [], hostPluginLive: Bool = false
     ) {
+        self.hostPluginLive = hostPluginLive
         self.prominence = prominence
         self.innerAgent = innerAgent
         self.host = host
@@ -243,6 +245,7 @@ public struct AgentDirectory: Sendable {
     public struct Row: Equatable, Sendable {
         public var state: AgentLiveState
         public var connectorLive: Bool
+        public var hostPluginLive: Bool
         public var title: String?
         public var setup: String?
         public var placeUnreadSince: Date?
@@ -252,8 +255,9 @@ public struct AgentDirectory: Sendable {
 
         public init(
             state: AgentLiveState, connectorLive: Bool, title: String? = nil, setup: String? = nil, placeUnreadSince: Date? = nil,
-            host: AgentHostLocation? = nil, innerAgent: String? = nil, prominence: AgentProminence = []
+            host: AgentHostLocation? = nil, innerAgent: String? = nil, prominence: AgentProminence = [], hostPluginLive: Bool = false
         ) {
+            self.hostPluginLive = hostPluginLive
             self.prominence = prominence
             self.state = state
             self.connectorLive = connectorLive
@@ -288,6 +292,7 @@ public struct AgentDirectory: Sendable {
         var patched = conversation
         patched.state = row.state
         patched.connectorLive = row.connectorLive
+        patched.hostPluginLive = row.hostPluginLive
         patched.title = row.title
         patched.setup = row.setup
         patched.placeUnreadSince = row.placeUnreadSince
@@ -306,7 +311,7 @@ public struct AgentDirectory: Sendable {
     public mutating func update(
         entries: [AgentSession], live: Set<String>, titles: [String: String] = [:], nativeNames: [String: String?] = [:],
         running: (RememberedName) -> Bool = { _ in false }, excluded: Set<String> = [], places: [String: AgentPlace] = [:],
-        unplaced: Set<String> = [], unreadSince: [String: Date] = [:]
+        unplaced: Set<String> = [], unreadSince: [String: Date] = [:], hostPluginHeld: Set<String> = []
     ) {
         updates += 1
         func conversationId(_ entry: AgentSession) -> String { AgentSessionID.make(agent: entry.agent, native: entry.id) }
@@ -504,7 +509,7 @@ public struct AgentDirectory: Sendable {
                 placeName: placeNameById[conversationId($0)],
                 placeSurface: known[conversationId($0)]?.surface, otherNames: handleById[conversationId($0)].flatMap { othersByHandle[$0] } ?? [],
                 placeUnreadSince: unreadSince[conversationId($0)], host: $0.host, innerAgent: $0.innerAgent,
-                prominence: $0.prominence)
+                prominence: $0.prominence, hostPluginLive: hostPluginHeld.contains(conversationId($0)))
         }.sorted { $0.handle < $1.handle }
         let shown = next.filter { !excluded.contains($0.id) }
         let excludedNow = next.filter { excluded.contains($0.id) }

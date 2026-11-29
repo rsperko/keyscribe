@@ -1089,6 +1089,24 @@ struct AgentsSettingsModelTests {
         #expect(connector.updates == 0)
     }
 
+    @Test func aHostedThreadCountsAsConnectedOnlyWhileTheHostsOwnPluginHoldsItNotWhileAnAgentInsideItDoes() async {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("ks-folder-connector-\(UUID().uuidString)")
+        let folder = dir.appendingPathComponent("home/.folder", isDirectory: true)
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let connector = FolderConnector(defaultFolder: folder)
+        let model = AgentsSettingsModel(describeTerminal: Terminals().describe, agentsDir: dir, connectors: [connector])
+        await model.refresh()
+        await setup(model).install()
+        var thread = conversation("docs", pid: 1)
+        thread.host = AgentHostLocation(host: "folder", instance: ConnectorFolders.canonical(folder).path, native: "t1")
+        thread.connectorLive = true
+        model.show([thread])
+        #expect(setup(model).needsReload)
+        thread.hostPluginLive = true
+        model.show([thread])
+        #expect(!setup(model).needsReload)
+    }
+
     @Test func aConnectorThatRunsNoProgramInstallsChecksAndRemovesWithoutLookingForOne() async {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("ks-folder-connector-\(UUID().uuidString)")
         let folder = dir.appendingPathComponent("home/.folder", isDirectory: true)

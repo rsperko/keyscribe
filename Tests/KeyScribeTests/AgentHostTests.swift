@@ -491,16 +491,17 @@ struct AgentHostTests {
         _ = await hub.sessionInFront()
         #expect(host.reported.last == .some(nil))
         transport.live = [Self.id("t1"), Self.id("t2")]
+        Self.pluginsGreet(hub, transport, [Self.id("t1"), Self.id("t2")])
         hub.handle(.shown(session: Self.id("t1"), on: true))
         _ = await hub.sessionInFront()
         #expect(host.reported.last == Self.location("t1"))
         hub.handle(.shown(session: Self.id("t2"), on: true))
         _ = await hub.sessionInFront()
         #expect(host.reported.last == Self.location("t2"))
-        transport.live = [Self.id("t1")]
+        transport.liveInstances.remove("plugin/" + Self.id("t2"))
         _ = await hub.sessionInFront()
         #expect(host.reported.last == .some(nil))
-        transport.live = [Self.id("t1"), Self.id("t2")]
+        transport.liveInstances.insert("plugin/" + Self.id("t2"))
         hub.handle(.shown(session: Self.id("t1"), on: false))
         _ = await hub.sessionInFront()
         #expect(host.reported.last == .some(nil))
@@ -518,6 +519,7 @@ struct AgentHostTests {
             .appendingPathComponent("ks-shown-\(UUID().uuidString)")))
         await hub.rescan()
         transport.live = [Self.id("t1")]
+        Self.pluginsGreet(hub, transport, [Self.id("t1")])
         hub.handle(.shown(session: Self.id("t1"), on: true))
         _ = await hub.sessionInFront()
         #expect(host.reported.last == Self.location("t1"))
@@ -528,6 +530,7 @@ struct AgentHostTests {
         _ = await hub.sessionInFront()
         #expect(host.reported.last == .some(nil))
         hub.reconnect(Self.id("t1"))
+        Self.pluginsGreet(hub, transport, [Self.id("t1")])
         _ = await hub.sessionInFront()
         #expect(host.reported.last == .some(nil))
         hub.handle(.shown(session: Self.id("t1"), on: true))
@@ -1310,14 +1313,26 @@ struct AgentHostTests {
         let hub = makeHub(host, transport: transport)
         await hub.rescan()
         transport.live.insert(Self.id("t1"))
-        transport.liveInstances.insert(Self.pluginInstance)
-        hub.handle(.hello(Self.pluginHello(Self.id("t1"), features: features)))
+        hub.handle(.hello(transport.register(Self.pluginHello(Self.id("t1"), features: features))))
         await hub.rescan()
         if draft { hub.handle(.shown(session: Self.id("t1"), on: true, draft: true)) }
         return hub
     }
 
     static let pluginInstance = "plugin-1/t1"
+
+    static func pluginsGreet(
+        _ hub: AgentHub, _ transport: AgentHubTests.FakeTransport, _ sessions: [String], agent: String = "example",
+        features: [String] = ["promptDigest"]
+    ) {
+        for session in sessions {
+            var hello = hello(session, features: features)
+            hello.agent = agent
+            hello.instance = "plugin/" + session
+            hello.connection = "plugin"
+            hub.handle(.hello(transport.register(hello)))
+        }
+    }
 
     static func pluginHello(_ session: String, features: [String]) -> AgentEvent.Hello {
         var hello = hello(session, features: features)
@@ -1404,7 +1419,15 @@ struct AgentHostTests {
         if pluginHolds { innerSession = "claude:s1" }
         _ = hub.notify(session: innerSession, turn: "", on: true)
         #expect(hub.readNextAloud == [Self.id("t1")])
-        hub.handle(.shown(session: Self.id("t1"), on: true, draft: true))
+        hub.handle(.shown(session: Self.id("t1"), on: true, draft: true, visible: [Self.id("t1")]))
+        _ = await hub.sessionInFrontWithoutAsking()
+        #expect(host.reported.last == (pluginHolds ? Self.location("t1") : nil))
+        #expect(hub.onScreen == (pluginHolds ? [Self.id("t1")] : []))
+        host.copy = AgentHostCopy(name: "Example Work", instance: Self.instance, enrolled: true)
+        host.window = Self.window
+        #expect(await hub.hostCopyNotReadyInFront() == (pluginHolds ? nil : .notConnected("Example Work")))
+        host.copy = nil
+        host.window = nil
         let receipt = await deliverAnswering(hub, transport) { .submitted(request: $0, turn: "") }
         if pluginHolds {
             #expect(receipt == .sentWithDraft("docs"))
@@ -1747,9 +1770,9 @@ struct AgentHostTests {
         host.window = nil
         #expect(await hub.newConversationInFront() == nil)
         host.window = Self.window
-        transport.live = []
+        transport.liveInstances.remove(Self.pluginInstance)
         #expect(await hub.newConversationInFront() == nil)
-        transport.live = [Self.id("t1")]
+        transport.liveInstances.insert(Self.pluginInstance)
         hub.handle(.shown(session: Self.id("t1"), on: true))
         #expect(await hub.newConversationInFront() == nil)
         hub.handle(.shown(session: Self.id("t1"), on: false, newConversation: true))
@@ -1764,11 +1787,9 @@ struct AgentHostTests {
         let hub = makeHub(host, transport: transport)
         await hub.rescan()
         let carrier = Self.id("new conversation")
-        var hello = Self.hello(carrier, features: ["promptDigest", "merge", "start"])
-        hello.agent = "example"
         transport.live.insert(carrier)
         let scans = host.scans
-        hub.handle(.hello(hello))
+        Self.pluginsGreet(hub, transport, [carrier], features: ["promptDigest", "merge", "start"])
         await hub.rescan()
         #expect(host.scans == scans)
         #expect(hub.directory.conversations.isEmpty)
@@ -1823,10 +1844,7 @@ struct AgentHostTests {
         await hub.rescan()
         for id in [Self.id("a1"), Self.id("b1", instance: other), Self.id("new conversation"), Self.id("new conversation", instance: other)] {
             transport.live.insert(id)
-            var hello = Self.hello(id, features: ["promptDigest", "merge", "start"])
-            hello.agent = "example"
-            hello.instance = "plugin/" + id
-            hub.handle(.hello(hello))
+            Self.pluginsGreet(hub, transport, [id], features: ["promptDigest", "merge", "start"])
         }
         await hub.rescan()
         hub.handle(.shown(session: Self.id("a1"), on: true))
@@ -1853,13 +1871,74 @@ struct AgentHostTests {
         #expect(await hub.hostCopyNotReadyInFront() == .notSetUp("Example Work"))
         host.copy?.setUp = true
         transport.live.insert(Self.id("new conversation"))
+        Self.pluginsGreet(hub, transport, [Self.id("new conversation")])
         #expect(await hub.hostCopyNotReadyInFront() == .windowUnknown("Example Work"))
         transport.live = []
         host.conversations = [Self.thread("t1")]
         transport.live.insert(Self.id("t1"))
-        var hello = Self.hello(Self.id("t1"))
-        hello.agent = "example"
-        hub.handle(.hello(hello))
+        Self.pluginsGreet(hub, transport, [Self.id("t1")])
+        await hub.rescan()
+        #expect(await hub.hostCopyNotReadyInFront() == .windowUnknown("Example Work"))
+    }
+
+    @Test func thePluginDroppingOrReturningWhileTheThreadStaysLiveChangesItsRowAndTellsSettings() async {
+        let host = FakeHost()
+        host.conversations = [Self.thread("t1")]
+        let transport = FakeTransport()
+        let hub = makeHub(host, transport: transport)
+        await hub.rescan()
+        transport.live.insert(Self.id("t1"))
+        hub.handle(.hello(transport.register(Self.pluginHello(Self.id("t1"), features: ["promptDigest"]))))
+        await hub.rescan()
+        #expect(hub.directory.conversations.first?.hostPluginLive == true)
+        var told = 0
+        hub.onChange = { told += 1 }
+        transport.liveInstances.remove(Self.pluginInstance)
+        await hub.hungUp(agents: [Self.kind.id])
+        #expect(hub.directory.conversations.first?.connectorLive == true)
+        #expect(hub.directory.conversations.first?.hostPluginLive == false)
+        #expect(told > 0)
+        told = 0
+        let full = hub.fullRefreshes
+        hub.handle(.hello(transport.register(Self.pluginHello(Self.id("t1"), features: ["promptDigest"]))))
+        for _ in 0..<1000 where told == 0 { await Task.yield() }
+        #expect(hub.directory.conversations.first?.hostPluginLive == true)
+        #expect(told > 0)
+        #expect(hub.fullRefreshes == full)
+    }
+
+    @Test(arguments: [true, false])
+    func checkingACopyInFrontReadsTheBridgeOnceHoweverManyThreadsItHas(pluginLive: Bool) async {
+        let host = FakeHost()
+        let natives = (1...200).map { "t\($0)" }
+        host.conversations = natives.map { Self.thread($0) }
+        host.copy = AgentHostCopy(name: "Example Work", instance: Self.instance, enrolled: true)
+        host.window = Self.window
+        let transport = FakeTransport()
+        let hub = makeHub(host, transport: transport)
+        await hub.rescan()
+        Self.pluginsGreet(hub, transport, natives.map { Self.id($0) })
+        await hub.rescan()
+        if !pluginLive { transport.liveInstances = [] }
+        let (calls, snapshots) = (transport.liveCalls, transport.snapshots)
+        #expect(await hub.hostCopyNotReadyInFront() == (pluginLive ? .nothingShown("Example Work") : .notConnected("Example Work")))
+        #expect(transport.liveCalls == calls)
+        #expect(transport.snapshots == snapshots + 1)
+    }
+
+    @Test func aHostIsConnectedOnlyByItsOwnPluginNotByAnAgentRunningInsideIt() async {
+        let host = FakeHost()
+        host.conversations = [Self.thread("t1")]
+        host.copy = AgentHostCopy(name: "Example Work", instance: Self.instance, enrolled: true)
+        let transport = FakeTransport()
+        let hub = makeHub(host, transport: transport)
+        await hub.rescan()
+        transport.live.insert(Self.id("t1"))
+        hub.handle(.hello(Self.hello(Self.id("t1"))))
+        await hub.rescan()
+        #expect(await hub.hostCopyNotReadyInFront() == .notConnected("Example Work"))
+        transport.liveInstances.insert(Self.pluginInstance)
+        hub.handle(.hello(Self.pluginHello(Self.id("t1"), features: ["promptDigest"])))
         await hub.rescan()
         #expect(await hub.hostCopyNotReadyInFront() == .windowUnknown("Example Work"))
     }
@@ -2068,9 +2147,11 @@ struct AgentHostTests {
         #expect(await hub.hostCopyNotReadyInFront() == .pageSilent("Example Work"))
         host.pageSilent = false
         transport.live.insert(Self.id("t9"))
+        Self.pluginsGreet(hub, transport, [Self.id("t9")])
         hub.handle(.shown(session: Self.id("t9"), on: true))
         #expect(await hub.hostCopyNotReadyInFront() == .notListed("Example Work"))
         transport.live.remove(Self.id("t9"))
+        transport.liveInstances.remove("plugin/" + Self.id("t9"))
         #expect(await hub.hostCopyNotReadyInFront() == .nothingShown("Example Work"))
         hub.handle(.shown(session: Self.id("t1"), on: true))
         #expect(await hub.hostCopyNotReadyInFront() == nil)
