@@ -162,6 +162,32 @@ struct FeaturesTests {
         #expect(try !SettingsStore.encode(s).contains("voice_command_sidebars"))
     }
 
+    @Test func agentHostCommandsDefaultsOffAndIsNestedUnderAgents() {
+        #expect(!Settings.defaults.features.isEnabled(.agentHostCommands))
+        #expect(Feature.agentHostCommands.requires == .agents)
+        #expect(Feature.agents.dependents == [.agentHostCommands])
+        #expect(!Feature.topLevel.contains(.agentHostCommands))
+    }
+
+    @Test func agentHostCommandsIsOffWhileAgentsIsOff() {
+        var features = Settings.Features()
+        features.setEnabled(true, for: .agentHostCommands)
+        #expect(!features.isEnabled(.agentHostCommands))
+        features.setEnabled(true, for: .agents)
+        #expect(features.isEnabled(.agentHostCommands))
+    }
+
+    @Test func agentHostCommandsOverridePersistsAndOffIsElided() throws {
+        var s = Settings.defaults
+        s.features.setEnabled(true, for: .agentHostCommands)
+        let toml = try SettingsStore.encode(s)
+        #expect(toml.contains("agent_host_commands = true"))
+        #expect(try SettingsStore.decode(from: toml).features.isSwitchedOn(.agentHostCommands))
+        s.features.setEnabled(false, for: .agentHostCommands)
+        #expect(s.features == Settings.Features())
+        #expect(try !SettingsStore.encode(s).contains("agent_host_commands"))
+    }
+
     @Test func voiceCommandsOffIsElided() throws {
         var s = Settings.defaults
         s.features.setEnabled(true, for: .voiceCommands)

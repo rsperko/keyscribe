@@ -192,6 +192,7 @@ final class SettingsController: NSObject, NSWindowDelegate {
         modes.agents = agents
         agents.listing = false
         agents.load(spokenResult: settings.agents.spokenResult)
+        agents.runsHostCommands = settings.features.isEnabled(.agentHostCommands)
         agents.onSpokenResultChange = { [model] in model.setSpokenResult($0) }
         agents.load(hosts: settings.agents.hosts)
         agents.onHostsChange = { [model] in model.setHosts($0) }
@@ -289,6 +290,7 @@ final class SettingsController: NSObject, NSWindowDelegate {
         model.apply(settings)
         agents.load(spokenResult: settings.agents.spokenResult)
         agents.load(hosts: settings.agents.hosts)
+        agents.runsHostCommands = settings.features.isEnabled(.agentHostCommands)
         modes.setVoiceCommandsEnabled(settings.features.isEnabled(.voiceCommands))
         modes.setAgentsEnabled(settings.features.isEnabled(.agents))
         modes.setAskAboutSelectionEnabled(settings.features.isEnabled(.askAboutSelection))

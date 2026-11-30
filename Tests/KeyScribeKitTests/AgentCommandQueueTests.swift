@@ -621,6 +621,27 @@ struct AgentBridgeCodecTests {
         #expect(command.renamingSession { "bb:" + $0 } == .start(id: "r1", expectedSession: "bb:t1", text: "plan the release", expiresAt: at))
     }
 
+    @Test func aHostCommandTravelsByNameAndItsStartAndEndComeBackAgainstItsRequest() throws {
+        let at = Date(timeIntervalSince1970: 1_793_400_000)
+        let command = AgentCommand.command(id: "r1", expectedSession: "s1", name: "compact", expiresAt: at)
+        let wire = String(decoding: try AgentBridgeCodec.encode([command]), as: UTF8.self)
+        #expect(wire.contains(#""op":"command""#))
+        #expect(wire.contains(#""name":"compact""#))
+        #expect(!wire.contains("text"))
+        #expect(try AgentBridgeCodec.decodeCommands(Data(wire.utf8)) == [command])
+        #expect(command.id == "r1")
+        #expect(command.expiresAt == at)
+        #expect(!command.isState)
+        #expect(command.renamingSession { "bb:" + $0 } == .command(id: "r1", expectedSession: "bb:s1", name: "compact", expiresAt: at))
+        #expect(try AgentBridgeCodec.decodeEvent(Data(#"{"op":"started","request":"r1"}"#.utf8)) == .started(request: "r1"))
+        #expect(AgentEvent.started(request: "r1").session == nil)
+        #expect(AgentEvent.started(request: "r1").renamingSession { "bb:" + $0 } == .started(request: "r1"))
+        #expect(throws: AgentBridgeCodec.CodecError.malformed) { try AgentBridgeCodec.decodeEvent(Data(#"{"op":"started"}"#.utf8)) }
+        #expect(throws: AgentBridgeCodec.CodecError.malformed) {
+            try AgentBridgeCodec.decodeCommands(Data(#"[{"op":"command","id":"r1","expectedSession":"s1","expiresAt":1}]"#.utf8))
+        }
+    }
+
     @Test func aCheckAnswerSaysWhereTheMessageIsAndAnUnknownStateIsUnknown() throws {
         let handed = #"{"op":"checked","request":"r1","check":"c1","state":"handed","handedAt":1793400000250,"miss":"other"}"#
         #expect(try AgentBridgeCodec.decodeEvent(Data(handed.utf8)) == .checked(request: "r1", check: "c1", report: AgentDeliveryReport(

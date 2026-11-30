@@ -23,7 +23,7 @@ export function harness(on: any) {
   const submits: string[] = []
   const statuses: string[] = []
   const store = new Map<string, unknown>()
-  const live = { session: 's1', rows: [] as any[], api: [] as any[] }
+  const live = { session: 's1', rows: [] as any[], api: [] as any[], version: '2.1.332' }
   const env: Record<string, string | undefined> = {}
   const downstream: Record<string, any> = {}
   const reads: Array<() => void> = []
@@ -47,6 +47,14 @@ export function harness(on: any) {
     return new Promise((resolve) => { releases.push(() => resolve(answer)) })
   })
   on('session.id', () => ({ value: live.session }))
+  const version = { held: false, reads: 0, release: () => {} }
+  on('session.version', () => {
+    version.reads += 1
+    const answer = { value: { version: live.version, base: live.version } }
+    if (!version.held) return answer
+    version.held = false
+    return new Promise((resolve) => { version.release = () => resolve(answer) })
+  })
   const runs: any[] = []
   const run = { exitCode: 0 }
   on('process.run', ($: any, e: any) => {
@@ -196,7 +204,7 @@ export function harness(on: any) {
 
   const releaseSubmits = () => { for (const release of heldSubmits.splice(0)) release() }
   const releaseFills = () => { for (const release of heldFills.splice(0)) release() }
-  return { apiReads, fillHold, releaseFills, rowHold, rowReads, switches, appended, runs, run, clockHold, fills, fillRefusal, logs, env, store, files, fileReads, holdReads, releases, readyChecks, ready, clock, requests, submits, statuses, live, downstream, reads, box, settle, open, events, ops, connect, deliver, answerEvents, typed, submitHold, releaseSubmits }
+  return { version, apiReads, fillHold, releaseFills, rowHold, rowReads, switches, appended, runs, run, clockHold, fills, fillRefusal, logs, env, store, files, fileReads, holdReads, releases, readyChecks, ready, clock, requests, submits, statuses, live, downstream, reads, box, settle, open, events, ops, connect, deliver, answerEvents, typed, submitHold, releaseSubmits }
 }
 
 function opensTurn(m: any) {

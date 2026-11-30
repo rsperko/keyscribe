@@ -32,6 +32,20 @@ struct AgentHostTests {
         var showing: [AgentHostLocation: String] = [:]
         func appShowing(_ location: AgentHostLocation) -> String? { showing[location] }
         func deliveryRoute(at location: AgentHostLocation) -> AgentHostDeliveryRoute { route }
+        var commandNames: [String] = []
+        var commandOutcome = AgentHostCommandOutcome.started
+        private(set) var ran: [(String, AgentHostLocation)] = []
+        private(set) var ranWanted: [Bool] = []
+        let commandGate = Gate()
+        func commands(at location: AgentHostLocation) -> [String] { commandNames }
+        func run(command name: String, at location: AgentHostLocation, stillWanted: @escaping @MainActor () -> Bool) async -> AgentHostCommandOutcome {
+            ran.append((name, location))
+            await commandGate.pass()
+            await stall()
+            let wanted = stillWanted()
+            ranWanted.append(wanted)
+            return wanted ? commandOutcome : .notSent
+        }
         private(set) var retitled: [(AgentHostLocation, String)] = []
         private(set) var scans = 0
         private(set) var opened: [AgentHostLocation] = []
@@ -1970,6 +1984,130 @@ struct AgentHostTests {
         hub.handle(.hello(Self.pluginHello(Self.id("t1"), features: ["promptDigest"])))
         await hub.rescan()
         #expect(await hub.hostCopyNotReadyInFront() == .windowUnknown("Example Work"))
+    }
+
+    @Test func aHostedThreadsCommandsAreListedInTheSameOrderAsAConnectorsWhateverOrderTheHostGives() async {
+        let host = FakeHost()
+        host.conversations = [Self.thread("t1")]
+        host.commandNames = ["compact", "clear"]
+        let hub = makeHub(host)
+        await hub.rescan()
+        #expect(hub.hostCommands(of: Self.id("t1")) == ["clear", "compact"])
+    }
+
+    @Test func aHostedThreadOffersOnlyTheCommandsItsOwnPluginListsAndNoneWithoutIt() async {
+        let host = FakeHost()
+        host.conversations = [Self.thread("t1")]
+        let transport = FakeTransport()
+        let hub = makeHub(host, transport: transport)
+        await hub.rescan()
+        transport.live.insert(Self.id("t1"))
+        hub.handle(.hello(Self.hello(Self.id("t1"), features: ["command:compact"])))
+        #expect(hub.hostCommands(of: Self.id("t1")).isEmpty)
+        #expect(await hub.runHostCommand("compact", in: Self.id("t1"), stillWanted: { true }) == .notSent)
+        transport.liveInstances.insert(Self.pluginInstance)
+        hub.handle(.hello(Self.pluginHello(Self.id("t1"), features: ["command:archive"])))
+        #expect(hub.hostCommands(of: Self.id("t1")) == ["archive"])
+        transport.liveInstances.remove(Self.pluginInstance)
+        #expect(hub.hostCommands(of: Self.id("t1")).isEmpty)
+        #expect(!transport.sent.contains { if case .command = $0.0 { true } else { false } })
+    }
+
+    @Test func aHostedThreadWhoseHostRunsCommandsOffersTheHostsListWhetherOrNotItsPluginIsConnected() async {
+        let host = FakeHost()
+        host.conversations = [Self.thread("t1")]
+        host.commandNames = ["compact", "clear"]
+        let transport = FakeTransport()
+        let hub = makeHub(host, transport: transport)
+        await hub.rescan()
+        #expect(hub.hostCommands(of: Self.id("t1")) == ["clear", "compact"])
+        transport.live.insert(Self.id("t1"))
+        transport.liveInstances.insert(Self.pluginInstance)
+        hub.handle(.hello(Self.pluginHello(Self.id("t1"), features: ["command:archive"])))
+        #expect(hub.hostCommands(of: Self.id("t1")) == ["clear", "compact"])
+        #expect(hub.hostCommands(of: Self.id("t2")).isEmpty)
+    }
+
+    @Test(arguments: [
+        AgentHostCommandOutcome.started, .refused(reason: "working", detail: nil), .refused(reason: "failed", detail: "bb did not take it."),
+        .notSent, .uncertain,
+    ])
+    func aHostedThreadsCommandIsRunByItsHostAndReportsWhatTheHostSaid(outcome: AgentHostCommandOutcome) async {
+        let host = FakeHost()
+        host.conversations = [Self.thread("t1")]
+        host.commandNames = ["compact", "clear"]
+        host.commandOutcome = outcome
+        let transport = FakeTransport()
+        let hub = makeHub(host, transport: transport)
+        await hub.rescan()
+        #expect(await hub.runHostCommand("clear", in: Self.id("t1"), stillWanted: { true }) == outcome)
+        #expect(host.ran.map(\.0) == ["clear"])
+        #expect(host.ran.map(\.1) == [Self.location("t1")])
+        #expect(!transport.sent.contains { if case .command = $0.0 { true } else { false } })
+    }
+
+    @Test func aHostedThreadsHostIsNeverAskedToRunANameItDoesNotList() async {
+        let host = FakeHost()
+        host.conversations = [Self.thread("t1")]
+        host.commandNames = ["compact"]
+        let hub = makeHub(host)
+        await hub.rescan()
+        #expect(await hub.runHostCommand("clear", in: Self.id("t1"), stillWanted: { true }) == .unsupported)
+        #expect(host.ran.isEmpty)
+    }
+
+    @Test func aHostThatNeverAnswersACommandLeavesItUncertain() async {
+        let host = FakeHost()
+        host.conversations = [Self.thread("t1")]
+        host.commandNames = ["compact"]
+        host.hangs = true
+        let hub = makeHub(host, receiptTimeout: .milliseconds(50))
+        await hub.rescan()
+        #expect(await hub.runHostCommand("compact", in: Self.id("t1"), stillWanted: { true }) == .uncertain)
+        #expect(host.ran.count == 1)
+    }
+
+    @Test func aTurnedOffHostOffersAndRunsNoCommandsOfItsOwnOrItsPlugins() async {
+        let host = FakeHost()
+        host.conversations = [Self.thread("t1")]
+        host.commandNames = ["compact"]
+        let transport = FakeTransport()
+        let hub = makeHub(host, transport: transport)
+        await hub.rescan()
+        transport.live.insert(Self.id("t1"))
+        transport.liveInstances.insert(Self.pluginInstance)
+        hub.handle(.hello(Self.pluginHello(Self.id("t1"), features: ["command:archive"])))
+        host.isEnabled = false
+        #expect(hub.hostCommands(of: Self.id("t1")).isEmpty)
+        #expect(await hub.runHostCommand("compact", in: Self.id("t1"), stillWanted: { true }) == .notSent)
+        #expect(await hub.runHostCommand("archive", in: Self.id("t1"), stillWanted: { true }) == .notSent)
+        #expect(host.ran.isEmpty)
+        #expect(!transport.sent.contains { if case .command = $0.0 { true } else { false } })
+    }
+
+    @Test(arguments: ["nothing", "agentsStop", "takeLetsGo", "disconnected", "hostTurnedOff", "threadGone"])
+    func aHostedCommandStillBeingPreparedRunsOnlyIfNothingChangedMeanwhile(change: String) async {
+        let host = FakeHost()
+        host.conversations = [Self.thread("t1")]
+        host.commandNames = ["clear"]
+        host.commandGate.closed = true
+        let hub = makeHub(host, names: AgentNameStore(directory: FileManager.default.temporaryDirectory
+            .appendingPathComponent("ks-command-\(UUID().uuidString)")), receiptTimeout: .seconds(3600))
+        await hub.rescan()
+        let wanted = Gate()
+        async let answer = hub.runHostCommand("clear", in: Self.id("t1"), stillWanted: { !wanted.closed })
+        await waitFor { host.commandGate.waiting == 1 }
+        switch change {
+        case "agentsStop": hub.stop()
+        case "takeLetsGo": wanted.closed = true
+        case "disconnected": hub.disconnect(Self.id("t1"))
+        case "hostTurnedOff": host.isEnabled = false
+        case "threadGone": host.commandNames = []
+        default: break
+        }
+        host.commandGate.open()
+        #expect(await answer == (change == "nothing" ? .started : .notSent))
+        #expect(host.ranWanted == [change == "nothing"])
     }
 
     @Test func aHostThatSaysItsListChangedIsScannedAgainAtOnce() async {

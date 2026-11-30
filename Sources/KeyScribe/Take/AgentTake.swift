@@ -64,6 +64,7 @@ protocol AgentTakeHost: AnyObject {
     var spokenUpdates: SpokenResultOutput? { get }
     var lastHeardReply: (entry: String?, conversation: String)? { get }
     var agentsEnabled: Bool { get }
+    var hostCommandsEnabled: Bool { get }
     var isBusy: Bool { get }
     var takeIdentity: AnyObject? { get }
     var takeMode: Mode? { get }
@@ -91,6 +92,7 @@ protocol AgentTakeHost: AnyObject {
     func lease(for feature: Feature?, stopsAtPress: Int?) -> TakeLease
     func rememberResult(_ text: String)
     func dictationPipeline(for mode: Mode?, willRewrite: Bool) -> Pipeline
+    func recordReplacementUsage(_ effects: [ReplacementEffect])
     func rewriteAndDeliver(_ routed: PhaseBResult, mode: Mode, to id: String, facts: [HistoryEntry.Fact], heard: String) async
     func clearRewriteEscapeHatch()
     func finishError(_ message: String, action: HUDErrorAction?)
@@ -481,6 +483,15 @@ final class AgentTake {
             await renameFromAgent(request, in: routed.transcript, focused: focused, through: agents, heard: heard, mode: mode, snapshot: snapshot)
             return
         }
+        if host.hostCommandsEnabled {
+            let text = TakeText(
+                routed.transcript, pipeline: TakeStages.dictation(text: host.takePlan.postSTTTextStages(for: mode), clip: nil, redaction: false),
+                trimsTrailingPunctuation: false)
+            if AgentHostCommand.isSlashForm(text),
+               await runHostCommand(text, focused: focused, through: agents, heard: heard, mode: mode, snapshot: snapshot) {
+                return
+            }
+        }
         let read = host.takePlan.agentAddressReader(for: routed.transcript, mode: mode)
         if let query = AgentStatusQuery.parse(
             routed.transcript, names: snapshot.spokenNames, namesKnown: snapshot.namesAvailable,
@@ -700,6 +711,83 @@ final class AgentTake {
         agents.noteUsed(id)
         finishAgent(state: .commandDone(summary: "Renamed \(old) to \(name)", detail: mode.name), outcome: .inserted, heard: heard,
                     body: "", transformed: nil, rewrite: nil, transitioned: true, hideAfter: 4, facts: facts, actedOn: id)
+    }
+
+    private func runHostCommand(
+        _ text: TakeText, focused: () -> String?, through agents: AgentHub, heard: String, mode: Mode, snapshot: AgentSnapshot
+    ) async -> Bool {
+        guard let host else { return true }
+        await settleAgentInFront()
+        if Task.isCancelled { return true }
+        guard let id = focused(), !snapshot.disconnected.values.contains(id), !agents.isExcluded(id) else { return false }
+        let handle = agents.handle(of: id) ?? "The conversation in front"
+        func fail(_ message: String, facts: [HistoryEntry.Fact]) {
+            finishAgent(state: .error(message: message, action: nil, heard: HeardExcerpt(heard: heard)),
+                        outcome: .failed, heard: heard, body: "", transformed: nil, rewrite: nil, transitioned: true, facts: facts)
+        }
+        guard let match = AgentHostCommand.match(text, listed: agents.hostCommands(of: id)) else { return false }
+        let typed = AgentHostCommand.typed(match.name)
+        func facts(_ outcome: String?) -> [HistoryEntry.Fact] {
+            AgentHistoryFacts.hostCommand(focused: id, command: match.name, outcome: outcome, conversations: snapshot.conversations)
+        }
+        if host.captureWasLost {
+            host.finishCommandCaptureLost()
+            return true
+        }
+        let lease = host.lease(for: .agentHostCommands, stopsAtPress: nil)
+        guard lease.keepActing() else {
+            host.cancelQuietly()
+            return true
+        }
+        if host.stoppedAtLimit {
+            host.rememberResult(text.localText)
+            fail("Stopped at the \(host.limitPhrase) limit, so \(typed) didn\u{2019}t run. Use \u{201C}Paste last dictation\u{201D} to see what was captured.",
+                 facts: facts("Not run: stopped at the recording limit"))
+            return true
+        }
+        guard case .run(let name) = match else {
+            fail("\(typed) takes no words after it yet. \(AgentOutput.nothingSent) Say only \u{201C}\(AgentHostCommand.spoken(match.name))\u{201D}.",
+                 facts: facts("Not run: more words followed it"))
+            return true
+        }
+        hud.present(.transcribing(mode: handle, status: "Running \(typed)\u{2026}"))
+        let outcome = await agents.runHostCommand(name, in: id, stillWanted: lease.stillWanted)
+        if Task.isCancelled { return true }
+        if outcome == .notSent, !lease.stillWanted() {
+            host.cancelQuietly()
+            return true
+        }
+        switch outcome {
+        case .started:
+            host.recordReplacementUsage(text.payload.replacementEffects)
+            agents.noteUsed(id)
+            finishAgent(state: .commandDone(summary: "Requested \(typed) in \(handle)", detail: mode.name), outcome: .inserted, heard: heard,
+                        body: "", transformed: nil, rewrite: nil, transitioned: true, hideAfter: 4, facts: facts("Requested"), actedOn: id)
+        case .refused(let reason, let detail):
+            let (line, why) = switch reason {
+            case "working": ("\(handle) is busy, so \(typed) didn\u{2019}t run. Say it again once it\u{2019}s idle.", "busy")
+            case "sessionChanged": ("The conversation in front changed, so \(typed) didn\u{2019}t run.", "the conversation changed")
+            case "expired": ("\(typed) took too long to reach \(handle), so it didn\u{2019}t run.", "took too long")
+            case "disconnected": ("\(handle) is disconnected, so \(typed) didn\u{2019}t run.", "disconnected")
+            default: (detail.map { "\(typed) didn\u{2019}t run in \(handle): \(Self.sentence($0))" } ?? "\(typed) didn\u{2019}t run in \(handle).",
+                      detail ?? "the agent turned it down")
+            }
+            fail(line, facts: facts("Refused: \(why)"))
+        case .notSent:
+            fail("Couldn\u{2019}t reach \(handle), so \(typed) didn\u{2019}t run.", facts: facts("Not sent"))
+        case .uncertain:
+            finishAgent(state: .advisory(message: "Couldn\u{2019}t confirm \(typed) reached \(handle). It may still run."), outcome: .failed,
+                        heard: heard, body: "", transformed: nil, rewrite: nil, transitioned: true, hideAfter: 8, facts: facts("Unconfirmed"))
+        case .unsupported:
+            fail("\(handle) doesn\u{2019}t offer \(typed) by voice. \(AgentOutput.nothingSent)", facts: facts("Not offered"))
+        }
+        return true
+    }
+
+    private static func sentence(_ text: String) -> String {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let last = trimmed.last else { return trimmed }
+        return ".!?".contains(last) ? trimmed : trimmed + "."
     }
 
     private func answerStatus(

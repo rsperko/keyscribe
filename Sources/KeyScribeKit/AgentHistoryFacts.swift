@@ -67,6 +67,15 @@ public enum AgentHistoryFacts {
         return facts
     }
 
+    public static func hostCommand(focused: String, command: String, outcome: String?, conversations: [AgentConversation]) -> [HistoryEntry.Fact] {
+        var facts = [fact(command: "Run agent command")]
+        facts.append(.init(label: "Conversation", value: described(focused, in: conversations)))
+        facts.append(.init(label: "Agent command", value: AgentHostCommand.typed(command)))
+        facts.append(.init(label: "Chosen by", value: byFront))
+        if let outcome { facts.append(.init(label: "Outcome", value: outcome)) }
+        return facts
+    }
+
     public static func status(
         address: AgentAddress?, resolution: AgentRecipient.Resolution, focused: String?, conversations: [AgentConversation]
     ) -> [HistoryEntry.Fact] {

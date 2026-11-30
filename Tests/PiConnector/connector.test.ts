@@ -123,6 +123,7 @@ function harness(options: Options = {}) {
     },
   }
 
+  const compactions: Array<{ onComplete?: (result: any) => void, onError?: (error: Error) => void }> = []
   const ctx = {
     get mode() { return live.mode },
     hasUI: true,
@@ -130,6 +131,7 @@ function harness(options: Options = {}) {
     sessionManager: { getSessionId: () => live.session, getCwd: () => live.cwd },
     get model() { return live.model },
     isIdle: () => live.idle,
+    compact: (callbacks: any) => { compactions.push(callbacks) },
     ui: {
       setStatus: (_key: string, text: string | undefined) => { statuses.push(text) },
       getEditorText: () => live.editor,
@@ -252,7 +254,7 @@ function harness(options: Options = {}) {
   const turn = (n: number) => `${events().find((b) => b.op === "hello").instance}.${n}`
 
   return {
-    requests, sends, statuses, execs, env, files, images, live, timers, config, tools, commands, notes, runCommand, watching,
+    compactions, ctx, requests, sends, statuses, execs, env, files, images, live, timers, config, tools, commands, notes, runCommand, watching,
     set onWatch(fn: (() => void) | null) { onWatch = fn },
     set autoEvents(value: boolean) { autoEvents = value },
     get now() { return now },
@@ -286,7 +288,7 @@ test("a session start says hello with the process, its directory, its name and w
   assert.equal(hello.cwd, "/work")
   assert.equal(hello.session, "s1")
   assert.equal(hello.title, "frontend")
-  assert.deepEqual(hello.features, ["focus", "focusDefinitions", "label", "readiness", "notify", "images", "check", "steer", "merge"])
+  assert.deepEqual(hello.features, ["focus", "focusDefinitions", "label", "readiness", "notify", "images", "check", "steer", "merge", "command:compact"])
   assert.equal(hello.prompts, 0)
   assert.equal(hello.idle, true)
   assert.equal(hello.gap, false)
@@ -2047,4 +2049,261 @@ test("a reply after a message added once the agent had answered is from someone 
     h.events().filter((b) => b.op === "turnComplete").map((b) => [b.from, b.prompt]),
     [[undefined, digest("Yes to all four.")], ["other", undefined], [undefined, digest("now the docs")], [undefined, digest("from a bridge")]],
   )
+})
+
+const hostCommand = (id = "c1", name = "compact", extra: any = {}) => ({ op: "command", id, expectedSession: "s1", name, expiresAt: Number.MAX_SAFE_INTEGER, ...extra })
+const commandSaid = (h: any, id = "c1") => h.events().filter((b: any) => b.request === id && b.op !== "ack").map((b: any) => b.op === "refused" ? "refused:" + b.reason : b.op)
+
+async function commandSent(h: any, cmd: any = hostCommand()) {
+  await h.deliver([cmd])
+  await h.advance(1000)
+  await h.answerEvents()
+}
+
+test("an idle Pi compacts when asked and is started at once, with nothing reported after", async () => {
+  const h = harness()
+  await h.connect()
+  await commandSent(h)
+  assert.equal(h.compactions.length, 1)
+  assert.deepEqual(commandSaid(h), ["started"])
+  h.compactions[0].onComplete?.({ summary: "s", tokensBefore: 900 })
+  await h.settle()
+  await h.answerEvents()
+  assert.deepEqual(commandSaid(h), ["started"])
+})
+
+test("a compaction Pi turns down at once is refused with its words, and one it turns down later is not reported", async () => {
+  for (const late of [false, true]) {
+    const h = harness()
+    await h.connect()
+    await h.deliver([hostCommand()])
+    if (!late) h.compactions[0].onError?.(new Error("Nothing to compact (session too small)"))
+    await h.advance(1000)
+    await h.answerEvents()
+    if (late) {
+      h.compactions[0].onError?.(new Error("Nothing to compact (session too small)"))
+      await h.settle()
+      await h.answerEvents()
+    }
+    assert.deepEqual(commandSaid(h), late ? ["started"] : ["refused:failed"])
+    if (!late) assert.equal(h.events().find((b: any) => b.op === "refused").detail, "Nothing to compact (session too small)")
+  }
+})
+
+for (const [what, setUp] of [
+  ["a turn runs", (h: any) => { h.live.idle = false; h.emit("agent_start") }],
+  ["Pi says it is not idle", (h: any) => { h.live.idle = false }],
+  ["a dialog is open", (h: any) => { h.emit("ui_prompt_start", { kind: "confirm", title: "Allow?" }) }],
+  ["a compaction already runs", (h: any) => { h.emit("session_before_compact", { reason: "manual" }) }],
+] as const) {
+  test(`asked to compact while ${what}, Pi is never asked and the command is refused as working`, async () => {
+    const h = harness()
+    await h.connect()
+    setUp(h)
+    await h.settle()
+    await h.answerEvents()
+    await commandSent(h)
+    assert.equal(h.compactions.length, 0)
+    assert.deepEqual(commandSaid(h), ["refused:working"])
+  })
+}
+
+for (const [what, cmd, outcome] of [
+  ["a command the connector does not offer", hostCommand("c1", "clear"), "refused:unsupported"],
+  ["an expired command", hostCommand("c1", "compact", { expiresAt: 0 }), "refused:expired"],
+  ["a command for another session", hostCommand("c1", "compact", { expectedSession: "s2" }), "refused:sessionChanged"],
+] as const) {
+  test(`${what} never compacts`, async () => {
+    const h = harness()
+    await h.connect()
+    await commandSent(h, cmd)
+    assert.equal(h.compactions.length, 0)
+    assert.deepEqual(commandSaid(h), [outcome])
+  })
+}
+
+test("a Pi without a compaction call never lists compact in its hello", async () => {
+  const h = harness()
+  delete (h.ctx as any).compact
+  const hello = await h.connect()
+  assert.equal(hello.features.includes("command:compact"), false)
+  assert.equal(hello.features.includes("merge"), true)
+})
+
+test("a Pi without a compaction call is told the command is unsupported", async () => {
+  const h = harness()
+  await h.connect()
+  delete (h.ctx as any).compact
+  await commandSent(h)
+  assert.deepEqual(commandSaid(h), ["refused:unsupported"])
+})
+
+test("a compaction delivered twice on one connection runs once", async () => {
+  const h = harness()
+  await h.connect()
+  await h.deliver([hostCommand(), hostCommand()])
+  await h.advance(1000)
+  await h.answerEvents()
+  assert.equal(h.compactions.length, 1)
+})
+
+for (const after of ["turnStart", "dialog", "draft", "nothing"] as const) {
+  test(`a compaction asked of an idle Pi is decided then, and ${after} afterwards changes nothing`, async () => {
+    const h = harness()
+    await h.connect()
+    await commandSent(h)
+    if (after === "turnStart") { h.live.idle = false; h.emit("agent_start") }
+    if (after === "dialog") h.emit("ui_prompt_start", { kind: "confirm", title: "Allow?" })
+    if (after === "draft") h.live.editor = "half a thought"
+    await h.settle()
+    await h.answerEvents()
+    await h.advance(5000)
+    await h.answerEvents()
+    assert.equal(h.compactions.length, 1)
+    assert.deepEqual(commandSaid(h), ["started"])
+    h.compactions[0].onComplete?.({ summary: "s" })
+    await h.settle()
+    await h.answerEvents()
+    assert.deepEqual(commandSaid(h), ["started"])
+    assert.deepEqual(h.sends, [])
+    assert.equal(h.live.editor, after === "draft" ? "half a thought" : "")
+  })
+}
+
+test("a compaction call that throws at once is refused with its words and never reported started", async () => {
+  const h = harness()
+  await h.connect()
+  ;(h.ctx as any).compact = () => { throw new Error("compaction is unavailable") }
+  await commandSent(h)
+  assert.deepEqual(commandSaid(h), ["refused:failed"])
+  assert.equal(h.events().find((b: any) => b.op === "refused").detail, "compaction is unavailable")
+})
+
+test("two compactions in one batch start one, and the other is refused as working", async () => {
+  const h = harness()
+  await h.connect()
+  await h.deliver([hostCommand("c1"), hostCommand("c2")])
+  await h.advance(1000)
+  await h.answerEvents()
+  assert.equal(h.compactions.length, 1)
+  assert.deepEqual([...commandSaid(h, "c1"), ...commandSaid(h, "c2")], ["started", "refused:working"])
+  h.compactions[0].onComplete?.({ summary: "s" })
+  await h.settle()
+  await h.answerEvents()
+  await commandSent(h, hostCommand("c3"))
+  assert.equal(h.compactions.length, 2)
+})
+
+const dictation = (id: string, session = "s1") => ({ op: "submit", id, expectedSession: session, expiresAt: Number.MAX_SAFE_INTEGER, text: "run the tests" })
+const refusalOf = (h: any, id: string) => h.events().filter((b: any) => b.request === id && b.op === "refused").map((b: any) => b.reason)
+
+const compactionEnds = [
+  { callback: "never arrives", events: ["session_before_compact", "session_compact"], lateCallback: false, session: "s1", dictation: ["compacting"], second: ["refused:working"] },
+  { callback: "arrives after session_compact", events: ["session_before_compact", "session_compact"], lateCallback: true, session: "s1", dictation: ["compacting"], second: ["refused:working"] },
+  { callback: "arrives after a later automatic compaction began", events: ["session_before_compact", "session_compact_failed", "session_before_compact"], lateCallback: true, session: "s1", dictation: ["compacting"], second: ["refused:working"] },
+  { callback: "never arrives because the session was left", events: ["session_before_compact", "leave"], lateCallback: true, session: "s2", dictation: [], second: ["started"] },
+] as const
+
+for (const end of compactionEnds) {
+  for (const meanwhile of ["dictation", "second command"] as const) {
+    test(`while a voice-asked compaction's callback ${end.callback}, a ${meanwhile} is refused until the callback, and only in that session`, async () => {
+      const h = harness()
+      await h.connect()
+      await commandSent(h)
+      end.events.forEach((event, index) => {
+        if (event === "leave") {
+          h.live.session = "s2"
+          h.emit("session_start", { reason: "new" })
+        } else {
+          h.emit(event, { reason: index === 0 ? "manual" : "threshold" })
+        }
+      })
+      await h.settle()
+      await h.answerEvents()
+      if (meanwhile === "dictation") {
+        await h.deliver([dictation("r1", end.session)])
+        await h.advance(1000)
+        await h.answerEvents()
+        assert.deepEqual(refusalOf(h, "r1"), [...end.dictation])
+        assert.equal(h.sends.length, end.dictation.length ? 0 : 1)
+      } else {
+        await commandSent(h, hostCommand("c2", "compact", { expectedSession: end.session }))
+        assert.deepEqual(commandSaid(h, "c2"), [...end.second])
+        assert.equal(h.compactions.length, end.second[0] === "started" ? 2 : 1)
+      }
+      if (end.lateCallback) {
+        h.compactions[0].onComplete?.({ summary: "s" })
+        await h.settle()
+        await h.answerEvents()
+        assert.deepEqual(commandSaid(h), ["started"])
+      }
+    })
+  }
+}
+
+test("a voice-asked compaction whose callback never arrives stops refusing commands once a turn starts", async () => {
+  const h = harness()
+  await h.connect()
+  await commandSent(h)
+  h.emit("session_before_compact", { reason: "manual" })
+  h.emit("session_compact", { reason: "manual" })
+  h.live.idle = false
+  h.emit("agent_start")
+  await h.finished()
+  await h.answerEvents()
+  await commandSent(h, hostCommand("c2"))
+  assert.deepEqual(commandSaid(h, "c2"), ["started"])
+  assert.equal(h.compactions.length, 2)
+})
+
+for (const draft of ["", "half a thought"]) {
+  test(`a dictation sent before Pi announces a voice-asked compaction is refused as compacting${draft ? ", keeping the draft" : ""}`, async () => {
+    const h = harness()
+    await h.connect()
+    await commandSent(h)
+    h.live.editor = draft
+    await h.deliver([{ ...dictation("r1"), merge: true }])
+    await h.advance(1000)
+    await h.answerEvents()
+    assert.deepEqual(refusalOf(h, "r1"), ["compacting"])
+    assert.deepEqual(h.sends, [])
+    assert.equal(h.live.editor, draft)
+  })
+}
+
+test("a dictation after a voice-asked compaction's callback is sent as usual", async () => {
+  const h = harness()
+  await h.connect()
+  await commandSent(h)
+  h.emit("session_before_compact", { reason: "manual" })
+  h.emit("session_compact", { reason: "manual" })
+  h.compactions[0].onError?.(new Error("Compaction cancelled"))
+  await h.settle()
+  await h.answerEvents()
+  await h.deliver([dictation("r1")])
+  await h.advance(1000)
+  await h.answerEvents()
+  assert.deepEqual(refusalOf(h, "r1"), [])
+  assert.equal(h.sends.length, 1)
+})
+
+test("a compaction left behind by a session switch holds nothing in the new session", async () => {
+  const h = harness()
+  await h.connect()
+  await commandSent(h)
+  h.emit("session_before_compact", { reason: "manual" })
+  h.live.session = "s2"
+  h.emit("session_start", { reason: "new" })
+  await h.settle()
+  await h.answerEvents()
+  const hello = h.events().filter((b: any) => b.op === "hello").at(-1)
+  assert.equal(hello.session, "s2")
+  await h.deliver([{ ...dictation("r1"), expectedSession: "s2" }])
+  await h.advance(1000)
+  await h.answerEvents()
+  assert.deepEqual(refusalOf(h, "r1"), [])
+  h.compactions[0].onComplete?.({ summary: "s" })
+  await h.settle()
+  await h.answerEvents()
+  assert.deepEqual(commandSaid(h), ["started"])
 })

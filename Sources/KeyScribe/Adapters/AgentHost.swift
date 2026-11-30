@@ -109,6 +109,10 @@ public enum AgentHostDelivery: Equatable, Sendable {
     case unsupported
 }
 
+public enum AgentHostCommandOutcome: Equatable, Sendable {
+    case started, refused(reason: String, detail: String?), notSent, uncertain, unsupported
+}
+
 @MainActor
 public protocol AgentHost: AnyObject {
     var isEnabled: Bool { get }
@@ -128,6 +132,8 @@ public protocol AgentHost: AnyObject {
     func deliveryRoute(at location: AgentHostLocation) -> AgentHostDeliveryRoute
     func deliver(_ text: String, images: [String], request: String, to location: AgentHostLocation) async -> AgentHostDelivery
     func rename(_ location: AgentHostLocation, to name: String) async -> Bool
+    func commands(at location: AgentHostLocation) -> [String]
+    func run(command name: String, at location: AgentHostLocation, stillWanted: @escaping @MainActor () -> Bool) async -> AgentHostCommandOutcome
     func observe(_ event: AgentEvent)
     func reportsTurns(at location: AgentHostLocation) -> Bool
     var reportsDeliveredTurns: Bool { get }
@@ -142,6 +148,10 @@ public protocol AgentHost: AnyObject {
 
 extension AgentHost {
     public func want() {}
+    public func commands(at location: AgentHostLocation) -> [String] { [] }
+    public func run(
+        command name: String, at location: AgentHostLocation, stillWanted: @escaping @MainActor () -> Bool
+    ) async -> AgentHostCommandOutcome { .unsupported }
     public func appShowing(_ location: AgentHostLocation) -> String? { nil }
     public var takesImages: Bool { false }
     public var identityKeys: [String] { [] }

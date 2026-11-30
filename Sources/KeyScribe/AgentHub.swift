@@ -23,7 +23,7 @@ extension AgentBridgeServer: AgentTransport {}
 enum AgentReceipt: Equatable {
     enum PromptBoxCause: Equatable { case afterStop, awaitingReturn, besideText, joinedDraft, joinedDraftMidTurn }
     enum KeptReason: Equatable {
-        case composing, typedSince, interrupted, connectionGap, dialog, inPromptBox(PromptBoxCause), declined(by: String, saying: String, besideText: Bool)
+        case composing, typedSince, interrupted, connectionGap, dialog, compacting, inPromptBox(PromptBoxCause), declined(by: String, saying: String, besideText: Bool)
     }
     enum NotSentReason: Equatable {
         case conversationEnded, connectorNotRunning, conversationChanged, stopped, expired, disconnected, refused(String), hostRefused(String)
@@ -211,6 +211,8 @@ final class AgentHub {
     private var requests: [String: Request] = [:]
     private var waiters: [String: CheckedContinuation<AgentReceipt, Never>] = [:]
     private var focusWaiters: [String: CheckedContinuation<TerminalSelection, Never>] = [:]
+    private var commandWaiters: [String: (session: String, continuation: CheckedContinuation<HostCommandOutcome, Never>)] = [:]
+    var hostCommandTimeout: Duration = .seconds(3)
     private(set) var installations: [String: String] = [:]
     private struct Connector {
         let session: String
@@ -962,6 +964,75 @@ final class AgentHub {
         }
     }
 
+    typealias HostCommandOutcome = AgentHostCommandOutcome
+
+    func hostCommands(of session: String) -> [String] { commandTarget(of: session)?.commands ?? [] }
+
+    private enum CommandTarget {
+        case host(source: HostDiscovery, location: AgentHostLocation, commands: [String])
+        case connector(instance: String, commands: [String])
+
+        var commands: [String] {
+            switch self {
+            case .host(_, _, let commands), .connector(_, let commands): commands
+            }
+        }
+    }
+
+    private func commandTarget(of session: String) -> CommandTarget? {
+        guard !stopped, !exclusions.excludes(session) else { return nil }
+        if let conversation = directory.conversation(id: session), let (source, location) = host(of: conversation) {
+            let commands = AgentHostCommand.listed(names: source.host.commands(at: location))
+            if !commands.isEmpty { return .host(source: source, location: location, commands: commands) }
+        }
+        guard let instance = commandHolder(of: session), liveInstance(instance) else { return nil }
+        return .connector(instance: instance, commands: AgentHostCommand.listed(in: connectors[instance]?.features ?? []))
+    }
+
+    private func commandHolder(of session: String) -> String? {
+        guard liveSession(session) else { return nil }
+        guard let source = hosts.first(where: { $0.kind.id == AgentSessionID.agent(of: session) }) else { return holder(of: session) }
+        return source.isEnabled && pluginHolds(session) ? plugin(of: session) : nil
+    }
+
+    func runHostCommand(_ name: String, in session: String, stillWanted: @escaping @MainActor () -> Bool) async -> HostCommandOutcome {
+        guard stillWanted(), let target = commandTarget(of: session) else { return .notSent }
+        guard target.commands.contains(name) else { return .unsupported }
+        switch target {
+        case .host(let source, let location, _):
+            let wanted: @MainActor () -> Bool = { [weak self] in
+                guard let self, stillWanted(), case .host(_, let current, let commands)? = self.commandTarget(of: session) else { return false }
+                return current == location && commands.contains(name)
+            }
+            return await within(receiptTimeout, otherwise: .uncertain) {
+                await source.host.run(command: name, at: location, stillWanted: wanted)
+            }
+        case .connector(let instance, _):
+            let id = makeId()
+            let timeout = hostCommandTimeout
+            let expiresAt = deadline(after: timeout)
+            return await withTaskCancellationHandler {
+                await withCheckedContinuation { continuation in
+                    guard !Task.isCancelled, stillWanted(), case .connector(instance, let commands)? = commandTarget(of: session), commands.contains(name)
+                    else { return continuation.resume(returning: HostCommandOutcome.notSent) }
+                    commandWaiters[id] = (session, continuation)
+                    transport.enqueue(.command(id: id, expectedSession: session, name: name, expiresAt: expiresAt), for: session, instance: instance)
+                    Task { [weak self] in
+                        try? await Task.sleep(for: timeout)
+                        self?.abandonCommand(id)
+                    }
+                }
+            } onCancel: {
+                Task { @MainActor [weak self] in self?.abandonCommand(id) }
+            }
+        }
+    }
+
+    private func abandonCommand(_ id: String, because withdrawn: HostCommandOutcome = .notSent) {
+        guard let waiter = commandWaiters.removeValue(forKey: id) else { return }
+        waiter.continuation.resume(returning: transport.withdraw(id) ? withdrawn : .uncertain)
+    }
+
     func runsOlderConnector(_ conversation: AgentConversation) -> Bool {
         runsOlderConnector(conversation, holder: holder(of: conversation.id))
     }
@@ -1052,6 +1123,9 @@ final class AgentHub {
         guard exclusions.isKnown else { return }
         exclusions.insert(id)
         if let other = counterpart(of: id) { exclusions.insert(other) }
+        for (request, waiter) in commandWaiters where waiter.session == id || waiter.session == counterpart(of: id) {
+            abandonCommand(request, because: .refused(reason: "disconnected", detail: nil))
+        }
         for (request, conversation) in delivering where conversation == id { stopFollowingHosted(request, in: id) }
         hostFollows[id] = nil
         continuing[id] = nil
@@ -1368,6 +1442,7 @@ final class AgentHub {
         onStillWorking = nil
         onStillWorkingEnded = nil
         for id in Array(hostReportWaiters.keys) { resumeHostReportWaiter(id, false) }
+        for id in Array(commandWaiters.keys) { abandonCommand(id) }
         for source in hosts { source.host.unwatch() }
         for discovery in discoveries { discovery.stop() }
         scanTask?.cancel()
@@ -2197,7 +2272,7 @@ final class AgentHub {
     private static func readsRoster(_ event: AgentEvent) -> Bool {
         switch event {
         case .hello, .title, .shown, .waiting: false
-        case .ack, .submitted, .checked, .refused, .undelivered, .focused, .typed, .turnStarted, .absorbed, .turnComplete, .notify: true
+        case .ack, .submitted, .checked, .refused, .undelivered, .focused, .started, .typed, .turnStarted, .absorbed, .turnComplete, .notify: true
         }
     }
 
@@ -2295,6 +2370,12 @@ final class AgentHub {
             newConversationShown[slot] = !on && newConversation ? session : nil
         case .focused(let request):
             focusWaiters.removeValue(forKey: request)?.resume(returning: .selected)
+        case .started(let request):
+            commandWaiters.removeValue(forKey: request)?.continuation.resume(returning: .started)
+        case .refused(let request, let reason, let detail) where commandWaiters[request] != nil:
+            commandWaiters.removeValue(forKey: request)?.continuation.resume(returning: .refused(reason: reason, detail: detail))
+        case .undelivered(let request, _, let mayHaveArrived) where commandWaiters[request] != nil:
+            commandWaiters.removeValue(forKey: request)?.continuation.resume(returning: mayHaveArrived ? .uncertain : .notSent)
         case .ack:
             break
         case .submitted(let request, _, let report) where hostStarts[request] != nil:
@@ -3177,6 +3258,7 @@ final class AgentHub {
             filledWires[request] = entry.wire
             settle(request, Self.filled(handle: handle, features: features(of: entry.message.conversation)))
         case "dialog": settle(request, .kept(handle, reason: .dialog))
+        case "compacting": settle(request, .kept(handle, reason: .compacting))
         default: settle(request, .notSent(handle, reason: Self.notSent(reason)))
         }
         releaseHeld()

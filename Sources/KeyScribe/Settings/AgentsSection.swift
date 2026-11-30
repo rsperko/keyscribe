@@ -554,6 +554,7 @@ struct AgentPhrasesReference: View {
     let onDone: () -> Void
 
     nonisolated static let exampleName = "Backend"
+    static let hostCommandsNote = "Say \u{201C}slash\u{201D} and one of the agent\u{2019}s own commands, such as \u{201C}slash compact,\u{201D} to run it in the conversation in front. Only the commands its connector, or the app it runs in, offers run this way, and only with nothing after the name. While recording, \u{201C}what can I say\u{201D} lists them for the conversation in front."
     static let routingExample = "\u{201C}tell \(exampleName) run the unit tests\u{201D} sends only that instruction to \(exampleName)."
 
     nonisolated static func phrases(readsReplies: Bool) -> [HelpPhrase] {
@@ -567,6 +568,11 @@ struct AgentPhrasesReference: View {
             }
             HelpSection(SpokenHelp.Heading.commands) {
                 ForEach(Self.phrases(readsReplies: model.spokenResult.enabled), id: \.self) { HelpPhraseRow(phrase: $0) }
+            }
+            if model.runsHostCommands {
+                HelpSection("Agent commands") {
+                    Text(Self.hostCommandsNote)
+                }
             }
             HelpSection("Where instructions go") {
                 Text("Without a name, an instruction goes to the conversation focused when you start speaking. With none focused, nothing is sent.")

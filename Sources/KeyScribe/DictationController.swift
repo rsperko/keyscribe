@@ -2659,10 +2659,12 @@ final class DictationController {
                 canRepeat: spokenUpdates?.hasReplyToRepeat == true, canRead: spokenUpdates?.hasReplyToRead == true, stages: stages)
         }
         if mode?.output == .agent {
+            let front = session?.agentFocus?.id
             return SpokenHelp.agent(
-                title: title, focused: session?.agentFocus.flatMap { agents?.handle(of: $0.id) }, example: agents?.recordingOrder.first?.handle,
+                title: title, focused: front.flatMap { agents?.handle(of: $0) }, example: agents?.recordingOrder.first?.handle,
                 readsReplies: spokenUpdates?.readsReplies == true, canRepeat: spokenUpdates?.hasReplyToRepeat == true,
-                canRead: spokenUpdates?.hasReplyToRead == true, stages: stages)
+                canRead: spokenUpdates?.hasReplyToRead == true,
+                hostCommands: hostCommandsEnabled ? front.map { agents?.hostCommands(of: $0) ?? [] } ?? [] : [], stages: stages)
         }
         return SpokenHelp.dictation(
             title: title, stages: stages, current: mode?.id, eligible: session?.eligibleModes ?? [],
@@ -2723,6 +2725,10 @@ extension DictationController: EngineKeeperHost {
 
 extension DictationController: AgentTakeHost {
     var agentsEnabled: Bool { settings.features.isEnabled(.agents) }
+    var hostCommandsEnabled: Bool { settings.features.isEnabled(.agentHostCommands) }
+    func recordReplacementUsage(_ effects: [ReplacementEffect]) {
+        reporter.recordUsage(effects: effects, capturedAt: session?.replacementUsageEpoch)
+    }
     var takeIdentity: AnyObject? { session?.identity }
     var takeMode: Mode? { activeMode }
     var eligibleModes: [Mode]? { session?.eligibleModes }

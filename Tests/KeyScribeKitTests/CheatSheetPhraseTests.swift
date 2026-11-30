@@ -24,6 +24,7 @@ struct CheatSheetPhraseTests {
         case status(AgentStatusQuery)
         case rename(String)
         case intent(VoiceCommandIntent)
+        case hostCommand(String)
     }
 
     private static let mail = VoiceCommandCatalog.App(name: "Mail", bundleId: "com.apple.mail")
@@ -111,6 +112,7 @@ struct CheatSheetPhraseTests {
             "name this conversation backend": .rename("backend"),
             "call this conversation backend": .rename("backend"),
             "rename conversation to backend": .rename("backend"),
+            "slash compact": .hostCommand("compact"),
             "repeat that": .intent(.repeatSummary),
             "read the whole reply": .intent(.readReply),
             "that sounded wrong": .intent(.keepReply),
@@ -168,7 +170,12 @@ struct CheatSheetPhraseTests {
         case .status(let query): #expect(AgentStatusQuery.parse(phrase.said, names: ["backend"]) == query)
         case .rename(let name): #expect(AgentRename.parse(phrase.said) == .rename(name))
         case .intent(let intent): #expect(VoiceCommandGrammar.parse(phrase.said) == intent)
+        case .hostCommand(let name): #expect(AgentHostCommand.match(Self.take(phrase.said), listed: [name]) == .run(name))
         }
+    }
+
+    static func take(_ said: String) -> TakeText {
+        TakeText(said, pipeline: Pipeline([]), trimsTrailingPunctuation: false)
     }
 
     static func kind(of said: String, on page: String) -> String? {
@@ -187,6 +194,7 @@ struct CheatSheetPhraseTests {
             }
         case "Talk to agents":
             if case .rename = AgentRename.parse(said) { return "rename" }
+            if AgentHostCommand.isSlashForm(take(said)) { return "hostCommand" }
             if let query = AgentStatusQuery.parse(said, names: ["backend"]) {
                 if case .check(let address?) = query { return "status:check:\(caseName(address))" }
                 return "status:\(String(describing: query))"

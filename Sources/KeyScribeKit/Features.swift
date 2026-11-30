@@ -72,6 +72,13 @@ public struct Feature: CaseIterable, Hashable, Sendable {
         namesAgents: true
     )
 
+    public static let agentHostCommands = Feature(
+        id: "agent_host_commands",
+        title: "Run agent commands by voice",
+        summary: "In an Agent mode, say \u{201C}slash\u{201D} and one of the agent\u{2019}s own commands, such as \u{201C}slash compact,\u{201D} to run it in the conversation in front. Only commands the agent\u{2019}s connector, or the app it runs in, offers run this way; anything else is sent as words.",
+        requires: agents
+    )
+
     public static let askAboutSelection = Feature(
         id: "ask_about_selection",
         title: "Ask about selected text",
@@ -80,5 +87,5 @@ public struct Feature: CaseIterable, Hashable, Sendable {
 
     public static let retiredIds: Set<String> = ["streaming_transcription", "coding_agents"]
 
-    public static let allCases: [Feature] = [consumptionDrivenRestore, voiceCommands, findInApps, agents, askAboutSelection]
+    public static let allCases: [Feature] = [consumptionDrivenRestore, voiceCommands, findInApps, agents, agentHostCommands, askAboutSelection]
 }

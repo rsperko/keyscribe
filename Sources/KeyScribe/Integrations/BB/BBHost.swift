@@ -418,6 +418,35 @@ final class BBHost: AgentHost {
         return output.status == 0
     }
 
+    private static let threadCommands = ["compact", "clear"]
+
+    func commands(at location: AgentHostLocation) -> [String] { thread(at: location) == nil ? [] : Self.threadCommands }
+
+    func run(command name: String, at location: AgentHostLocation, stillWanted: @escaping @MainActor () -> Bool) async -> AgentHostCommandOutcome {
+        guard thread(at: location) != nil else { return .notSent }
+        guard Self.threadCommands.contains(name) else { return .unsupported }
+        guard !Task.isCancelled, let (build, thread) = await target(location), !Task.isCancelled, reachable(build), stillWanted() else {
+            return .notSent
+        }
+        let output: HostCLI.Output
+        do {
+            output = try await call(build, ["thread", name, thread, "--json"], subcommand: "thread \(name)")
+        } catch HostCLI.Failure.couldNotStart {
+            return .notSent
+        } catch {
+            return .uncertain
+        }
+        switch BBThreads.command(status: output.status, stdout: output.stdout) {
+        case .done: return .started
+        case .busy: return .refused(reason: "working", detail: nil)
+        case .unsupported: return .unsupported
+        case .refused(let why, let code, let message):
+            Log.agents.notice("bb refused a thread command: \(code ?? "no code", privacy: .public) \(message ?? "", privacy: .private)")
+            return .refused(reason: "failed", detail: why)
+        case .unclear: return .uncertain
+        }
+    }
+
     private func thread(at location: AgentHostLocation) -> String? {
         guard location.host == Self.kind.id, folders.contains(location.instance), BBThreads.isThreadId(location.native) else { return nil }
         return location.native

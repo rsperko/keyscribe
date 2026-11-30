@@ -80,6 +80,7 @@ final class AgentsSettingsModel: ObservableObject {
     @Published private(set) var renameDetails: String?
     @Published private(set) var namesProblem: String?
     @Published private(set) var namesNotSaved: String?
+    @Published var runsHostCommands = false
     @Published var spokenResult = SpokenResultSettings() {
         didSet { if !loadingSpokenResult, spokenResult != oldValue { onSpokenResultChange?(spokenResult) } }
     }

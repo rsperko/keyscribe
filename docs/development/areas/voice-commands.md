@@ -905,6 +905,149 @@ every rule above applies to it, with these sharpenings:
   for input nowhere else, it runs only when one asks, and it only holds a prompt-box Return during the moment the dialog
   may not be drawn yet, which the box's own readiness check covers once it is. `managed-plugin.test.ts` loads a
   `prepend` plugin that passes those events by.
+- **A spoken host command runs now or is refused, and only what the agent itself refuses is a refusal.** While
+  **Run agent commands by voice** (`Feature.agentHostCommands`) is on, an Agent take that is only “slash” and a
+  command the conversation in front lists runs it there (`AgentTake.runHostCommand`). The names are each connector's
+  data (`command:<name>` in its hello, read by `AgentHostCommand.listed`); a hosted conversation takes its host's own
+  list when the host runs commands itself (`AgentHost.commands(at:)`, run by `AgentHost.run(command:at:stillWanted:)` within the
+  hub's receipt timeout, past which the take says it couldn't confirm), otherwise only its host plugin's list, and
+  none while that plugin is away, never the list of an agent running inside the thread (`AgentHub.hostCommands`). No shared code names an agent or a command. A name a conversation does not list,
+  including every name for a connector that lists none, is an ordinary take: an older connector is reported in
+  Settings, never by turning a take into an update prompt. Recognition is `AgentHostCommand.match` over the mode's
+  local text stages with the dictionary in, through a pipeline with no clipboard stage, so recognizing reads no
+  clipboard. This is the one parser that lets the dictionary reach command words, which `voiceCommandReading` keeps
+  off for every other command, and what bounds it is that the whole take must be an exact listed name. A listed name
+  with more words after it is refused rather than sent, which keeps that space for arguments. With the feature on,
+  every Agent take runs those stages once more before the ordinary path runs its own: measured 2026-11-29 in a debug
+  build, about 9.5 ms for a 500-word take with a 2000-term dictionary and 200 rules, and 0.13 ms for a short one.
+  The take resolves the conversation in front like a rename, asks only that one, never brings another forward, and
+  refuses a take the recording limit stopped, as delivery does. One function in the hub (`AgentHub.commandTarget`)
+  decides where a command can go, for the list, on entry and right before sending: never while the hub is stopped or
+  the conversation is disconnected, to a hosting app that runs the command itself or else to the one live connector
+  instance that holds the conversation, enqueued for that instance alone so no other poller can collect it.
+  Disconnecting withdraws a command not yet collected. `stillWanted` is checked right before it sends; the connector
+  checks the session again. The request
+  (`AgentHub.runHostCommand`, `command` on the wire) bypasses `AgentOutbox`: it is never queued, never retried by
+  the hub, and the connector runs it once per request id. The connector reports nothing after `started`, since a
+  compaction runs for seconds and nothing would act on its end; the agent's own pane notes the end (the Claude
+  connector logs it there itself, only while the session that asked is still the one in that pane). Refused, started, uncertain and not sent stay distinct, each with its own
+  line. A replacement rule's use is counted once, when the command starts. The Claude connector runs `compact`
+  through `$.session.compact()`, which refuses while anything holds the session, so the connector keeps no idle
+  check of its own and reads nothing about the turn; it waits `commandRefusalWindow`, well above the refusals
+  measured at 1–3 ms (2026-11-29), before reporting `started`, and keeps nothing the call resolves with. It lists a
+  command only from the Claude Code version its call was verified on (`hostCommands`' `since`); 2.1.332 is the oldest
+  checked, and whether older ones have the call is not known. It reads the version once, before its first hello,
+  bounded by `versionReadLimit`, because whether `$.session.version` exists and settles on the oldest Claude Code
+  the connector supports is not verified: a read that fails or does not settle in time sends the hello offering no
+  command and is tried again at the next hello, so a missing “slash compact” right after launch is that, not a
+  recognition fault. `started` means only that Claude Code did not refuse within the window: a hook can still veto
+  later, so the take says “Requested”, never that the command ran. Its JavaScript tests cannot hand it Claude Code's own
+  refusal text (a test hook that throws is skipped), so a Swift test runs its `commandFailure` against the measured
+  strings (`ClaudeConnectorInstallerTests`). `/clear` is not offered: only `$.command.run` reaches it, and that call
+  waits rather than refusing (below). The Pi connector runs `compact` through `ctx.compact()`, which does not refuse a
+  busy Pi but aborts its turn (below), so there the connector refuses as `working` unless Pi is idle, no compaction
+  or dialog is open and nothing it sent is still pending, and checks that and calls `compact` in one synchronous
+  block, so no turn can start between them. The compaction it asked for stays its own until that call's callback
+  (`askedCompaction`), apart from what Pi's events report (`compacting`, which only those events write): Pi fires
+  `session_compact` before it has finished with other extensions' hooks, and a late callback must not end a
+  compaction Pi started afterwards. While the marker is set, a dictation is refused as `compacting` (the draft kept) and a
+  second command as `working`. Read from Pi 1.5.0's source (2026-11-29): `prompt` throws while a manual compaction
+  runs, from before `session_before_compact` until after `session_compact`'s handlers, and the extension
+  `sendUserMessage` swallows that throw, so a dictation sent then would only time out; the extension `compact` calls
+  `onComplete` or `onError` (cancelling, as Escape does, is an error) only after Pi has cleared that state, so the
+  marker spans exactly that window and always ends. A compaction the user typed or Pi started itself is handled as it
+  was before this feature: `compacting` only stops a draft being joined. An automatic compaction does not block a
+  prompt in that source; a typed `/compact` does, so a dictation in its window still waits out the receipt deadline.
+  The marker ends with its own callback, a turn starting (Pi runs none while it compacts) or leaving the session,
+  which also clears `compacting`, since Pi reports no session switch that would. Pi's source calls back on a
+  cancel as well (above); the turn bound guards a Pi that someday does not. It then waits the same short window for an early `onError`
+  before reporting `started`, and a Pi without the call refuses the command as `unsupported`. The omp connector offers no
+  command until a successful omp compaction has been measured.
+- **What Pi's and omp's extension call does with a compaction, measured before building on it.** Measured on Pi 1.5.0
+  and omp 19.0.1 (2026-11-29), with a probe extension loaded by `-e` beside nothing else for Pi (omp also loaded the
+  installed connector), a local model, and each call made from a timer through the context the extension stored
+  from an earlier event, as the connector holds it. A successful omp compaction, a dialog open when the call
+  arrives, and managed or third-party extensions beside the connector are not measured.
+  - `ctx.compact({ onComplete, onError })` returns at once and reports later. On an idle Pi it ran
+    `session_before_compact`, then `session_compact`, called `onComplete` about 6 s later, and the pane showed the
+    compaction as `/compact` does. A draft in the editor was left as it was.
+  - Called while a turn runs it does not refuse: Pi aborted the running turn first (“Operation aborted”) and omp
+    started a new turn after the call, so a compaction sent to a working Pi or omp disturbs the work. `ctx.isIdle()`
+    read `false` in every such call and `true` in every idle one; it is synchronous, so checking it and calling
+    `compact` in the same synchronous block leaves no gap for a turn to start in.
+  - A conversation too small to compact fails through `onError` (“Nothing to compact (session too small)”) within
+    10 ms; Pi also fired `session_compact_failed`, omp did not.
+  - Pi's own selectors are not dialogs the connector hears: with `/model` open, `ctx.isIdle()` read `true`, no
+    `ui_prompt_start` fired, and the call went ahead underneath it, leaving the selector open and unanswered (it
+    failed as too small; a successful compaction under a selector is not measured). So the connector's dialog
+    guard covers the prompts extensions and tools open through Pi's UI (`ui_prompt_start`), not Pi's built-in
+    selectors.
+- **What the Codex app server does with a compaction, measured before building on it.** Measured on codex-cli
+  0.172.0 (2026-11-29) against the user's shared app server, with a probe client on its control socket and a scratch
+  Codex TUI attached to the thread. `thread/compact/start` takes only `threadId` (no focus text) and answers `{}` at
+  once, whether or not a turn runs. Idle, the thread went `active`, then `idle` 16 s later, and the TUI pane showed
+  “Context compacted”, so the user sees it. While a turn ran it did not refuse: the pane showed “Conversation
+  interrupted”, the turn's reply never came, and the compaction ran after it. So Codex, like Pi, aborts work rather
+  than refusing, and reading the thread's status and then calling are two app-server calls, so a turn the user
+  starts between them would be interrupted. Nothing is offered for Codex yet.
+- **bb compacts and clears a thread itself, and refuses either while the thread works.** Measured with bb's CLI
+  (`bb thread compact`, `bb thread clear`) on 2026-11-29, on a scratch thread running Pi with a local model. While its
+  turn ran, both answered HTTP 409 at once (“Context can only be compacted while the thread is idle or errored”, “…
+  cleared when the thread is idle or failed”), and the turn went on to its full reply. Idle, both answered
+  `{ ok: true }`: the compaction appears in the thread as a `/compact` row (it was skipped there as too small, Pi's own
+  limit), and a clear as a “Context cleared” row; the thread keeps its id, history and workspace, so a clear replaces
+  no session. bb also lists a thread agent's slash commands (`bb thread commands`). Read from bb 0.50.1's server
+  code (2026-11-29): both check the thread's own status before any provider is involved, so the busy refusal holds
+  whichever agent runs the thread; a clear also refuses while the thread waits on the user, and a compaction refuses a
+  provider that cannot compact by hand. A compaction answers once bb has dispatched `/compact` to the thread, not when
+  it ends, so “Requested” is what happened. A clear stops the thread, records the clear and answers when that is done.
+  So bb offers both, run by `BBHost` through the same CLI it sends with, which asks the hub right before the CLI call,
+  after reading bb's builds, whether the command is still wanted: Agents still run, the take's `stillWanted`, the
+  conversation not disconnected, and the same enabled host still listing that command at that location. A take that
+  no longer wants it ends quietly rather than reporting it could not reach the conversation. `BBThreads.command` reads bb's own
+  refusal text: the thread working or waiting on the user is `working`, a provider that cannot compact is
+  `unsupported`, and anything else is refused in a fixed plain sentence, bb's own words going only to the log. A real
+  compaction through bb, and its plugin API, are not measured.
+- **What Claude Code's plugin calls do with a slash command, measured before building on them.** Measured on Claude Code
+  2.1.332 (2026-11-29) with a probe plugin in a throwaway session, nothing installed loaded beside it, each call made
+  from a timer as the connector's poll loop makes it. How an organization's managed plugin changes any of this is not
+  measured, nor is an MCP input request (`Elicitation`) open when a call arrives.
+  - `$.prompt.submit` refuses any text that starts with `/`, naming `$.command.run`: unguarded, a dictated slash is
+    refused; with the connector's zero-width guard it is sent as words. Why the guard stays is above.
+  - `$.command.run({ command })` runs a built-in as if typed: the pane shows `❯ /compact` and its output,
+    `session.compact` hooks hear `trigger: 'manual'`, and the call resolves once the command has finished (a
+    compaction took 5–10 s in a short conversation). A compaction that ran resolved `{}`; one with nothing to compact
+    resolved `{ text: 'Not enough messages to compact.' }` rather than rejecting. A name the session does not have
+    rejects at once. While a turn runs, a permission dialog is open, a panel such as `/model` holds the keys, or a
+    compaction runs, it neither runs nor refuses: it waits and runs the moment that ends (one waited 32 s), and it
+    answers no dialog. It takes no abort signal, so a waiting call cannot be withdrawn. A check of the session's
+    state followed by this call therefore leaves a window in which a turn or dialog that opens first makes the
+    command run later on its own.
+  - `$.session.compact()` rejects at once while a turn runs, a permission dialog or a panel is open, or a
+    compaction runs ("a turn is running", "a turn is in flight"), and on an empty conversation, and otherwise
+    compacts as `/compact` does and resolves once it has, with the conversation as it now reads and its token
+    counts, or with `{ skip }` when another plugin's hook vetoes it, so a resolve is not a completion until it is
+    checked. Its refusals came within 1–3 ms of the call, measured in the plugin. A compaction took 4–10 s in a short
+    conversation; a long one was not measured, so nothing may assume a ceiling. A prompt submitted while it runs
+    waits and starts its turn the moment it ends, neither lost nor refused, as during a typed `/compact`. The pane
+    shows nothing of it, and the calling plugin's own `session.compact` hook does not hear it. It
+    takes the focus text `/compact` takes (`instructions`). The 2.1.332 types give no such call for `/clear` or any
+    other command (`$.session`, `$.command`).
+  - An empty append (`$.prompt.fill`) answers `refusal: 'dialog'` under `/model`, `/config` and a permission dialog,
+    leaving the box as it is.
+  - A draft in the box survives `/compact` either way and `/clear`.
+  - `/clear` through `$.command.run`, on a conversation with rows or an empty one, fires `session.end` with
+    `reason: 'clear'` and the old id, and in every one of the six measured, `$.session.id()` already read the new id
+    when the call resolved, within 50 ms of that `session.end`; Claude Code's types do not promise that order. No
+    `session.start` follows, so the plugin's state carries over. The old session is still on disk and `--resume`
+    continues it with its history.
+  - A plugin's own `command.run` hook does not hear the commands that plugin runs; other plugins' hooks do, as does
+    its own `session.compact` hook. For the connector a clear of its own therefore has two consequences: its
+    `session.end` hook runs `leave`, so any reply from the old generation is dropped, and with `endedSession` set and
+    no `command.run` of its own to call `syncSession`, the poll loop waits in `identify` until a prompt or command
+    from elsewhere wakes it.
+  - `$.command.list()` reports bundled skills as `builtin` too, so its `source` cannot pick out a host command: the
+    commands a connector offers are its own data.
 - **A steer confirmed and then not delivered is reported late, against its take.** A connector that lists `steer`
   confirms a take before the agent reads it, so one that does not go through after all is reported with a late
   `refused` for the same request (`draft`, `filled`, `added`, `stopped`, or the agent's own reason), which the hub

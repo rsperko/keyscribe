@@ -8,17 +8,19 @@ public enum AgentCommand: Equatable, Sendable {
     case admit(id: String, expectedSession: String)
     case check(id: String, expectedSession: String, request: String, expiresAt: Date)
     case start(id: String, expectedSession: String, text: String, expiresAt: Date)
+    case command(id: String, expectedSession: String, name: String, expiresAt: Date)
 
     public var id: String {
         switch self {
-        case .submit(let id, _, _, _, _, _, _, _), .status(let id, _, _), .start(let id, _, _, _): id
+        case .submit(let id, _, _, _, _, _, _, _), .status(let id, _, _), .start(let id, _, _, _), .command(let id, _, _, _): id
         case .focus(let id, _, _, _), .quiet(let id, _), .admit(let id, _), .check(let id, _, _, _): id
         }
     }
 
     public var expiresAt: Date? {
         switch self {
-        case .focus(_, _, let expiresAt, _), .submit(_, _, _, _, let expiresAt, _, _, _), .check(_, _, _, let expiresAt), .start(_, _, _, let expiresAt):
+        case .focus(_, _, let expiresAt, _), .submit(_, _, _, _, let expiresAt, _, _, _), .check(_, _, _, let expiresAt), .start(_, _, _, let expiresAt),
+             .command(_, _, _, let expiresAt):
             expiresAt
         case .status, .quiet, .admit: nil
         }
@@ -27,7 +29,7 @@ public enum AgentCommand: Equatable, Sendable {
     public var isState: Bool {
         switch self {
         case .status, .quiet, .admit: true
-        case .submit, .focus, .check, .start: false
+        case .submit, .focus, .check, .start, .command: false
         }
     }
 }
@@ -136,6 +138,7 @@ public enum AgentEvent: Equatable, Sendable {
     case turnComplete(session: String, reason: String, answer: String, after: AgentTurnInput? = nil, turn: String? = nil)
     case undelivered(request: String, reason: String, handedOff: Bool)
     case focused(request: String)
+    case started(request: String)
     case title(session: String, text: String)
     case waiting(session: String, prompt: AgentPrompt?)
     case notify(session: String, turn: String, on: Bool)
@@ -150,7 +153,7 @@ extension AgentEvent {
         case .hello(let hello): hello.session
         case .typed(let session, _), .turnStarted(let session, _, _), .absorbed(let session, _, _, _), .turnComplete(let session, _, _, _, _),
              .title(let session, _), .waiting(let session, _), .notify(let session, _, _), .shown(let session, _, _, _, _, _, _): session
-        case .ack, .submitted, .checked, .refused, .undelivered, .focused: nil
+        case .ack, .submitted, .checked, .refused, .undelivered, .focused, .started: nil
         }
     }
 
@@ -171,7 +174,7 @@ extension AgentEvent {
             return .shown(
                 session: rename(session), on: on, draft: draft, newConversation: newConversation, problem: problem,
                 pageConversation: pageConversation, visible: visible?.map(rename))
-        case .ack, .submitted, .checked, .refused, .undelivered, .focused: return self
+        case .ack, .submitted, .checked, .refused, .undelivered, .focused, .started: return self
         }
     }
 }
@@ -187,6 +190,7 @@ extension AgentCommand {
         case .admit(let id, let s): .admit(id: id, expectedSession: rename(s))
         case .check(let id, let s, let request, let expiresAt): .check(id: id, expectedSession: rename(s), request: request, expiresAt: expiresAt)
         case .start(let id, let s, let text, let expiresAt): .start(id: id, expectedSession: rename(s), text: text, expiresAt: expiresAt)
+        case .command(let id, let s, let name, let expiresAt): .command(id: id, expectedSession: rename(s), name: name, expiresAt: expiresAt)
         }
     }
 }
@@ -321,6 +325,7 @@ public enum AgentBridgeCodec {
         var altered: Bool?
         var miss: String?
         var definition: String?
+        var name: String?
         var prompt: String?
         var from: String?
         var accepted: [AcceptedWire]?
@@ -371,6 +376,8 @@ public enum AgentBridgeCodec {
             return .absorbed(session: try required(w.session), turn: try required(w.turn), prompt: try required(w.prompt), request: w.request)
         case "focused":
             return .focused(request: try required(w.request))
+        case "started":
+            return .started(request: try required(w.request))
         case "title":
             return .title(session: try required(w.session), text: try required(w.text))
         case "turnStarted":
@@ -424,6 +431,8 @@ public enum AgentBridgeCodec {
             Wire(op: "check", id: id, expectedSession: s, request: request, expiresAt: milliseconds(expiresAt))
         case .start(let id, let s, let t, let expiresAt):
             Wire(op: "start", id: id, expectedSession: s, text: t, expiresAt: milliseconds(expiresAt))
+        case .command(let id, let s, let name, let expiresAt):
+            Wire(op: "command", id: id, expectedSession: s, expiresAt: milliseconds(expiresAt), name: name)
         }
     }
 
@@ -449,6 +458,7 @@ public enum AgentBridgeCodec {
         case "admit": return .admit(id: id, expectedSession: s)
         case "check": return .check(id: id, expectedSession: s, request: try required(w.request), expiresAt: try date(w.expiresAt))
         case "start": return .start(id: id, expectedSession: s, text: try required(w.text), expiresAt: try date(w.expiresAt))
+        case "command": return .command(id: id, expectedSession: s, name: try required(w.name), expiresAt: try date(w.expiresAt))
         default: throw CodecError.unknownOp(w.op)
         }
     }

@@ -14,6 +14,11 @@ const stallSlack = 1000
 const stallRetries = 3
 const late = { late: true }
 const unreachable = { unreachable: true }
+const hostCommands = {
+  compact: { since: [2, 1, 332], done: 'Compacted this conversation', failed: 'Couldn’t compact this conversation' },
+}
+const commandRefusalWindow = 50
+const versionReadLimit = 500
 const features = ['focus', 'focusDefinitions', 'label', 'readiness', 'notify', 'fill', 'check', 'promptDigest', 'box', 'merge']
 const readAloudTool = 'tell_me_when_done'
 const inputLimit = 16
@@ -58,6 +63,8 @@ const stepReadLimit = 500
 let readTail = null
 let fillCount = 0
 let loadedFrom = null
+let offered = null
+let versionRead = null
 const appLabel = null
 const builtVersion = null
 let retired = false
@@ -315,6 +322,8 @@ async function tryHello($, target) {
     if (!stillWanted() || ready.launch !== launch) return false
     token = read
   }
+  if (!offered) offered = await offeredCommands($)
+  if (!stillWanted()) return false
   return sayHello($, target, launch)
 }
 
@@ -337,11 +346,11 @@ function sayHello($, target, attemptLaunch) {
   const render = () => JSON.stringify(quiet ? {
     op: 'hello', protocol: config.protocol, installation: config.installation, codeVersion: builtVersion ?? undefined, agent: 'claude', agentVersion: '',
     instance, connection: attempt.connection, session: target, pid: 0,
-    features, idle: turnKnown && currentTurn === null, gap: freshSession !== target,
+    features: helloFeatures(), idle: turnKnown && currentTurn === null, gap: freshSession !== target,
   } : {
     op: 'hello', protocol: config.protocol, installation: config.installation, codeVersion: builtVersion ?? undefined, agent: 'claude', agentVersion: '',
     instance, connection: attempt.connection, session: target, pid: 0,
-    features, prompts,
+    features: helloFeatures(), prompts,
     idle: turnKnown && currentTurn === null, gap: freshSession !== target, turn: currentTurn || undefined,
     environment: place && Object.keys(place).length ? place : undefined,
   })
@@ -742,11 +751,80 @@ async function handle($, cmd, gen) {
     return reply($, gen, { op: 'checked', request, check: cmd.id, ...report(request), promptBox: await promptBoxState($, request) })
   }
   if (cmd.op === 'focus') return focus($, cmd.id, cmd.definition, cmd.expiresAt, gen, cmd.expectedSession)
+  if (cmd.op === 'command') return runHostCommand($, cmd, gen)
   if (cmd.op === 'status') {
     ownedStatus = Boolean(cmd.text)
     quietly($.ui.status(cmd.text || undefined))
     return
   }
+}
+
+async function offeredCommands($) {
+  if (versionRead) return versionRead.waited ? null : await waitForVersion($, versionRead)
+  const read = { waited: false, answer: null }
+  read.answer = $.session.version().catch(() => null).then((running) => {
+    if (versionRead === read) versionRead = null
+    return running ? commandsFor(running) : null
+  })
+  versionRead = read
+  read.answer.then((commands) => { if (commands && !offered) offered = commands })
+  return waitForVersion($, read)
+}
+
+async function waitForVersion($, read) {
+  read.waited = true
+  let commands = null
+  try {
+    commands = await within($, read.answer, versionReadLimit)
+  } catch (err) {}
+  return commands === late ? null : commands
+}
+
+function commandsFor(running) {
+  const version = running.base || running.version || ''
+  return Object.keys(hostCommands).filter((name) => atLeast(version, hostCommands[name].since))
+}
+
+function atLeast(version, since) {
+  const parts = String(version).split(/[^0-9]+/).filter(Boolean).map(Number)
+  if (parts.length < since.length) return false
+  for (let i = 0; i < since.length; i++) {
+    if (parts[i] !== since[i]) return parts[i] > since[i]
+  }
+  return true
+}
+
+function helloFeatures() {
+  return [...features, ...(offered || []).map((name) => 'command:' + name)]
+}
+
+async function startHostCommand($, name) {
+  if (name === 'compact') return $.session.compact()
+  throw new Error('no call runs ' + name)
+}
+
+function commandFailure(err) {
+  const text = String(err && err.message || err)
+  if (/turn is (running|in flight)/i.test(text)) return { reason: 'working' }
+  return { reason: 'failed', detail: text.replace(/^[\s\S]*?\$\.[\w.]+:\s*/, '').slice(0, 300) }
+}
+
+async function runHostCommand($, cmd, gen) {
+  const command = (offered || []).includes(cmd.name) ? hostCommands[cmd.name] : null
+  if (!command) return refuse($, gen, cmd.id, 'unsupported')
+  if (!((await $.clock.now()) < cmd.expiresAt)) return refuse($, gen, cmd.id, 'expired')
+  if (quiet) return refuse($, gen, cmd.id, 'disconnected')
+  if (!current(cmd.expectedSession, gen)) return refuse($, gen, cmd.id, 'sessionChanged')
+  let ended = null
+  const running = startHostCommand($, cmd.name).then(
+    (result) => { ended = result && result.skip ? { reason: 'skipped', detail: String(result.skip).slice(0, 300) } : {} },
+    (err) => { ended = commandFailure(err) })
+  await Promise.race([running, $.clock.sleep(commandRefusalWindow)])
+  if (ended && ended.reason) return reply($, gen, { op: 'refused', request: cmd.id, ...ended })
+  reply($, gen, { op: 'started', request: cmd.id })
+  await running
+  if (retired || cmd.expectedSession !== session) return
+  quietly($.ui.log(ended.reason ? command.failed + ', as asked by voice: ' + (ended.detail || ended.reason) : command.done + ', as asked by voice.'))
 }
 
 async function identify($) {

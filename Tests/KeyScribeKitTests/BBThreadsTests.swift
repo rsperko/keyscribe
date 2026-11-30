@@ -91,6 +91,40 @@ struct BBThreadsTests {
         #expect(BBThreads.delivery(status: 1, stdout: data(#"{"ok":false,"error":{"message":"odd"}}"#)) == .refused("bb did not take it.", code: nil, message: "odd"))
     }
 
+    @Test func aThreadCommandReadsBBsMeasuredAnswers() {
+        #expect(BBThreads.command(status: 0, stdout: data(#"{"ok":true}"#)) == .done)
+        let compactBusy = #"{"ok":false,"error":{"code":"invalid_request","message":"HTTP 409: Context can only be compacted while the thread is idle or errored"}}"#
+        let clearBusy = #"{"ok":false,"error":{"code":"invalid_request","message":"HTTP 409: Context can only be cleared when the thread is idle or failed"}}"#
+        #expect(BBThreads.command(status: 1, stdout: data(compactBusy)) == .busy)
+        #expect(BBThreads.command(status: 1, stdout: data(clearBusy)) == .busy)
+        let startedMeanwhile = #"{"ok":false,"error":{"code":"invalid_request","message":"HTTP 409: Thread became active while clearing context"}}"#
+        #expect(BBThreads.command(status: 1, stdout: data(startedMeanwhile)) == .busy)
+        let asking = #"{"ok":false,"error":{"code":"awaiting_user_interaction","message":"HTTP 409: Resolve the pending interaction before clearing context"}}"#
+        #expect(BBThreads.command(status: 1, stdout: data(asking)) == .busy)
+    }
+
+    @Test func aThreadWhoseProviderCannotCompactSaysSoRatherThanBusy() {
+        let unsupported = #"{"ok":false,"error":{"code":"invalid_request","message":"HTTP 409: Provider \"codex\" does not support manual context compaction"}}"#
+        #expect(BBThreads.command(status: 1, stdout: data(unsupported)) == .unsupported)
+        let archived = #"{"ok":false,"error":{"code":"invalid_request","message":"HTTP 409: Thread is not writable"}}"#
+        #expect(BBThreads.command(status: 1, stdout: data(archived)) == .refused("bb did not take it.", code: "invalid_request", message: "HTTP 409: Thread is not writable"))
+    }
+
+    @Test func aThreadCommandBBTurnsDownForAnotherReasonIsARefusalInPlainWords() {
+        let missing = #"{"ok":false,"error":{"code":"thread_not_found","message":"HTTP 404: Thread not found"}}"#
+        #expect(BBThreads.command(status: 1, stdout: data(missing))
+            == .refused("bb no longer has this thread.", code: "thread_not_found", message: "HTTP 404: Thread not found"))
+        let down = #"{"ok":false,"error":{"code":"error","message":"Cannot connect to BB server."}}"#
+        #expect(BBThreads.command(status: 1, stdout: data(down)) == .refused("bb did not take it.", code: "error", message: "Cannot connect to BB server."))
+    }
+
+    @Test func aThreadCommandAnswerBBDidNotClearlyGiveIsUnclear() {
+        #expect(BBThreads.command(status: 0, stdout: data(#"{"ok":false}"#)) == .unclear)
+        #expect(BBThreads.command(status: 0, stdout: data("garbage")) == .unclear)
+        #expect(BBThreads.command(status: 1, stdout: data(#"{"ok":true}"#)) == .unclear)
+        #expect(BBThreads.command(status: 1, stdout: data("error: unknown command 'compact'")) == .unclear)
+    }
+
     @Test func aSuccessfulAnswerWithAFailingExitIsUnclear() {
         #expect(BBThreads.delivery(status: 1, stdout: data(#"{"ok":true,"delivery":"sent"}"#)) == .unclear)
     }

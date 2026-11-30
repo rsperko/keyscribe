@@ -70,6 +70,7 @@ type Command = {
   merge?: boolean
   request?: string
   definition?: string
+  name?: string
 }
 
 const queueLimit = 64
@@ -99,7 +100,8 @@ const backoff = [30000, 60000, 120000, 300000]
 const late = { late: true } as const
 const unreachable = { unreachable: true } as const
 const freshReasons = ["startup", "new", "fork"]
-const features = ["focus", "focusDefinitions", "label", "readiness", "notify", "images", "check", "steer", "merge"]
+const features = ["focus", "focusDefinitions", "label", "readiness", "notify", "images", "check", "steer", "merge", "command:compact"]
+const commandRefusalWindow = 50
 const ompFeatures = ["focus", "focusDefinitions", "label", "readiness", "notify", "images", "check", "steer", "merge"]
 
 const readAloudTool = "tell_me_when_done"
@@ -162,6 +164,7 @@ function core(pi: ExtensionAPI, host: Host, settings: Settings, adapter: Adapter
   let promptsOpen = 0
   let holdsOpen = 0
   let compacting = false
+  let askedCompaction: object | null = null
   let waiting: Waiting | null = null
   let said = ""
   const tools: { id: string; name: string; args: unknown }[] = []
@@ -475,6 +478,11 @@ function core(pi: ExtensionAPI, host: Host, settings: Settings, adapter: Adapter
     }
   }
 
+  function helloFeatures(): string[] {
+    const compacts = !!ctx && typeof ctx.compact === "function"
+    return adapter.features.filter((feature) => feature !== "command:compact" || compacts)
+  }
+
   function idle(): boolean {
     return currentTurn === null && !!ctx && ctx.isIdle()
   }
@@ -485,12 +493,12 @@ function core(pi: ExtensionAPI, host: Host, settings: Settings, adapter: Adapter
     const render = () => JSON.stringify(quiet ? {
       op: "hello", protocol: (config as Config).protocol, installation: (config as Config).installation,
       codeVersion: settings.builtVersion ?? undefined, agent: adapter.agent, agentVersion: adapter.version(),
-      instance, connection: attempt.connection, session: target, pid: host.pid, cwd, features: adapter.features, idle: idle(), gap: freshSession !== target,
+      instance, connection: attempt.connection, session: target, pid: host.pid, cwd, features: helloFeatures(), idle: idle(), gap: freshSession !== target,
     } : {
       op: "hello", protocol: (config as Config).protocol, installation: (config as Config).installation,
       codeVersion: settings.builtVersion ?? undefined, agent: adapter.agent, agentVersion: adapter.version(),
       instance, connection: attempt.connection, session: target, pid: host.pid, cwd,
-      features: adapter.features, title: adapter.title() || undefined, prompts, waiting: waiting || undefined,
+      features: helloFeatures(), title: adapter.title() || undefined, prompts, waiting: waiting || undefined,
       idle: idle(), gap: freshSession !== target, turn: currentTurn || undefined,
       environment: terminalPlace(),
     })
@@ -627,6 +635,8 @@ function core(pi: ExtensionAPI, host: Host, settings: Settings, adapter: Adapter
 
   function leave(): void {
     generation += 1
+    askedCompaction = null
+    compacting = false
     session = null
     freshSession = null
     helloSession = null
@@ -721,6 +731,7 @@ function core(pi: ExtensionAPI, host: Host, settings: Settings, adapter: Adapter
       if (typeof cmd.expectedPrompts === "number" && cmd.expectedPrompts !== prompts) return "typedSince"
       if (pending.some((item) => !item.late)) return "working"
       if (holdsOpen > 0) return "dialog"
+      if (askedCompaction !== null) return "compacting"
       if (ctx && ctx.ui.getEditorText().trim() && !joinable(cmd)) return "draft"
       return null
     }
@@ -809,6 +820,7 @@ function core(pi: ExtensionAPI, host: Host, settings: Settings, adapter: Adapter
     lastFrom = null
     repliedThisRun = false
     answered = false
+    askedCompaction = null
     turns += 1
     watchForStaleTurn()
     currentTurn = `${instance}.${turns}`
@@ -919,12 +931,45 @@ function core(pi: ExtensionAPI, host: Host, settings: Settings, adapter: Adapter
     }
   }
 
+  async function runHostCommand(cmd: Command, gen: number): Promise<void> {
+    const context = ctx
+    if (cmd.name !== "compact" || !adapter.features.includes("command:compact") || !context || typeof context.compact !== "function") {
+      return refuse(gen, cmd.id, "unsupported")
+    }
+    if (!(host.now() < (cmd.expiresAt || 0))) return refuse(gen, cmd.id, "expired")
+    if (quiet) return refuse(gen, cmd.id, "disconnected")
+    if (!idle() || compacting || askedCompaction !== null || holdsOpen > 0 || pending.some((item) => !item.late)) return refuse(gen, cmd.id, "working")
+    let ended: { reason?: string; detail?: string } | null = null
+    let settle: () => void = () => {}
+    const settled = new Promise<void>((resolve) => { settle = resolve })
+    const mine = {}
+    const finish = (end: { reason?: string; detail?: string }) => {
+      if (ended) return
+      ended = end
+      if (askedCompaction === mine) askedCompaction = null
+      settle()
+    }
+    askedCompaction = mine
+    try {
+      context.compact({
+        onComplete: () => finish({}),
+        onError: (error: Error) => finish({ reason: "failed", detail: String(error && error.message || error).slice(0, 300) }),
+      })
+    } catch (error) {
+      finish({ reason: "failed", detail: String((error as Error) && (error as Error).message || error).slice(0, 300) })
+    }
+    await Promise.race([settled, sleep(commandRefusalWindow)])
+    if (ended && (ended as { reason?: string }).reason) return reply(gen, { op: "refused", request: cmd.id, ...(ended as object) })
+    reply(gen, { op: "started", request: cmd.id })
+  }
+
   async function handle(cmd: Command, gen: number): Promise<void> {
     const live = ctx ? ctx.sessionManager.getSessionId() : null
     if (!current(cmd.expectedSession, gen) || cmd.expectedSession !== live) return refuse(gen, cmd.id, "sessionChanged")
     if (cmd.op === "submit") return submit(cmd, gen)
     if (cmd.op === "check") return answerCheck(cmd, gen)
     if (cmd.op === "focus") return focus(cmd, gen)
+    if (cmd.op === "command") return runHostCommand(cmd, gen)
     if (cmd.op === "status") {
       ownedStatus = Boolean(cmd.text)
       if (ctx) ctx.ui.setStatus(statusKey(), cmd.text ? `${statusKey()}: ${cmd.text}` : undefined)

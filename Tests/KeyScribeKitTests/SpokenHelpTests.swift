@@ -41,6 +41,22 @@ struct SpokenHelpTests {
         for row in help.rows { #expect(!row.effect.isEmpty) }
     }
 
+    @Test func theHostCommandsTheConversationInFrontOffersAreListedAfterRename() {
+        let help = SpokenHelp.agent(
+            title: "Agent", focused: "backend", example: nil, readsReplies: false, canRepeat: false, hostCommands: ["compact", "add-dir"], stages: [])
+        let said = help.group(Heading.commands).map(\.said)
+        let rename = said.firstIndex(of: "rename this conversation to \u{2026}")
+        #expect(said.firstIndex(of: "slash compact") == rename.map { $0 + 1 })
+        #expect(said.firstIndex(of: "slash add dir") == rename.map { $0 + 2 })
+        let effects = Dictionary(help.rows.map { ($0.said, $0.effect) }, uniquingKeysWith: { first, _ in first })
+        #expect(effects["slash compact"] == "Runs /compact in backend.")
+        #expect(effects["slash add dir"] == "Runs /add-dir in backend.")
+        #expect(!agent().rows.contains { $0.said.hasPrefix("slash ") })
+        #expect(!SpokenHelp.agent(
+            title: "Agent", focused: nil, example: "api", readsReplies: false, canRepeat: false, hostCommands: ["compact"], stages: [])
+            .rows.contains { $0.said.hasPrefix("slash ") })
+    }
+
     @Test func theAgentCommandsNameTheConversationInFront() {
         let effects = Dictionary(agent().rows.map { ($0.said, $0.effect) }, uniquingKeysWith: { first, _ in first })
         #expect(effects["run the unit tests"] == "Sends it to backend, the conversation in front.")

@@ -47,6 +47,14 @@ struct AgentHistoryFactsTests {
         #expect(AgentHistoryFacts.rename(focused: nil, to: nil, conversations: roster).map(\.label) == ["Command", "Conversation"])
     }
 
+    @Test func aHostCommandRecordsTheConversationTheCommandAndItsOutcome() {
+        let list = AgentHistoryFacts.hostCommand(focused: "s-docs", command: "compact", outcome: "Requested", conversations: roster)
+        #expect(list.map(\.label) == ["Command", "Conversation", "Agent command", "Chosen by", "Outcome"])
+        #expect(list.map(\.value) == ["Run agent command", "docs \u{00B7} claude \u{00B7} s-docs", "/compact", "The conversation in front", "Requested"])
+        #expect(AgentHistoryFacts.hostCommand(focused: "s-docs", command: "compact", outcome: nil, conversations: roster).map(\.label)
+            == ["Command", "Conversation", "Agent command", "Chosen by"])
+    }
+
     @Test func aStatusCheckRecordsTheConversationAndHowItWasChosenButNoAnswer() {
         let named = AgentHistoryFacts.status(
             address: .name("backend", body: ""), resolution: .deliver(id: "s-backend", body: "", source: .spoken), focused: nil,

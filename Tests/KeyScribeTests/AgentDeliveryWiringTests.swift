@@ -40,11 +40,17 @@ struct AgentDeliveryWiringTests {
         var onMerge: (() -> Void)?
         var promptBox: String?
         var onCheck: (() -> Void)?
+        var commandReply: (String) -> [AgentEvent] = { [.started(request: $0)] }
         weak var hub: AgentHub?
         func rehello(session: String) {}
         func silence(agents: Set<String>) {}
         func enqueue(_ command: AgentCommand, for session: String, instance: String?) {
             sent.append((command, session))
+            if case .command(let id, _, _, _) = command {
+                let events = commandReply(id)
+                Task { @MainActor [weak hub] in for event in events { hub?.handle(event) } }
+                return
+            }
             if case .submit = command { onSubmit?() }
             if case .check(let check, _, let request, _) = command {
                 onCheck?()
@@ -278,7 +284,7 @@ struct AgentDeliveryWiringTests {
         glance: (any AgentFronting)? = nil, engine: (any SpeechEngine)? = nil, frontGrace: Duration = .seconds(1),
         maxRecordingSeconds: Double = RecordingLimit.backstopSeconds, places: (any AgentPlaceReading)? = nil,
         clipboard: String? = nil, pasteboard: ((NSPasteboard) -> Void)? = nil, unconnected: [AgentCandidate] = [],
-        hosts: [AgentHostIntegration] = [], addresses: [AgentNativeAddress] = []
+        hosts: [AgentHostIntegration] = [], addresses: [AgentNativeAddress] = [], hostCommands: Bool = false
     ) async -> Rig {
         let board = Self.pasteboard(clipboard, pasteboard)
         let glance = glance ?? focused.map { Front($0) }
@@ -294,6 +300,7 @@ struct AgentDeliveryWiringTests {
         settings.stt = .init(engine: "fixed", eviction: .frugal)
         settings.duringDictation = .init(otherAudio: .unchanged, keepDisplayAwake: false, sounds: false)
         settings.features.setEnabled(enabled, for: .agents)
+        settings.features.setEnabled(hostCommands, for: .agentHostCommands)
         settings.history = .init(enabled: historyEnabled, retentionDays: 7)
 
         let transport = Transport()
@@ -2250,6 +2257,61 @@ struct AgentDeliveryWiringTests {
         #expect(rosters(rig).compactMap { $0 }.first?.rows.map(\.name) == ["keyscribe", "keyscribe blue"])
     }
 
+    @Test func sayingAHostedThreadsCommandHasItsHostRunItAndSendsNoMessage() async throws {
+        let host = AgentHostTests.FakeHost()
+        let app = AgentHostApp(bundle: "dev.example.app", pid: 50, name: "Example", window: "cg:7", instance: AgentHostTests.instance)
+        host.window = app
+        host.commandNames = ["compact", "clear"]
+        let rig = await rig("Slash clear.", front: FrontWindow(Self.hostApp), frontGrace: .seconds(10),
+                            hosts: [AgentHostIntegration(kind: AgentHostTests.kind, make: { host })], hostCommands: true)
+        defer { rig.cleanUp() }
+        host.conversations = [AgentHostTests.thread("fresh")]
+        host.front = .shown(AgentHostTests.location("fresh"), in: app)
+        rig.controller.setNextModeOverride(id: Mode.agentModeId)
+        rig.controller.handleStart()
+        rig.hub.handle(.hello(.init(protocolVersion: 3, agent: "example", agentVersion: "", instance: "fresh-instance",
+                                   session: AgentHostTests.id("fresh"), pid: 0, features: ["shown"])))
+        rig.hub.handle(.shown(session: AgentHostTests.id("fresh"), on: true))
+        await rig.controller.captureBringUpTask?.value
+        await rig.controller.agentFrontTask?.value
+        rig.controller.handleCommit()
+        await rig.controller.dictationTask?.value
+        #expect(host.ran.map(\.0) == ["clear"])
+        #expect(host.ran.map(\.1) == [AgentHostTests.location("fresh")])
+        #expect(host.delivered.isEmpty)
+        #expect(rig.hud.states.contains { if case .commandDone(let summary, _) = $0 { summary.hasPrefix("Requested /clear in ") } else { false } })
+        #expect(fact(await lastHistoryEntry(rig), "Agent command") == "/clear")
+    }
+
+    @Test func aHostedCommandTheTakeNoLongerWantsEndsQuietlyRatherThanSayingItCouldNotReachTheConversation() async throws {
+        let host = AgentHostTests.FakeHost()
+        let app = AgentHostApp(bundle: "dev.example.app", pid: 50, name: "Example", window: "cg:7", instance: AgentHostTests.instance)
+        host.window = app
+        host.commandNames = ["clear"]
+        host.commandGate.closed = true
+        let rig = await rig("Slash clear.", front: FrontWindow(Self.hostApp), frontGrace: .seconds(10),
+                            hosts: [AgentHostIntegration(kind: AgentHostTests.kind, make: { host })], hostCommands: true)
+        defer { rig.cleanUp() }
+        host.conversations = [AgentHostTests.thread("fresh")]
+        host.front = .shown(AgentHostTests.location("fresh"), in: app)
+        rig.controller.setNextModeOverride(id: Mode.agentModeId)
+        rig.controller.handleStart()
+        rig.hub.handle(.hello(.init(protocolVersion: 3, agent: "example", agentVersion: "", instance: "fresh-instance",
+                                   session: AgentHostTests.id("fresh"), pid: 0, features: ["shown"])))
+        rig.hub.handle(.shown(session: AgentHostTests.id("fresh"), on: true))
+        await rig.controller.captureBringUpTask?.value
+        await rig.controller.agentFrontTask?.value
+        rig.controller.handleCommit()
+        await waitFor { host.commandGate.waiting == 1 }
+        var off = rig.controller.settings
+        off.features.setEnabled(false, for: .agentHostCommands)
+        rig.controller.updateSettings(off)
+        host.commandGate.open()
+        await rig.controller.dictationTask?.value
+        #expect(host.ranWanted == [false])
+        #expect(!rig.hud.states.contains { if case .error = $0 { true } else { false } })
+    }
+
     @Test func aPageReportArrivingWithinTheFrontReadingBudgetIsUsed() async {
         let host = AgentHostTests.FakeHost()
         let app = AgentHostApp(bundle: "dev.example.app", pid: 50, name: "Example", window: "cg:7", instance: AgentHostTests.instance)
@@ -3193,6 +3255,152 @@ struct AgentDeliveryWiringTests {
         #expect(entry?.outcome == .inserted)
         #expect(fact(entry, "Command") == "Repeat that")
         #expect(fact(entry, "Conversation in front") == "keyscribe")
+    }
+
+    private func commandRig(
+        _ text: String, features: [String] = ["box", "command:compact"], focused: String? = "claude:s1", enabled: Bool = true,
+        codeVersion: String? = nil, maxRecordingSeconds: Double = RecordingLimit.backstopSeconds
+    ) async -> Rig {
+        let rig = await rig(text, focused: focused, maxRecordingSeconds: maxRecordingSeconds, hostCommands: enabled)
+        rig.hub.handle(.hello(.init(
+            protocolVersion: 1, agent: "claude", agentVersion: "", instance: "i1", session: "claude:s1", pid: 10, features: features,
+            codeVersion: codeVersion)))
+        return rig
+    }
+
+    private func commands(_ rig: Rig) -> [String] {
+        rig.sent.compactMap { if case .command(_, let session, let name, _) = $0.0 { "\(session) \(name)" } else { nil } }
+    }
+
+    @Test(arguments: ["Slash compact.", "slash compact", "/compact"])
+    func sayingAHostCommandRunsItInTheConversationInFrontAndSendsNoMessage(text: String) async {
+        let rig = await commandRig(text)
+        defer { rig.cleanUp() }
+        await take(rig, readingTheFront: true)
+        let entry = await lastHistoryEntry(rig)
+        #expect(commands(rig) == ["claude:s1 compact"])
+        #expect(rig.texts.isEmpty)
+        #expect(rig.hud.states.contains(.commandDone(summary: "Requested /compact in keyscribe", detail: "Agent")))
+        #expect(entry?.outcome == .inserted)
+        #expect(fact(entry, "Command") == "Run agent command")
+        #expect(fact(entry, "Agent command") == "/compact")
+        #expect(fact(entry, "Outcome") == "Requested")
+        #expect(fact(entry, "Chosen by") == "The conversation in front")
+    }
+
+    @Test func withTheFeatureOffOrACommandTheConnectorDoesNotOfferTheTakeIsAnOrdinaryMessage() async {
+        for rig in [await commandRig("slash compact", enabled: false), await commandRig("slash compact", features: ["box"]),
+                    await commandRig("slash clear")] {
+            defer { rig.cleanUp() }
+            await take(rig, readingTheFront: true)
+            #expect(commands(rig).isEmpty)
+            #expect(rig.texts.count == 1)
+        }
+    }
+
+    @Test func aHostCommandTheTimeLimitCutsOffNeverRunsAndKeepsItsWords() async {
+        let rig = await commandRig("slash compact", maxRecordingSeconds: 0.05)
+        defer { rig.cleanUp() }
+        rig.controller.setNextModeOverride(id: Mode.agentModeId)
+        rig.controller.handleStart()
+        await rig.controller.captureBringUpTask?.value
+        let stopped = { rig.hud.states.contains { if case .error(let message, _, _, _) = $0 { message.hasPrefix("Stopped at the ") } else { false } } }
+        await waitFor { stopped() }
+        await rig.controller.dictationTask?.value
+        #expect(stopped())
+        #expect(commands(rig).isEmpty)
+        #expect(rig.texts.isEmpty)
+        #expect(rig.controller.lastResult == "slash compact")
+    }
+
+    @Test func aHostCommandWithMoreWordsIsRefusedAndNothingIsSent() async {
+        let rig = await commandRig("Slash compact, keep the plan.")
+        defer { rig.cleanUp() }
+        await take(rig, readingTheFront: true)
+        #expect(rig.sent.filter { if case .status = $0.0 { false } else { true } }.isEmpty)
+        #expect(rig.hud.states.contains(.error(
+            message: "/compact takes no words after it yet. Nothing sent. Say only \u{201C}slash compact\u{201D}.", action: nil,
+            heard: HeardExcerpt(heard: "Slash compact, keep the plan."))))
+    }
+
+    @Test(arguments: [
+        ([AgentEvent.refused(request: "", reason: "working")], "keyscribe is busy, so /compact didn\u{2019}t run. Say it again once it\u{2019}s idle."),
+        ([.refused(request: "", reason: "failed", detail: "Not enough messages to compact.")], "/compact didn\u{2019}t run in keyscribe: Not enough messages to compact."),
+        ([.refused(request: "", reason: "skipped", detail: "held by the release plugin")], "/compact didn\u{2019}t run in keyscribe: held by the release plugin."),
+        ([.undelivered(request: "", reason: "connectionGap", handedOff: true)], "Couldn\u{2019}t confirm /compact reached keyscribe. It may still run."),
+        ([.undelivered(request: "", reason: "instanceGone", handedOff: false)], "Couldn\u{2019}t reach keyscribe, so /compact didn\u{2019}t run."),
+    ])
+    func aHostCommandThatDoesNotStartSaysWhy(events: [AgentEvent], line: String) async {
+        let rig = await commandRig("slash compact")
+        defer { rig.cleanUp() }
+        rig.transport.commandReply = { id in events.map { Self.answering($0, id) } }
+        await take(rig, readingTheFront: true)
+        let entry = await lastHistoryEntry(rig)
+        #expect(commands(rig) == ["claude:s1 compact"])
+        #expect(rig.texts.isEmpty)
+        #expect(rig.hud.states.contains { if case .error(let message, _, _, _) = $0 { message == line } else if case .advisory(let message) = $0 { message == line } else { false } })
+        #expect(entry?.outcome == .failed)
+        #expect(fact(entry, "Agent command") == "/compact")
+    }
+
+    private static func answering(_ event: AgentEvent, _ id: String) -> AgentEvent {
+        switch event {
+        case .refused(_, let reason, let detail): .refused(request: id, reason: reason, detail: detail)
+        case .undelivered(_, let reason, let handedOff): .undelivered(request: id, reason: reason, handedOff: handedOff)
+        default: event
+        }
+    }
+
+    @Test(arguments: ["slash compact", "Slash the timeout in half", "/tmp is full"])
+    func aConnectorFromBeforeHostCommandsSendsASlashTakeAsWordsAsBefore(text: String) async {
+        let rig = await rig(text, focused: "claude:s1", hostCommands: true)
+        defer { rig.cleanUp() }
+        rig.hub.bundledVersion = { _ in "v2" }
+        rig.hub.handle(.hello(.init(protocolVersion: 1, agent: "claude", agentVersion: "", instance: "i1", session: "claude:s1", pid: 10, features: ["box"], codeVersion: "v1")))
+        await take(rig, readingTheFront: true)
+        #expect(commands(rig).isEmpty)
+        #expect(rig.texts.count == 1)
+    }
+
+    @Test func aHostCommandFollowedByTheClipboardIsHeldAndNothingIsSent() async {
+        let rig = await rig("slash compact insert clipboard contents", focused: "claude:s1", clipboard: "secret notes", hostCommands: true)
+        defer { rig.cleanUp() }
+        rig.hub.handle(.hello(.init(protocolVersion: 1, agent: "claude", agentVersion: "", instance: "i1", session: "claude:s1", pid: 10, features: ["box", "command:compact"])))
+        await take(rig, readingTheFront: true)
+        #expect(commands(rig).isEmpty)
+        #expect(rig.texts.isEmpty)
+        #expect(!rig.hud.states.contains { "\($0)".contains("secret notes") })
+    }
+
+    @Test func aHostCommandForADisconnectedConversationIsNotSent() async {
+        let rig = await commandRig("slash compact")
+        defer { rig.cleanUp() }
+        rig.transport.live = false
+        await take(rig, readingTheFront: true)
+        #expect(commands(rig).isEmpty)
+        #expect(rig.texts.isEmpty)
+    }
+
+    @Test func aHostCommandWithNothingInFrontGoesTheOrdinaryWayAndRunsNothing() async {
+        let rig = await commandRig("slash compact", focused: nil)
+        defer { rig.cleanUp() }
+        await take(rig, readingTheFront: true)
+        #expect(commands(rig).isEmpty)
+        #expect(rig.texts.isEmpty)
+    }
+
+    @Test func aHostCommandWhoseCaptureWasLostIsNotRun() async {
+        let rig = await commandRig("slash compact")
+        defer { rig.cleanUp() }
+        rig.controller.setNextModeOverride(id: Mode.agentModeId)
+        rig.controller.handleStart()
+        await rig.controller.captureBringUpTask?.value
+        await rig.controller.agentFrontTask?.value
+        rig.audio.loseCapture()
+        rig.controller.handleCommit()
+        await rig.controller.dictationTask?.value
+        #expect(commands(rig).isEmpty)
+        #expect(rig.texts.isEmpty)
     }
 
     @Test func renamingThisSessionRenamesTheFocusedConversationAndSendsNothing() async {
@@ -4227,6 +4435,7 @@ struct AgentDeliveryWiringTests {
         (.kept("docs", reason: .typedSince), "docs didn\u{2019}t take that: you sent it a message since"),
         (.kept("docs", reason: .interrupted), "docs didn\u{2019}t take that: its last turn was stopped"),
         (.kept("docs", reason: .dialog), "docs didn\u{2019}t take that: it has a dialog open"),
+        (.kept("docs", reason: .compacting), "docs didn\u{2019}t take that: it was compacting its conversation"),
         (.kept("docs", reason: .connectionGap), "docs didn\u{2019}t take that: it lost its connection"),
         (.kept("docs", reason: .inPromptBox(.afterStop)), "docs has your message in its prompt box. Press Return there to send it."),
         (.kept("docs", reason: .inPromptBox(.awaitingReturn)), "docs has your message in its prompt box. Press Return there to send it."),

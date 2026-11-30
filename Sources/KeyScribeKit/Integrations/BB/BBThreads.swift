@@ -76,13 +76,42 @@ public enum BBThreads {
         return trimmed
     }
 
+    public enum CommandAnswer: Equatable, Sendable {
+        case done
+        case busy
+        case unsupported
+        case refused(String, code: String?, message: String?)
+        case unclear
+    }
+
+    private static func problem(in stdout: Data) -> Failed.Problem? {
+        guard let failed = try? JSONDecoder().decode(Failed.self, from: stdout), !failed.ok, let problem = failed.error,
+              problem.code != nil || problem.message != nil
+        else { return nil }
+        return problem
+    }
+
+    private static func refusal(_ problem: Failed.Problem) -> String {
+        problem.code == "thread_not_found" ? "bb no longer has this thread." : "bb did not take it."
+    }
+
+    public static func command(status: Int32, stdout: Data) -> CommandAnswer {
+        if status != 0 {
+            guard let problem = problem(in: stdout) else { return .unclear }
+            let message = problem.message ?? ""
+            if problem.code == "awaiting_user_interaction" || ["HTTP 409: Context can only be", "HTTP 409: Thread became active"].contains(where: message.hasPrefix) {
+                return .busy
+            }
+            if message.hasPrefix("HTTP 409: Provider"), message.hasSuffix("does not support manual context compaction") { return .unsupported }
+            return .refused(refusal(problem), code: problem.code, message: problem.message)
+        }
+        return (try? JSONDecoder().decode(Told.self, from: stdout))?.ok == true ? .done : .unclear
+    }
+
     public static func delivery(status: Int32, stdout: Data) -> Delivery {
         if status != 0 {
-            guard let failed = try? JSONDecoder().decode(Failed.self, from: stdout), !failed.ok, let problem = failed.error,
-                  problem.code != nil || problem.message != nil
-            else { return .unclear }
-            let reason = problem.code == "thread_not_found" ? "bb no longer has this thread." : "bb did not take it."
-            return .refused(reason, code: problem.code, message: problem.message)
+            guard let problem = problem(in: stdout) else { return .unclear }
+            return .refused(refusal(problem), code: problem.code, message: problem.message)
         }
         switch (try? JSONDecoder().decode(Told.self, from: stdout)).flatMap({ $0.ok == true ? $0.delivery : nil }) {
         case "sent": return .sent

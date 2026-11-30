@@ -1,4 +1,5 @@
 import Foundation
+import JavaScriptCore
 import KeyScribeKit
 import Testing
 @testable import KeyScribeApp
@@ -266,6 +267,23 @@ struct ClaudeConnectorInstallerTests {
         try Data("export function register(on) {}\n".utf8).write(to: bundle.appendingPathComponent("register.js"))
         let found = ClaudeConnectorFiles.script(searching: [root.appendingPathComponent("missing.bundle"), root.appendingPathComponent("X.bundle")])
         #expect(found == "export function register(on) {}\n")
+    }
+
+    @Test(arguments: [
+        ("HooksError: keyscribe: $.session.compact: a turn is running (1c6234fc-d6e7-4672-9c29-3ea67313a8cd); the conversation compacts between turns, so call it from turn.complete or later", "working", nil),
+        ("HooksError: keyscribe: $.session.compact: a turn is in flight; the conversation compacts between turns", "working", nil),
+        ("HooksError: keyscribe: $.session.compact: Not enough messages to compact.", "failed", "Not enough messages to compact."),
+    ] as [(String, String, String?)])
+    func aRefusalClaudeCodeGaveIsReadAsTheConnectorReportsIt(message: String, reason: String, detail: String?) throws {
+        let source = Self.script
+        let start = try #require(source.range(of: "function commandFailure(err) {"))
+        let end = try #require(source.range(of: "\n}\n", range: start.upperBound..<source.endIndex))
+        let context = try #require(JSContext())
+        context.evaluateScript(String(source[start.lowerBound..<end.upperBound]))
+        let failure = context.evaluateScript("commandFailure(new Error(\(String(decoding: try JSONEncoder().encode(message), as: UTF8.self))))")
+        #expect(failure?.forProperty("reason")?.toString() == reason)
+        let read = failure?.forProperty("detail")
+        #expect((read?.isUndefined == true ? nil : read?.toString()) == detail)
     }
 
     @Test func theModNeverHardcodesAVariantOrPath() {

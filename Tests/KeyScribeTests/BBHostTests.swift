@@ -20,7 +20,7 @@ struct BBHostTests {
         }
     }
 
-    static func output(_ json: String, status: Int32 = 0) -> Result<HostCLI.Output, HostCLI.Failure> {
+    nonisolated static func output(_ json: String, status: Int32 = 0) -> Result<HostCLI.Output, HostCLI.Failure> {
         .success(HostCLI.Output(status: status, stdout: Data(json.utf8), stderr: "", truncated: false))
     }
 
@@ -85,6 +85,61 @@ struct BBHostTests {
         #expect(await !host(runner).0.rename(elsewhere, to: "docs"))
         #expect(await !host(Runner()).0.rename(Self.location, to: "docs"))
         #expect(runner.calls.count == 1)
+    }
+
+    @Test func aBbThreadOffersBbsOwnCompactAndClearAndNoOtherLocationDoes() {
+        let bb = host(Runner()).0
+        #expect(bb.commands(at: Self.location) == ["compact", "clear"])
+        #expect(bb.commands(at: AgentHostLocation(host: "bb", instance: "/Users/b/.bb", native: "thr_abc1")).isEmpty)
+        #expect(bb.commands(at: AgentHostLocation(host: "bb", instance: "/Users/a/.bb", native: "not-a-thread")).isEmpty)
+    }
+
+    @Test(arguments: ["compact", "clear"])
+    func aCommandRunsBbsOwnThreadSubcommandOnThatThread(name: String) async {
+        let runner = Runner()
+        runner.answers["thread \(name)"] = Self.output(#"{"ok":true}"#)
+        #expect(await host(runner).0.run(command: name, at: Self.location, stillWanted: { true }) == .started)
+        #expect(runner.calls.map(\.argv) == [[Self.cli, "thread", name, "thr_abc1", "--json"]])
+    }
+
+    nonisolated static let busy = #"{"ok":false,"error":{"code":"invalid_request","message":"HTTP 409: Context can only be compacted while the thread is idle or errored"}}"#
+    nonisolated static let cannotCompact = #"{"ok":false,"error":{"code":"invalid_request","message":"HTTP 409: Provider \"codex\" does not support manual context compaction"}}"#
+    nonisolated static let gone = #"{"ok":false,"error":{"code":"thread_not_found","message":"HTTP 404: Thread not found"}}"#
+
+    @Test(arguments: [
+        (output(#"{"ok":true}"#), AgentHostCommandOutcome.started),
+        (output(busy, status: 1), .refused(reason: "working", detail: nil)),
+        (output(gone, status: 1), .refused(reason: "failed", detail: "bb no longer has this thread.")),
+        (output(cannotCompact, status: 1), .unsupported),
+        (output("garbage", status: 1), .uncertain),
+        (.failure(.timedOut("thread compact")), .uncertain),
+        (.failure(.couldNotStart("thread compact")), .notSent),
+    ] as [(Result<HostCLI.Output, HostCLI.Failure>, AgentHostCommandOutcome)])
+    func aCommandReportsWhatBbAnswered(answer: Result<HostCLI.Output, HostCLI.Failure>, outcome: AgentHostCommandOutcome) async {
+        let runner = Runner()
+        runner.answers["thread compact"] = answer
+        #expect(await host(runner).0.run(command: "compact", at: Self.location, stillWanted: { true }) == outcome)
+    }
+
+    @Test func aCommandBbCannotTakeNowIsNeverRun() async {
+        let runner = Runner()
+        runner.answers["thread compact"] = Self.output(#"{"ok":true}"#)
+        #expect(await host(runner, running: false).0.run(command: "compact", at: Self.location, stillWanted: { true }) == .notSent)
+        let elsewhere = AgentHostLocation(host: "bb", instance: "/Users/b/.bb", native: "thr_abc1")
+        #expect(await host(runner).0.run(command: "compact", at: elsewhere, stillWanted: { true }) == .notSent)
+        #expect(await host(runner).0.run(command: "archive", at: Self.location, stillWanted: { true }) == .unsupported)
+        #expect(await host(runner).0.run(command: "compact", at: Self.location, stillWanted: { false }) == .notSent)
+        #expect(runner.calls.isEmpty)
+    }
+
+    @Test func aCommandWhoseTaskIsCancelledIsNeverRun() async {
+        let runner = Runner()
+        runner.answers["thread clear"] = Self.output(#"{"ok":true}"#)
+        let bb = host(runner).0
+        let task = Task { await bb.run(command: "clear", at: Self.location, stillWanted: { true }) }
+        task.cancel()
+        #expect(await task.value == .notSent)
+        #expect(runner.calls.isEmpty)
     }
 
     @Test func bbIsAvailableOnlyWhileItsCommandIsInstalled() {

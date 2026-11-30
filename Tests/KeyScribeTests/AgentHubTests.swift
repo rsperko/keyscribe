@@ -75,14 +75,14 @@ struct AgentHubTests {
 
     private func makeHub(
         receiptTimeout: Duration = .seconds(5), handOffLimit: Duration = .seconds(30), disconnectGrace: Duration = .seconds(30),
-        checkWait: Duration = .seconds(5), clock: Clock = Clock()
+        checkWait: Duration = .seconds(5), clock: Clock = Clock(), names: AgentNameStore? = nil
     ) -> (AgentHub, FakeTransport, Registry, Notices) {
         let transport = FakeTransport()
         let registry = Registry()
         let notices = Notices()
         var counter = 0
         let hub = AgentHub(
-            transport: transport, scan: { registry.entries }, receiptTimeout: receiptTimeout, handOffLimit: handOffLimit,
+            transport: transport, scan: { registry.entries }, names: names, receiptTimeout: receiptTimeout, handOffLimit: handOffLimit,
             checkWait: checkWait, disconnectGrace: disconnectGrace, scanDeadline: .seconds(30), now: { clock.now }
         ) {
             counter += 1
@@ -103,6 +103,8 @@ struct AgentHubTests {
     private func connected(_ hub: AgentHub, _ transport: FakeTransport, _ registry: Registry, _ session: String = "s1", status: String = "idle") async {
         registry.set(session, status: status)
         transport.live.insert(AgentSessionID.make(agent: "claude", native: session))
+        let sessionsOf = transport.sessionsOf
+        transport.sessionsOf = { $0 == "i1" ? [AgentSessionID.make(agent: "claude", native: session)] + sessionsOf($0) : sessionsOf($0) }
         await hub.rescan()
     }
 
@@ -1600,6 +1602,7 @@ struct AgentHubTests {
         ("typedSince", AgentReceipt.kept("keyscribe", reason: .typedSince)),
         ("draft", .kept("keyscribe", reason: .composing)),
         ("dialog", .kept("keyscribe", reason: .dialog)),
+        ("compacting", .kept("keyscribe", reason: .compacting)),
         ("filled", .notSent("keyscribe", reason: .stopped)),
         ("working", .queued("keyscribe")),
     ])
@@ -3877,6 +3880,156 @@ struct AgentHubTests {
 
     private func focusHello(_ session: String = "claude:s1") -> AgentEvent {
         .hello(.init(protocolVersion: 1, agent: "claude", agentVersion: "", instance: "i1", session: session, pid: 0, features: ["focus", "focusDefinitions"]))
+    }
+
+    private func commandHello(_ features: [String] = ["box", "command:compact"], codeVersion: String? = nil) -> AgentEvent {
+        .hello(.init(protocolVersion: 1, agent: "claude", agentVersion: "", instance: "i1", session: "claude:s1", pid: 0, features: features, codeVersion: codeVersion))
+    }
+
+    private static func names() -> AgentNameStore {
+        AgentNameStore(directory: FileManager.default.temporaryDirectory.appendingPathComponent("ks-hub-cmd-\(UUID().uuidString)"))
+    }
+
+    private func sentCommand(_ transport: FakeTransport) -> String? {
+        transport.sent.last { if case .command = $0.0 { true } else { false } }?.0.id
+    }
+
+    @Test(arguments: [false, true])
+    func disconnectingAConversationAbandonsItsPendingCommand(collected: Bool) async throws {
+        let (hub, transport, registry, _) = makeHub(names: Self.names())
+        await connected(hub, transport, registry)
+        hub.handle(commandHello())
+        let before = transport.sent.count
+        async let answer = hub.runHostCommand("compact", in: "claude:s1", stillWanted: { true })
+        await untilSent(transport, before + 1)
+        let id = try #require(sentCommand(transport))
+        if collected { transport.collected = [id] }
+        hub.disconnect("claude:s1")
+        #expect(await answer == (collected ? .uncertain : .refused(reason: "disconnected", detail: nil)))
+        #expect(transport.withdrawn.contains(id))
+    }
+
+    @Test func aDisconnectedConversationOffersAndRunsNoCommand() async {
+        let (hub, transport, registry, _) = makeHub(names: Self.names())
+        await connected(hub, transport, registry)
+        hub.handle(commandHello())
+        hub.disconnect("claude:s1")
+        #expect(hub.hostCommands(of: "claude:s1").isEmpty)
+        #expect(await hub.runHostCommand("compact", in: "claude:s1", stillWanted: { true }) == .notSent)
+        #expect(sentCommand(transport) == nil)
+    }
+
+    @Test func aCommandGoesOnlyToTheConnectorChosenForItAndNeverToWhicheverCollectsNext() async throws {
+        let (hub, transport, registry, _) = makeHub()
+        await connected(hub, transport, registry)
+        hub.handle(commandHello())
+        let before = transport.sent.count
+        async let answer = hub.runHostCommand("compact", in: "claude:s1", stillWanted: { true })
+        await untilSent(transport, before + 1)
+        let id = try #require(sentCommand(transport))
+        #expect(transport.pinned[id] == "i1")
+        hub.handle(.started(request: id))
+        #expect(await answer == .started)
+        transport.sessionsOf = { _ in [] }
+        #expect(await hub.runHostCommand("compact", in: "claude:s1", stillWanted: { true }) == .notSent)
+        #expect(transport.sent.filter { if case .command = $0.0 { true } else { false } }.count == 1)
+    }
+
+    @Test func aConversationListsTheCommandsItsConnectorOffers() async {
+        let (hub, transport, registry, _) = makeHub()
+        await connected(hub, transport, registry)
+        hub.handle(commandHello())
+        #expect(hub.hostCommands(of: "claude:s1") == ["compact"])
+        hub.handle(commandHello(["box"]))
+        #expect(hub.hostCommands(of: "claude:s1").isEmpty)
+        #expect(hub.hostCommands(of: "claude:nobody").isEmpty)
+    }
+
+    @Test func aHostCommandIsSentByNameAndStartsWhenTheConnectorSaysSo() async {
+        let clock = Clock()
+        let (hub, transport, registry, _) = makeHub(clock: clock)
+        await connected(hub, transport, registry)
+        hub.handle(commandHello())
+        let sentBefore = transport.sent.count
+        async let answer = hub.runHostCommand("compact", in: "claude:s1", stillWanted: { true })
+        await untilSent(transport, sentBefore + 1)
+        #expect(transport.sent.map(\.0).last == .command(id: "r1", expectedSession: "claude:s1", name: "compact", expiresAt: clock.now.addingTimeInterval(3)))
+        hub.handle(.started(request: "r1"))
+        #expect(await answer == .started)
+    }
+
+    @Test(arguments: [
+        (AgentEvent.refused(request: "r1", reason: "working"), AgentHub.HostCommandOutcome.refused(reason: "working", detail: nil)),
+        (.refused(request: "r1", reason: "failed", detail: "Not enough messages to compact."), .refused(reason: "failed", detail: "Not enough messages to compact.")),
+        (.undelivered(request: "r1", reason: "connectionGap", handedOff: true), .uncertain),
+        (.undelivered(request: "r1", reason: "expired", handedOff: false), .notSent),
+    ])
+    func aHostCommandOutcomeIsTakenFromWhatTheConnectorReports(event: AgentEvent, outcome: AgentHub.HostCommandOutcome) async {
+        let (hub, transport, registry, _) = makeHub()
+        await connected(hub, transport, registry)
+        hub.handle(commandHello())
+        let sentBefore = transport.sent.count
+        async let answer = hub.runHostCommand("compact", in: "claude:s1", stillWanted: { true })
+        await untilSent(transport, sentBefore + 1)
+        hub.handle(event)
+        #expect(await answer == outcome)
+    }
+
+    @Test(arguments: [true, false])
+    func aHostCommandNobodyAnswersIsUncertainOnceCollectedAndItsLateReportIsIgnored(collected: Bool) async {
+        let (hub, transport, registry, notices) = makeHub()
+        hub.hostCommandTimeout = .milliseconds(50)
+        await connected(hub, transport, registry)
+        hub.handle(commandHello())
+        if collected { transport.collected = ["r1"] }
+        #expect(await hub.runHostCommand("compact", in: "claude:s1", stillWanted: { true }) == (collected ? .uncertain : .notSent))
+        #expect(transport.withdrawn == ["r1"])
+        let sentBefore = transport.sent.count
+        for late: AgentEvent in [.started(request: "r1"), .refused(request: "r1", reason: "failed"),
+                                 .undelivered(request: "r1", reason: "connectionGap", handedOff: true)] {
+            hub.handle(late)
+        }
+        #expect(notices.items.isEmpty)
+        #expect(transport.sent.count == sentBefore)
+    }
+
+    @Test func aStartedHostCommandsLaterEndChangesNothing() async {
+        let (hub, transport, registry, notices) = makeHub()
+        await connected(hub, transport, registry)
+        hub.handle(commandHello())
+        let sentBefore = transport.sent.count
+        async let answer = hub.runHostCommand("compact", in: "claude:s1", stillWanted: { true })
+        await untilSent(transport, sentBefore + 1)
+        hub.handle(.started(request: "r1"))
+        #expect(await answer == .started)
+        hub.handle(.refused(request: "r1", reason: "failed", detail: "the summary request failed"))
+        #expect(notices.items.isEmpty)
+        #expect(transport.sent.count == sentBefore + 1)
+    }
+
+    @Test func aConnectorThatDoesNotOfferTheCommandIsNeverAsked() async {
+        for features in [["box"], ["box", "command:compact"]] {
+            let (hub, transport, registry, _) = makeHub()
+            hub.bundledVersion = { _ in "v2" }
+            await connected(hub, transport, registry)
+            hub.handle(commandHello(features, codeVersion: "v1"))
+            let sentBefore = transport.sent.count
+            #expect(await hub.runHostCommand("clear", in: "claude:s1", stillWanted: { true }) == .unsupported)
+            #expect(transport.sent.count == sentBefore)
+        }
+    }
+
+    @Test(arguments: [true, false])
+    func aStoppedHubAnswersAWaitingHostCommandByWhetherItWasCollected(collected: Bool) async {
+        let (hub, transport, registry, _) = makeHub()
+        await connected(hub, transport, registry)
+        hub.handle(commandHello())
+        if collected { transport.collected = ["r1"] }
+        let sentBefore = transport.sent.count
+        async let answer = hub.runHostCommand("compact", in: "claude:s1", stillWanted: { true })
+        await untilSent(transport, sentBefore + 1)
+        hub.stop()
+        #expect(await answer == (collected ? .uncertain : .notSent))
     }
 
     @Test func aConnectorThatAnnouncedFocusIsAskedToRunTheNamedFocusBeforeTheRequestExpires() async {

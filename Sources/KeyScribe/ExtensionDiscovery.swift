@@ -61,7 +61,7 @@ final class ExtensionDiscovery: AgentDiscovery {
             resolve(session)
         case .title(let session, let text):
             sessions[session]?.explicitName = Self.name(text)
-        case .typed, .absorbed, .ack, .submitted, .checked, .refused, .undelivered, .focused, .notify, .shown:
+        case .typed, .absorbed, .ack, .submitted, .checked, .refused, .undelivered, .focused, .started, .notify, .shown:
             break
         }
     }
