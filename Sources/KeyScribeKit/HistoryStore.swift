@@ -68,6 +68,17 @@ public struct HistoryStore: Sendable {
         return "\(files.count)|\(latest)|\(size)|\(mtime)"
     }
 
+    public func entries(since date: Date) -> [HistoryEntry]? {
+        let first = "\(Self.todayString(date: date.addingTimeInterval(-24 * 3600))).jsonl"
+        guard let items = Self.listing(dir) else { return nil }
+        var all: [HistoryEntry] = []
+        for file in items.filter({ $0.hasSuffix(".jsonl") && $0 >= first }).sorted().reversed() {
+            guard let data = try? Data(contentsOf: dir.appendingPathComponent(file), options: .mappedIfSafe) else { return nil }
+            all += Self.lastLines(data, limit: nil, where: { $0.timestamp >= date }).sorted { $0.timestamp > $1.timestamp }
+        }
+        return all
+    }
+
     // Newest entry first; malformed lines are skipped and do not consume a page slot.
     public func entries(limit: Int? = nil, where kept: ((HistoryEntry) -> Bool)? = nil) -> [HistoryEntry] {
         var all: [HistoryEntry] = []

@@ -87,6 +87,24 @@ public enum AgentHistoryFacts {
         HistoryEntry.Fact(label: "Command", value: command)
     }
 
+    public static func dictations(in entries: [HistoryEntry]) -> [String: Date] {
+        var latest: [String: Date] = [:]
+        for entry in entries where entry.outcome == .inserted || entry.outcome == .localFallback {
+            let facts = entry.facts ?? []
+            guard acceptedSummaries.contains(where: { entry.summary?.hasPrefix($0) == true }),
+                  facts.contains(where: { $0.label == "Command" && $0.value == sendCommand }),
+                  let described = facts.first(where: { $0.label == "Conversation" })?.value
+            else { continue }
+            let parts = described.components(separatedBy: " \u{00B7} ")
+            guard parts.count >= 3 else { continue }
+            let id = AgentSessionID.make(agent: parts[1], native: parts[2...].joined(separator: " \u{00B7} "))
+            if latest[id].map({ $0 < entry.timestamp }) ?? true { latest[id] = entry.timestamp }
+        }
+        return latest
+    }
+
+    private static let sendCommand = "Send message"
+    public static let acceptedSummaries = ["Sent to ", "Queued for "]
     public static let inFrontLabel = "Conversation in front"
     public static let frontReadLabel = "Front read"
 
@@ -111,7 +129,7 @@ public enum AgentHistoryFacts {
 
     private static func command(_ address: AgentAddress) -> String {
         if case .open = address { return "Open" }
-        return "Send message"
+        return sendCommand
     }
 
     private struct Spoken {

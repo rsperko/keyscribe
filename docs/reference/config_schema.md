@@ -47,7 +47,7 @@
       home-<digest>/       #     marketplace per Codex home, with title-item.json (what install added to its title)
     connectors.json        #   each setup a connector is installed in, and the installation that may connect from it
     names.json             #   names you chose, the names open conversations were given, and disconnected conversations
-    recent.json            #   when each conversation was first listed, last dictated to, and last seen gone
+    recent.json            #   when each conversation was last dictated to and last used
   lkg/                     # last-known-good mode copies + seed-ledger.toml (design.md §5.1)
   models/                  # downloaded STT weights, one dir per model (design.md §4.1)
     parakeet-tdt-0.6b-v3/
@@ -702,12 +702,14 @@ state, and a write to it does not reload configuration.
 - Session ids and names are kept whether or not History is on, until the file is deleted. No message
   text is stored there.
 
-`agents/recent.json` (`{"schema_version": 1, "recency": {"first_seen": {…}, "dictated": {…}, "gone_since": {…}}}`, each
-keyed by session id, times in seconds since 1970) is what decides which of several conversations a shared part of a
-name goes to (`AgentRecency`): one new since `AgentRecency.newFor` or dictated to within
-`AgentRecency.dictatedLately` comes before the rest. The conversations in the first listing the app takes from an
-agent or an Ultimate project are not new. A
-conversation's record is dropped once it has gone unlisted for `AgentRecency.forgottenAfter`. The file holds only
+`agents/recent.json` (`{"schema_version": 2, "recency": {"dictated": {…}, "used": {…}, "history_seeded": true}}`, each
+keyed by session id, times in seconds since 1970) is what decides which of several conversations a shared part of a name
+goes to (`AgentRecency`): one dictated to within `AgentRecency.dictatedLately`, or one the user typed in, or opened or
+renamed by voice, within `AgentRecency.usedLately`, comes before the rest. A conversation that only appeared, such as
+one an agent started, is not closer for it. A time past its window is dropped when the Agent feature starts or the file next changes. A file without
+`history_seeded`, including one the first schema saved (its `first_seen` and `gone_since` are ignored), is seeded once
+from the Agent takes History recorded as sent or queued within `AgentRecency.dictatedLately`, without replacing a newer
+time. The file holds only
 what the app saw, so one this version cannot read is replaced; one a newer version saved is never written over, and
 the app then ranks from what it sees while running.
 

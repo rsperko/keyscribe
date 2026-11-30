@@ -1841,6 +1841,44 @@ struct AgentHostTests {
         #expect(transport.withdrawn.contains(wire))
     }
 
+    enum SeedAt: CaseIterable, Sendable {
+        case beforeTheLink, whileLinked, afterTheHostIsTurnedOff, afterTheInnerProcessExits, whileTheHostedConversationIsDisconnected
+    }
+
+    @Test(arguments: SeedAt.allCases, [false, true])
+    func aSeededDictationReachesWhateverTheConversationIsNowWhicheverCameFirst(at: SeedAt, recordedHosted: Bool) async {
+        let host = FakeHost()
+        let transport = FakeTransport()
+        let claude = FakeDiscovery(kind: .claude)
+        claude.result = .found([Self.claudeSession()])
+        var turnedOn = true
+        let hub = makeHub(host, transport: transport, allowed: { _ in turnedOn }, claude: claude, environments: [42: ["EXAMPLE_THREAD": "t1", "HOME": "/x"]])
+        await hub.rescan()
+        let recorded = recordedHosted ? Self.id("t1") : "claude:s1"
+        if at == .beforeTheLink { hub.seedDictations([recorded: Date()]) }
+        host.conversations = [Self.thread("t1")]
+        host.watcher?(.listing)
+        await hub.rescan()
+        if at == .whileLinked { hub.seedDictations([recorded: Date()]) }
+        if at == .afterTheHostIsTurnedOff {
+            turnedOn = false
+            await hub.rescan()
+            hub.seedDictations([recorded: Date()])
+        }
+        if at == .whileTheHostedConversationIsDisconnected {
+            hub.disconnect(Self.id("t1"))
+            hub.seedDictations([recorded: Date()])
+        }
+        if at == .afterTheInnerProcessExits {
+            claude.result = .found([])
+            await hub.rescan()
+            #expect(hub.directory.listed(id: Self.id("t1")) != nil)
+            hub.seedDictations([recorded: Date()])
+        }
+        let current = at == .afterTheHostIsTurnedOff ? "claude:s1" : Self.id("t1")
+        #expect(hub.closeness(of: current, onScreen: []) == .likely)
+    }
+
     @Test func aStartedConversationWhoseTurnCompletesBeforeTurnStartedStillDeliversItsReply() async {
         let host = FakeHost()
         let transport = FakeTransport()
@@ -1850,11 +1888,13 @@ struct AgentHostTests {
         let receipt = await startAnswering(hub, transport, text: "Reply with only tabside.") { .submitted(request: $0, turn: "") }
         #expect(receipt == .sent("a new Example conversation"))
         let fresh = Self.id("t238")
+        #expect(hub.closeness(of: fresh, onScreen: []) == .rest)
         hub.handle(.turnComplete(
             session: fresh, reason: "complete", answer: "tabside",
             after: AgentTurnInput(from: nil, prompt: AgentPromptDigest.of("Reply with only tabside."))))
         #expect(replies.map(\.0) == ["tabside"])
         #expect(replies.map(\.1) == ["q1"])
+        #expect(hub.closeness(of: fresh, onScreen: []) == .likely)
     }
 
     @Test func aHostsNewConversationBoxIsInFrontOnlyWhileItsPluginSaysSoAndTheHostsWindowIsFocused() async {

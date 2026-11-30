@@ -262,7 +262,6 @@ final class AgentHub {
     private var visibleByHost: [String: Set<String>] = [:]
     private let recencyStore: AgentRecencyStore?
     private var recency: AgentRecency
-    private var listedSources: Set<String> = []
     private var shownByHost: [String: String] = [:]
     private var shownWithDraft: [String: String] = [:]
 
@@ -307,6 +306,7 @@ final class AgentHub {
         self.checkWait = checkWait
         self.now = now
         self.makeId = makeId
+        if recency.prune(at: now()) { recencyStore?.save(recency) }
         adopt(names?.load() ?? .names([:]))
         placeTracker = places.map { reader in
             AgentPlaceTracker(reader: reader, now: now) { [weak self] in self?.placeQueries ?? [] }
@@ -522,18 +522,24 @@ final class AgentHub {
         Set((directory.conversations + directory.disconnected).filter { $0.prominence.contains(.hidden) && !onScreen.contains($0.id) }.map(\.id))
     }
 
-    private func noteRecency(_ listed: Set<String>) {
-        let source = { (conversation: AgentConversation) in conversation.host.map { Self.slot($0.host, $0.instance) } ?? conversation.agent }
-        let all = directory.conversations + directory.disconnected
-        let sources = Dictionary(all.filter { recency.firstSeen[$0.id] == nil }.map { ($0.id, source($0)) }, uniquingKeysWith: { first, _ in first })
-        let before = listedSources
-        listedSources.formUnion(scannedIds.keys)
-        for conversation in all { listedSources.insert(source(conversation)) }
-        if recency.notice(listed: listed, at: now(), known: { sources[$0].map(before.contains) ?? false }) { recencyStore?.save(recency) }
+    func noteUsed(_ id: String) {
+        let at = now()
+        lastUsed[id] = at
+        recency.used(id, at: at)
+        recencyStore?.save(recency)
     }
 
-    func noteUsed(_ id: String) {
-        lastUsed[id] = now()
+    var needsDictationSeed: Bool { !recency.historySeeded }
+
+    func seedDictations(_ dictations: [String: Date]) {
+        guard !recency.historySeeded else { return }
+        var current: [String: Date] = [:]
+        for (id, at) in dictations {
+            let mapped = directory.conversation(id: id) != nil ? id : counterpart(of: id).flatMap { directory.conversation(id: $0)?.id } ?? id
+            if at > current[mapped] ?? .distantPast { current[mapped] = at }
+        }
+        recency.seed(dictations: current, at: now())
+        recencyStore?.save(recency)
     }
 
     func open(
@@ -1804,7 +1810,6 @@ final class AgentHub {
         let present = Set(directory.conversations.map(\.id))
         lastUsed = lastUsed.filter { present.contains($0.key) }
         let listed = Set((directory.conversations + directory.disconnected).map(\.id))
-        noteRecency(listed)
         pruneHostFollows(listed: listed)
         placeTracker?.notice()
         let keeping = listed.union(scannedIds.values.joined()).union(liveness?.live.sessions ?? [])
@@ -2809,6 +2814,8 @@ final class AgentHub {
     }
 
     private func announceSent(_ request: String, in session: String) {
+        recency.dictated(to: session, at: now())
+        recencyStore?.save(recency)
         if let doubted = uncertainHosted.removeValue(forKey: request) {
             notice(doubted.withDraft ? .sentWithDraft(doubted.handle) : .sent(doubted.handle), request: request, in: session)
         }
@@ -2977,6 +2984,10 @@ final class AgentHub {
             saveExclusions()
         }
         if let used = lastUsed[old], used > lastUsed[new] ?? .distantPast { lastUsed[new] = used }
+        if recency.carry(from: old, to: new) {
+            recency.prune(at: now())
+            recencyStore?.save(recency)
+        }
         if directory.chosenNames[old] != nil { carriedNames[new] = (old, directory.previousNames(of: old)) }
     }
 

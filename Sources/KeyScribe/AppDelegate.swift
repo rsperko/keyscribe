@@ -1036,6 +1036,15 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
                 runtime.settingsOpen = settingsController.isOpen
                 settingsController.onOpenChange = { [weak runtime] in runtime?.settingsOpen = $0 }
                 controller.agents = runtime.hub
+                if let history, runtime.hub.needsDictationSeed {
+                    let since = Date().addingTimeInterval(-AgentRecency.dictatedLately)
+                    Task { [weak hub = runtime.hub] in
+                        let dictations = await Task.detached(priority: .utility) {
+                            history.entries(since: since).map { AgentHistoryFacts.dictations(in: $0) }
+                        }.value
+                        if let dictations { hub?.seedDictations(dictations) }
+                    }
+                }
                 Task { [weak self, weak agents = settingsController.agents] in
                     await agents?.maintain()
                     self?.settingsController.refreshProblems()

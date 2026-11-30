@@ -3,7 +3,7 @@ import KeyScribeKit
 
 final class AgentRecencyStore: Sendable {
     static let fileName = "recent.json"
-    static let schemaVersion = 1
+    static let schemaVersion = 2
 
     private struct File: Codable {
         var schemaVersion: Int

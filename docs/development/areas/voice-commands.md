@@ -398,14 +398,19 @@ every rule above applies to it, with these sharpenings:
   over a part of one. Only when several names fit the same words does closeness decide (`AgentRecipient.closest`,
   inside `AgentRecipient.resolve` and `conversation`, so sends, `open` and `check on` agree): the conversation in front
   first, then one a page shows, then a standing agent, one dictated to within `AgentRecency.dictatedLately`, or one
-  new within `AgentRecency.newFor` and not yet dictated to (`AgentRecency.tier`), then the rest; within a group, the
+  the user used within `AgentRecency.usedLately` (`AgentRecency.tier`), then the rest; within a group, the
   first name alphabetically. Because the conversation in front decides a tie, a tied take waits for the front read
   like an unaddressed one (`AgentRecipient.needsFront`). The stamps live in `recent.json` beside `names.json`
-  (`AgentRecencyStore`, written off the main actor): a conversation is new when it appears after the first listing
-  the hub took from its agent or Ultimate project, and dictated only once the hub accepted a take for it (sent or
-  queued, including a confirmation that arrives after an uncertain receipt). A source whose first listing was empty
-  still counts as listed (`AgentHub.noteRecency` takes every scanned source). Time unlisted is tracked (`AgentRecency.goneSince`) so a host that restarts never makes its conversations
-  new again. A hidden conversation sorts after the rest when names are handed out (`AgentDirectory.update`), so one
+  (`AgentRecencyStore`, written off the main actor). Only the user's own acts count: a conversation is used when the
+  user types in it (for Codex, a turn started with a prompt the app did not send, `CodexHost.observe`), opens it by
+  voice so that it is the one selected, or renames it by voice (`AgentHub.noteUsed`), and dictated only once the hub accepted a
+  take for it (sent or queued, including a confirmation that arrives after an uncertain receipt). A conversation an
+  agent starts is never close for having just appeared; one a take started is dictated once its host matches the start
+  to it (`AgentHub.announceSent`), and both times follow a conversation whose id moves (`AgentRecency.carry`). A file
+  not yet seeded, as after an update, is seeded once, off the main actor, from History's Agent takes recorded as sent
+  or queued within `AgentRecency.dictatedLately`, keeping any newer time and following each id to whichever of its
+  linked forms, hosted or standalone, is listed now, (`AgentHub.seedDictations`, `AgentHistoryFacts.dictations`); a History that could not be
+  read leaves it unseeded for the next start. Times past their window are dropped at start and on each change. A hidden conversation sorts after the rest when names are handed out (`AgentDirectory.update`), so one
   the user can see takes a plain name before subagents that share it.
 - **A spoken recipient never falls through to the conversation in front.** An unknown one holds and asks,
   like any unresolved target; one that fits several names goes to the closest of them, then the first alphabetically

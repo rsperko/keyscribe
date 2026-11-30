@@ -75,63 +75,74 @@ struct AgentNameTiersTests {
         #expect(AgentRecipient.needsFront(.unbroken(.name("backend", body: "run the tests"), unaddressed: "tell the backend run the tests")))
     }
 
-    enum Seen: CaseIterable, Sendable { case atLaunch, later }
-    enum Away: CaseIterable, Sendable { case never, briefly, pastTheLimit }
+    enum Used: CaseIterable, Sendable { case never, lately, longAgo }
     enum Dictated: CaseIterable, Sendable { case never, lately, longAgo }
+    enum Moved: CaseIterable, Sendable { case stays, carried }
 
-    nonisolated static let grid = Seen.allCases.flatMap { seen in
-        Away.allCases.flatMap { away in Dictated.allCases.map { (seen, away, $0) } }
+    nonisolated static let grid = Used.allCases.flatMap { used in
+        Dictated.allCases.flatMap { dictated in Moved.allCases.map { (used, dictated, $0) } }
     }
 
     @Test(arguments: grid)
-    func aConversationIsNewOnlyWhenItFirstAppearsAfterLaunchAndAwayTimeNeverMakesItNewAgain(seen: Seen, away: Away, dictated: Dictated) {
+    func aConversationIsLikelyOnlyWhileTheUserLatelyUsedOrDictatedToItWhereverItsIdMoves(used: Used, dictated: Dictated, moved: Moved) {
         var recency = AgentRecency()
-        var at = now
-        _ = recency.notice(listed: ["a"], at: at, known: { _ in seen == .later })
+        switch used {
+        case .never: break
+        case .lately: recency.used("a", at: now)
+        case .longAgo: recency.used("a", at: now.addingTimeInterval(-AgentRecency.usedLately - 1))
+        }
         switch dictated {
         case .never: break
-        case .lately: recency.dictated(to: "a", at: at)
-        case .longAgo: recency.dictated(to: "a", at: at.addingTimeInterval(-AgentRecency.dictatedLately - 1))
+        case .lately: recency.dictated(to: "a", at: now)
+        case .longAgo: recency.dictated(to: "a", at: now.addingTimeInterval(-AgentRecency.dictatedLately - 1))
         }
-        switch away {
-        case .never: at = at.addingTimeInterval(60)
-        case .briefly:
-            _ = recency.notice(listed: [], at: at.addingTimeInterval(30), known: { _ in true })
-            at = at.addingTimeInterval(60)
-        case .pastTheLimit:
-            _ = recency.notice(listed: [], at: at.addingTimeInterval(30), known: { _ in true })
-            at = at.addingTimeInterval(30 + AgentRecency.forgottenAfter)
-            _ = recency.notice(listed: [], at: at, known: { _ in true })
-        }
-        _ = recency.notice(listed: ["a"], at: at, known: { _ in true })
-        let expected: AgentNameTier = switch (seen, away, dictated) {
-        case (_, .pastTheLimit, _): .likely
-        case (_, _, .lately): .likely
-        case (_, _, .longAgo): .rest
-        case (.later, _, .never): .likely
-        case (.atLaunch, _, .never): .rest
-        }
-        #expect(recency.tier(of: "a", prominence: [], now: at) == expected)
-        #expect(recency.goneSince["a"] == nil)
+        let id = moved == .carried ? "b" : "a"
+        if moved == .carried { recency.carry(from: "a", to: "b") }
+        let expected: AgentNameTier = used == .lately || dictated == .lately ? .likely : .rest
+        #expect(recency.tier(of: id, prominence: [], now: now) == expected)
+        if moved == .carried { #expect(recency.tier(of: "a", prominence: [], now: now) == .rest) }
     }
 
-    @Test func aNewConversationAgesOutAfterADayAndADictationAfterAFewDays() {
+    @Test func aConversationThatOnlyAppearedIsNotCloseButOneTheUserUsedIsForADayAndADictationForAFewDays() {
         var recency = AgentRecency()
-        _ = recency.notice(listed: ["new", "used"], at: now, known: { _ in true })
-        recency.dictated(to: "used", at: now)
-        let tomorrow = now.addingTimeInterval(AgentRecency.newFor)
-        #expect(recency.tier(of: "new", prominence: [], now: tomorrow) == .rest)
-        #expect(recency.tier(of: "used", prominence: [], now: tomorrow) == .likely)
-        #expect(recency.tier(of: "used", prominence: [], now: now.addingTimeInterval(AgentRecency.dictatedLately)) == .rest)
+        recency.used("used", at: now)
+        recency.dictated(to: "dictated", at: now)
+        #expect(recency.tier(of: "seen", prominence: [], now: now) == .rest)
+        #expect(recency.tier(of: "used", prominence: [], now: now) == .likely)
+        let tomorrow = now.addingTimeInterval(AgentRecency.usedLately)
+        #expect(recency.tier(of: "used", prominence: [], now: tomorrow) == .rest)
+        #expect(recency.tier(of: "dictated", prominence: [], now: tomorrow) == .likely)
+        #expect(recency.tier(of: "dictated", prominence: [], now: now.addingTimeInterval(AgentRecency.dictatedLately)) == .rest)
         #expect(recency.tier(of: "x", prominence: .standing, now: now) == .likely)
     }
 
-    @Test func noticingTheSameListingAgainChangesNothing() {
+    @Test func stampsPastTheirWindowAreDroppedWhenTheRecencyChanges() {
         var recency = AgentRecency()
-        let first = recency.notice(listed: ["a"], at: now, known: { _ in true })
-        let again = recency.notice(listed: ["a"], at: now.addingTimeInterval(5), known: { _ in true })
-        let away = recency.notice(listed: [], at: now.addingTimeInterval(6), known: { _ in true })
-        let stillAway = recency.notice(listed: [], at: now.addingTimeInterval(7), known: { _ in true })
-        #expect(first && !again && away && !stillAway)
+        recency.dictated(to: "old", at: now.addingTimeInterval(-AgentRecency.dictatedLately - 1))
+        recency.used("old", at: now.addingTimeInterval(-AgentRecency.usedLately - 1))
+        recency.used("new", at: now)
+        #expect(recency.dictated.isEmpty)
+        #expect(recency.used.keys.sorted() == ["new"])
+    }
+
+    @Test(arguments: [false, true])
+    func historysDictationsSeedOnceAndNeverOverwriteANewerLiveOne(liveFirst: Bool) {
+        var recency = AgentRecency()
+        #expect(!recency.historySeeded)
+        if liveFirst { recency.dictated(to: "a", at: now) }
+        let old = now.addingTimeInterval(-AgentRecency.dictatedLately - 1)
+        recency.seed(dictations: ["a": now.addingTimeInterval(-60), "b": now.addingTimeInterval(-30), "c": old], at: now)
+        #expect(recency.historySeeded)
+        #expect(recency.dictated == ["a": liveFirst ? now : now.addingTimeInterval(-60), "b": now.addingTimeInterval(-30)])
+    }
+
+    @Test func aRecencySavedByTheFirstSchemaStillDecodes() throws {
+        let json = Data(#"{"first_seen":{"a":1},"dictated":{"a":2},"gone_since":{}}"#.utf8)
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .secondsSince1970
+        let recency = try decoder.decode(AgentRecency.self, from: json)
+        #expect(recency.dictated == ["a": Date(timeIntervalSince1970: 2)])
+        #expect(recency.used.isEmpty)
+        #expect(!recency.historySeeded)
     }
 }

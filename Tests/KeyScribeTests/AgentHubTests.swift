@@ -121,23 +121,63 @@ struct AgentHubTests {
         #expect(hub.closeness(of: "claude:s1", onScreen: []) == .rest)
     }
 
-    @Test func aConversationThatAppearsAfterItsAgentWasFirstListedIsLikelyForADay() async {
+    @Test func aConversationThatAppearsAfterLaunchIsNotNewUntilTheUserTypesInOrOpensIt() async {
         let clock = Clock()
         let (hub, transport, registry, _) = makeHub(clock: clock)
         await connected(hub, transport, registry)
         await connected(hub, transport, registry, "s2")
-        #expect(hub.closeness(of: "claude:s1", onScreen: []) == .rest)
-        #expect(hub.closeness(of: "claude:s2", onScreen: []) == .likely)
-        clock.now = clock.now.addingTimeInterval(AgentRecency.newFor)
+        await connected(hub, transport, registry, "s3")
         #expect(hub.closeness(of: "claude:s2", onScreen: []) == .rest)
+        hub.handle(.typed(session: "claude:s2", prompts: 1))
+        hub.noteUsed("claude:s3")
+        #expect(hub.closeness(of: "claude:s2", onScreen: []) == .likely)
+        #expect(hub.closeness(of: "claude:s3", onScreen: []) == .likely)
+        clock.now = clock.now.addingTimeInterval(AgentRecency.usedLately)
+        #expect(hub.closeness(of: "claude:s2", onScreen: []) == .rest)
+        #expect(hub.closeness(of: "claude:s3", onScreen: []) == .rest)
     }
 
-    @Test func theFirstConversationOfAnAgentThatListedNoneIsNew() async {
+    @Test(arguments: [false, true])
+    func historysRecentAgentTakesSeedOnceWithoutUndoingALiveDictation(liveFirst: Bool) async {
         let clock = Clock()
         let (hub, transport, registry, _) = makeHub(clock: clock)
-        await hub.rescan()
         await connected(hub, transport, registry)
-        #expect(hub.closeness(of: "claude:s1", onScreen: []) == .likely)
+        await connected(hub, transport, registry, "s2")
+        #expect(hub.needsDictationSeed)
+        if liveFirst {
+            async let receipt = hub.deliver("run the tests", to: "claude:s1")
+            await untilSent(transport, 1)
+            hub.handle(.submitted(request: "r1", turn: ""))
+            _ = await receipt
+        }
+        hub.seedDictations(["claude:s2": clock.now.addingTimeInterval(-3600)])
+        #expect(!hub.needsDictationSeed)
+        #expect(hub.closeness(of: "claude:s1", onScreen: []) == (liveFirst ? .likely : .rest))
+        #expect(hub.closeness(of: "claude:s2", onScreen: []) == .likely)
+        hub.seedDictations(["claude:s1": clock.now])
+        #expect(hub.closeness(of: "claude:s1", onScreen: []) == (liveFirst ? .likely : .rest))
+    }
+
+    @Test func theSeedCountsOnlyTakesHistoryRecordedAsSentOrQueued() {
+        let roster = [AgentConversation(id: "claude:s1", agent: "claude", pid: 1, cwd: "/w", handle: "keyscribe", state: .idle, connectorLive: true)]
+        func entry(_ receipt: AgentReceipt) -> HistoryEntry {
+            var entry = HistoryEntry(
+                timestamp: Date(timeIntervalSince1970: 1_000), modeName: "Agent", heard: "", result: "",
+                outcome: AgentOutput.dictationOutcome(receipt) == .inserted ? .inserted : .failed,
+                cloudInvolved: false, redaction: false, contextCategories: [])
+            entry.facts = AgentHistoryFacts.facts(
+                address: .none(body: "go"), resolution: .deliver(id: "claude:s1", body: "go", source: .front), focused: "claude:s1",
+                conversations: roster)
+            entry.summary = AgentOutput.receiptSummary(receipt)
+            return entry
+        }
+        let accepted: [AgentReceipt] = [.sent("keyscribe"), .sentWithDraft("keyscribe"), .queued("keyscribe")]
+        let refused: [AgentReceipt] = [
+            .kept("keyscribe", reason: .inPromptBox(.awaitingReturn)), .kept("keyscribe", reason: .typedSince), .waiting("keyscribe"),
+            .notSent("keyscribe", reason: .disconnected),
+        ]
+        for receipt in accepted { #expect(AgentHistoryFacts.dictations(in: [entry(receipt)]).keys.sorted() == ["claude:s1"], "\(receipt)") }
+        for receipt in refused { #expect(AgentHistoryFacts.dictations(in: [entry(receipt)]).isEmpty, "\(receipt)") }
     }
 
     @Test func aTakeConfirmedOnlyAfterItsReceiptWasUncertainStillCountsAsDictated() async {

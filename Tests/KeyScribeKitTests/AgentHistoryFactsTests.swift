@@ -27,6 +27,36 @@ struct AgentHistoryFactsTests {
         #expect(AgentHistoryFacts.frontUnanswered("Ghostty").label == "Conversation in front")
     }
 
+    @Test func theConversationsATakeWasSentToAreReadBackFromHistory() {
+        let roster = [
+            AgentConversation(id: "claude:s-backend", agent: "claude", pid: 1, cwd: "/w", handle: "backend", state: .idle, connectorLive: true),
+            AgentConversation(id: "claude:s-docs", agent: "claude", pid: 2, cwd: "/w", handle: "docs", state: .idle, connectorLive: true),
+        ]
+        func entry(_ at: Double, _ outcome: HistoryEntry.Outcome, to id: String?, summary: String?, open: Bool = false) -> HistoryEntry {
+            var entry = HistoryEntry(
+                timestamp: Date(timeIntervalSince1970: at), modeName: "Agent", heard: "", result: "", outcome: outcome,
+                cloudInvolved: false, redaction: false, contextCategories: [])
+            let address: AgentAddress = open ? .open(.name("backend", body: "")) : .none(body: "run the tests")
+            let resolution: AgentRecipient.Resolution = id.map { open ? .open(id: $0) : .deliver(id: $0, body: "run the tests", source: .front) }
+                ?? .ask(body: "run the tests", reason: .nothingFocused)
+            entry.facts = AgentHistoryFacts.facts(address: address, resolution: resolution, focused: id, conversations: roster)
+            entry.summary = summary
+            return entry
+        }
+        let entries = [
+            entry(30, .inserted, to: "claude:s-backend", summary: "Sent to backend"),
+            entry(20, .inserted, to: "claude:s-backend", summary: "Sent to backend"),
+            entry(25, .localFallback, to: "claude:s-docs", summary: "Queued for docs"),
+            entry(40, .inserted, to: "claude:s-docs", summary: "Left in docs\u{2019}s prompt box"),
+            entry(41, .failed, to: "claude:s-docs", summary: "Not sent to docs"),
+            entry(42, .inserted, to: nil, summary: "Sent to backend"),
+            entry(43, .inserted, to: "claude:s-docs", summary: "Sent to docs", open: true),
+        ]
+        #expect(AgentHistoryFacts.dictations(in: entries) == [
+            "claude:s-backend": Date(timeIntervalSince1970: 30), "claude:s-docs": Date(timeIntervalSince1970: 25),
+        ])
+    }
+
     @Test func goingBackRecordsTheCommandAndTheConversationInFront() {
         let list = AgentHistoryFacts.goBack(focused: "s-docs", conversations: roster)
         #expect(list.map(\.label) == ["Command", "Conversation in front"])

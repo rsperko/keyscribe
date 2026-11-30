@@ -682,7 +682,6 @@ final class AgentTake {
         }
         switch resolution {
         case .open(let id):
-            agents.noteUsed(id)
             let handle = agents.handle(of: id) ?? "it"
             hud.present(.transcribing(mode: handle, status: "Opening\u{2026}"))
             let lease = host.lease(for: .agents, stopsAtPress: nil)
@@ -697,6 +696,7 @@ final class AgentTake {
                 guard !Task.isCancelled else { return }
                 self?.hud.present(.transcribing(mode: handle, status: "Allow access to \(app) to open its tab"))
             }
+            if result == .exact { agents.noteUsed(id) }
             let after = DictationController.origin(of: await snapshotAsync())
             let movedSession = result == .exact && origin?.session != nil && origin?.session != id
             if result != .none, movedSession || after != place, lease.stillWanted(), let origin, origin.session != id {

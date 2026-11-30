@@ -509,6 +509,37 @@ struct HistoryStoreTests {
         #expect(store.entries().map(\.heard) == ["newer", "older"])
     }
 
+    @Test func entriesSinceADateReadFromTheDayBeforeItAndKeepOnlyLaterEntries() throws {
+        let store = tempStore()
+        defer { try? FileManager.default.removeItem(at: store.dir) }
+        let since = Date(timeIntervalSince1970: 1_700_000_000)
+        let day = 24.0 * 3600
+        func entry(_ heard: String, _ at: Date) -> HistoryEntry {
+            HistoryEntry(timestamp: at, modeName: "Agent", heard: heard, result: "", outcome: .inserted,
+                         cloudInvolved: false, redaction: false, contextCategories: [])
+        }
+        try store.append(entry("two days before", since.addingTimeInterval(60)), today: HistoryStore.todayString(date: since.addingTimeInterval(-2 * day)))
+        try store.append(entry("filed the day before", since.addingTimeInterval(30)), today: HistoryStore.todayString(date: since.addingTimeInterval(-day)))
+        try store.append(entry("before", since.addingTimeInterval(-1)), today: HistoryStore.todayString(date: since))
+        try store.append(entry("after", since.addingTimeInterval(1)), today: HistoryStore.todayString(date: since))
+        #expect(store.entries(since: since)?.map(\.heard) == ["after", "filed the day before"])
+    }
+
+    @Test func entriesSinceADateSayWhenADayCouldNotBeReadAndAnAbsentHistoryIsEmpty() throws {
+        let store = tempStore()
+        defer {
+            try? FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: store.dir.appendingPathComponent("\(HistoryStore.todayString()).jsonl").path)
+            try? FileManager.default.removeItem(at: store.dir)
+        }
+        #expect(store.entries(since: Date().addingTimeInterval(-3600)) == [])
+        try store.append(HistoryEntry(
+            timestamp: Date(), modeName: "Agent", heard: "kept", result: "", outcome: .inserted,
+            cloudInvolved: false, redaction: false, contextCategories: []))
+        #expect(store.entries(since: Date().addingTimeInterval(-3600))?.map(\.heard) == ["kept"])
+        try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: store.dir.appendingPathComponent("\(HistoryStore.todayString()).jsonl").path)
+        #expect(store.entries(since: Date().addingTimeInterval(-3600)) == nil)
+    }
+
     @Test func entriesLimitReturnsNewestPage() throws {
         let store = tempStore()
         defer { try? FileManager.default.removeItem(at: store.dir) }

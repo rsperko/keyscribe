@@ -16,56 +16,68 @@ public enum AgentNameTier: Int, Comparable, CaseIterable, Sendable {
 
 public struct AgentRecency: Codable, Equatable, Sendable {
     public static let dictatedLately: TimeInterval = 3 * 24 * 3600
-    public static let newFor: TimeInterval = 24 * 3600
-    public static let forgottenAfter: TimeInterval = 30 * 24 * 3600
+    public static let usedLately: TimeInterval = 24 * 3600
 
-    public var firstSeen: [String: Date]
-    public var dictated: [String: Date]
-    public var goneSince: [String: Date]
+    public private(set) var dictated: [String: Date]
+    public private(set) var used: [String: Date]
+    public private(set) var historySeeded: Bool
 
-    public init(firstSeen: [String: Date] = [:], dictated: [String: Date] = [:], goneSince: [String: Date] = [:]) {
-        self.firstSeen = firstSeen
+    public init(dictated: [String: Date] = [:], used: [String: Date] = [:], historySeeded: Bool = false) {
         self.dictated = dictated
-        self.goneSince = goneSince
+        self.used = used
+        self.historySeeded = historySeeded
     }
 
     enum CodingKeys: String, CodingKey {
-        case firstSeen = "first_seen"
         case dictated
-        case goneSince = "gone_since"
+        case used
+        case historySeeded = "history_seeded"
     }
 
-    public mutating func notice(listed: Set<String>, at now: Date, known: (String) -> Bool) -> Bool {
-        var changed = false
-        for id in listed {
-            if firstSeen[id] == nil {
-                firstSeen[id] = known(id) ? now : now.addingTimeInterval(-Self.newFor)
-                changed = true
-            }
-            if goneSince.removeValue(forKey: id) != nil { changed = true }
-        }
-        for id in firstSeen.keys where !listed.contains(id) && goneSince[id] == nil {
-            goneSince[id] = now
-            changed = true
-        }
-        for (id, gone) in goneSince where now.timeIntervalSince(gone) >= Self.forgottenAfter {
-            firstSeen[id] = nil
-            dictated[id] = nil
-            goneSince[id] = nil
-            changed = true
-        }
-        return changed
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        dictated = try container.decodeIfPresent([String: Date].self, forKey: .dictated) ?? [:]
+        used = try container.decodeIfPresent([String: Date].self, forKey: .used) ?? [:]
+        historySeeded = try container.decodeIfPresent(Bool.self, forKey: .historySeeded) ?? false
     }
 
     public mutating func dictated(to id: String, at now: Date) {
-        dictated[id] = now
-        if firstSeen[id] == nil { firstSeen[id] = now }
+        dictated[id] = max(dictated[id] ?? now, now)
+        prune(at: now)
+    }
+
+    public mutating func used(_ id: String, at now: Date) {
+        used[id] = max(used[id] ?? now, now)
+        prune(at: now)
+    }
+
+    @discardableResult
+    public mutating func carry(from old: String, to new: String) -> Bool {
+        let dictatedAt = dictated.removeValue(forKey: old)
+        let usedAt = used.removeValue(forKey: old)
+        if let at = dictatedAt, at > dictated[new] ?? .distantPast { dictated[new] = at }
+        if let at = usedAt, at > used[new] ?? .distantPast { used[new] = at }
+        return dictatedAt != nil || usedAt != nil
+    }
+
+    public mutating func seed(dictations: [String: Date], at now: Date) {
+        for (id, at) in dictations where at > dictated[id] ?? .distantPast { dictated[id] = at }
+        historySeeded = true
+        prune(at: now)
+    }
+
+    @discardableResult
+    public mutating func prune(at now: Date) -> Bool {
+        let before = (dictated.count, used.count)
+        dictated = dictated.filter { now.timeIntervalSince($0.value) < Self.dictatedLately }
+        used = used.filter { now.timeIntervalSince($0.value) < Self.usedLately }
+        return before != (dictated.count, used.count)
     }
 
     public func tier(of id: String, prominence: AgentProminence, now: Date) -> AgentNameTier {
         if prominence.contains(.standing) { return .likely }
-        if let last = dictated[id] { return now.timeIntervalSince(last) < Self.dictatedLately ? .likely : .rest }
-        if let seen = firstSeen[id], now.timeIntervalSince(seen) < Self.newFor { return .likely }
+        if let last = dictated[id], now.timeIntervalSince(last) < Self.dictatedLately { return .likely }
+        if let last = used[id], now.timeIntervalSince(last) < Self.usedLately { return .likely }
         return .rest
     }
 }

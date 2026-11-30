@@ -219,10 +219,12 @@ in the same `Application Support` folder:
   feature: an access token the agent connectors use to reach KeyScribe on your Mac, the Claude Code
   connector's files, the Codex plugin's files, `connectors.json`, the agent folders you connected and which connector installation
   may connect from each, and `names.json`, the names you chose for conversations along with their agent
-  session ids and the conversations you disconnected, and `recent.json`, which records for each conversation's
-  session id when KeyScribe first listed it, when you last dictated to it, and since when it has not been
-  listed; it is used only to send a name several conversations share to the one closest to you, and a
-  conversation's record is removed once it has not been listed for 30 days. A conversation's name, whether you chose it or it came
+  session ids and the conversations you disconnected, and `recent.json`, which records, by
+  conversation session id, when you last dictated to a conversation and when you last typed in it or opened or renamed
+  it by voice; it is used only to send a name several conversations share to the one closest to you, and a time that
+  is too old to count (a few days for a dictation, a day for the rest) is removed when KeyScribe starts the Agent
+  feature or next changes the file. When it is first created by
+  this version, it is filled from History's Agent entries of the last few days, if you keep History. A conversation's name, whether you chose it or it came
   from its folder, a terminal tab or pane label, or a bb thread's or Codex conversation's title, may also be remembered there, along with the name it had just before, and
   appears in Settings, in History lines about that conversation, and in KeyScribe's logs on this Mac. The Pi and omp
   connectors' files live in the extensions folder of each folder you connected, because that is where the agent loads
