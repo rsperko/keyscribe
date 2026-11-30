@@ -31,7 +31,7 @@ struct AgentEventInboxTests {
     }
 
     private func yielded() async {
-        for _ in 0..<50 { await Task.yield() }
+        await waitFor(within: .milliseconds(50)) { false }
     }
 
     @Test func hellosArrivingTogetherAreDeliveredAsOneBatchOnceTheirBurstEnds() async {

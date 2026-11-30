@@ -591,7 +591,7 @@ struct AgentBridgeServerTests {
     }
 
     private func settles(_ server: AgentBridgeServer) -> Bool {
-        let deadline = Date().addingTimeInterval(1)
+        let deadline = Date().addingTimeInterval(60)
         while Date() < deadline, server.nextWake != nil { usleep(20_000) }
         return server.nextWake == nil
     }
@@ -637,10 +637,7 @@ struct AgentBridgeServerTests {
         try hello(dir)
         server.enqueue(.submit(id: "r1", expectedSession: "claude:s1", text: "x", expiresAt: .distantFuture), for: "claude:s1", instance: "i1")
         server.forget(session: "claude:s1")
-        let deadline = Date().addingTimeInterval(1)
-        while Date() < deadline, !events.all.contains(where: { if case .undelivered("r1", _, _) = $0 { true } else { false } }) {
-            try await Task.sleep(for: .milliseconds(20))
-        }
+        await waitFor { events.all.contains(where: { if case .undelivered("r1", _, _) = $0 { true } else { false } }) }
         #expect(events.all.contains(.undelivered(request: "r1", reason: "instanceGone", handedOff: false)))
     }
 
@@ -837,9 +834,8 @@ struct AgentBridgeServerTests {
         let (server, _, dir) = try makeServer(onHello: { _, done in gate.lock.withLock { gate.release = done } })
         defer { server.stop() }
         async let answered = blocking { try self.readyHello(dir, gap: true) }
-        let deadline = Date().addingTimeInterval(3)
-        while Date() < deadline, gate.lock.withLock({ gate.release == nil }) { try await Task.sleep(for: .milliseconds(10)) }
-        try await Task.sleep(for: .milliseconds(200))
+        await waitFor { gate.lock.withLock { gate.release != nil } }
+        await waitFor(within: .milliseconds(200)) { false }
         #expect(!server.isLive(session: "claude:s1"))
         gate.lock.withLock { gate.release }?(nil)
         #expect(try await answered == 200)
@@ -856,8 +852,7 @@ struct AgentBridgeServerTests {
         let (server, events, dir) = try makeServer(installation: installation, onHello: { _, done in gate.lock.withLock { gate.release = done } })
         defer { server.stop() }
         async let answered = blocking { try self.readyHello(dir, gap: false) }
-        let deadline = Date().addingTimeInterval(3)
-        while Date() < deadline, gate.lock.withLock({ gate.release == nil }) { try await Task.sleep(for: .milliseconds(10)) }
+        await waitFor { gate.lock.withLock { gate.release != nil } }
         installation.current = nil
         server.retire()
         gate.lock.withLock { gate.release }?(nil)
@@ -910,7 +905,7 @@ struct AgentBridgeServerTests {
         _ = try await send(ready + #","idle":false,"gap":true,"connection":"c2"}"#)
         registry.status = "idle"
         _ = try await send(#"{"op":"turnComplete","session":"s1","reason":"answer","instance":"i1","connection":"c2"}"#)
-        for _ in 0..<20 { await Task.yield() }
+        await waitFor(within: .milliseconds(200)) { false }
         await hub.rescan()
 
         let (_, body) = try await blocking { try self.poll(dir, connection: "c2") }
@@ -957,7 +952,7 @@ struct AgentBridgeServerTests {
         defer { server.stop() }
         try hello(dir, instance: "old")
         server.enqueue(.submit(id: "r6", expectedSession: "claude:s1", text: "x", expiresAt: .distantFuture), for: "claude:s1", instance: "old")
-        let deadline = Date().addingTimeInterval(3)
+        let deadline = Date().addingTimeInterval(60)
         let notSent = AgentEvent.undelivered(request: "r6", reason: "instanceGone", handedOff: false)
         while Date() < deadline, !events.all.contains(notSent) { usleep(50_000) }
         #expect(events.all.contains(notSent))

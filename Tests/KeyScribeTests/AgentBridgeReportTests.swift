@@ -70,7 +70,7 @@ struct AgentBridgeReportTests {
     }
 
     private func settled(_ events: Recorder, count: Int) async {
-        for _ in 0..<100 where events.all.count < count { try? await Task.sleep(for: .milliseconds(20)) }
+        await waitFor { events.all.count >= count }
     }
 
     @Test func aReportFromAnEnrolledInstallationReachesTheAppFiledUnderItsAgentWithNoHello() async throws {
@@ -153,7 +153,7 @@ struct AgentBridgeReportTests {
         defer { server.stop() }
         #expect(try post(dir).0 == 200)
         await settled(events, count: 1)
-        try await Task.sleep(for: .milliseconds(100))
+        await waitFor(within: .milliseconds(100)) { false }
         #expect(events.all == [.turnComplete(session: "codex:t", reason: "complete", answer: "done")])
     }
 
@@ -179,7 +179,7 @@ struct AgentBridgeReportTests {
             excludes: { $0 == "codex:t" })
         defer { server.stop() }
         let (status, body) = try post(dir)
-        try await Task.sleep(for: .milliseconds(100))
+        await waitFor(within: .milliseconds(100)) { false }
         #expect(status == 200)
         #expect(body == #"{"ok":true,"quiet":true}"#)
         #expect(events.all.isEmpty)

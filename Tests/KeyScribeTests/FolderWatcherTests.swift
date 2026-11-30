@@ -18,8 +18,7 @@ struct FolderWatcherTests {
         let watcher = try #require(FolderWatcher(folders: [dir]) { changes.bump() })
         try await Task.sleep(for: .milliseconds(300))
         try Data("{}".utf8).write(to: dir.appendingPathComponent("1.json"))
-        let deadline = Date().addingTimeInterval(5)
-        while Date() < deadline, changes.value == 0 { try await Task.sleep(for: .milliseconds(50)) }
+        await waitFor { changes.value > 0 }
         #expect(changes.value > 0)
         #expect(watcher.folders == [dir])
     }

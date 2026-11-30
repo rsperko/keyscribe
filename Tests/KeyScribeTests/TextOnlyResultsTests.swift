@@ -31,7 +31,7 @@ struct TextOnlyResultsTests {
     }
 
     private func settled() async {
-        for _ in 0..<200 { await Task.yield() }
+        await waitFor(within: .milliseconds(10)) { false }
     }
 
     private static let textOnly = SpokenResultSettings(enabled: true, voice: "bf_emma", textOnly: true)
@@ -402,7 +402,7 @@ struct TextOnlyResultsTests {
     }
 
     private func settle(until done: () -> Bool) async {
-        for _ in 0..<200 where !done() { try? await Task.sleep(for: .milliseconds(10)) }
+        await waitFor { done() }
     }
 
     @Test func aTextOnlyPanelShowsItsTextWithCloseAndCopyAndAnHonestStatus() {
@@ -431,7 +431,7 @@ struct TextOnlyResultsTests {
         hovered.hover(true)
         let (spoken, _, voiceOverClosed) = panel(voiceOver: true)
         defer { spoken.hide() }
-        try? await Task.sleep(for: .milliseconds(200))
+        await waitFor(within: .milliseconds(200)) { false }
         #expect(hoveredClosed() == 0)
         #expect(voiceOverClosed() == 0)
         hovered.hover(false)
@@ -449,7 +449,7 @@ struct TextOnlyResultsTests {
         hud.onClose = { closed += 1 }
         hud.showText(name: "api", text: "Shown.")
         hud.show(name: "Ask", summary: "Spoken.", answer: true, preparing: true)
-        try? await Task.sleep(for: .milliseconds(150))
+        await waitFor(within: .milliseconds(150)) { false }
         #expect(closed == 0)
         #expect(hud.status == SpeakingHUDLayout.preparingWithEscape)
     }

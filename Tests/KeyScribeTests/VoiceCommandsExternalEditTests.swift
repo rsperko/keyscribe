@@ -56,11 +56,7 @@ struct VoiceCommandsExternalEditTests {
     }
 
     private func eventually(_ h: Harness, names expected: [String]) async -> Bool {
-        for _ in 0..<60 {
-            if h.model.commands.map(\.name) == expected { return true }
-            try? await Task.sleep(for: .milliseconds(50))
-        }
-        return false
+        await waitFor { h.model.commands.map(\.name) == expected }
     }
 
     @Test func commandsAddedThenRemovedOutsideTheAppComeAndGoInTheList() async throws {

@@ -208,7 +208,7 @@ struct AgentHostTests {
 
     private func makeHub(
         _ host: FakeHost, transport: FakeTransport = FakeTransport(), focus: FakeFocus? = nil, front: FakeFront? = nil,
-        names: AgentNameStore? = nil, places: (any AgentPlaceReading)? = nil, allowed: @escaping @MainActor (String) -> Bool = { _ in true }, hostDeadline: Duration = .milliseconds(50),
+        names: AgentNameStore? = nil, places: (any AgentPlaceReading)? = nil, allowed: @escaping @MainActor (String) -> Bool = { _ in true }, hostDeadline: Duration = .seconds(3600),
         claude: FakeDiscovery = FakeDiscovery(kind: .claude), environments: [Int: [String: String]] = [:], handOffLimit: Duration = .seconds(30),
         parents: [Int: Int] = [:], now: @escaping () -> Date = Date.init, accessibility: @escaping @MainActor () -> Bool = { true },
         hostConfirmDelay: Duration = .seconds(3), receiptTimeout: Duration = .milliseconds(50),
@@ -277,9 +277,7 @@ struct AgentHostTests {
         let reader = AgentPlaceTrackerTests.Reader()
         let hub = makeHub(host, places: reader)
         await hub.rescan()
-        for _ in 0..<50 {
-            if let reading = hub.placeTracker?.reading { await reading.value } else { await Task.yield() }
-        }
+        await waitFor { hub.placeTracker?.reading == nil && !hub.placesUnread(hub.directory.conversations.map(\.id)) }
         #expect(hub.directory.conversations.map(\.id).contains(Self.id("t1")))
         #expect(!hub.placesUnread(hub.directory.conversations.map(\.id)))
     }
@@ -309,14 +307,11 @@ struct AgentHostTests {
         let reader = AgentPlaceTrackerTests.Reader()
         let hub = makeHub(host, places: reader, claude: claude)
         await hub.rescan()
-        for _ in 0..<50 {
-            if let reading = hub.placeTracker?.reading { await reading.value } else { await Task.yield() }
-        }
+        await waitFor { reader.reads > 0 && hub.placeTracker?.reading == nil }
         let settled = reader.reads
         for _ in 0..<5 { hub.refresh() }
-        for _ in 0..<50 {
-            if let reading = hub.placeTracker?.reading { await reading.value } else { await Task.yield() }
-        }
+        await waitFor(within: .milliseconds(200)) { false }
+        while let reading = hub.placeTracker?.reading { await reading.value }
         #expect(hub.directory.conversations.map(\.id).contains(Self.id("t1")))
         #expect(settled > 0)
         #expect(reader.reads == settled)
@@ -612,7 +607,7 @@ struct AgentHostTests {
         clock.now += HostDiscovery.idleInterval
         host.scanGate.closed = true
         let round = Task { @MainActor in await hub.rescan(rereadingTitles: false) }
-        for _ in 0..<2000 where host.scanGate.waiting == 0 { await Task.yield() }
+        await waitFor { host.scanGate.waiting > 0 }
         clock.now += 1
         hub.handle(.turnComplete(session: Self.id("t1"), reason: "complete", answer: "Done."))
         host.scanGate.open()
@@ -622,13 +617,14 @@ struct AgentHostTests {
     }
 
     private func submitted(_ transport: FakeTransport) async -> (id: String, text: String)? {
-        for _ in 0..<400 {
+        func first() -> (id: String, text: String)? {
             for (command, session) in transport.sent where session == Self.id("t1") {
                 if case .submit(let id, _, let text, _, _, _, _, _) = command { return (id, text) }
             }
-            try? await Task.sleep(for: .milliseconds(5))
+            return nil
         }
-        return nil
+        await waitFor { first() != nil }
+        return first()
     }
 
     @Test func aDictatedTurnInAHostedConversationIsSaidToBeStillWorkingUntilItEnds() async throws {
@@ -648,11 +644,11 @@ struct AgentHostTests {
         _ = await delivery.value
         let prompt = AgentPromptDigest.of("fix the test")
         hub.handle(.turnStarted(session: Self.id("t1"), turn: "t-1", prompt: prompt))
-        for _ in 0..<100 where cues.count < 2 { await Task.yield() }
+        await waitFor { cues.count >= 2 }
         #expect(cues.count >= 2 && Set(cues) == [Self.id("t1")])
         hub.handle(.turnComplete(session: Self.id("t1"), reason: "complete", answer: "Fixed.", after: AgentTurnInput(from: nil, prompt: prompt)))
         let after = cues.count
-        for _ in 0..<100 { await Task.yield() }
+        await waitFor(within: .milliseconds(200)) { false }
         #expect(cues.count == after)
         #expect(ended == [Self.id("t1")])
     }
@@ -776,11 +772,11 @@ struct AgentHostTests {
         hub.onStillWorkingEnded = { ended.append($0) }
         _ = await hub.deliver("reply with one", to: Self.id("t1"), request: "q1")
         hub.handle(.turnStarted(session: Self.id("t1"), turn: "turn-1", prompt: AgentPromptDigest.of("reply with one")))
-        for _ in 0..<100 where cues < 2 { await Task.yield() }
+        await waitFor { cues >= 2 }
         #expect(cues >= 2)
         self.ended(hub, "Done.", took: ["reply with one"])
         let after = cues
-        for _ in 0..<100 { await Task.yield() }
+        await waitFor(within: .milliseconds(200)) { false }
         #expect(cues == after)
         #expect(ended == [Self.id("t1")])
     }
@@ -1109,8 +1105,7 @@ struct AgentHostTests {
     final class Results { var all: [(String?, String)] = [] }
 
     private func settled(_ results: Results) async {
-        let until = Date().addingTimeInterval(3)
-        while results.all.isEmpty, Date() < until { try? await Task.sleep(for: .milliseconds(5)) }
+        await waitFor { !results.all.isEmpty }
     }
 
     @Test func aLateEndOfAnEarlierTurnIsNeverTheReplyToATurnTheHostNamed() async {
@@ -1615,8 +1610,13 @@ struct AgentHostTests {
     private func deliverAnswering(
         _ hub: AgentHub, _ transport: FakeTransport, inFront: Bool = true, answer: ((String) -> AgentEvent)?
     ) async -> AgentReceipt {
-        let delivery = Task { await hub.deliver("run the tests", to: Self.id("t1"), request: "q1", inFront: inFront) }
-        for _ in 0..<200 where joinCommands(transport).isEmpty { await Task.yield() }
+        var done = false
+        let delivery = Task {
+            let receipt = await hub.deliver("run the tests", to: Self.id("t1"), request: "q1", inFront: inFront)
+            done = true
+            return receipt
+        }
+        await waitFor { done || !joinCommands(transport).isEmpty }
         if let wire = joinCommands(transport).first?.id, let answer { hub.handle(answer(wire)) }
         return await delivery.value
     }
@@ -1737,8 +1737,13 @@ struct AgentHostTests {
     private func startAnswering(
         _ hub: AgentHub, _ transport: FakeTransport, text: String = "plan the release", inFront: Bool = true, answer: ((String) -> AgentEvent)?
     ) async -> AgentReceipt {
-        let delivery = Task { await hub.deliver(text, to: Self.newConversation, request: "q1", inFront: inFront) }
-        for _ in 0..<200 where startCommands(transport).isEmpty { await Task.yield() }
+        var done = false
+        let delivery = Task {
+            let receipt = await hub.deliver(text, to: Self.newConversation, request: "q1", inFront: inFront)
+            done = true
+            return receipt
+        }
+        await waitFor { done || !startCommands(transport).isEmpty }
         if let wire = startCommands(transport).first?.id, let answer { hub.handle(answer(wire)) }
         return await delivery.value
     }
@@ -1901,7 +1906,7 @@ struct AgentHostTests {
         told = 0
         let full = hub.fullRefreshes
         hub.handle(.hello(transport.register(Self.pluginHello(Self.id("t1"), features: ["promptDigest"]))))
-        for _ in 0..<1000 where told == 0 { await Task.yield() }
+        await waitFor { told > 0 }
         #expect(hub.directory.conversations.first?.hostPluginLive == true)
         #expect(told > 0)
         #expect(hub.fullRefreshes == full)
@@ -2058,7 +2063,7 @@ struct AgentHostTests {
     nonisolated static let renameGrid: [(RenameArrival, Bool)] = RenameArrival.allCases.flatMap { arrival in [true, false].map { (arrival, $0) } }
 
     private func settle(_ done: () -> Bool) async {
-        for _ in 0..<2000 where !done() { try? await Task.sleep(for: .milliseconds(1)) }
+        await waitFor { done() }
     }
 
     @Test(arguments: renameGrid)
@@ -2095,7 +2100,7 @@ struct AgentHostTests {
             host.renameGate.closed = true
             try hub.rename(Self.id("t1"), to: "beta")
             host.scanGate.open()
-            for _ in 0..<50 { await Task.yield() }
+            await waitFor(within: .milliseconds(200)) { false }
             host.renameGate.open()
             expected = ["alpha", "beta"]
         case .afterLoopEnds:
@@ -2105,7 +2110,7 @@ struct AgentHostTests {
             expected = ["alpha", "beta"]
         }
         await settle { host.retitled.count >= expected.count && host.renaming == 0 }
-        for _ in 0..<20 { await Task.yield() }
+        await waitFor(within: .milliseconds(200)) { false }
         #expect(host.retitled.map(\.1) == expected)
         #expect(host.mostRenaming == 1)
     }
@@ -2399,7 +2404,7 @@ struct AgentHostTests {
     }
 
     private func settled(_ condition: () -> Bool) async {
-        for _ in 0..<100 where !condition() { try? await Task.sleep(for: .milliseconds(10)) }
+        await waitFor { condition() }
     }
 
     @Test func aHostQueuingInTheHubHasAMessageHeldWhileItWaitsOnTheUserAndSentWhenItIsFree() async {
@@ -2743,9 +2748,10 @@ struct AgentHostTests {
         host.replies = [.queued]
         host.conversations = [waiting("t1", .working)]
         for _ in 0..<4 {
+            let before = host.delivered.count
             host.watcher?(.listing)
             await hub.rescan()
-            await settled { notices.count == 2 }
+            await waitFor { notices.count == 2 || host.delivered.count > before }
         }
         #expect(host.delivered.map(\.1) == ["q1", "q1", "q2"])
     }
@@ -2925,7 +2931,7 @@ struct AgentHostTests {
         hub.onNotice = { receipt, _, _ in notices.append(receipt) }
         _ = await hub.deliver("run the tests", to: Self.id("t1"), request: "q1")
         await settled { !host.confirmed.isEmpty }
-        await Task.yield()
+        await waitFor(within: .milliseconds(200)) { false }
         withExtendedLifetime(hub) {
             #expect(host.confirmed == ["q1"])
             #expect(notices.isEmpty)
@@ -3227,7 +3233,7 @@ struct AgentHostTests {
         #expect(throws: Never.self) { try hub.rename(Self.id("t1"), to: "alpha") }
         #expect(throws: Never.self) { try hub.rename("claude:s1", to: "beta") }
         #expect(hub.handle(of: Self.id("t1")) == "alpha")
-        for _ in 0..<50 where host.retitled.isEmpty || host.scans == scansBefore { await Task.yield() }
+        await waitFor { !host.retitled.isEmpty && host.scans != scansBefore }
         #expect(host.retitled.map { "\($0.0.native)=\($0.1)" } == ["t1=alpha"])
         #expect(host.scans > scansBefore)
     }
@@ -3921,7 +3927,7 @@ struct AgentHostTests {
         let host = FakeHost()
         host.conversations = [Self.thread("t1")]
         host.front = .shown(Self.location("t1"), in: AgentHostApp(bundle: "dev.example.app", pid: 50, name: "Example"))
-        let hub = makeHub(host)
+        let hub = makeHub(host, hostDeadline: .milliseconds(50))
         await hub.rescan()
         host.hangs = true
         let waits = RequestedWaits()
@@ -4126,7 +4132,7 @@ struct AgentHostTests {
         open.cancel()
         #expect(await open.value == .none)
         #expect(ContinuousClock.now - started < .seconds(5))
-        for _ in 0..<100 where !host.openSawCancelled { try? await Task.sleep(for: .milliseconds(10)) }
+        await waitFor { host.openSawCancelled }
         #expect(host.openSawCancelled)
     }
 

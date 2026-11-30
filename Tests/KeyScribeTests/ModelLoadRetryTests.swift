@@ -244,14 +244,8 @@ struct ModelLoadRetryTests {
         // The load is parked until released, so this waits for the HUD instead of hoping it beat a sleep.
         // Bounded: if the HUD stops appearing this must FAIL, not hang the suite waiting forever. The bound
         // is a backstop for a regression, not a timing margin the passing path depends on.
-        let deadline = Date().addingTimeInterval(30)
-        var sawLoadingHUD = false
-        while Date() < deadline {
-            if hud.states.contains(where: { if case .loadingModel = $0 { return true }; return false }) {
-                sawLoadingHUD = true
-                break
-            }
-            await Task.yield()
+        let sawLoadingHUD = await waitFor {
+            hud.states.contains(where: { if case .loadingModel = $0 { return true }; return false })
         }
         #expect(sawLoadingHUD)
         engine.release()
@@ -297,10 +291,7 @@ struct ModelLoadRetryTests {
         await controller.captureBringUpTask?.value
         controller.handleCommit()
         let task = controller.dictationTask
-        let deadline = Date().addingTimeInterval(30)
-        while Date() < deadline, !hud.states.contains(where: { if case .loadingModel = $0 { return true }; return false }) {
-            await Task.yield()
-        }
+        await waitFor { hud.states.contains(where: { if case .loadingModel = $0 { return true }; return false }) }
 
         // The load has already won its deadline when the cancel lands, before the dictation checks for it —
         // the window a busy main thread opens in use, reached without betting on scheduling.

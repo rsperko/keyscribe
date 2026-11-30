@@ -92,8 +92,7 @@ struct PrecedingTextProbeWiringTests {
     }
 
     private func poll(_ condition: () -> Bool) async -> Bool {
-        for _ in 0..<80 { if condition() { return true }; try? await Task.sleep(for: .milliseconds(10)) }
-        return condition()
+        await waitFor { condition() }
     }
 
     @Test func aContextModeProbesOnceDuringRecordingAndReusesIt() async {

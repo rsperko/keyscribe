@@ -269,7 +269,8 @@ struct DictationPipelineWiringTests {
         await controller.captureBringUpTask?.value
         controller.handleCommit()
         await controller.dictationTask?.value
-        let entry = historyEnabled ? await firstHistoryEntry(in: history) : nil
+        controller.waitForHistoryWrites()
+        let entry = historyEnabled ? history.entries().first : nil
         usage.flush()
         return Result(
             lastResult: controller.lastResult, clipboardReadCount: clipboardReads.count, outcome: entry?.outcome,
@@ -280,11 +281,8 @@ struct DictationPipelineWiringTests {
     }
 
     private func firstHistoryEntry(in history: HistoryStore) async -> HistoryEntry? {
-        for _ in 0..<20 {
-            if let entry = history.entries().first { return entry }
-            try? await Task.sleep(for: .milliseconds(10))
-        }
-        return nil
+        await waitFor { !history.entries().isEmpty }
+        return history.entries().first
     }
 
     private func mode(
@@ -686,12 +684,12 @@ struct DictationPipelineWiringTests {
         rig.controller.handleStart()
         await rig.controller.captureBringUpTask?.value
         rig.controller.handleCommit()
-        for _ in 0..<400 where !(await rig.llm.started) { try? await Task.sleep(for: .milliseconds(5)) }
+        await waitFor { await rig.llm.started }
         #expect(await rig.llm.started)
     }
 
     private func awaitCancelled(_ llm: CancellableLLM) async -> Bool {
-        for _ in 0..<200 where !(await llm.cancelled) { try? await Task.sleep(for: .milliseconds(10)) }
+        await waitFor { await llm.cancelled }
         return await llm.cancelled
     }
 
@@ -709,7 +707,7 @@ struct DictationPipelineWiringTests {
         let rig = rewriteRig(escapeDelay: .zero)
         defer { try? FileManager.default.removeItem(at: rig.supportDir) }
         await startRewrite(rig)
-        for _ in 0..<200 where !rig.hud.offersLocalTranscript { try? await Task.sleep(for: .milliseconds(10)) }
+        await waitFor { rig.hud.offersLocalTranscript }
         #expect(rig.hud.offersLocalTranscript)
         rig.controller.handleStart()
         #expect(await awaitCancelled(rig.llm))
@@ -721,7 +719,7 @@ struct DictationPipelineWiringTests {
         let rig = rewriteRig(escapeDelay: .zero)
         defer { try? FileManager.default.removeItem(at: rig.supportDir) }
         await startRewrite(rig)
-        for _ in 0..<200 where !rig.hud.offersLocalTranscript { try? await Task.sleep(for: .milliseconds(10)) }
+        await waitFor { rig.hud.offersLocalTranscript }
         #expect(rig.hud.offersLocalTranscript)
         rig.controller.handleStart(triggerKey: "option+command+j", pressStyle: .startOnly)
         try? await Task.sleep(for: .milliseconds(100))
@@ -744,7 +742,7 @@ struct DictationPipelineWiringTests {
         let rig = rewriteRig(escapeDelay: .milliseconds(200))
         defer { try? FileManager.default.removeItem(at: rig.supportDir) }
         await startRewrite(rig)
-        for _ in 0..<200 where !rig.hud.offersLocalTranscript { try? await Task.sleep(for: .milliseconds(10)) }
+        await waitFor { rig.hud.offersLocalTranscript }
         rig.controller.handleStart()
         #expect(await awaitCancelled(rig.llm))
         await rig.controller.dictationTask?.value

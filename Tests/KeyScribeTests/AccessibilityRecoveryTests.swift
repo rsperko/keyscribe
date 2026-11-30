@@ -73,7 +73,7 @@ struct AccessibilityRecoveryTests {
         let recovery = probe.makeRecovery()
 
         let first = Task { await recovery.request() }
-        while probe.pending == nil { await Task.yield() }
+        await waitFor { probe.pending != nil }
         #expect(recovery.isResetting)
         await recovery.request()
         probe.pending?.resume(returning: .reset)
@@ -96,12 +96,12 @@ struct AccessibilityRecoveryTests {
     }
 
     @Test func boundedRunnerReportsACleanExitAsReset() async {
-        let outcome = await ResetTool.runBounded(URL(fileURLWithPath: "/usr/bin/true"), [], timeoutSeconds: 5)
+        let outcome = await ResetTool.runBounded(URL(fileURLWithPath: "/usr/bin/true"), [], timeoutSeconds: 3600)
         #expect(outcome == .reset)
     }
 
     @Test func boundedRunnerReportsANonZeroExit() async {
-        let outcome = await ResetTool.runBounded(URL(fileURLWithPath: "/usr/bin/false"), [], timeoutSeconds: 5)
+        let outcome = await ResetTool.runBounded(URL(fileURLWithPath: "/usr/bin/false"), [], timeoutSeconds: 3600)
         #expect(outcome == .failed(exitCode: 1))
     }
 
@@ -116,7 +116,7 @@ struct AccessibilityRecoveryTests {
 
     @Test func boundedRunnerReportsAnExecutableThatCannotLaunch() async {
         let missing = URL(fileURLWithPath: "/nonexistent-\(UUID().uuidString)")
-        let outcome = await ResetTool.runBounded(missing, [], timeoutSeconds: 5)
+        let outcome = await ResetTool.runBounded(missing, [], timeoutSeconds: 3600)
         #expect(outcome == .launchFailed)
     }
 }

@@ -50,9 +50,7 @@ struct AgentPlaceTrackerTests {
     }
 
     private func settle(_ hub: AgentHub) async {
-        for _ in 0..<50 {
-            if let reading = hub.placeTracker?.reading { await reading.value } else { await Task.yield() }
-        }
+        await waitFor { hub.placeTracker?.reading == nil }
     }
 
     @Test func aSessionTwoProcessesClaimIsOneConversationOfTheNewerProcessAndIsAskedAboutOnce() async {
@@ -199,7 +197,7 @@ struct AgentPlaceTrackerTests {
         reader.blocking = true
         let before = reader.reads
         hub.readPlaces()
-        while reader.reads == before { await Task.yield() }
+        await waitFor { reader.reads != before }
         registry.entries.removeAll { $0.sessionId == "b" }
         await hub.rescan()
         reader.blocking = false
@@ -260,9 +258,7 @@ struct AgentPlaceRestartTests {
                        containers: ["/s#pane:\(pane)", "/s#tab:t1", "/s#workspace:w1"])
         }
         func settle(_ hub: AgentHub) async {
-            for _ in 0..<50 {
-                if let reading = hub.placeTracker?.reading { await reading.value } else { await Task.yield() }
-            }
+            await waitFor { hub.placeTracker?.reading == nil }
         }
         let firstReader = AgentPlaceTrackerTests.Reader()
         firstReader.answers = ["claude:a": .found(place("p1")), "claude:b": .found(place("p2"))]

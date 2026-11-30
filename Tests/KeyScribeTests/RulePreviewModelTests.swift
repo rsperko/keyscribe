@@ -34,7 +34,7 @@ struct RulePreviewModelTests {
     }
 
     private func settle(_ model: RulePreviewModel) async {
-        for _ in 0..<200 where model.isWorking { try? await Task.sleep(for: .milliseconds(5)) }
+        await waitFor { !model.isWorking }
         await model.work?.value
     }
 

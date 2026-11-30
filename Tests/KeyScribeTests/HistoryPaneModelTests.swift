@@ -125,12 +125,10 @@ struct HistoryPaneModelTests {
         try store.append(older, today: "2026-07-01")
         let model = model(store)
         model.reload()
-        for _ in 0..<80 where !model.hasEntries { try await Task.sleep(for: .milliseconds(25)) }
+        await waitFor { model.hasEntries }
         #expect(model.listIsCapped)
         model.query = "older-search-result"
-        for _ in 0..<80 where !model.groups.flatMap(\.rows).contains(where: { $0.entry.result == "older-search-result" }) {
-            try await Task.sleep(for: .milliseconds(25))
-        }
+        await waitFor { model.groups.flatMap(\.rows).contains(where: { $0.entry.result == "older-search-result" }) }
         model.selection = model.groups.first?.rows.first?.id
         #expect(model.selected?.result == "older-search-result")
     }
@@ -142,17 +140,17 @@ struct HistoryPaneModelTests {
         try store.append(entry("beta"), today: "2026-07-10")
         let model = model(store)
         model.reload()
-        for _ in 0..<80 where !model.hasEntries { try await Task.sleep(for: .milliseconds(25)) }
+        await waitFor { model.hasEntries }
         #expect(model.matchCount == nil)
         #expect(!model.listIsCapped)
         model.query = "alpha"
-        for _ in 0..<80 where model.matchCount != 2 { try await Task.sleep(for: .milliseconds(25)) }
+        await waitFor { model.matchCount == 2 }
         #expect(model.matchCount == 2)
         model.query = "nothing like it"
-        for _ in 0..<80 where model.matchCount != 0 { try await Task.sleep(for: .milliseconds(25)) }
+        await waitFor { model.matchCount == 0 }
         #expect(model.matchCount == 0)
         model.clearSearch()
-        for _ in 0..<80 where model.matchCount != nil { try await Task.sleep(for: .milliseconds(25)) }
+        await waitFor { model.matchCount == nil }
         #expect(model.query.isEmpty)
         #expect(model.matchCount == nil)
         #expect(model.groups.flatMap(\.rows).count == 3)
@@ -170,7 +168,7 @@ struct HistoryPaneModelTests {
         try store.append(entry("alpha"), today: "2026-07-10")
         let model = model(store)
         model.reload()
-        for _ in 0..<80 where !model.hasEntries { try await Task.sleep(for: .milliseconds(25)) }
+        await waitFor { model.hasEntries }
         model.searchDebounce = .seconds(600)
         model.query = "a"
         model.query = "al"
@@ -201,15 +199,13 @@ struct HistoryPaneModelTests {
         try store.append(started, today: "2026-07-10")
         let model = model(store)
         model.reload()
-        for _ in 0..<80 where !model.hasEntries { try await Task.sleep(for: .milliseconds(25)) }
+        await waitFor { model.hasEntries }
         model.selection = model.groups.first?.rows.first?.id
         var finished = started
         finished.outcome = .command
         #expect(store.replace(started, with: finished))
         model.reload()
-        for _ in 0..<80 where model.groups.first?.rows.first?.entry.outcome != .command {
-            try await Task.sleep(for: .milliseconds(25))
-        }
+        await waitFor { model.groups.first?.rows.first?.entry.outcome == .command }
         #expect(model.selected?.outcome == .command)
     }
 
@@ -241,10 +237,10 @@ struct HistoryPaneModelTests {
         let model = model(store)
         model.mishearingsFinder = { word, _, _ in self.finder(word: word, heard: ["Croydon, create a pane", "Cryden, pair"]) }
         #expect(model.saveDictionaryWord("Kryten", .addWord) == nil)
-        try await Task.sleep(for: .milliseconds(200))
+        await waitFor(within: .milliseconds(200)) { false }
         #expect(model.mishearings == nil)
         model.dictionarySheetDidClose()
-        for _ in 0..<200 where model.mishearings == nil { try await Task.sleep(for: .milliseconds(10)) }
+        await waitFor { model.mishearings != nil }
         #expect(model.mishearings?.offeredAfterAdding == true)
         #expect(Set(model.mishearings?.findings.map(\.phrase) ?? []) == ["Croydon", "Cryden"])
     }
@@ -275,7 +271,7 @@ struct HistoryPaneModelTests {
         model.mishearingsFinder = { word, _, _ in self.finder(word: word, heard: ["Ask Cryden for help"]) }
         #expect(model.saveDictionaryWord("Kryten", .addWord) == nil)
         model.dictionarySheetDidClose()
-        for _ in 0..<200 where model.mishearings == nil { try await Task.sleep(for: .milliseconds(10)) }
+        await waitFor { model.mishearings != nil }
         #expect(model.mishearings != nil)
     }
 
@@ -290,8 +286,8 @@ struct HistoryPaneModelTests {
             return made
         }
         #expect(model.saveDictionaryWord("Kryten", .addWord) == nil)
-        for _ in 0..<50 where built?.isWorking != false { try await Task.sleep(for: .milliseconds(10)) }
-        try await Task.sleep(for: .milliseconds(50))
+        await waitFor { built?.isWorking == false }
+        await waitFor(within: .milliseconds(50)) { false }
         #expect(model.mishearings == nil)
     }
 
@@ -443,13 +439,13 @@ struct HistoryPaneModelTests {
         var asked: [String] = []
         model.rewriteAgain = { asked.append($0.heard); return .rewritten(text: "The plan.", details: details) }
         model.reload()
-        for _ in 0..<80 where !model.hasEntries { try await Task.sleep(for: .milliseconds(25)) }
+        await waitFor { model.hasEntries }
         model.selection = model.groups.first?.rows.first?.id
         #expect(model.canRewriteSelectedAgain)
 
         model.rewriteSelectedAgain()
         await model.rewriteAgainTask?.value
-        for _ in 0..<80 where model.selected?.outcome != .rewrittenLater { try await Task.sleep(for: .milliseconds(25)) }
+        await waitFor { model.selected?.outcome == .rewrittenLater }
 
         #expect(asked == ["the plan"])
         #expect(model.selected?.result == "The plan.")
@@ -466,7 +462,7 @@ struct HistoryPaneModelTests {
         let model = model(store)
         model.rewriteAgain = { _ in .unavailable("The AI rewrite failed again: HTTP 503.") }
         model.reload()
-        for _ in 0..<80 where !model.hasEntries { try await Task.sleep(for: .milliseconds(25)) }
+        await waitFor { model.hasEntries }
         model.selection = model.groups.first?.rows.first?.id
 
         model.rewriteSelectedAgain()
@@ -491,7 +487,7 @@ struct HistoryPaneModelTests {
             return .rewritten(text: "The plan.", details: details)
         }
         model.reload()
-        for _ in 0..<80 where !model.hasEntries { try await Task.sleep(for: .milliseconds(25)) }
+        await waitFor { model.hasEntries }
         model.selection = model.groups.first?.rows.first?.id
 
         model.rewriteSelectedAgain()
@@ -516,7 +512,7 @@ struct HistoryPaneModelTests {
             return .rewritten(text: "First try.", details: details)
         }
         model.reload()
-        for _ in 0..<80 where !model.hasEntries { try await Task.sleep(for: .milliseconds(25)) }
+        await waitFor { model.hasEntries }
         model.selection = model.groups.first?.rows.first?.id
 
         model.rewriteSelectedAgain()
@@ -549,7 +545,7 @@ struct HistoryPaneModelTests {
             return .rewritten(text: "Late.", details: details)
         }
         model.reload()
-        for _ in 0..<80 where !model.hasEntries { try await Task.sleep(for: .milliseconds(25)) }
+        await waitFor { model.hasEntries }
         model.selection = model.groups.first?.rows.first?.id
 
         model.rewriteSelectedAgain()
@@ -557,7 +553,7 @@ struct HistoryPaneModelTests {
         model.releaseForClose()
         gate.open = true
         await task?.value
-        try await Task.sleep(for: .milliseconds(100))
+        await waitFor(within: .milliseconds(100)) { false }
 
         if !saveFails { #expect(try Data(contentsOf: file) == before) }
         #expect(!model.hasEntries)
@@ -584,7 +580,7 @@ struct HistoryPaneModelTests {
             return [.init(phrase: "Cryden", term: "Kryten", origin: .global)]
         }
         model.reload()
-        for _ in 0..<80 where !model.hasEntries { try await Task.sleep(for: .milliseconds(25)) }
+        await waitFor { model.hasEntries }
 
         model.selection = model.groups.flatMap(\.rows).first { $0.entry.id == "d" }?.id
         await model.hintsTask?.value
@@ -610,7 +606,7 @@ struct HistoryPaneModelTests {
         try store.append(value, today: "2026-07-10")
         let model = model(store, corrections: corrections)
         model.reload()
-        for _ in 0..<80 where !model.hasEntries { try await Task.sleep(for: .milliseconds(25)) }
+        await waitFor { model.hasEntries }
         model.selection = model.groups.first?.rows.first?.id
         return model
     }
@@ -692,7 +688,7 @@ struct HistoryPaneModelTests {
         var attempt = holding(.playing)
         model.spokenAudio = { _ in attempt }
         model.reload()
-        for _ in 0..<80 where !model.hasEntries { try await Task.sleep(for: .milliseconds(25)) }
+        await waitFor { model.hasEntries }
         model.selection = model.groups.first?.rows.first?.id
         #expect(model.selectedReplyStillPlaying)
         model.keepSelectedReply()
@@ -797,7 +793,7 @@ struct HistoryPaneModelTests {
         model.diagnostics = SpokenReplyDiagnostics(attempts: SpokenAttempts(), history: { store })
         model.spokenAudio = { _ in nil }
         model.reload()
-        for _ in 0..<80 where !model.hasEntries { try await Task.sleep(for: .milliseconds(25)) }
+        await waitFor { model.hasEntries }
         model.selection = model.groups.first?.rows.first?.id
         return (model, dir)
     }
@@ -855,11 +851,11 @@ struct HistoryPaneModelTests {
         model.diagnostics = SpokenReplyDiagnostics(attempts: SpokenAttempts(), history: { store })
         model.diagnostics?.onChange = { [weak model] in model?.diagnosticsChanged() }
         model.reload()
-        for _ in 0..<80 where !model.hasEntries { try await Task.sleep(for: .milliseconds(25)) }
+        await waitFor { model.hasEntries }
         model.selection = model.groups.first?.rows.first?.id
         model.keepSelectedReply()
         #expect(model.statusMessage == nil)
-        for _ in 0..<80 where model.selected?.spokenReply?.kept != true { try await Task.sleep(for: .milliseconds(25)) }
+        await waitFor { model.selected?.spokenReply?.kept == true }
         #expect(model.selectedReplyIsKept)
         #expect(model.selectedKeptOriginal == nil)
     }
@@ -874,7 +870,7 @@ struct HistoryPaneModelTests {
         await model.checkTask?.value
         #expect(model.checking == nil)
         #expect(model.statusMessage == "Speech recognition heard 100% of the reply\u{2019}s text in the generated audio.")
-        for _ in 0..<80 where model.selected?.spokenReply?.check == nil { try await Task.sleep(for: .milliseconds(25)) }
+        await waitFor { model.selected?.spokenReply?.check != nil }
         #expect(model.selected?.spokenReply?.check?.matched == true)
     }
 
@@ -945,10 +941,10 @@ struct HistoryPaneModelTests {
         try store.append(kept, today: "2026-07-10")
         let model = model(store)
         model.show(entry: "deleted")
-        for _ in 0..<80 where model.statusMessage == nil { try await Task.sleep(for: .milliseconds(25)) }
+        await waitFor { model.statusMessage != nil }
         #expect(model.statusMessage == "That reply is no longer in History.")
         model.reload()
-        for _ in 0..<20 { try await Task.sleep(for: .milliseconds(25)) }
+        await waitFor { model.selected?.id == "kept" }
         #expect(model.selected?.id == "kept")
     }
 
@@ -964,7 +960,7 @@ struct HistoryPaneModelTests {
         try store.append(newer, today: "2026-07-10")
         let model = model(store)
         model.show(entry: "older")
-        for _ in 0..<80 where model.selected?.id != "older" { try await Task.sleep(for: .milliseconds(25)) }
+        await waitFor { model.selected?.id == "older" }
         #expect(model.selected?.id == "older")
     }
 
@@ -1037,7 +1033,7 @@ struct HistoryPaneModelTests {
         try store.append(spokenReply())
         let model = model(store)
         model.reload()
-        for _ in 0..<80 where !model.hasEntries { try await Task.sleep(for: .milliseconds(25)) }
+        await waitFor { model.hasEntries }
         model.selection = model.groups.first?.rows.first?.id
         var forgotten: [[String]] = []
         model.forgetSpokenAudio = { forgotten.append($0) }
@@ -1094,7 +1090,7 @@ struct HistoryPaneModelTests {
             addReplacement: { heard, _, _ in attempts.append(heard); return results.removeFirst() },
             openSettings: { _ in })
         model.reload()
-        for _ in 0..<80 where !model.hasEntries { try await Task.sleep(for: .milliseconds(25)) }
+        await waitFor { model.hasEntries }
         model.selection = model.groups.first?.rows.first?.id
 
         #expect(model.saveDictionaryWord("Hydra", .addWord) == "dictionary.toml has an unread key")
@@ -1114,7 +1110,7 @@ struct HistoryPaneModelTests {
         let model = model(store)
 
         model.reload()
-        for _ in 0..<40 where !model.hasEntries { try await Task.sleep(for: .milliseconds(50)) }
+        await waitFor { model.hasEntries }
         #expect(model.hasEntries)
 
         model.releaseForClose()
@@ -1145,7 +1141,7 @@ struct HistoryPaneModelTests {
         let model = model(store)
 
         model.reload()
-        for _ in 0..<40 where model.selected == nil { try await Task.sleep(for: .milliseconds(50)) }
+        await waitFor { model.selected != nil }
 
         #expect(model.selected?.result == "only entry")
     }

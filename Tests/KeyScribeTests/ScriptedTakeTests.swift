@@ -493,9 +493,7 @@ struct ScriptedTakeTests {
         ended.waitUntilExit()
         let gone = ScriptedTakeRequest(id: "gone", wav: try wav().path, transcript: "x", mode: nil, caller: ended.processIdentifier, issued: Date())
         try JSONEncoder().encode(gone).write(to: folder.appendingPathComponent("gone.request.json"))
-        for _ in 0..<200 where FileManager.default.fileExists(atPath: folder.appendingPathComponent("gone.request.json").path) {
-            try? await Task.sleep(for: .milliseconds(10))
-        }
+        await waitFor { !FileManager.default.fileExists(atPath: folder.appendingPathComponent("gone.request.json").path) }
         try? await Task.sleep(for: .milliseconds(50))
         #expect(target.steps.isEmpty)
         #expect(try FileManager.default.contentsOfDirectory(atPath: folder.path).isEmpty)

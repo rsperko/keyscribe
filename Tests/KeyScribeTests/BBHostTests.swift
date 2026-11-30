@@ -367,7 +367,7 @@ struct BBHostTests {
         runner.answersOnlyOnceCancelled = true
         let (bb, activations) = host(runner)
         let open = Task { await bb.open(Self.location, stillWanted: { true }) }
-        for _ in 0..<100 where runner.calls.isEmpty { try? await Task.sleep(for: .milliseconds(5)) }
+        await waitFor { !runner.calls.isEmpty }
         open.cancel()
         #expect(await open.value == .failed)
         #expect(activations() == 0)
@@ -558,7 +558,7 @@ struct BBHostTests {
         var count = 0
     }
 
-    static func within(_ limit: Duration = .seconds(5), _ condition: @MainActor () -> Bool) async -> Bool {
+    static func within(_ limit: Duration = waitForLimit, _ condition: @MainActor () -> Bool) async -> Bool {
         let end = ContinuousClock.now + limit
         while !condition() {
             guard ContinuousClock.now < end else { return false }
@@ -756,7 +756,7 @@ struct BBHostTests {
         guard case .found(_, _, _, _, nil, _) = await bb.scan() else { Issue.record("expected every copy listed"); return }
         lists.failing = 1
         _ = await bb.scan()
-        try? await Task.sleep(for: .milliseconds(50))
+        await waitFor(within: .milliseconds(50)) { false }
         #expect(changes.count == 2)
     }
 
@@ -769,7 +769,7 @@ struct BBHostTests {
         _ = await bb.scan()
         #expect(await Self.within { changes.count == 2 })
         _ = await bb.scan()
-        try? await Task.sleep(for: .milliseconds(50))
+        await waitFor(within: .milliseconds(50)) { false }
         #expect(changes.count == 2)
     }
 
@@ -955,7 +955,7 @@ struct AgentHostConsentModelTests {
     }
 
     private func settled(_ condition: () -> Bool) async -> Bool {
-        for _ in 0..<2000 where !condition() { try? await Task.sleep(for: .milliseconds(5)) }
+        await waitFor { condition() }
         return condition()
     }
 

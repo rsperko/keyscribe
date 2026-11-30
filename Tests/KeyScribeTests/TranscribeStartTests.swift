@@ -89,7 +89,7 @@ struct TranscribeStartTests {
 
     private func run(
         biasCapable: Bool, biasDisabled: Bool = false, fails: Bool = false, modes: [Mode] = [],
-        triggerKey: String? = nil
+        triggerKey: String? = nil, transcribesWhileHeld: Bool = true
     ) async throws -> Outcome {
         let supportDir = FileManager.default.temporaryDirectory
             .appendingPathComponent("keyscribe-transcribe-start-\(UUID().uuidString)", isDirectory: true)
@@ -119,11 +119,15 @@ struct TranscribeStartTests {
 
         controller.handleStart(triggerKey: triggerKey)
         await controller.captureBringUpTask?.value
-        for _ in 0..<50 where !adoption.isHeld { await Task.yield() }
+        await waitFor { adoption.isHeld }
         try #require(adoption.isHeld)
         controller.handleCommit()
-        for _ in 0..<50 where engine.transcribed == 0 { try await Task.sleep(for: .milliseconds(10)) }
-        try await Task.sleep(for: .milliseconds(50))
+        if transcribesWhileHeld {
+            await waitFor { engine.transcribed > 0 }
+        } else {
+            await waitFor(within: .milliseconds(500)) { engine.transcribed > 0 }
+        }
+        await waitFor(within: .milliseconds(50)) { false }
         var outcome = Outcome()
         outcome.transcribedWhileHeld = engine.transcribed
         outcome.busyWhileHeld = controller.isBusy
@@ -150,7 +154,7 @@ struct TranscribeStartTests {
     }
 
     @Test func withRecognitionBiasTranscriptionWaitsForTheMode() async throws {
-        let outcome = try await run(biasCapable: true)
+        let outcome = try await run(biasCapable: true, transcribesWhileHeld: false)
         #expect(outcome.transcribedWhileHeld == 0)
         #expect(outcome.inserted == ["hello there"])
     }
@@ -220,22 +224,22 @@ struct TranscribeStartTests {
 
         controller.handleStart(triggerKey: "fn")
         await controller.captureBringUpTask?.value
-        for _ in 0..<50 where !adoption.isHeld { await Task.yield() }
+        await waitFor { adoption.isHeld }
         try #require(adoption.isHeld)
         controller.handleCommit()
         if releaseDuringLoad {
             let loading = HUDState.loadingModel(mode: DictationController.fallbackModeName)
-            for _ in 0..<500 where !hud.states.contains(loading) { try await Task.sleep(for: .milliseconds(10)) }
+            await waitFor { hud.states.contains(loading) }
             try #require(hud.states.contains(loading))
         } else {
-            for _ in 0..<500 where engine.transcribed == 0 { try await Task.sleep(for: .milliseconds(10)) }
+            await waitFor { engine.transcribed > 0 }
             try #require(engine.transcribed == 1)
         }
         #expect(!hud.states.contains { "\($0)".contains("Meeting Notes") })
         adoption.release()
         if releaseDuringLoad {
             let renamed = HUDState.loadingModel(mode: "Meeting Notes")
-            for _ in 0..<500 where !hud.states.contains(renamed) { try await Task.sleep(for: .milliseconds(10)) }
+            await waitFor { hud.states.contains(renamed) }
             #expect(engine.transcribed == 0)
             engine.releaseLoad()
         }

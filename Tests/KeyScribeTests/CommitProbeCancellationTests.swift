@@ -90,7 +90,7 @@ struct CommitProbeCancellationTests {
         controller.handleCommit()
         let stale = try #require(controller.dictationTask)
         await probe.waitUntilHeld()
-        while engine.transcribed == 0 { await Task.yield() }
+        await waitFor { engine.transcribed > 0 }
         try await Task.sleep(for: .milliseconds(50))
         controller.cancel()
 

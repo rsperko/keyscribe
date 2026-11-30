@@ -19,10 +19,10 @@ struct StopGateTests {
         let flag = Flag()
         let registry = StopGate.Registry()
         let gate = StopGate.watching({ flag.read() }, every: .milliseconds(1), in: registry)
-        for _ in 0..<200 where flag.asked < 3 { try? await Task.sleep(for: .milliseconds(1)) }
+        await waitFor { flag.asked >= 3 }
         #expect(gate.isOpen)
         flag.wanted = false
-        for _ in 0..<500 where gate.isOpen { try? await Task.sleep(for: .milliseconds(1)) }
+        await waitFor { !gate.isOpen }
         #expect(!gate.isOpen)
         await gate.finish()
         flag.wanted = true

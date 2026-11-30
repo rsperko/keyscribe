@@ -71,6 +71,16 @@ final class SlowPasteboardSource: @unchecked Sendable {
 
 @MainActor
 struct PasteboardReaderTests {
+    nonisolated static func image(megabytes: Int) async -> Data {
+        await Task.detached {
+            var data = Data(count: megabytes * 1024 * 1024)
+            data.withUnsafeMutableBytes { bytes in
+                for index in bytes.indices { bytes[index] = UInt8(truncatingIfNeeded: index &* 31) }
+            }
+            return data
+        }.value
+    }
+
     static let helper = Bundle(for: BundleMarker.self).bundleURL.deletingLastPathComponent().appendingPathComponent("KeyScribe")
 
     private func read(_ pb: NSPasteboard, within seconds: Double = 5) async -> TextInserter.PasteboardSnapshot? {
@@ -129,7 +139,7 @@ struct PasteboardReaderTests {
 
     @Test(arguments: [nil, "a caption"])
     func aLargeImageIsRestoredWhole(text: String?) async {
-        let image = Data((0..<(26 * 1024 * 1024)).map { UInt8(truncatingIfNeeded: $0 &* 31) })
+        let image = await Self.image(megabytes: 26)
         let pb = pasteboard {
             let item = NSPasteboardItem()
             item.setData(image, forType: .tiff)
@@ -148,7 +158,7 @@ struct PasteboardReaderTests {
     }
 
     @Test func aLargeImageReadInThisProcessIsNotKeptAndSaysSo() async {
-        let image = Data((0..<(9 * 1024 * 1024)).map { UInt8(truncatingIfNeeded: $0 &* 31) })
+        let image = await Self.image(megabytes: 9)
         let pb = pasteboard {
             let item = NSPasteboardItem()
             item.setData(image, forType: .tiff)

@@ -342,7 +342,7 @@ struct CaptureLostTruncationTests {
         staleHandler?()
         // Drain the queued main-actor hop before committing — otherwise the stale delivery lands after this
         // dictation is already over and the test proves nothing.
-        for _ in 0..<10 { await Task.yield() }
+        await waitFor(within: .milliseconds(200)) { false }
         controller.handleCommit()
         await controller.dictationTask?.value
 

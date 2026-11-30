@@ -68,7 +68,7 @@ struct DuringDictationEffectsTests {
         effects.activateDuck()
         #expect(levels[1] == 0.25)
         defaultDev = 2
-        for _ in 0..<200 { if levels[2] == 0.25 { break }; try? await Task.sleep(for: .seconds(0.02)) }
+        await waitFor { levels[2] == 0.25 }
         #expect(levels[2] == 0.25)
 
         effects.end(quietConfig)
@@ -115,7 +115,7 @@ struct DuringDictationEffectsTests {
         effects.activateDuck()
         #expect(levels[1] == 0)
         defaultDev = 2  // route shifts the audible output to device 2
-        for _ in 0..<200 { if levels[2] == 0 { break }; try? await Task.sleep(for: .seconds(0.02)) }
+        await waitFor { levels[2] == 0 }
         #expect(levels[2] == 0)
 
         effects.end(duckConfig)
@@ -135,10 +135,7 @@ struct DuringDictationEffectsTests {
         effects.end(duckConfig)  // restores immediately AND schedules the re-apply backstop
         level = 0                // simulates the route switch dropping our unduck write
 
-        for _ in 0..<200 {
-            if level == 1 { break }
-            try? await Task.sleep(for: .seconds(0.02))
-        }
+        await waitFor { level == 1 }
         #expect(level == 1)
     }
 

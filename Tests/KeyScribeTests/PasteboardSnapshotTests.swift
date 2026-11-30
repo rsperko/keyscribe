@@ -51,6 +51,7 @@ private final class ThreadProbeDataProvider: NSObject, NSPasteboardItemDataProvi
 struct PasteboardSnapshotTests {
     @Test func restoresAllTypesNotJustString() {
         let pb = NSPasteboard.withUniqueName()
+        defer { pb.releaseGlobally() }
         let binaryType = NSPasteboard.PasteboardType("com.keyscribe.test.binary")
         let item = NSPasteboardItem()
         item.setString("the user's note", forType: .string)
@@ -71,6 +72,7 @@ struct PasteboardSnapshotTests {
 
     @Test func restoreNeverLeavesAContentfulSnapshotEmpty() {
         let pb = NSPasteboard.withUniqueName()
+        defer { pb.releaseGlobally() }
         pb.clearContents()
         pb.setString("keepme", forType: .string)
         let snapshot = TextInserter.PasteboardSnapshot.capture(from: pb)
@@ -84,6 +86,7 @@ struct PasteboardSnapshotTests {
 
     @Test func emptySnapshotRestoresToEmpty() {
         let pb = NSPasteboard.withUniqueName()
+        defer { pb.releaseGlobally() }
         pb.clearContents()
         let snapshot = TextInserter.PasteboardSnapshot.capture(from: pb)
 
@@ -95,6 +98,7 @@ struct PasteboardSnapshotTests {
 
     @Test func aClipboardOverTheSizeLimitKeepsOnlyItsPlainTextAndSaysSo() {
         let pb = NSPasteboard.withUniqueName()
+        defer { pb.releaseGlobally() }
         let binaryType = NSPasteboard.PasteboardType("com.keyscribe.test.large")
         let item = NSPasteboardItem()
         item.setString("plain fallback", forType: .string)
@@ -116,6 +120,7 @@ struct PasteboardSnapshotTests {
 
     @Test func smallImageClipboardIsPreservedNotDropped() {
         let pb = NSPasteboard.withUniqueName()
+        defer { pb.releaseGlobally() }
         let image = NSImage(size: NSSize(width: 4, height: 4))
         image.lockFocus()
         NSColor.red.setFill()
@@ -141,6 +146,7 @@ struct PasteboardSnapshotTests {
 
     @Test func imageOnlyClipboardIsRestoredWithoutLeakingScratch() {
         let pb = NSPasteboard.withUniqueName()
+        defer { pb.releaseGlobally() }
         let image = NSImage(size: NSSize(width: 4, height: 4))
         image.lockFocus()
         NSColor.blue.setFill()
@@ -164,6 +170,7 @@ struct PasteboardSnapshotTests {
 
     @Test func lazyFlavorsThatBlowTheBudgetFallBackToPlainText() {
         let pb = NSPasteboard.withUniqueName()
+        defer { pb.releaseGlobally() }
         let slowA = NSPasteboard.PasteboardType("com.keyscribe.test.slowA")
         let slowB = NSPasteboard.PasteboardType("com.keyscribe.test.slowB")
         let item = NSPasteboardItem()
@@ -190,6 +197,7 @@ struct PasteboardSnapshotTests {
 
     @Test func aSlowFlavorOutlastingTheBudgetStillRendersToCompletion() {
         let pb = NSPasteboard.withUniqueName()
+        defer { pb.releaseGlobally() }
         let slowType = NSPasteboard.PasteboardType("com.keyscribe.test.slowOnly")
         let item = NSPasteboardItem()
         item.setDataProvider(SlowDataProvider(), forTypes: [slowType])
@@ -211,6 +219,7 @@ struct PasteboardSnapshotTests {
 
     @Test func promisedFlavorRendersOnTheMainThread() {
         let pb = NSPasteboard.withUniqueName()
+        defer { pb.releaseGlobally() }
         let probeType = NSPasteboard.PasteboardType("com.keyscribe.test.probe")
         let provider = ThreadProbeDataProvider()
         let item = NSPasteboardItem()
@@ -225,10 +234,12 @@ struct PasteboardSnapshotTests {
 
     @Test func emptyAndPlainTextClipboardsRestorePerfectly() {
         let empty = NSPasteboard.withUniqueName()
+        defer { empty.releaseGlobally() }
         empty.clearContents()
         #expect(TextInserter.clipboardRestoresPerfectly(empty))
 
         let text = NSPasteboard.withUniqueName()
+        defer { text.releaseGlobally() }
         text.clearContents()
         text.setString("just a word", forType: .string)
         #expect(TextInserter.clipboardRestoresPerfectly(text))
@@ -236,6 +247,7 @@ struct PasteboardSnapshotTests {
 
     @Test func imageOrRichClipboardDoesNotRestorePerfectly() {
         let img = NSPasteboard.withUniqueName()
+        defer { img.releaseGlobally() }
         let item = NSPasteboardItem()
         item.setString("caption", forType: .string)
         item.setData(Data([1, 2, 3]), forType: .tiff)
@@ -244,6 +256,7 @@ struct PasteboardSnapshotTests {
         #expect(!TextInserter.clipboardRestoresPerfectly(img))
 
         let rtf = NSPasteboard.withUniqueName()
+        defer { rtf.releaseGlobally() }
         let rtfItem = NSPasteboardItem()
         rtfItem.setData(Data([0x7B, 0x5C, 0x72]), forType: .rtf)
         rtf.clearContents()
@@ -253,12 +266,14 @@ struct PasteboardSnapshotTests {
 
     @Test func copyToClipboardReportsVerifiedPlainTextWrite() {
         let pb = NSPasteboard.withUniqueName()
+        defer { pb.releaseGlobally() }
         #expect(TextInserter.copyToClipboard("copied", to: pb))
         #expect(pb.string(forType: .string) == "copied")
     }
 
     @Test func concealedCopyToClipboardReportsVerifiedPlainTextWrite() {
         let pb = NSPasteboard.withUniqueName()
+        defer { pb.releaseGlobally() }
         #expect(TextInserter.copyToClipboard("secret", concealed: true, to: pb))
         #expect(pb.string(forType: .string) == "secret")
         #expect(pb.pasteboardItems?.first?.data(forType: NSPasteboard.PasteboardType("org.nspasteboard.ConcealedType")) != nil)

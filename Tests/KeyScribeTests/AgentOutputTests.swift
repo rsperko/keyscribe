@@ -20,7 +20,7 @@ struct AgentOutputTests {
         output.showNotice(.sent("backend"))
         output.showNotice(.uncertain("frontend"))
         output.noticesBlocked = { false }
-        for _ in 0..<200 where spy.states.isEmpty { try? await Task.sleep(for: .milliseconds(5)) }
+        await waitFor { !spy.states.isEmpty }
         #expect(spy.states.first == AgentOutput.receiptState(.uncertain("frontend"), mode: "Agent", heard: ""))
         #expect(hides.first == 4)
     }
@@ -74,7 +74,7 @@ struct AgentOutputTests {
         await updated.wait()
         #expect(history.entries().first?.facts == [.init(label: "Command", value: "Send message"), .init(label: "Delivery", value: "early")])
         output.recordDelivery(.init(label: "Delivery", value: "later"), request: request)
-        for _ in 0..<200 where history.entries().first?.facts?.last?.value != "later" { try? await Task.sleep(for: .milliseconds(5)) }
+        await waitFor { history.entries().first?.facts?.last?.value == "later" }
         #expect(history.entries().first?.facts == [.init(label: "Command", value: "Send message"), .init(label: "Delivery", value: "later")])
     }
 

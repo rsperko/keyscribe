@@ -138,7 +138,7 @@ struct EngineKeeperTests {
             cleared = true
             return try await gate.run(seconds: 5) { "dictation" }
         }
-        for _ in 0..<50 { await Task.yield() }
+        await waitFor(within: .milliseconds(200)) { false }
         #expect(!cleared)
         engine.finish.fire()
         #expect(try await commit.value == "dictation")
@@ -190,7 +190,7 @@ struct EngineKeeperTests {
         #expect(await keeper.listen(engine, wav: wav, gate: gate) == .unavailable)
         #expect(await keeper.checkHolds(gate))
         engine.finish.fire()
-        for _ in 0..<500 where await keeper.checkHolds(gate) { try? await Task.sleep(for: .milliseconds(5)) }
+        await waitFor { await !keeper.checkHolds(gate) }
         #expect(await !keeper.checkHolds(gate))
     }
 
@@ -233,7 +233,7 @@ struct EngineKeeperTests {
         let host = Host(engine: engine)
         host.engineSettings.stt.eviction = .fastest
         keeper(host).applyEvictionAfterDictation(engine: engine)
-        try await Task.sleep(for: .milliseconds(30))
+        await waitFor(within: .milliseconds(30)) { false }
         #expect(engine.evictions == 0)
         #expect(host.releasedCapture == 0)
     }

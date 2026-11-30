@@ -15,7 +15,7 @@ struct AppQuitTests {
 
     // These tests turn the main run loop, which every main-actor test in a parallel run shares, so keep each
     // spin as short as its purpose allows.
-    private func spin(for seconds: TimeInterval = 2, until done: () -> Bool) {
+    private func spin(for seconds: TimeInterval = 60, until done: () -> Bool) {
         let deadline = Date().addingTimeInterval(seconds)
         while !done(), Date() < deadline { RunLoop.main.run(until: Date().addingTimeInterval(0.02)) }
     }

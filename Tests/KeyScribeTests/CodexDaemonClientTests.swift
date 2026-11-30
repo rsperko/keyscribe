@@ -20,7 +20,7 @@ struct CodexDaemonClientTests {
     }
 
     private func eventually(_ condition: () -> Bool) async {
-        for _ in 0..<150 where !condition() { try? await Task.sleep(for: .milliseconds(20)) }
+        await waitFor { condition() }
     }
 
     @Test func connectingInitializesWithTheExperimentalApiThenSaysInitialized() async throws {

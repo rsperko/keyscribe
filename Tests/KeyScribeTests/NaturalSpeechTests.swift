@@ -83,17 +83,17 @@ struct NaturalSpeechTests {
     }
 
     private func until(_ condition: () -> Bool) async {
-        for _ in 0..<400 where !condition() { try? await Task.sleep(for: .milliseconds(5)) }
+        await waitFor { condition() }
     }
 
     private func settled() async {
-        for _ in 0..<200 { await Task.yield() }
+        await waitFor(within: .milliseconds(100)) { false }
     }
 
     private func make(
         ready: Bool = true, synth: Synth = Synth(), outcome: @escaping (Bool, String?, String?) -> Void = { _, _, _ in },
-        fallbackLimit: @escaping (String) -> Duration = NaturalSpeech.fallbackLimit,
-        synthesisLimit: @escaping (String) -> Duration = NaturalSpeech.fallbackLimit, attempts: SpokenAttempts? = nil,
+        fallbackLimit: @escaping (String) -> Duration = { _ in .seconds(3600) },
+        synthesisLimit: @escaping (String) -> Duration = { _ in .seconds(3600) }, attempts: SpokenAttempts? = nil,
         busyWait: Duration = NaturalSpeech.busyWait, followingLimit: @escaping (String) -> Duration = NaturalSpeech.followingLimit,
         sentenceAtATime: Bool = false
     ) -> (NaturalSpeech, FakePlayer, SpokenResultOutputTests.FakeSpeech, Synth) {
@@ -242,7 +242,7 @@ struct NaturalSpeechTests {
         await until { synth.calls.count == 2 }
         speech.stop()
         speech.speak("A second answer for you. It has two sentences.", voice: nil)
-        try? await Task.sleep(for: .milliseconds(100))
+        await waitFor(within: .milliseconds(100)) { false }
         synth.release()
         await until { player.played.count == 2 }
         #expect(player.played.last == Data("A second answer for you.".utf8))
@@ -319,7 +319,7 @@ struct NaturalSpeechTests {
         speech.speak("Two.", voice: nil)
         fallback.finish()
         speech.speak("Three.", voice: nil)
-        try? await Task.sleep(for: .milliseconds(300))
+        await waitFor(within: .milliseconds(300)) { false }
         await until { finished == 1 }
         #expect(finished == 1)
         #expect(speech.isSpeaking)
@@ -341,7 +341,7 @@ struct NaturalSpeechTests {
         #expect(speech.isSpeaking)
         #expect(started == 0)
         synth.release()
-        for _ in 0..<400 where started == 0 { try? await Task.sleep(for: .milliseconds(5)) }
+        await waitFor { started != 0 }
         #expect(started == 1)
     }
 
@@ -420,7 +420,7 @@ struct NaturalSpeechTests {
         await until { speech.isSpeaking }
         #expect(speech.isSpeaking)
         synth.release()
-        for _ in 0..<400 where !player.isPlaying { try? await Task.sleep(for: .milliseconds(5)) }
+        await waitFor { player.isPlaying }
         #expect(speech.isSpeaking)
         player.finish()
         #expect(!speech.isSpeaking)
@@ -450,7 +450,7 @@ struct NaturalSpeechTests {
         let (speech, player, fallback, _) = make(
             synth: synth, outcome: { natural, _, _ in outcomes.append(natural) }, synthesisLimit: { _ in .milliseconds(30) })
         speech.speak("Done.", voice: nil)
-        for _ in 0..<200 where fallback.spoken.isEmpty { try? await Task.sleep(for: .milliseconds(5)) }
+        await waitFor { !fallback.spoken.isEmpty }
         #expect(fallback.spoken.map(\.text) == ["Done."])
         #expect(outcomes == [false])
         fallback.finish()
@@ -466,7 +466,7 @@ struct NaturalSpeechTests {
         let (speech, _, fallback, _) = make(synth: synth, synthesisLimit: { _ in .milliseconds(20) })
         for text in ["One.", "Two."] {
             speech.speak(text, voice: nil)
-            for _ in 0..<200 where fallback.spoken.last?.text != text { try? await Task.sleep(for: .milliseconds(5)) }
+            await waitFor { fallback.spoken.last?.text == text }
         }
         speech.speak("Three.", voice: nil)
         await until { synth.calls.map(\.text) == ["One.", "Two."] }
@@ -657,7 +657,7 @@ struct NaturalSpeechTests {
         speech.stop()
         synth.holds = false
         speech.speak("Two.", voice: nil)
-        try? await Task.sleep(for: .milliseconds(60))
+        await waitFor(within: .milliseconds(60)) { false }
         synth.release()
         await until { player.played == [Data("Two.".utf8)] }
         #expect(player.played == [Data("Two.".utf8)])
@@ -809,7 +809,7 @@ struct WAVPlayerTests {
         #expect(player.play(silentWAV()))
         let current = try #require(player.current)
         player.audioPlayerDecodeErrorDidOccur(current, error: CocoaError(.fileReadCorruptFile))
-        for _ in 0..<50 { await Task.yield() }
+        await waitFor { finished > 0 }
         #expect(finished == 1)
         #expect(player.lastPlaybackFailed)
         #expect(!player.isPlaying)

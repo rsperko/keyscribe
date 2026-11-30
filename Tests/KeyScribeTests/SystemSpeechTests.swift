@@ -19,7 +19,7 @@ struct SystemSpeechTests {
     enum Step: Sendable { case start(Int), finish(Int), cancel(Int), stop, speakAgain }
 
     private func settled() async {
-        for _ in 0..<50 { await Task.yield() }
+        await waitFor(within: .milliseconds(50)) { false }
     }
 
     @Test func aNamedLineIsTwoUtterancesWithThePauseAfterTheName() {

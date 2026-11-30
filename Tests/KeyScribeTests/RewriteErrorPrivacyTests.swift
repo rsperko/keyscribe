@@ -76,11 +76,8 @@ struct RewriteErrorPrivacyTests {
         controller.handleCommit()
         await controller.dictationTask?.value
 
-        var entry: HistoryEntry?
-        for _ in 0..<50 {
-            if let first = history.entries().first { entry = first; break }
-            try? await Task.sleep(for: .milliseconds(5))
-        }
+        await waitFor { !history.entries().isEmpty }
+        let entry = history.entries().first
         return Result(historyReason: entry?.fallbackReason, recordReason: controller.lastRecord?.fallbackReason)
     }
 

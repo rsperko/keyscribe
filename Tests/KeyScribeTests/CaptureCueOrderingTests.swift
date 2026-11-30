@@ -173,11 +173,7 @@ struct CaptureCueOrderingTests {
     }
 
     private func poll(until condition: @escaping () -> Bool) async {
-        for _ in 0..<1000 {
-            if condition() { return }
-            await Task.yield()
-            try? await Task.sleep(for: .milliseconds(10))
-        }
+        await waitFor { condition() }
     }
 
     @Test func noCueIsCutWhileTheMicHasNotDeliveredABuffer() async {

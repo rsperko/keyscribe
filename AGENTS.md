@@ -287,6 +287,11 @@ keyscribe/
 - **A behavior or name change updates every place that describes it.** Grep the user docs (README, FAQ,
   PRIVACY), `docs/reference/`, `docs/development/ui_design.md`, and in-app strings for the old name and
   for any promise about the behavior.
+- **A test waits for the outcome it checks, never for a count of yields or a short wall-clock cap.** The suite runs
+  `@MainActor` tests in parallel, and one can go 14–15 s without being scheduled (measured 2026-11-29), so an
+  `await Task.yield()` loop or a two-second poll passes alone and fails at random in `make test`. Wait with
+  `waitFor` (`Tests/KeyScribeTests/WaitFor.swift`); give code under test limits no starvation reaches unless the
+  limit is what the test is about. A bounded pause a test means to run out says so with `waitFor(within:)`.
 - **Grep-able invariants are pinned by `SourceInvariantsTests`** (Kit tests), each with an allowlist of the
   files allowed to break it. A failure names the rule; move the code behind the sanctioned seam rather
   than widen the allowlist.

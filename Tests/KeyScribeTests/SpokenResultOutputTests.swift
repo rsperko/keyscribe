@@ -9,15 +9,28 @@ struct SpokenResultOutputTests {
         private let lock = NSLock()
         private var _requests: [(system: String, user: String)] = []
         private var held: CheckedContinuation<Void, Never>?
+        private var _running = 0
         var reply = "It ran the suite and everything passed."
         var replies: [String] = []
         var fails = false
         var holds = false
         var outcomes: [Result<String, any Error>] = []
         var requests: [(system: String, user: String)] { lock.withLock { _requests } }
+        var running: Int { lock.withLock { _running } }
         func complete(system: String, user: String, connection: Connection) async throws -> String {
-            lock.withLock { _requests.append((system, user)) }
-            if holds { await withCheckedContinuation { continuation in lock.withLock { held = continuation } } }
+            lock.withLock {
+                _requests.append((system, user))
+                _running += 1
+            }
+            defer { lock.withLock { _running -= 1 } }
+            if holds {
+                await withCheckedContinuation { continuation in
+                    lock.withLock {
+                        held = continuation
+                        _running -= 1
+                    }
+                }
+            }
             if fails { throw URLError(.notConnectedToInternet) }
             if let outcome = lock.withLock({ outcomes.isEmpty ? nil : outcomes.removeFirst() }) { return try outcome.get() }
             return lock.withLock { replies.isEmpty ? reply : replies.removeFirst() }
@@ -26,6 +39,7 @@ struct SpokenResultOutputTests {
         func release() {
             let continuation = lock.withLock { () -> CheckedContinuation<Void, Never>? in
                 let pending = held
+                if pending != nil { _running += 1 }
                 held = nil
                 return pending
             }
@@ -64,6 +78,7 @@ struct SpokenResultOutputTests {
 
     @MainActor final class FrontGate {
         private var waiting: [CheckedContinuation<Bool, Never>] = []
+        var isWaiting: Bool { !waiting.isEmpty }
         func wait() async -> Bool { await withCheckedContinuation { waiting.append($0) } }
         func open() {
             let all = waiting
@@ -76,6 +91,16 @@ struct SpokenResultOutputTests {
         var value: SpokenResultSettings
         init(_ value: SpokenResultSettings) { self.value = value }
     }
+
+    @MainActor final class Made {
+        var made: [(output: SpokenResultOutput, llm: FakeLLM)] = []
+        var gates: [@MainActor () -> Bool] = []
+        var quiet: Bool {
+            gates.contains { $0() } || made.allSatisfy { $0.llm.running == 0 && ($0.output.pendingSummaries == 0 || $0.llm.holding) }
+        }
+    }
+
+    private let made = Made()
 
     private let connection = Connection(id: "omlx", name: "Local", provider: .openaiCompatible, model: "qwen", keyRef: "k")
 
@@ -92,11 +117,13 @@ struct SpokenResultOutputTests {
             client: llm, permits: { _ in permits }, speech: speech, silencer: silencer, settings: liveSettings ?? { settings },
             connection: { $0 == connection.id ? connection : nil }, deadlineSeconds: deadlineSeconds,
             describeDeadlineSeconds: describeDeadlineSeconds, inFront: inFront, duck: duck, duckGrace: duckGrace, note: note)
+        made.made.append((output, llm))
         return (output, speech, llm)
     }
 
     private func settled() async {
-        for _ in 0..<200 { await Task.yield() }
+        await KeyScribeTests.waitFor { made.quiet }
+        await KeyScribeTests.waitFor(within: .milliseconds(10)) { false }
     }
 
     @Test func aShortReplyIsSpokenAtOnceInTheChosenVoiceWithoutAskingTheModel() async {
@@ -293,10 +320,10 @@ struct SpokenResultOutputTests {
         var unread: [String] = []
         output.onUnread = { unread.append("\($1) \(Self.kind($0))") }
         output.finished(conversation: "pi:s1", handle: "api", answer: Self.wordy, origin: "a")
-        await settled()
+        await waitFor { llm.holding }
         box.value.enabled = false
         llm.release()
-        await settled()
+        await waitFor { unread == ["a stopped"] }
         #expect(unread == ["a stopped"])
         #expect(output.pendingSummaries == 0)
     }
@@ -304,6 +331,7 @@ struct SpokenResultOutputTests {
     @Test func aResultStillCheckingWhatIsInFrontIsReplacedByANewerOneAndDroppedByStop() async {
         let gate = FrontGate()
         let (output, speech, llm) = make(inFront: { _ in await gate.wait() })
+        made.gates.append { gate.isWaiting }
         output.finished(conversation: "pi:s1", handle: "api", answer: "First.")
         output.finished(conversation: "pi:s1", handle: "api", answer: "Second.")
         output.finished(conversation: "pi:s2", handle: "docs", answer: long)
@@ -531,6 +559,7 @@ struct SpokenResultOutputTests {
 
     final class HeldFront: @unchecked Sendable {
         var waiting: CheckedContinuation<Bool, Never>?
+        var isWaiting: Bool { waiting != nil }
         func ask() async -> Bool { await withCheckedContinuation { waiting = $0 } }
         func answer(_ shown: Bool) { waiting?.resume(returning: shown); waiting = nil }
     }
@@ -561,6 +590,7 @@ struct SpokenResultOutputTests {
         let (output, speech, _) = make(
             settings: SpokenResultSettings(enabled: true, connection: "omlx", stillWorking: true),
             inFront: { conversation in conversation == "pi:s1" ? await held.ask() : false })
+        made.gates.append { held.isWaiting }
         output.finished(conversation: "pi:s0", handle: "cli", answer: "Playing.")
         await settled()
         speech.start()
@@ -958,7 +988,7 @@ struct SpokenResultOutputTests {
             kind: "select", title: "Allow?", tool: "bash", detail: "rm -rf build sk-abcdefghijklmnopqrstuvwxyz1234",
             said: "Clearing it with ghp_abcdefghijklmnopqrstuvwxyz0123456789.")
         output.attention(conversation: "pi:s1", handle: "api", .waiting(prompt))
-        await settled()
+        await waitFor { !speech.spoken.isEmpty }
         #expect(speech.spoken.map(\.text) == ["api: Asks to allow deleting the build folder."])
         #expect(llm.requests.count == 1)
         #expect(llm.requests.first?.system.hasPrefix(SpokenResult.waitingPrompt) == true)
@@ -978,7 +1008,7 @@ struct SpokenResultOutputTests {
         failing.fails = true
         let (output, speech, _) = make(llm: failing)
         output.attention(conversation: "pi:s1", handle: "api", .waiting(AgentPrompt(title: "Allow?")))
-        await settled()
+        await waitFor { !speech.spoken.isEmpty }
         #expect(speech.spoken.map(\.text) == ["api: Waiting for you."])
         let (untitled, untitledSpeech, untitledLLM) = make()
         untitled.attention(conversation: "pi:s1", handle: "api", .waiting(AgentPrompt()))
@@ -992,7 +1022,7 @@ struct SpokenResultOutputTests {
         slow.holds = true
         let (output, speech, _) = make(llm: slow, describeDeadlineSeconds: 0.05)
         output.attention(conversation: "pi:s1", handle: "api", .waiting(AgentPrompt(title: "Allow?")))
-        for _ in 0..<100 where speech.spoken.isEmpty { try? await Task.sleep(for: .milliseconds(10)) }
+        await waitFor { !speech.spoken.isEmpty }
         #expect(speech.spoken.map(\.text) == ["api: Waiting for you."])
         slow.release()
     }
@@ -1040,6 +1070,7 @@ struct SpokenResultOutputTests {
     @Test func withdrawingAConversationDropsWhatIsBeingSummarizedOrWaitsButNotWhatIsPlaying() async {
         let gate = FrontGate()
         let (output, speech, _) = make(inFront: { $0 == "pi:s3" ? await gate.wait() : false })
+        made.gates.append { gate.isWaiting }
         output.finished(conversation: "pi:s1", handle: "api", answer: "Playing.")
         output.finished(conversation: "pi:s2", handle: "docs", answer: "Queued.")
         output.finished(conversation: "pi:s3", handle: "web", answer: "Checking.")
@@ -1072,7 +1103,7 @@ struct SpokenResultOutputTests {
     }
 
     private func waitFor(_ condition: () -> Bool) async {
-        for _ in 0..<200 where !condition() { try? await Task.sleep(for: .milliseconds(10)) }
+        await KeyScribeTests.waitFor { condition() }
     }
 
     @Test func aNoticeCutOffByAnAnswerIsReadAgainAfterIt() async {
@@ -1197,7 +1228,7 @@ struct SpokenResultOutputTests {
         speech.start()
         speech.finish()
         speech.start()
-        try? await Task.sleep(for: .milliseconds(150))
+        await KeyScribeTests.waitFor(within: .milliseconds(150)) { false }
         #expect(ducks == [true])
     }
 
@@ -1262,7 +1293,7 @@ struct SpokenResultOutputTests {
         silencer.recordingStarted()
         output.finished(conversation: "pi:s1", handle: "api", answer: long, requested: true)
         output.finished(conversation: "pi:s2", handle: "docs", answer: long, requested: true)
-        for _ in 0..<500 where output.queued.count < 2 { try? await Task.sleep(for: .milliseconds(10)) }
+        await waitFor { output.queued.count >= 2 }
         #expect(output.queued.count == 2)
         silencer.recordingEnded()
         #expect(speech.spoken.count == 1)
@@ -1283,10 +1314,10 @@ struct SpokenResultOutputTests {
         silencer.recordingStarted()
         output.finished(conversation: "pi:s1", handle: "api", answer: long, requested: true)
         output.finished(conversation: "pi:s2", handle: "docs", answer: "Done.", requested: true)
-        for _ in 0..<1000 where output.queued.count < 1 || !llm.holding { try? await Task.sleep(for: .milliseconds(10)) }
+        await waitFor { output.queued.count >= 1 && llm.holding }
         #expect(output.queued.map(\.conversation) == ["pi:s2"])
         llm.release()
-        for _ in 0..<1000 where output.queued.count < 2 { try? await Task.sleep(for: .milliseconds(10)) }
+        await waitFor { output.queued.count >= 2 }
         #expect(output.queued.map(\.conversation) == ["pi:s1", "pi:s2"])
         silencer.recordingEnded()
         #expect(speech.spoken.first?.text.hasPrefix("api") == true)
@@ -1999,18 +2030,19 @@ struct SpokenResultOutputTests {
         synth.fails = true
         let fallback = FakeSpeech()
         let preview = NaturalSpeech(
-            ready: { true }, synthesize: { try await synth.run($0, $1) }, player: NaturalSpeechTests.FakePlayer(), fallback: fallback)
+            ready: { true }, synthesize: { try await synth.run($0, $1) }, player: NaturalSpeechTests.FakePlayer(), fallback: fallback,
+            fallbackLimit: { _ in .seconds(3600) }, synthesisLimit: { _ in .seconds(3600) })
         silencer.register(preview)
         preview.onFinished = { [weak preview] in if let preview { silencer.released(preview) } }
         silencer.speak("sample", voice: nil, with: preview)
-        await settled()
-        #expect(fallback.isSpeaking)
+        #expect(await BBHostTests.within(.seconds(60)) { fallback.isSpeaking })
         output.finished(conversation: "pi:s1", handle: "api", answer: "First.")
         await settled()
         #expect(speech.spoken.isEmpty)
         synth.fails = false
         synth.holds = true
         silencer.speak("sample", voice: nil, with: preview)
+        #expect(await BBHostTests.within(.seconds(60)) { synth.calls.count == 2 })
         fallback.finish()
         await settled()
         #expect(speech.spoken.isEmpty)

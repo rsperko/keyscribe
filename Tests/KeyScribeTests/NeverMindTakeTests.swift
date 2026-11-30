@@ -57,7 +57,7 @@ struct NeverMindTakeTests {
         await controller.captureBringUpTask?.value
         controller.handleCommit()
         await controller.dictationTask?.value
-        for _ in 0..<50 where history.entries(limit: nil).isEmpty { try? await Task.sleep(for: .milliseconds(20)) }
+        await waitFor { !history.entries(limit: nil).isEmpty }
         return (inserts.texts, hud.states, history.entries(limit: nil))
     }
 

@@ -21,9 +21,7 @@ struct ReplacementUsageSettingsTests {
         #expect(model.usageCaption(for: rule, in: .global) == "No uses recorded yet")
 
         usage.record([ReplacementRule(heard: "teh", replace: "the", isRegex: false, origin: .global)])
-        for _ in 0..<50 where model.usageCaption(for: rule, in: .global) == "No uses recorded yet" {
-            try await Task.sleep(for: .milliseconds(10))
-        }
+        await waitFor { model.usageCaption(for: rule, in: .global) != "No uses recorded yet" }
         #expect(model.usageCaption(for: rule, in: .global) == "Used in 1 dictation · last used today")
         #expect(model.usageCaption(for: rule, in: .mode("code")) == nil)
     }

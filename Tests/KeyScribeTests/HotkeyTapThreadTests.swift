@@ -75,14 +75,18 @@ struct HotkeyTapThreadTests {
         return (type, event)
     }
 
-    private func drain(until done: () -> Bool = { false }) async {
-        for _ in 0..<50 where !done() {
+    private func drain() async {
+        for _ in 0..<50 {
             await withCheckedContinuation { c in DispatchQueue.main.async { c.resume() } }
         }
     }
 
+    private func drain(until done: () -> Bool) async {
+        await waitFor { done() }
+    }
+
     private func blockMain(until done: DispatchSemaphore) -> Bool {
-        done.wait(timeout: .now() + 2) == .success
+        done.wait(timeout: .now() + 60) == .success
     }
 
     private func monitor(

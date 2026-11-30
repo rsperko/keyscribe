@@ -37,6 +37,7 @@ struct SpokenVoiceModelTests {
         }
         var removals: Int { lock.withLock { _removals } }
         var downloads: Int { lock.withLock { _downloads } }
+        var isHolding: Bool { lock.withLock { held != nil } }
 
         func download(progress: @escaping @Sendable (ModelLoadProgress) -> Void) async throws {
             lock.withLock { _downloads += 1 }
@@ -71,9 +72,12 @@ struct SpokenVoiceModelTests {
         }
     }
 
-    private func settled(until done: () -> Bool = { true }) async {
-        for _ in 0..<200 { await Task.yield() }
-        for _ in 0..<500 where !done() { try? await Task.sleep(for: .milliseconds(10)) }
+    private func settled() async {
+        await waitFor(within: .milliseconds(100)) { false }
+    }
+
+    private func settled(until done: () -> Bool) async {
+        await waitFor { done() }
     }
 
     @Test func anInstalledVoiceStartsReadyAndAMissingOneOffersTheDownload() {
@@ -112,7 +116,8 @@ struct SpokenVoiceModelTests {
         let speech = model.speechWithoutDeadline(player: NaturalSpeechTests.FakePlayer(), fallback: SpokenResultOutputTests.FakeSpeech(), details: { _ in [] })
         installer.synthesisFails = true
         speech.speak("All done.", voice: nil)
-        await settled { model.status == .ready }
+        await settled { installer.intactChecks > 0 }
+        #expect(installer.intactChecks > 0)
         #expect(model.status == .ready)
     }
 
@@ -140,6 +145,7 @@ struct SpokenVoiceModelTests {
         model.download()
         await settled { model.status == .downloading(phase: "Downloading voice\u{2026}", fraction: 0.4) }
         #expect(model.status == .downloading(phase: "Downloading voice\u{2026}", fraction: 0.4))
+        await settled { installer.isHolding }
         installer.release()
         await settled { model.status == .ready }
         #expect(model.status == .ready)
@@ -152,11 +158,12 @@ struct SpokenVoiceModelTests {
         installer.holds = true
         let model = SpokenVoiceModel(installer: installer)
         model.download()
-        await settled()
+        await settled { installer.isHolding }
         model.download()
         await settled()
         installer.release()
-        await settled { installer.downloads == 1 }
+        await settled { model.status == .ready }
+        #expect(model.status == .ready)
         #expect(installer.downloads == 1)
     }
 
@@ -261,7 +268,7 @@ struct SpokenVoiceModelTests {
         let fallback = SpokenResultOutputTests.FakeSpeech()
         let speech = model.speechWithoutDeadline(player: NaturalSpeechTests.FakePlayer(), fallback: fallback)
         speech.speak("Done.", voice: nil)
-        for _ in 0..<400 where fallback.spoken.isEmpty { try? await Task.sleep(for: .milliseconds(10)) }
+        await waitFor { !fallback.spoken.isEmpty }
         #expect(fallback.spoken.map(\.text) == ["Done."])
         #expect(installer.intactChecks == before)
     }
@@ -288,7 +295,7 @@ struct SpokenVoiceModelTests {
         var used = 0
         model.onVoiceUsed = { used += 1 }
         model.download()
-        await settled()
+        await settled { installer.isHolding }
         #expect(used == 0)
         installer.release()
         await settled { model.status == .ready }

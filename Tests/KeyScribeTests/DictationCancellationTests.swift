@@ -197,10 +197,7 @@ struct DictationCancellationTests {
     // assertion must wait for the write to land rather than read the file the instant the dictation task
     // returns — otherwise it races the flush.
     private func awaitFirstHistoryEntry(_ history: HistoryStore) async -> HistoryEntry? {
-        for _ in 0..<50 {
-            if let entry = history.entries().first { return entry }
-            try? await Task.sleep(for: .milliseconds(5))
-        }
+        await waitFor { !history.entries().isEmpty }
         return history.entries().first
     }
 

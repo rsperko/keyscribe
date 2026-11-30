@@ -202,7 +202,7 @@ struct ToolEnvironmentTests {
                 shell.now += seconds
             })
         on(tools)
-        while gate.release == nil { await Task.yield() }
+        await waitFor { gate.release != nil }
         tools.turnedOn(false)
         gate.release?.resume()
         try await Task.sleep(for: .milliseconds(100))
@@ -297,7 +297,7 @@ struct ToolEnvironmentTests {
         #expect(await tools.check(tool: tool.path, agent: "pi") == .exited(127, "env: node: No such file or directory"))
     }
 
-    @Test func aTimedOutRunTakesItsWholeProcessGroupDown() throws {
+    @Test func aTimedOutRunTakesItsWholeProcessGroupDown() async throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("ks-group-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: folder) }
@@ -308,12 +308,7 @@ struct ToolEnvironmentTests {
         #expect(ran.end == .timedOut(1))
         #expect(ran.text.contains("started"))
         let child = try #require(Int32(String(decoding: try Data(contentsOf: pidFile), as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)))
-        var gone = false
-        for _ in 0..<50 where !gone {
-            gone = kill(child, 0) != 0
-            if !gone { usleep(20_000) }
-        }
-        #expect(gone)
+        #expect(await waitFor { kill(child, 0) != 0 })
     }
 
     @Test func aGroupedRunReportsExitsSignalsAndCapsOutput() {

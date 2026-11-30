@@ -109,7 +109,7 @@ final class SpeechPresenceDetectorTests: XCTestCase {
 
         async let prewarm: Void = detector.prewarm()
         async let reading = detector.read(samples: [0.5], url: url, sampleRate: 16_000)
-        while await attempts.value == 0 { await Task.yield() }
+        await waitFor { await attempts.value > 0 }
         gate.fire()
         _ = await (prewarm, reading)
 
@@ -145,7 +145,7 @@ final class SpeechPresenceDetectorTests: XCTestCase {
 
         gate.fire()
         await settled.wait()
-        while await detector.inferenceInFlight() { await Task.yield() }
+        await waitFor { !(await detector.inferenceInFlight()) }
         let third = await detector.read(samples: [0.5], url: url, sampleRate: 16_000)
 
         XCTAssertTrue(third.modelUsed)
@@ -197,7 +197,7 @@ final class SpeechPresenceDetectorTests: XCTestCase {
         let detector = SpeechPresenceDetector(
             modelsDir: URL(fileURLWithPath: "/tmp"),
             deadlineSeconds: 0.05,
-            loadDeadlineSeconds: 5,
+            loadDeadlineSeconds: 3600,
             modelPresent: { true },
             loadManager: {
                 try await Task.sleep(for: .milliseconds(200))
@@ -238,7 +238,7 @@ final class SpeechPresenceDetectorTests: XCTestCase {
         let received = VADReceived()
         let detector = SpeechPresenceDetector(
             modelsDir: URL(fileURLWithPath: "/tmp"),
-            deadlineSeconds: 5,
+            deadlineSeconds: 3600,
             modelPresent: { true },
             loadManager: {
                 SpeechPresenceManager { samples in
@@ -262,7 +262,7 @@ final class SpeechPresenceDetectorTests: XCTestCase {
         let received = VADReceived()
         let detector = SpeechPresenceDetector(
             modelsDir: URL(fileURLWithPath: "/tmp"),
-            deadlineSeconds: 5,
+            deadlineSeconds: 3600,
             modelPresent: { true },
             loadManager: {
                 SpeechPresenceManager { samples in
@@ -285,7 +285,7 @@ final class SpeechPresenceDetectorTests: XCTestCase {
         let calls = VADTestCounter()
         let detector = SpeechPresenceDetector(
             modelsDir: URL(fileURLWithPath: "/tmp"),
-            deadlineSeconds: 5,
+            deadlineSeconds: 3600,
             modelPresent: { true },
             loadManager: {
                 SpeechPresenceManager { _ in
@@ -353,7 +353,7 @@ final class SpeechPresenceDetectorTests: XCTestCase {
 
         gate.fire()
         await settled.wait()
-        while await detector.preparationInFlight() { await Task.yield() }
+        await waitFor { !(await detector.preparationInFlight()) }
         let third = await detector.read(samples: [0.5], url: url, sampleRate: 24_000)
 
         XCTAssertTrue(third.modelUsed)
@@ -417,7 +417,7 @@ final class SpeechPresenceDetectorTests: XCTestCase {
     func testUnreadableWavOnlyTakeFailsOpen() async {
         let detector = SpeechPresenceDetector(
             modelsDir: URL(fileURLWithPath: "/tmp"),
-            deadlineSeconds: 5,
+            deadlineSeconds: 3600,
             modelPresent: { true },
             loadManager: { SpeechPresenceManager { _ in [0, 0] } })
 

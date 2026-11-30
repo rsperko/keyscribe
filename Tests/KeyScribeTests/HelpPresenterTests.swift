@@ -33,7 +33,7 @@ struct HelpPresenterTests {
     }
 
     private func waitUntil(_ done: () -> Bool) async throws {
-        for _ in 0..<100 where !done() { try await Task.sleep(for: .milliseconds(20)) }
+        await waitFor { done() }
     }
 
     @Test func itClosesOnItsOwn() async throws {

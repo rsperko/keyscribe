@@ -253,6 +253,12 @@ struct AgentDeliveryWiringTests {
         let audio: FakeAudio
         let returns: Returns
         let inputs: Inputs
+        let pasteboard: NSPasteboard
+
+        func cleanUp() {
+            pasteboard.releaseGlobally()
+            try? FileManager.default.removeItem(at: supportDir)
+        }
 
         var sent: [(AgentCommand, String)] { transport.sent }
         var texts: [String] {
@@ -274,6 +280,7 @@ struct AgentDeliveryWiringTests {
         clipboard: String? = nil, pasteboard: ((NSPasteboard) -> Void)? = nil, unconnected: [AgentCandidate] = [],
         hosts: [AgentHostIntegration] = [], addresses: [AgentNativeAddress] = []
     ) async -> Rig {
+        let board = Self.pasteboard(clipboard, pasteboard)
         let glance = glance ?? focused.map { Front($0) }
         let front = front ?? FrontWindow(glance == nil ? TargetSnapshot(bundleId: "test.bundle") : Self.terminal)
         let supportDir = FileManager.default.temporaryDirectory
@@ -333,7 +340,7 @@ struct AgentDeliveryWiringTests {
                 if let session = returns.typedBy { await MainActor.run { returns.hub?.handle(.typed(session: session)) } }
             },
             clipboard: { clipboard },
-            agentClipboard: AgentClipboard(pasteboard: Self.pasteboard(clipboard, pasteboard), folder: supportDir.appendingPathComponent("clipboard"), restorePending: {}),
+            agentClipboard: AgentClipboard(pasteboard: board, folder: supportDir.appendingPathComponent("clipboard"), restorePending: {}),
             snapshot: { front.snapshot },
             micStatus: { .granted },
             accessibilityGranted: { true },
@@ -352,7 +359,7 @@ struct AgentDeliveryWiringTests {
         controller.agentNoticeDelayOverride = .milliseconds(10)
         return Rig(
             controller: controller, hub: hub, transport: transport, hud: hud, captured: captured, history: history,
-            supportDir: supportDir, registry: registry, audio: audio, returns: returns, inputs: inputs)
+            supportDir: supportDir, registry: registry, audio: audio, returns: returns, inputs: inputs, pasteboard: board)
     }
 
     private static func pasteboard(_ text: String?, _ fill: ((NSPasteboard) -> Void)?) -> NSPasteboard {
@@ -374,7 +381,7 @@ struct AgentDeliveryWiringTests {
     func theHUDSaysWhetherTheImageWentWithTheMessage(_ features: [String], _ detail: String) async throws {
         let png = try Self.png()
         let rig = await rig("Look at insert clipboard contents", focused: "claude:s1", pasteboard: { $0.setData(png, forType: .png) })
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         rig.hub.handle(.hello(.init(protocolVersion: 1, agent: "claude", agentVersion: "", instance: "i1", session: "claude:s1", pid: 0, features: features)))
         await take(rig)
         guard case .submit(let request, _, _, _, _, _, _, _) = rig.sent.last?.0 else { Issue.record("nothing handed off"); return }
@@ -385,7 +392,7 @@ struct AgentDeliveryWiringTests {
 
     @Test func anEmptyClipboardSaysItsWordsWereSentAsSaid() async throws {
         let rig = await rig("Fix insert clipboard contents", focused: "claude:s1")
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         await take(rig)
         guard case .submit(let request, _, let text, _, _, _, _, _) = rig.sent.last?.0 else { Issue.record("nothing handed off"); return }
         #expect(text.lowercased().contains("insert clipboard contents"))
@@ -397,7 +404,7 @@ struct AgentDeliveryWiringTests {
 
     @Test func anAgentTakeIsTitledByItsConversationFromRecordingThroughTheSend() async throws {
         let rig = await rig("run the tests", focused: "claude:s1")
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         await take(rig)
         guard case .submit(let request, _, _, _, _, _, _, _) = rig.sent.last?.0 else { Issue.record("nothing handed off"); return }
         rig.hub.handle(.submitted(request: request, turn: ""))
@@ -419,7 +426,7 @@ struct AgentDeliveryWiringTests {
     @Test func aCopiedImageReachesTheAgentAsAFileItCanOpen() async throws {
         let png = try Self.png()
         let rig = await rig("What is wrong here? Insert clipboard contents.", focused: "claude:s1", pasteboard: { $0.setData(png, forType: .png) })
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         rig.hub.handle(.hello(.init(protocolVersion: 1, agent: "claude", agentVersion: "", instance: "i1", session: "claude:s1", pid: 0, features: ["images"])))
         await take(rig)
         let folder = rig.supportDir.appendingPathComponent("clipboard")
@@ -434,7 +441,7 @@ struct AgentDeliveryWiringTests {
 
     @Test func copiedTextStillReachesTheAgentAsText() async throws {
         let rig = await rig("Use insert clipboard as code", focused: "claude:s1", clipboard: "x = 1")
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         await take(rig)
         #expect(rig.texts.first?.contains("```\nx = 1\n```") == true)
     }
@@ -464,16 +471,16 @@ struct AgentDeliveryWiringTests {
     }
 
     private func settledEntry(_ rig: Rig) async -> HistoryEntry? {
-        for _ in 0..<200 where rig.history.entries().isEmpty {
-            try? await Task.sleep(for: .milliseconds(5))
+        await waitFor {
             rig.controller.waitForHistoryWrites()
+            return !rig.history.entries().isEmpty
         }
         return rig.history.entries().first
     }
 
     @Test func aMessageLeftInThePromptBoxOfTheConversationInFrontIsSentWithReturn() async {
         let rig = await stoppedRig("claude:s1")
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         await take(rig)
         #expect(rig.returns.pressed == [.return])
         let entry = await settledEntry(rig)
@@ -483,7 +490,7 @@ struct AgentDeliveryWiringTests {
 
     @Test func aMessageLeftInThePromptBoxOfAConversationNotInFrontWaitsThereForTheUser() async {
         let rig = await stoppedRig("claude:s2")
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         await take(rig)
         #expect(rig.returns.pressed.isEmpty)
         #expect(rig.hud.states.last == AgentOutput.receiptState(.kept("keyscribe", reason: .inPromptBox(.afterStop)), mode: "Agent", heard: ""))
@@ -491,14 +498,14 @@ struct AgentDeliveryWiringTests {
 
     @Test func aMessageLeftInThePromptBoxWithNoConversationKnownInFrontWaitsThereForTheUser() async {
         let rig = await stoppedRig(nil)
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         await take(rig)
         #expect(rig.returns.pressed.isEmpty)
     }
 
     @Test func aReturnTheConversationNeverSeesIsReportedAsUncertain() async {
         let rig = await stoppedRig("claude:s1", typed: false)
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         await take(rig)
         #expect(rig.returns.pressed == [.return])
         #expect((await settledEntry(rig))?.outcome == .failed)
@@ -508,7 +515,7 @@ struct AgentDeliveryWiringTests {
     @Test(arguments: ["stopped", "draft", "typedSince", "busy elsewhere"])
     func noOtherRefusalPressesReturn(refusal: String) async {
         let rig = await stoppedRig("claude:s1", refusal: refusal)
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         await take(rig)
         #expect(rig.returns.pressed.isEmpty)
     }
@@ -519,7 +526,7 @@ struct AgentDeliveryWiringTests {
 
     @Test func aDictationRefusedForTypedTextInTheConversationInFrontIsJoinedToItAndSentWithReturn() async {
         let rig = await stoppedRig("claude:s1", refusal: "draft", features: ["merge"])
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         rig.transport.refusalWhenMerging = "joined"
         await take(rig)
         #expect(merged(rig) == [false, true])
@@ -548,7 +555,7 @@ struct AgentDeliveryWiringTests {
 
     @Test func aDictationForAConversationNotInFrontNeverJoinsWhatTheUserTyped() async {
         let rig = await stoppedRig("claude:s2", refusal: "draft", features: ["merge"])
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         await take(rig)
         #expect(merged(rig) == [false])
         #expect(rig.returns.pressed.isEmpty)
@@ -557,7 +564,7 @@ struct AgentDeliveryWiringTests {
 
     @Test func aConnectorThatNeverSaidItJoinsDraftsIsNeverAskedTo() async {
         let rig = await stoppedRig("claude:s1", refusal: "draft", features: ["fill"])
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         await take(rig)
         #expect(merged(rig) == [false])
         #expect(rig.returns.pressed.isEmpty)
@@ -566,7 +573,7 @@ struct AgentDeliveryWiringTests {
     @Test func aJoinedDictationWhoseConversationLeavesTheFrontWaitsInItsPromptBox() async {
         let front = Front("claude:s1")
         let rig = await stoppedRig(nil, refusal: "draft", features: ["merge"], front: front)
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         rig.transport.refusalWhenMerging = "joined"
         rig.transport.onMerge = { front.answer = nil }
         await take(rig)
@@ -577,7 +584,7 @@ struct AgentDeliveryWiringTests {
 
     @Test func aDictationJoinedToADraftWhileTheConversationWorksIsSentWithReturnAsTyped() async {
         let rig = await workingRig(Front("claude:s1"), features: ["readiness", "fill", "box", "merge"])
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         rig.transport.refusal = "joinedMidTurn"
         await take(rig)
         #expect(boxed(rig) == [true])
@@ -588,7 +595,7 @@ struct AgentDeliveryWiringTests {
 
     @Test func aConnectorThatNeverSaidItFillsThePromptBoxIsNotTrustedToHaveFilledIt() async {
         let rig = await stoppedRig("claude:s1", features: ["focus"])
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         await take(rig)
         #expect(rig.returns.pressed.isEmpty)
         #expect((await settledEntry(rig))?.outcome == .failed)
@@ -614,7 +621,7 @@ struct AgentDeliveryWiringTests {
 
     @Test func aDictationForTheWorkingConversationInFrontIsEnteredInItsPromptBoxAsTyped() async {
         let rig = await workingRig(Front("claude:s1"))
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         await take(rig)
         #expect(boxed(rig) == [true])
         #expect(rig.returns.pressed == [.return])
@@ -626,7 +633,7 @@ struct AgentDeliveryWiringTests {
     @Test func aDictationEnteredInThePromptBoxOfAConversationNoLongerInFrontWaitsThereForTheUser() async {
         let front = Front("claude:s1")
         let rig = await workingRig(front)
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         rig.transport.onSubmit = { front.answer = nil }
         await take(rig)
         #expect(boxed(rig) == [true])
@@ -637,7 +644,7 @@ struct AgentDeliveryWiringTests {
     @Test(arguments: ["asking", "changed", nil] as [String?])
     func returnIsNeverPressedUnlessTheConnectorSaysTheBoxIsReady(_ promptBox: String?) async {
         let rig = await workingRig(Front("claude:s1"))
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         rig.transport.promptBox = promptBox
         rig.hub.promptBoxCheckWait = .milliseconds(100)
         await take(rig)
@@ -649,7 +656,7 @@ struct AgentDeliveryWiringTests {
     @Test func returnIsNeverPressedWhenFocusMovesWhileTheBoxIsChecked() async {
         let front = Front("claude:s1")
         let rig = await workingRig(front)
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         var focused = front.answer?.app
         rig.controller.frontApp = { focused }
         rig.transport.onCheck = { focused = FrontApp(bundle: "com.apple.Safari", pid: 11, name: "Safari", window: "cg:7") }
@@ -662,7 +669,7 @@ struct AgentDeliveryWiringTests {
     @Test func returnIsNeverPressedWhenAnotherPaneOfTheSameWindowComesToFrontWhileTheBoxIsChecked() async {
         let front = Front("claude:s1")
         let rig = await workingRig(front)
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         let app = front.answer?.app
         rig.controller.frontApp = { app }
         rig.transport.onCheck = { front.answer = app.map { FrontSession(id: "claude:s2", app: $0) } }
@@ -674,7 +681,7 @@ struct AgentDeliveryWiringTests {
 
     @Test func aDictationAddedBesideTextTheUserTypedIsLeftForThemToReview() async {
         let rig = await workingRig(Front("claude:s1"))
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         rig.transport.refusal = "added"
         await take(rig)
         #expect(rig.returns.pressed.isEmpty)
@@ -699,7 +706,7 @@ struct AgentDeliveryWiringTests {
 
     @Test func aDictationTheRunningTurnTookInHasThatTurnsReplyHeardForIt() async {
         let rig = await workingRig(Front("claude:s1"))
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         rig.hub.handle(.turnStarted(session: "claude:s1", turn: "t1"))
         var origins: [String?] = []
         rig.hub.onResult = { _, _, _, _, origin, _ in origins.append(origin) }
@@ -711,7 +718,7 @@ struct AgentDeliveryWiringTests {
 
     @Test func aDictationTheRunningTurnEndedWithoutHasOnlyItsOwnTurnsReplyHeardForIt() async {
         let rig = await workingRig(Front("claude:s1"))
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         rig.hub.handle(.turnStarted(session: "claude:s1", turn: "t1"))
         var heard: [(String, String?)] = []
         rig.hub.onResult = { _, _, answer, _, origin, _ in heard.append((answer, origin)) }
@@ -724,7 +731,7 @@ struct AgentDeliveryWiringTests {
 
     @Test func aDictationNeverClaimsATurnThatDidNotTakeItIn() async {
         let rig = await workingRig(Front("claude:s1"))
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         rig.hub.handle(.turnStarted(session: "claude:s1", turn: "t1"))
         var origins: [String?] = []
         rig.hub.onResult = { _, _, _, _, origin, _ in origins.append(origin) }
@@ -738,7 +745,7 @@ struct AgentDeliveryWiringTests {
 
     @Test func aDictationForAWorkingConversationNotInFrontWaitsForItsTurn() async {
         let rig = await workingRig(Front("claude:s2"), said: "Tell keyscribe, use the other file.")
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         await take(rig)
         #expect(boxed(rig).isEmpty)
         #expect(rig.returns.pressed.isEmpty)
@@ -747,7 +754,7 @@ struct AgentDeliveryWiringTests {
 
     @Test func aSubmissionThatGoesThroughNeverPressesReturn() async {
         let rig = await rig("Run the tests.", focused: "claude:s1", glance: Front("claude:s1"))
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         await take(rig)
         #expect(rig.returns.pressed.isEmpty)
         #expect(rig.texts == ["Run the tests."])
@@ -784,25 +791,25 @@ struct AgentDeliveryWiringTests {
     }
 
     private func entries(_ rig: Rig, count: Int) async -> [HistoryEntry] {
-        for _ in 0..<200 where rig.history.entries().count < count {
-            try? await Task.sleep(for: .milliseconds(5))
+        await waitFor {
             rig.controller.waitForHistoryWrites()
+            return rig.history.entries().count >= count
         }
         rig.controller.waitForHistoryWrites()
         return rig.history.entries()
     }
 
     private func replied(_ rig: Rig) async -> HistoryEntry? {
-        for _ in 0..<200 where rig.history.entries().first?.spokenReply == nil {
-            try? await Task.sleep(for: .milliseconds(5))
+        await waitFor {
             rig.controller.waitForHistoryWrites()
+            return rig.history.entries().first?.spokenReply != nil
         }
         return rig.history.entries().first
     }
 
     @Test func aReplyReadAloudIsKeptWithTheTakeThatAskedForIt() async {
         let rig = await rig("Run the tests.", focused: "claude:s1")
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         await take(rig)
         _ = await entries(rig, count: 1)
         rig.controller.recordSpokenReply(heard("keyscribe: The tests pass.", connection: "Local", origin: submittedRequest(rig)))
@@ -817,7 +824,7 @@ struct AgentDeliveryWiringTests {
 
     @Test func aReplyReadAloudKeepsWhatItAnswered() async {
         let rig = await rig("Run the tests.", focused: "claude:s1")
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         await take(rig)
         _ = await entries(rig, count: 1)
         var spoken = heard("keyscribe, answering another agent: The race is fixed.", origin: submittedRequest(rig))
@@ -830,7 +837,7 @@ struct AgentDeliveryWiringTests {
 
     @Test func aReplyReadAloudKeepsItsSpokenAudioWithItsEntryAndSaysWhichVoiceReadIt() async throws {
         let rig = await rig("Run the tests.", focused: "claude:s1")
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         let attempts = SpokenAttempts()
         rig.controller.spokenAttempts = attempts
         await take(rig)
@@ -847,7 +854,7 @@ struct AgentDeliveryWiringTests {
         rig.controller.recordSpokenReply(spoken)
         attempts.ended(original)
         let entry = try #require(await replied(rig))
-        for _ in 0..<200 where recorded.isEmpty { try? await Task.sleep(for: .milliseconds(5)) }
+        await waitFor { !recorded.isEmpty }
         #expect(recorded.map(\.0) == [original])
         #expect(recorded.map(\.1) == [entry.id])
         #expect(entry.spokenReply?.voice == "macos")
@@ -868,7 +875,7 @@ struct AgentDeliveryWiringTests {
         var excluded = agentMode()
         excluded.excludeFromHistory = true
         let rig = await rig("Run the tests.", modes: [excluded], focused: "claude:s1")
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         let attempts = SpokenAttempts()
         rig.controller.spokenAttempts = attempts
         var spoken = heard("keyscribe: Done.", origin: nil)
@@ -882,7 +889,7 @@ struct AgentDeliveryWiringTests {
 
     @Test func aReplyWhoseTakeWasDeletedBeforeItPlayedIsNotOfferedAndKeepsNoAudio() async throws {
         let rig = await rig("Run the tests.", focused: "claude:s1")
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         let attempts = SpokenAttempts()
         rig.controller.spokenAttempts = attempts
         await take(rig)
@@ -895,9 +902,9 @@ struct AgentDeliveryWiringTests {
         rig.controller.recordSpokenReply(spoken)
         attempts.ended(spoken.attempt)
         #expect(attempts.attempt(spoken.attempt ?? "") != nil)
-        for _ in 0..<200 where attempts.attempt(spoken.attempt ?? "") != nil {
-            try? await Task.sleep(for: .milliseconds(5))
+        await waitFor {
             rig.controller.waitForHistoryWrites()
+            return attempts.attempt(spoken.attempt ?? "") == nil
         }
         #expect(attempts.attempt(spoken.attempt ?? "") == nil)
         #expect(rig.controller.lastSpokenReplyEntry == nil)
@@ -906,13 +913,13 @@ struct AgentDeliveryWiringTests {
 
     @Test func aReplyNotReadBecauseItsConversationWasInFrontSaysSoInItsTake() async {
         let rig = await rig("Run the tests.", focused: "claude:s1")
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         await take(rig)
         _ = await entries(rig, count: 1)
         rig.controller.recordUnreadReply(.inFront(name: "keyscribe"), origin: submittedRequest(rig) ?? "")
-        for _ in 0..<200 where (rig.history.entries().first?.steps?.count ?? 0) < 2 {
-            try? await Task.sleep(for: .milliseconds(5))
+        await waitFor {
             rig.controller.waitForHistoryWrites()
+            return (rig.history.entries().first?.steps?.count ?? 0) >= 2
         }
         let entry = rig.history.entries().first
         #expect(entry?.steps?.map(\.text) == ["Sent to keyscribe", "Not read aloud: keyscribe was in front when it finished"])
@@ -927,7 +934,7 @@ struct AgentDeliveryWiringTests {
     ])
     func anAgentCommandThatSendsNothingNamesTheConversationItActedOn(said: String, conversation: String) async {
         let rig = await rig(said, focused: "claude:s1", focus: Focus())
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         let before = rig.controller.scriptedTakeMarks
         await take(rig)
         let after = rig.controller.scriptedTakeMarks
@@ -940,7 +947,7 @@ struct AgentDeliveryWiringTests {
 
     @Test func anOpenThatBroughtNothingForwardNamesNoConversation() async {
         let rig = await rig("open session keyscribe blue", focused: "claude:s1", focus: Focus(.none))
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         let before = rig.controller.scriptedTakeMarks
         await take(rig)
         #expect(rig.controller.scriptedTakeMarks.acted == before.acted)
@@ -950,15 +957,17 @@ struct AgentDeliveryWiringTests {
         var excluded = agentMode()
         excluded.excludeFromHistory = true
         let rig = await rig("Run the tests.", modes: [excluded], focused: "claude:s1")
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         await take(rig)
         rig.controller.recordSpokenReply(heard("keyscribe: The tests pass.", origin: submittedRequest(rig)))
-        #expect(await entries(rig, count: 1).isEmpty)
+        await waitFor { rig.controller.lastHeardReply != nil }
+        rig.controller.waitForHistoryWrites()
+        #expect(rig.history.entries().isEmpty)
     }
 
     @Test func aReplyNoTakeAskedForIsKeptOnItsOwn() async {
         let rig = await rig("Run the tests.", focused: "claude:s1")
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         rig.controller.recordSpokenReply(heard("keyscribe: Done.", origin: nil))
         let kept = await entries(rig, count: 1)
         rig.controller.waitForHistoryWrites()
@@ -973,14 +982,16 @@ struct AgentDeliveryWiringTests {
         var excluded = agentMode()
         excluded.excludeFromHistory = historyOn
         let rig = await rig("Run the tests.", modes: [excluded], focused: "claude:s1", historyEnabled: historyOn)
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         rig.controller.recordSpokenReply(heard("keyscribe: Done.", origin: nil))
-        #expect(await entries(rig, count: 1).isEmpty)
+        await waitFor { rig.controller.lastHeardReply != nil }
+        rig.controller.waitForHistoryWrites()
+        #expect(rig.history.entries().isEmpty)
     }
 
     @Test func theTurnAMessageSentFromThePromptBoxStartsIsHeardForItsTake() async {
         let rig = await stoppedRig("claude:s1")
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         var origins: [String?] = []
         rig.hub.onResult = { _, _, _, _, origin, _ in origins.append(origin) }
         await take(rig)
@@ -991,7 +1002,7 @@ struct AgentDeliveryWiringTests {
 
     @Test func aPromptBoxReturnTheConversationNeverSeesAwaitsNoTurn() async {
         let rig = await stoppedRig("claude:s1", typed: false)
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         var origins: [String?] = []
         rig.hub.onResult = { _, _, _, _, origin, _ in origins.append(origin) }
         await take(rig)
@@ -1003,7 +1014,7 @@ struct AgentDeliveryWiringTests {
 
     @Test func aPromptBoxMessageThatStartsNoTurnLendsItsTakeToNoLaterTypedTurn() async {
         let rig = await stoppedRig("claude:s1")
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         var origins: [String?] = []
         rig.hub.onResult = { _, _, _, _, origin, _ in origins.append(origin) }
         await take(rig)
@@ -1016,12 +1027,12 @@ struct AgentDeliveryWiringTests {
 
     @Test func aTurnStartingLongAfterThePromptBoxMessageIsNotItsTakes() async {
         let rig = await stoppedRig("claude:s1")
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         rig.hub.typedTurnWindow = 0.05
         var origins: [String?] = []
         rig.hub.onResult = { _, _, _, _, origin, _ in origins.append(origin) }
         await take(rig)
-        try? await Task.sleep(for: .milliseconds(100))
+        await waitFor(within: .milliseconds(100)) { false }
         rig.hub.handle(.turnStarted(session: "claude:s1", turn: "t9"))
         rig.hub.handle(.turnComplete(session: "claude:s1", reason: "answer", answer: "something else"))
         #expect(origins.isEmpty)
@@ -1030,7 +1041,7 @@ struct AgentDeliveryWiringTests {
     @Test func aPaneRenamedJustBeforeRecordingIsReachedByItsNewNameOnceTheReadLandsDuringTheTake() async {
         let reader = AgentPlaceTrackerTests.Reader()
         let rig = await rig("architect, run the tests.", focused: "claude:s2", places: reader)
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         while let reading = rig.hub.placeTracker?.reading { await reading.value }
         let pane = "/s#pane:p1"
         reader.answers = ["claude:s1": .found(AgentPlace(
@@ -1048,7 +1059,7 @@ struct AgentDeliveryWiringTests {
 
     @Test func aPressTakesInBridgeEventsStillWaitingBeforeItReadsTheConversations() async {
         let rig = await rig("run the tests.", focused: "claude:s1")
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         var drained = 0
         var renamedWhenRead: String?
         rig.hub.drainEvents = {
@@ -1092,14 +1103,14 @@ struct AgentDeliveryWiringTests {
     ])
     func theNameHerdrShowsAndTheAgentNameBothReachTheConversation(text: String, body: String) async {
         let rig = await herdrNamedRig(text)
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         #expect(rig.sent.map(\.1) == ["claude:s1"])
         #expect(rig.texts == [body])
     }
 
     @Test func aWorkspaceLabelThatLostTheNameIsHeldAndNamesTheConversation() async {
         let rig = await herdrNamedRig("Ask chief what we should do next.")
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         #expect(rig.sent.isEmpty)
         #expect(rig.hud.states.contains {
             if case .error(let message, _, _, _) = $0 {
@@ -1112,7 +1123,7 @@ struct AgentDeliveryWiringTests {
     @Test(arguments: ["Check on cos.", "Check on marvin."])
     func aStatusCheckReachesTheConversationByEitherName(text: String) async {
         let rig = await herdrNamedRig(text, firstStatus: "waiting", firstWaitingFor: "permission prompt")
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         #expect(rig.sent.isEmpty)
         #expect(showsAnswer(rig, "Status for marvin: waiting for approval. Nothing sent. Say \u{201C}open marvin\u{201D} to see it."))
     }
@@ -1120,7 +1131,7 @@ struct AgentDeliveryWiringTests {
     @Test func aRetryUsesTheNameAPaneTookDuringTheTakeNotTheOneItLeft() async {
         let reader = AgentPlaceTrackerTests.Reader()
         let rig = await rig("Tell zeta green to run the tests.", focused: "claude:s1", places: reader)
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         while let reading = rig.hub.placeTracker?.reading { await reading.value }
         let pane = "/s#pane:p1"
         reader.answers = ["claude:s1": .found(AgentPlace(
@@ -1185,7 +1196,7 @@ struct AgentDeliveryWiringTests {
         let reader = SlowReader()
         reader.answers = architect()
         let rig = await rig("architect, run the tests.", focused: "claude:s2", places: reader)
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         for index in 0..<events / 2 {
             let session = index.isMultiple(of: 2) ? "claude:s1" : "claude:s2"
             rig.hub.handle(.turnStarted(session: session, turn: "t\(index)"))
@@ -1217,7 +1228,7 @@ struct AgentDeliveryWiringTests {
     @Test func aTakeWaitingOnALabelReadThatDoesNotFinishIsHeldInsteadOfGoingToTheCurrentConversation() async {
         let reader = SlowReader()
         let rig = await rig("architect, run the tests.", focused: "claude:s2", places: reader)
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         while let reading = rig.hub.placeTracker?.reading { await reading.value }
         rig.controller.placeNamesGrace = .milliseconds(50)
         reader.answers = architect()
@@ -1235,7 +1246,7 @@ struct AgentDeliveryWiringTests {
         reader.answers = architect()
         reader.blocking = true
         let rig = await rig("architect, run the tests.", focused: "claude:s2", places: reader)
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         rig.controller.placeNamesGrace = .milliseconds(50)
         await take(rig)
         #expect(rig.sent.isEmpty)
@@ -1249,7 +1260,7 @@ struct AgentDeliveryWiringTests {
         let reader = SlowReader()
         reader.answers = ["claude:s1": .unknown]
         let rig = await rig("Run the tests.", focused: "claude:s2", places: reader)
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         while let reading = rig.hub.placeTracker?.reading { await reading.value }
         #expect(rig.hub.placeTracker?.failingSince["claude:s1"] != nil)
         await take(rig)
@@ -1260,7 +1271,7 @@ struct AgentDeliveryWiringTests {
         let reader = SlowReader()
         reader.answers = architect()
         let rig = await rig("Run the tests.", focused: "claude:s2", places: reader)
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         while let reading = rig.hub.placeTracker?.reading { await reading.value }
         reader.answers = ["claude:s1": .unknown]
         rig.hub.readPlaces()
@@ -1274,7 +1285,7 @@ struct AgentDeliveryWiringTests {
     @Test func aTakeNamingAKnownConversationIsSentEvenWhileAnotherConversationsLabelIsUnchecked() async {
         let reader = SlowReader()
         let rig = await rig("Tell keyscribe blue to run the tests.", focused: "claude:s1", places: reader)
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         while let reading = rig.hub.placeTracker?.reading { await reading.value }
         reader.answers = ["claude:s1": .unknown]
         await take(rig)
@@ -1284,7 +1295,7 @@ struct AgentDeliveryWiringTests {
     @Test func aTakeWaitsBrieflyForALabelReadStillRunningAndReachesTheRenamedPane() async {
         let reader = SlowReader()
         let rig = await rig("architect, run the tests.", focused: "claude:s2", places: reader)
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         while let reading = rig.hub.placeTracker?.reading { await reading.value }
         rig.controller.placeNamesGrace = .seconds(3)
         reader.answers = architect()
@@ -1296,7 +1307,7 @@ struct AgentDeliveryWiringTests {
 
     @Test func whileRecordingTheHUDMarksTheConversationInFrontWithoutMovingIt() async {
         let rig = await rig("Run the tests.", focused: "claude:s2")
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         await take(rig, readingTheFront: true)
         let roster = try? #require(rosters(rig).last ?? nil)
         #expect(roster?.rows.map(\.name) == ["keyscribe", "keyscribe blue"])
@@ -1306,7 +1317,7 @@ struct AgentDeliveryWiringTests {
     @Test func aPressNoAgentModeCanServeReadsNoPlacesAndFreezesNoConversations() async {
         let reader = SlowReader()
         let rig = await rig("hello", modes: [.direct], focused: "claude:s1", places: reader)
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         while let reading = rig.hub.placeTracker?.reading { await reading.value }
         let before = reader.reads
         rig.controller.setNextModeOverride(id: Mode.directId)
@@ -1321,7 +1332,7 @@ struct AgentDeliveryWiringTests {
 
     @Test func aConnectorThatResumedPollingWithoutAHelloIsReachableAtThePress() async {
         let rig = await rig("Run the tests.", focused: "claude:s1")
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         rig.transport.live = false
         rig.hub.refresh()
         #expect(rig.hub.directory.conversations.first { $0.id == "claude:s1" }?.connectorLive == false)
@@ -1333,7 +1344,7 @@ struct AgentDeliveryWiringTests {
 
     @Test func anOrdinaryDictationShowsNoSessionList() async {
         let rig = await rig("hello", modes: [agentMode(), .direct], focused: "claude:s1")
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         await take(rig, mode: Mode.directId)
         #expect(!rosters(rig).isEmpty)
         #expect(rosters(rig).allSatisfy { $0 == nil })
@@ -1341,7 +1352,7 @@ struct AgentDeliveryWiringTests {
 
     @Test func aSpokenNameSendsTheRestToThatConversation() async {
         let rig = await rig("Tell keyscribe blue to run the tests.")
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         await take(rig)
         #expect(rig.sent.map(\.1) == ["claude:s2"])
         #expect(rig.texts == ["to run the tests."])
@@ -1350,7 +1361,7 @@ struct AgentDeliveryWiringTests {
 
     @Test func insertClipboardContentsAfterANameSendsTheClipboardToThatConversation() async {
         let rig = await rig("Tell keyscribe blue, review this. Insert clipboard contents.", clipboard: "func f() {}")
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         await take(rig)
         #expect(rig.sent.map(\.1) == ["claude:s2"])
         #expect(rig.texts.count == 1 && rig.texts[0].hasPrefix("review this") && rig.texts[0].contains("func f() {}"))
@@ -1358,14 +1369,14 @@ struct AgentDeliveryWiringTests {
 
     @Test func insertClipboardContentsAloneSendsTheClipboardToTheConversationInFront() async {
         let rig = await rig("Insert clipboard contents.", focused: "claude:s1", clipboard: "func f() {}")
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         await take(rig)
         #expect(rig.texts.count == 1 && rig.texts[0].contains("func f() {}") && !rig.texts[0].lowercased().contains("clipboard"))
     }
 
     @Test func aLeadingNameWithoutTellSendsTheRestToThatConversation() async {
         let rig = await rig("keyscribe what is going on with this right now?", focused: "claude:s2")
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         await take(rig)
         #expect(rig.sent.map(\.1) == ["claude:s1"])
         #expect(rig.texts == ["what is going on with this right now?"])
@@ -1375,7 +1386,7 @@ struct AgentDeliveryWiringTests {
     func equallyStrongAddressesSendToTheConversationInFrontBeforeTheAlphabeticallyFirst(front: String, sent: String) async {
         let rig = await rig("Tell blue, run the tests.", focused: front,
                       namesFile: #"{"schema_version":1,"names":{"claude:s1":"web blue","claude:s2":"api blue"}}"#)
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         await take(rig)
         #expect(rig.sent.map(\.1) == [sent])
         #expect(rig.texts == ["run the tests."])
@@ -1384,7 +1395,7 @@ struct AgentDeliveryWiringTests {
     @Test(arguments: ["Session to run the build", "Keyscrib run the tests"])
     func aMisheardAddressWithoutTellSendsNothingToTheCurrentConversation(transcript: String) async {
         let rig = await rig(transcript, focused: "claude:s2")
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         await take(rig)
         #expect(rig.sent.isEmpty)
         #expect(rig.captured.insertedText == nil)
@@ -1392,7 +1403,7 @@ struct AgentDeliveryWiringTests {
 
     @Test func aWordThatSoundsLikeTheCurrentConversationSendsTheWholeTakeThere() async {
         let rig = await rig("Keyscrib run the tests", focused: "claude:s1")
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         await take(rig)
         #expect(rig.sent.map(\.1) == ["claude:s1"])
         #expect(rig.texts == ["Keyscrib run the tests"])
@@ -1400,7 +1411,7 @@ struct AgentDeliveryWiringTests {
 
     @Test func aSpokenNameIsNotReplacedByTheCurrentConversationItSoundsLike() async {
         let rig = await rig("Tell keyscribe glue the adapters together", focused: "claude:s2")
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         await take(rig)
         #expect(rig.sent.map(\.1) == ["claude:s1"])
         #expect(rig.texts == ["glue the adapters together"])
@@ -1410,7 +1421,7 @@ struct AgentDeliveryWiringTests {
 
     @Test func aSentenceStartingWithANumberNameGoesWholeToTheCurrentConversation() async {
         let rig = await rig("Two tests failed.", focused: "claude:s2", namesFile: Self.twoFirst)
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         await take(rig)
         #expect(rig.sent.map(\.1) == ["claude:s2"])
         #expect(rig.texts == ["Two tests failed."])
@@ -1433,7 +1444,7 @@ struct AgentDeliveryWiringTests {
     @Test func openingANumberNoConversationHasHoldsAndSaysSo() async {
         let focus = Focus()
         let rig = await rig("Open two.", focused: "claude:s1", focus: focus)
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         await take(rig)
         #expect(rig.sent.isEmpty)
         #expect(focus.sessions.isEmpty)
@@ -1442,7 +1453,7 @@ struct AgentDeliveryWiringTests {
 
     @Test func sessionBeforeANameAddressesThatConversation() async {
         let rig = await rig("Session keyscribe blue, run unit tests.", focused: "claude:s1")
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         await take(rig)
         #expect(rig.sent.map(\.1) == ["claude:s2"])
         #expect(rig.texts == ["run unit tests."])
@@ -1451,7 +1462,7 @@ struct AgentDeliveryWiringTests {
     @Test func openSessionAndANameOpensThatConversation() async {
         let focus = Focus()
         let rig = await rig("Open session keyscribe blue", focused: "claude:s1", focus: focus)
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         await take(rig)
         #expect(rig.sent.isEmpty)
         #expect(focus.sessions == ["claude:s2"])
@@ -1459,7 +1470,7 @@ struct AgentDeliveryWiringTests {
 
     @Test func anUnaddressedTakeGoesToTheConversationFocusedAtThePress() async {
         let rig = await rig("Run the tests.", focused: "claude:s1")
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         await take(rig)
         #expect(rig.sent.map(\.1) == ["claude:s1"])
         #expect(rig.captured.insertedText == nil)
@@ -1492,7 +1503,7 @@ struct AgentDeliveryWiringTests {
 
     @Test func anUnaddressedTakeGoesToTheConversationInFront() async {
         let rig = await inFront()
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         await take(rig, readingTheFront: true)
         #expect(rig.sent.map(\.1) == ["claude:s2"])
         let roster = try? #require(rosters(rig).last ?? nil)
@@ -1503,7 +1514,7 @@ struct AgentDeliveryWiringTests {
 
     @Test func aLocalAgentStatusAnswerRecordsACommandRatherThanAMessageDelivery() async {
         let rig = await rig("check on keyscribe")
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         await take(rig)
         #expect(rig.controller.lastRecord?.outcome == .command)
         #expect(rig.sent.isEmpty)
@@ -1513,7 +1524,7 @@ struct AgentDeliveryWiringTests {
     @Test func anExplicitAddressAffectsOnlyItsOwnRecordingAndTheNextUnnamedOneUsesItsOwnFocus() async {
         let front = Front("claude:s1")
         let rig = await rig("", glance: front, engine: ScriptedEngine(["Tell keyscribe blue to run the tests.", "Run the build."]))
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         await take(rig, readingTheFront: true)
         await take(rig, readingTheFront: true)
         #expect(rig.sent.map(\.1) == ["claude:s2", "claude:s1"])
@@ -1523,7 +1534,7 @@ struct AgentDeliveryWiringTests {
     @Test func theNextUnnamedRecordingFollowsTheFocusCapturedAtItsOwnPress() async {
         let front = Front("claude:s1")
         let rig = await rig("Run the tests.", glance: front)
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         await take(rig, readingTheFront: true)
         front.answer = Front("claude:s2").answer
         await take(rig, readingTheFront: true)
@@ -1533,7 +1544,7 @@ struct AgentDeliveryWiringTests {
     @Test func focusMovingDuringTheRecordingNeverRedirectsIt() async {
         let front = Front("claude:s1")
         let rig = await rig("Run the tests.", glance: front)
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         rig.controller.setNextModeOverride(id: Mode.agentModeId)
         rig.controller.handleStart()
         await rig.controller.captureBringUpTask?.value
@@ -1547,7 +1558,7 @@ struct AgentDeliveryWiringTests {
     @Test func switchingPanesBeforeTheFocusReadLandsHoldsTheInstruction() async {
         let slow = SlowFront()
         let rig = await inFront(glance: slow, frontGrace: .seconds(30))
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         rig.controller.setNextModeOverride(id: Mode.agentModeId)
         rig.controller.handleStart()
         await rig.controller.captureBringUpTask?.value
@@ -1564,7 +1575,7 @@ struct AgentDeliveryWiringTests {
     @Test func inputThatArrivesLateButHappenedBeforeTheReadStillHoldsTheInstruction() async {
         let slow = SlowFront()
         let rig = await inFront(glance: slow, frontGrace: .seconds(30))
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         rig.controller.setNextModeOverride(id: Mode.agentModeId)
         rig.controller.handleStart()
         await rig.controller.captureBringUpTask?.value
@@ -1581,7 +1592,7 @@ struct AgentDeliveryWiringTests {
     @Test func lateInputDropsTheConversationInFrontFromTheHUDAtOnce() async {
         let front = Front("claude:s1")
         let rig = await rig("Run the tests.", glance: front)
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         rig.controller.setNextModeOverride(id: Mode.agentModeId)
         rig.controller.handleStart()
         await rig.controller.captureBringUpTask?.value
@@ -1599,7 +1610,7 @@ struct AgentDeliveryWiringTests {
     @Test func aLongTakeKeepsItsConversationInFrontThroughHeavyInputAfterTheRead() async {
         let front = Front("claude:s1")
         let rig = await rig("Run the tests.", glance: front)
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         rig.controller.setNextModeOverride(id: Mode.agentModeId)
         rig.controller.handleStart()
         await rig.controller.captureBringUpTask?.value
@@ -1612,7 +1623,7 @@ struct AgentDeliveryWiringTests {
 
     @Test func withoutAWayToSeeInputTheConversationInFrontIsNotTrusted() async {
         let rig = await rig("Run the tests.", focused: "claude:s1")
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         rig.controller.inputAfter = { _ in nil }
         await take(rig, readingTheFront: true)
         #expect(rig.sent.isEmpty)
@@ -1625,7 +1636,7 @@ struct AgentDeliveryWiringTests {
     @Test func inputAfterTheFocusReadDoesNotUndoIt() async {
         let front = Front("claude:s1")
         let rig = await rig("Run the tests.", glance: front)
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         rig.controller.setNextModeOverride(id: Mode.agentModeId)
         rig.controller.handleStart()
         await rig.controller.captureBringUpTask?.value
@@ -1639,14 +1650,14 @@ struct AgentDeliveryWiringTests {
 
     @Test func withNothingFocusedAnExplicitAddressStillSends() async {
         let rig = await rig("Tell keyscribe blue to run the tests.")
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         await take(rig)
         #expect(rig.sent.map(\.1) == ["claude:s2"])
     }
 
     @Test func withNothingFocusedAnUnnamedInstructionSendsNothingAndSaysWhatToDo() async {
         let rig = await rig("Run the tests.")
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         await take(rig)
         #expect(rig.sent.isEmpty)
         #expect(rig.captured.insertedText == nil)
@@ -1658,7 +1669,7 @@ struct AgentDeliveryWiringTests {
         let glance = Front()
         glance.pane = "The focused pane runs dashboard."
         let rig = await rig("Run the tests.", glance: glance)
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         await take(rig, readingTheFront: true)
         #expect(rig.sent.isEmpty)
         #expect(rig.hud.states.contains { state in
@@ -1671,7 +1682,7 @@ struct AgentDeliveryWiringTests {
     @Test(arguments: ["Tell frontend to run the tests.", "Tell session five to run the build."])
     func anUnknownExplicitAddressNeverFallsBackToTheConversationInFront(_ transcript: String) async {
         let rig = await rig(transcript, focused: "claude:s1")
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         await take(rig)
         #expect(rig.sent.isEmpty)
         #expect(!saidNothingFocused(rig))
@@ -1679,7 +1690,7 @@ struct AgentDeliveryWiringTests {
 
     @Test func anUnavailableExplicitAddressNeverFallsBackToTheConversationInFront() async {
         let rig = await rig("Tell keyscribe blue to run the tests.", focused: "claude:s1")
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         rig.hub.disconnect("claude:s2")
         await take(rig)
         #expect(rig.texts.isEmpty)
@@ -1689,7 +1700,7 @@ struct AgentDeliveryWiringTests {
     @Test(arguments: ["Select keyscribe blue.", "Choose keyscribe blue."])
     func selectNoLongerPicksAConversationAndLeavesNothingBehind(_ said: String) async {
         let rig = await rig("", glance: Front("claude:s1"), engine: ScriptedEngine([said, "Run the tests."]))
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         await take(rig, readingTheFront: true)
         await take(rig, readingTheFront: true)
         #expect(rig.sent.map(\.1) == ["claude:s1"])
@@ -1699,7 +1710,7 @@ struct AgentDeliveryWiringTests {
 
     @Test func aFollowTheFrontPhraseIsJustAnInstruction() async {
         let rig = await rig("Follow the front.", focused: "claude:s1")
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         await take(rig)
         #expect(rig.sent.map(\.1) == ["claude:s1"])
         #expect(rig.texts == ["Follow the front."])
@@ -1711,7 +1722,7 @@ struct AgentDeliveryWiringTests {
         let rig = await rig(
             "", focus: focus, glance: front,
             engine: ScriptedEngine(["Open keyscribe blue.", "Check on keyscribe blue.", "Rename this conversation to builder.", "Run the tests."]))
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         for _ in 0..<4 { await take(rig, readingTheFront: true) }
         #expect(focus.sessions == ["claude:s2"])
         #expect(rig.hub.handle(of: "claude:s1") == "builder")
@@ -1720,7 +1731,7 @@ struct AgentDeliveryWiringTests {
 
     @Test func aConversationInFrontThatWasDisconnectedSendsNothing() async {
         let rig = await inFront(glance: Front("claude:s1"))
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         rig.hub.disconnect("claude:s1")
         await take(rig, readingTheFront: true)
         #expect(rig.texts.isEmpty)
@@ -1729,7 +1740,7 @@ struct AgentDeliveryWiringTests {
 
     @Test func aSpokenNameWinsOverTheConversationInFront() async {
         let rig = await inFront("Tell keyscribe to run the tests.")
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         await take(rig)
         #expect(rig.sent.map(\.1) == ["claude:s1"])
     }
@@ -1737,7 +1748,7 @@ struct AgentDeliveryWiringTests {
     @Test func aSpokenNameDoesNotWaitForTheFrontReading() async {
         let slow = SlowFront()
         let rig = await inFront("Tell keyscribe to run the tests.", glance: slow, frontGrace: .seconds(30))
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         await take(rig)
         slow.release.fire()
         #expect(rig.sent.map(\.1) == ["claude:s1"])
@@ -1748,7 +1759,7 @@ struct AgentDeliveryWiringTests {
         let rig = await rig(
             "Tell blue, run the tests.", namesFile: #"{"schema_version":1,"names":{"claude:s1":"api blue","claude:s2":"web blue"}}"#,
             front: FrontWindow(Self.terminal), glance: slow, frontGrace: .seconds(30))
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         Task { @MainActor in
             try? await Task.sleep(for: .milliseconds(300))
             slow.release.fire()
@@ -1759,7 +1770,7 @@ struct AgentDeliveryWiringTests {
 
     @Test func thePressNeverReadsTheFrontThroughTheReaderThatMayAskForAccess() async {
         let rig = await rig("Run the tests.", front: FrontWindow(Self.terminal), sessionInFront: Front("claude:s2"))
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         await take(rig, readingTheFront: true)
         #expect(rig.sent.isEmpty)
         #expect(saidNothingFocused(rig))
@@ -1771,7 +1782,7 @@ struct AgentDeliveryWiringTests {
     ])
     func aFrontReadingFromAnotherAppOrWindowThanThePressSendsNothing(press: TargetSnapshot) async {
         let rig = await inFront(press: press)
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         await take(rig, readingTheFront: true)
         #expect(rig.sent.isEmpty)
         #expect(saidNothingFocused(rig))
@@ -1779,7 +1790,7 @@ struct AgentDeliveryWiringTests {
 
     @Test func aConversationInFrontThatIsNotInTheListSendsNothing() async {
         let rig = await inFront(glance: Front("claude:s9"))
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         await take(rig, readingTheFront: true)
         #expect(rig.sent.isEmpty)
         #expect(saidNothingFocused(rig))
@@ -1788,7 +1799,7 @@ struct AgentDeliveryWiringTests {
     @Test func aFrontReadingThatDoesNotSettleInTimeSendsNothing() async {
         let slow = SlowFront()
         let rig = await inFront(glance: slow, frontGrace: .milliseconds(50))
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         await take(rig)
         slow.release.fire()
         #expect(rig.sent.isEmpty)
@@ -1799,12 +1810,12 @@ struct AgentDeliveryWiringTests {
         let slow = SlowFront()
         let engine = BlockedEngine()
         let rig = await inFront(glance: slow, engine: engine, frontGrace: .milliseconds(50))
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         rig.controller.setNextModeOverride(id: Mode.agentModeId)
         rig.controller.handleStart()
         await rig.controller.captureBringUpTask?.value
         rig.controller.handleCommit()
-        try? await Task.sleep(for: .milliseconds(150))
+        await waitFor(within: .milliseconds(150)) { false }
         slow.release.fire()
         await rig.controller.agentFrontTask?.value
         engine.release.fire()
@@ -1815,7 +1826,7 @@ struct AgentDeliveryWiringTests {
     @Test func aFrontReadingThatLandsAfterItsTakeWasCancelledNeverReachesTheNextTake() async {
         let slow = SlowFront()
         let rig = await inFront(glance: slow)
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         rig.controller.setNextModeOverride(id: Mode.agentModeId)
         rig.controller.handleStart()
         await rig.controller.captureBringUpTask?.value
@@ -1834,7 +1845,7 @@ struct AgentDeliveryWiringTests {
 
     @Test func anUnknownNameSendsNothingAndInsertsNothing() async {
         let rig = await rig("Tell frontend to run the tests.", focused: "claude:s1")
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         await take(rig)
         #expect(rig.sent.isEmpty)
         #expect(rig.captured.insertedText == nil)
@@ -1842,7 +1853,7 @@ struct AgentDeliveryWiringTests {
 
     @Test func whileNamesCannotBeLoadedASpokenNameSendsNothing() async {
         let rig = await rig("Tell keyscribe blue to run the tests.", focused: "claude:s1", namesFile: "not json")
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         await take(rig)
         #expect(rig.sent.isEmpty)
         #expect(rig.captured.insertedText == nil)
@@ -1853,7 +1864,7 @@ struct AgentDeliveryWiringTests {
     @Test(arguments: ["Tell my api to run the tests.", "Tell the api to run the tests."])
     func whileNamesCannotBeLoadedANameThatReadsLikeProseStillSendsNothing(transcript: String) async {
         let rig = await rig(transcript, focused: "claude:s1", namesFile: "not json")
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         await take(rig)
         #expect(rig.sent.isEmpty)
         #expect(rig.captured.insertedText == nil)
@@ -1861,14 +1872,14 @@ struct AgentDeliveryWiringTests {
 
     @Test func whileSavedChoicesCannotBeLoadedEvenARowNumberSendsNothing() async {
         let rig = await rig("Tell session 2 to run the tests.", focused: "claude:s1", namesFile: "not json")
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         await take(rig)
         #expect(rig.sent.isEmpty)
     }
 
     @Test func withTheFeatureOffNothingIsSent() async {
         let rig = await rig("Tell keyscribe to run the tests.", enabled: false)
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         await take(rig)
         #expect(rig.sent.isEmpty)
         #expect(rig.captured.insertedText == nil)
@@ -1881,7 +1892,7 @@ struct AgentDeliveryWiringTests {
             .init(heard: "tests", replace: "specs", regex: false),
         ])
         let rig = await rig("Tell keyscribe blue to run the tests.", modes: [mode])
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         await take(rig)
         #expect(rig.sent.map(\.1) == ["claude:s2"])
         #expect(rig.texts == ["to run the specs."])
@@ -1892,7 +1903,7 @@ struct AgentDeliveryWiringTests {
         mode.replacements = .init(includeGlobal: false, rules: [.init(heard: "Keys Crab", replace: "keyscribe", regex: false)])
         let focus = Focus()
         let rig = await rig("Go to Keys Crab Blue.", modes: [mode], focused: "claude:s1", focus: focus)
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         await take(rig)
         #expect(focus.sessions == ["claude:s2"])
         #expect(rig.sent.isEmpty)
@@ -1902,7 +1913,7 @@ struct AgentDeliveryWiringTests {
         var mode = agentMode()
         mode.replacements = .init(includeGlobal: false, rules: [.init(heard: "Keys Crab", replace: "keyscribe", regex: false)])
         let rig = await rig("Tell Keys Crab Blue insert new line hello", modes: [mode], focused: "claude:s1")
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         await take(rig)
         #expect(rig.sent.map(\.1) == ["claude:s2"])
         #expect(rig.texts == ["\nhello"])
@@ -1916,7 +1927,7 @@ struct AgentDeliveryWiringTests {
 
     @Test func aWholeUtteranceRuleAfterANameIsSentToThatConversationAsWritten() async {
         let rig = await rig("tell keyscribe blue slash resume", modes: [slashResumeMode()], focused: "claude:s1")
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         await take(rig)
         #expect(rig.sent.map(\.1) == ["claude:s2"])
         #expect(rig.texts == ["/resume"])
@@ -1924,7 +1935,7 @@ struct AgentDeliveryWiringTests {
 
     @Test func aTakeThatIsAWholeUtteranceRuleGoesToTheCurrentConversation() async {
         let rig = await rig("slash resume", modes: [slashResumeMode()], focused: "claude:s1")
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         await take(rig)
         #expect(rig.sent.map(\.1) == ["claude:s1"])
         #expect(rig.texts == ["/resume"])
@@ -1932,7 +1943,7 @@ struct AgentDeliveryWiringTests {
 
     @Test func verbatimTextThatStartsWithTellIsNeverAnAddress() async {
         let rig = await rig("begin verbatim tell keyscribe blue to stop end verbatim", focused: "claude:s1")
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         await take(rig)
         #expect(rig.sent.map(\.1) == ["claude:s1"])
         #expect(rig.texts.first?.contains("tell keyscribe blue to stop") == true)
@@ -1945,7 +1956,7 @@ struct AgentDeliveryWiringTests {
         let rig = await rig(
             "Tell keyscribe blue to run the tests.", modes: [mode],
             connection: Connection(id: "c", name: "C", provider: .gemini, model: "m", keyRef: "k"), llm: llm)
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         rig.controller.setNextModeOverride(id: Mode.agentModeId)
         rig.controller.handleStart()
         await rig.controller.captureBringUpTask?.value
@@ -1953,7 +1964,7 @@ struct AgentDeliveryWiringTests {
         await llm.started.wait()
         rig.controller.insertLocalTranscriptNow()
         llm.release.fire()
-        for _ in 0..<200 where rig.controller.isBusy { try? await Task.sleep(for: .milliseconds(5)) }
+        await waitFor { !rig.controller.isBusy }
 
         #expect(rig.captured.insertedText == nil)
         #expect(rig.sent.map(\.1) == ["claude:s2"])
@@ -1967,7 +1978,7 @@ struct AgentDeliveryWiringTests {
         let rig = await rig(
             "Tell keyscribe blue to run the tests.", modes: [mode],
             connection: Connection(id: "c", name: "C", provider: .gemini, model: "m", keyRef: "k"), llm: llm)
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         rig.controller.setNextModeOverride(id: Mode.agentModeId)
         rig.controller.handleStart()
         await rig.controller.captureBringUpTask?.value
@@ -1978,7 +1989,7 @@ struct AgentDeliveryWiringTests {
         rig.controller.setNextModeOverride(id: Mode.agentModeId)
         rig.controller.handleStart()
         await rig.controller.captureBringUpTask?.value
-        for _ in 0..<20 { await Task.yield() }
+        await waitFor(within: .milliseconds(200)) { false }
         llm.release.fire()
 
         #expect(rig.sent.isEmpty)
@@ -1993,7 +2004,7 @@ struct AgentDeliveryWiringTests {
         let rig = await rig(
             "Tell keyscribe blue to run the tests.", modes: [mode],
             connection: Connection(id: "c", name: "C", provider: .gemini, model: "m", keyRef: "k"), llm: llm)
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         rig.controller.setNextModeOverride(id: Mode.agentModeId)
         rig.controller.handleStart()
         await rig.controller.captureBringUpTask?.value
@@ -2002,12 +2013,12 @@ struct AgentDeliveryWiringTests {
         let rewriting = rig.controller.dictationTask
         rig.transport.confirms = false
         rig.controller.insertLocalTranscriptNow()
-        for _ in 0..<200 where rig.sent.isEmpty { try? await Task.sleep(for: .milliseconds(5)) }
+        await waitFor { !rig.sent.isEmpty }
         llm.release.fire()
         await rewriting?.value
         let request = try? #require(rig.sent.first).0.id
         rig.hub.handle(.submitted(request: request ?? "", turn: ""))
-        for _ in 0..<200 where rig.controller.isBusy { try? await Task.sleep(for: .milliseconds(5)) }
+        await waitFor { !rig.controller.isBusy }
 
         #expect(rig.controller.lastRecord?.fallbackReason == "skipped by the user")
         #expect(rig.controller.lastRecord?.fingerprints[.llmOut] == nil)
@@ -2016,19 +2027,19 @@ struct AgentDeliveryWiringTests {
 
     @Test func cancellingWhileTheMessageIsBeingSentKeepsTheTruthfulReceipt() async throws {
         let rig = await rig("Run the tests.", focused: "claude:s1")
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         rig.transport.confirms = false
         rig.controller.setNextModeOverride(id: Mode.agentModeId)
         rig.controller.handleStart()
         await rig.controller.captureBringUpTask?.value
         rig.controller.handleCommit()
-        for _ in 0..<200 where rig.sent.isEmpty { try? await Task.sleep(for: .milliseconds(5)) }
+        await waitFor { !rig.sent.isEmpty }
         let sent = try #require(rig.sent.first)
 
         rig.controller.cancel()
         rig.hub.handle(.submitted(request: sent.0.id, turn: ""))
         await rig.controller.dictationTask?.value
-        for _ in 0..<200 where rig.controller.isBusy { try? await Task.sleep(for: .milliseconds(5)) }
+        await waitFor { !rig.controller.isBusy }
 
         #expect(rig.hud.states.contains(.commandDone(summary: "keyscribe", detail: "Sent")))
         #expect(rig.hud.states.last != .hidden)
@@ -2040,7 +2051,7 @@ struct AgentDeliveryWiringTests {
         var agent = agentMode()
         agent.triggerPhrases = ["over to agents"]
         let rig = await rig("Tell keyscribe blue to run the tests over to agents", modes: [plain, agent])
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         await take(rig, mode: "plain")
         #expect(rig.sent.isEmpty)
         #expect(rig.captured.insertedText?.hasPrefix("Tell keyscribe blue to run the tests over to agents") == true)
@@ -2048,7 +2059,7 @@ struct AgentDeliveryWiringTests {
 
     @Test func silenceSendsNothingAndAsksNothing() async {
         let rig = await rig("", focused: "claude:s1")
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         await take(rig)
         #expect(rig.sent.isEmpty)
         #expect(!rig.hud.states.contains { if case .error = $0 { true } else { false } })
@@ -2056,14 +2067,12 @@ struct AgentDeliveryWiringTests {
 
     @Test func aTakeTheTimeLimitCutsOffIsNeverSentToTheAgent() async {
         let rig = await rig("run the tests", focused: "claude:s1", maxRecordingSeconds: 0.05)
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         rig.controller.setNextModeOverride(id: Mode.agentModeId)
         rig.controller.handleStart()
         await rig.controller.captureBringUpTask?.value
         let stopped = { rig.hud.states.contains { if case .error(let message, _, _, _) = $0 { message.hasPrefix("Stopped at the ") } else { false } } }
-        for _ in 0..<400 where !stopped() {
-            try? await Task.sleep(for: .milliseconds(5))
-        }
+        await waitFor { stopped() }
         await rig.controller.dictationTask?.value
         #expect(stopped())
         #expect(rig.sent.isEmpty)
@@ -2072,7 +2081,7 @@ struct AgentDeliveryWiringTests {
 
     @Test func aNameHeardAfterTheMicrophoneStoppedSelectsNothing() async {
         let rig = await rig("Tell keyscribe blue.", focused: "claude:s1")
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         rig.controller.setNextModeOverride(id: Mode.agentModeId)
         rig.controller.handleStart()
         await rig.controller.captureBringUpTask?.value
@@ -2084,7 +2093,7 @@ struct AgentDeliveryWiringTests {
 
     @Test func aMessageToANamedConversationAfterTheMicrophoneStoppedNeitherSendsNorSwitches() async {
         let rig = await rig("Tell keyscribe blue to run the tests.", focused: "claude:s1")
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         rig.controller.setNextModeOverride(id: Mode.agentModeId)
         rig.controller.handleStart()
         await rig.controller.captureBringUpTask?.value
@@ -2118,7 +2127,7 @@ struct AgentDeliveryWiringTests {
         let runner = BackRunner()
         let rig = await rig("Switch to keyscribe blue.", focused: "claude:s1", voiceCommands: runner, focus: Focus(.app("Ghostty")),
                       front: FrontWindow(Self.terminal), sessionInFront: Front("claude:s1"))
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         await take(rig)
         #expect(runner.recorded.isEmpty)
     }
@@ -2128,7 +2137,7 @@ struct AgentDeliveryWiringTests {
         let front = FrontWindow(Self.textEdit)
         let focus = Focus()
         let rig = await rig("Switch to keyscribe blue.", focused: "claude:s1", voiceCommands: runner, focus: focus, front: front)
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         let controller = rig.controller
         focus.whileFocusing = {
             front.snapshot = Self.terminal
@@ -2143,7 +2152,7 @@ struct AgentDeliveryWiringTests {
         let runner = BackRunner()
         let front = FrontWindow(Self.textEdit)
         let rig = await rig("Switch to keyscribe blue.", focused: "claude:s1", voiceCommands: runner, focus: Focus(), front: front, sessionInFront: Front("claude:s1"))
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         rig.controller.setNextModeOverride(id: Mode.agentModeId)
         rig.controller.handleStart()
         await rig.controller.captureBringUpTask?.value
@@ -2156,7 +2165,7 @@ struct AgentDeliveryWiringTests {
     @Test func turningAgentsOffWhileGoingBackLeavesTheControllerFreeForTheNextTake() async {
         let runner = BackRunner()
         let rig = await rig("go back", focused: "claude:s1", voiceCommands: runner, focus: Focus())
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         let controller = rig.controller
         runner.whileRunning = {
             var settings = controller.settings
@@ -2178,7 +2187,7 @@ struct AgentDeliveryWiringTests {
 
     @Test func systemSleepAndTurningAgentsOffCloseARunningTerminalScriptGateAtOnce() async {
         let rig = await rig("", focused: "claude:s1")
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         let sleeping = StopGate.watching({ true }, every: .seconds(10))
         rig.controller.handleSystemSleep()
         #expect(!sleeping.isOpen)
@@ -2195,7 +2204,7 @@ struct AgentDeliveryWiringTests {
         let runner = BackRunner()
         let rig = await rig("Switch to keyscribe blue.", focused: "claude:s1", voiceCommands: runner, focus: Focus(),
                       front: FrontWindow(Self.terminal), sessionInFront: Front("claude:s1", window: nil))
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         await take(rig)
         #expect(runner.recorded.isEmpty)
     }
@@ -2203,7 +2212,7 @@ struct AgentDeliveryWiringTests {
     @Test func systemSleepWhileGoingBackOnTheAgentTriggerStopsTheReturn() async {
         let runner = BackRunner()
         let rig = await rig("go back", focused: "claude:s1", voiceCommands: runner, focus: Focus())
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         let controller = rig.controller
         runner.whileRunning = { controller.handleSystemSleep() }
         await take(rig)
@@ -2223,7 +2232,7 @@ struct AgentDeliveryWiringTests {
         host.window = app
         let rig = await rig("Plan the release.", front: FrontWindow(Self.hostApp), frontGrace: .seconds(10),
                             hosts: [AgentHostIntegration(kind: AgentHostTests.kind, make: { host })])
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         host.conversations = [AgentHostTests.thread("fresh")]
         host.front = .shown(AgentHostTests.location("fresh"), in: app)
         rig.controller.setNextModeOverride(id: Mode.agentModeId)
@@ -2249,7 +2258,7 @@ struct AgentDeliveryWiringTests {
         host.conversations = [AgentHostTests.thread("t1")]
         let rig = await rig("Plan the release.", front: FrontWindow(Self.hostApp), frontGrace: .seconds(10),
                             hosts: [AgentHostIntegration(kind: AgentHostTests.kind, make: { host })])
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         rig.hub.handle(.hello(.init(protocolVersion: 3, agent: "example", agentVersion: "", instance: "i9",
                                    session: AgentHostTests.id("t1"), pid: 0, features: ["shown"])))
         rig.controller.setNextModeOverride(id: Mode.agentModeId)
@@ -2288,7 +2297,7 @@ struct AgentDeliveryWiringTests {
         var integration = AgentHostIntegration(kind: AgentHostTests.kind, make: { host })
         integration.addresses = Self.tickets
         let rig = await rig(said, focused: "claude:s1", hosts: [integration])
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         await take(rig)
         #expect(host.delivered.map(\.0) == texts)
         #expect(host.delivered.map(\.2) == texts.map { _ in AgentHostTests.location("FLEX-240") })
@@ -2306,7 +2315,7 @@ struct AgentDeliveryWiringTests {
             return .init(native: number.value.map { "s\($0 % 2 + 1)" }, words: 1 + number.words)
         }
         let rig = await rig("tell web pane one, run the tests.", focused: "claude:s1", places: reader, addresses: [sessions])
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         while let reading = rig.hub.placeTracker?.reading { await reading.value }
         await rig.hub.rescan()
         #expect(Dictionary(uniqueKeysWithValues: rig.hub.nativeRoster.members.map { ($0.id, $0.workspace) }) == ["claude:s1": "app", "claude:s2": "web"])
@@ -2327,7 +2336,7 @@ struct AgentDeliveryWiringTests {
             return .init(native: number.value.map { "s\($0 % 2 + 1)" }, words: 1 + number.words)
         }
         let rig = await rig("tell pane one, run the tests.", focused: "claude:s1", places: reader, addresses: [sessions])
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         while let reading = rig.hub.placeTracker?.reading { await reading.value }
         await rig.hub.rescan()
         #expect(rig.hub.names["marvin"] == "claude:s1")
@@ -2337,10 +2346,7 @@ struct AgentDeliveryWiringTests {
     }
 
     private func waitUntilParkedOnHostReport(_ hub: AgentHub) async {
-        let deadline = ContinuousClock.now + .seconds(5)
-        while !hub.parkedOnHostReport, ContinuousClock.now < deadline {
-            try? await Task.sleep(for: .milliseconds(10))
-        }
+        await waitFor { hub.parkedOnHostReport }
     }
 
     @Test func waitingForALatePageReportReadsTheFrontWindowOnlyWhenSomethingArrives() async {
@@ -2351,7 +2357,7 @@ struct AgentDeliveryWiringTests {
         host.conversations = [AgentHostTests.thread("t1")]
         let rig = await rig("Plan the release.", front: FrontWindow(Self.hostApp), frontGrace: .seconds(10),
                             hosts: [AgentHostIntegration(kind: AgentHostTests.kind, make: { host })])
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         rig.hub.handle(.hello(.init(protocolVersion: 3, agent: "example", agentVersion: "", instance: "i9",
                                    session: AgentHostTests.id("t1"), pid: 0, features: ["shown"])))
         rig.controller.setNextModeOverride(id: Mode.agentModeId)
@@ -2360,7 +2366,7 @@ struct AgentDeliveryWiringTests {
         await waitUntilParkedOnHostReport(rig.hub)
         #expect(rig.hub.parkedOnHostReport)
         let readsWhileWaiting = host.windowReads
-        try? await Task.sleep(for: .milliseconds(200))
+        await waitFor(within: .milliseconds(200)) { false }
         #expect(host.windowReads == readsWhileWaiting)
         host.front = .shown(AgentHostTests.location("t1"), in: app)
         rig.hub.handle(.shown(session: AgentHostTests.id("t1"), on: true))
@@ -2386,7 +2392,7 @@ struct AgentDeliveryWiringTests {
         let (rig, host) = await newConversationRig()
         defer {
             host.scanGate.open()
-            try? FileManager.default.removeItem(at: rig.supportDir)
+            rig.cleanUp()
         }
         host.scanGate.closed = true
         let release = Task.detached {
@@ -2415,7 +2421,7 @@ struct AgentDeliveryWiringTests {
         let (rig, host) = await hostPageShowingNothing()
         defer {
             host.scanGate.open()
-            try? FileManager.default.removeItem(at: rig.supportDir)
+            rig.cleanUp()
         }
         rig.controller.frontReadingGrace = .milliseconds(300)
         host.scanGate.closed = true
@@ -2432,14 +2438,14 @@ struct AgentDeliveryWiringTests {
 
     @Test func stoppingTheHubWhileAPressWaitsForItsPageEndsTheWaitInsteadOfRereadingTheFront() async {
         let (rig, host) = await hostPageShowingNothing()
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         rig.controller.setNextModeOverride(id: Mode.agentModeId)
         rig.controller.handleStart()
         await rig.controller.captureBringUpTask?.value
         await waitUntilParkedOnHostReport(rig.hub)
         rig.hub.stop()
         let reads = host.windowReads
-        try? await Task.sleep(for: .milliseconds(300))
+        await waitFor(within: .milliseconds(300)) { false }
         #expect(host.windowReads - reads <= 2)
         rig.controller.handleCommit()
         await rig.controller.dictationTask?.value
@@ -2447,7 +2453,7 @@ struct AgentDeliveryWiringTests {
 
     @Test func reportsAboutOtherAgentsAndOtherCopiesDoNotWakeAPressWaitingForItsPage() async {
         let (rig, host) = await hostPageShowingNothing()
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         rig.controller.setNextModeOverride(id: Mode.agentModeId)
         rig.controller.handleStart()
         await rig.controller.captureBringUpTask?.value
@@ -2460,7 +2466,7 @@ struct AgentDeliveryWiringTests {
             rig.hub.handle(.shown(session: "claude:s\(n)", on: false))
             rig.hub.handle(.shown(session: AgentHostTests.id("t\(n)", instance: "http://127.0.0.1:10"), on: false))
         }
-        try? await Task.sleep(for: .milliseconds(100))
+        await waitFor(within: .milliseconds(100)) { false }
         let wokenByScans = (host.scans - scans) * 3
         #expect(host.windowReads - reads <= wokenByScans, "\(host.windowReads - reads) reads, \(host.scans - scans) scans")
         host.front = .shown(AgentHostTests.location("t1"), in: host.window!)
@@ -2499,7 +2505,7 @@ struct AgentDeliveryWiringTests {
         let snapshot = TargetSnapshot(bundleId: browser.bundle, pid: Int32(browser.pid), focusedWindowId: browser.window)
         let rig = await rig("Plan the release.", front: FrontWindow(snapshot), frontGrace: timing == "never" ? .milliseconds(250) : .seconds(5),
                             hosts: [AgentHostIntegration(kind: UltimateHost.kind, make: { ultimate })])
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         for id in [id53, id61] {
             var hello = AgentHostTests.hello(id)
             hello.agent = "ultimate"
@@ -2581,7 +2587,7 @@ struct AgentDeliveryWiringTests {
         let snapshot = TargetSnapshot(bundleId: browser.bundle, pid: Int32(browser.pid), focusedWindowId: browser.window)
         let rig = await rig("Ping.", front: FrontWindow(snapshot), frontGrace: .seconds(1),
                             hosts: [AgentHostIntegration(kind: UltimateHost.kind, make: { ultimate })])
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         var front = FrontApp(bundle: browser.bundle, pid: browser.pid, name: browser.name, window: browser.window)
         rig.controller.frontApp = { front }
         func id(_ native: String) -> String {
@@ -2628,7 +2634,7 @@ struct AgentDeliveryWiringTests {
             }
         default: break
         }
-        try? await Task.sleep(for: .milliseconds(20))
+        await waitFor(within: .milliseconds(20)) { false }
         rig.controller.setNextModeOverride(id: Mode.agentModeId)
         rig.controller.handleStart()
         await rig.controller.captureBringUpTask?.value
@@ -2734,7 +2740,7 @@ struct AgentDeliveryWiringTests {
         let snapshot = TargetSnapshot(bundleId: browser.bundle, pid: Int32(browser.pid), focusedWindowId: browser.window)
         let rig = await rig("Plan the release.", front: FrontWindow(snapshot), frontGrace: grace,
                             hosts: [AgentHostIntegration(kind: UltimateHost.kind, make: { ultimate })])
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         rig.controller.hostRereadInterval = .milliseconds(50)
         func id(_ native: String) -> String {
             AgentSessionID.make(agent: "ultimate", native: AgentHostLocation(host: "ultimate", instance: home, native: native).conversationKey)
@@ -2776,12 +2782,12 @@ struct AgentDeliveryWiringTests {
         rig.controller.setNextModeOverride(id: Mode.agentModeId)
         rig.controller.handleStart()
         await rig.controller.captureBringUpTask?.value
-        try? await Task.sleep(for: .milliseconds(500))
+        await waitFor(within: .milliseconds(500)) { false }
         if when == .whileSpeaking { await play() }
-        try? await Task.sleep(for: .milliseconds(200))
+        await waitFor(within: .milliseconds(200)) { false }
         rig.controller.handleCommit()
         if when == .justAfterRelease {
-            if late == .afterTheCutoff { try? await Task.sleep(for: .milliseconds(1300)) }
+            if late == .afterTheCutoff { await waitFor(within: .milliseconds(1300)) { false } }
             await play()
         }
         await rig.controller.dictationTask?.value
@@ -2911,7 +2917,7 @@ struct AgentDeliveryWiringTests {
         let snapshot = TargetSnapshot(bundleId: browser.bundle, pid: Int32(browser.pid), focusedWindowId: browser.window)
         let rig = await rig("Plan the release.", front: FrontWindow(snapshot), frontGrace: .seconds(5),
                             hosts: [AgentHostIntegration(kind: UltimateHost.kind, make: { ultimate })])
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         let id61 = AgentSessionID.make(agent: "ultimate", native: AgentHostLocation(host: "ultimate", instance: home, native: "61").conversationKey)
         var hello = AgentHostTests.hello(id61)
         hello.agent = "ultimate"
@@ -2921,7 +2927,7 @@ struct AgentDeliveryWiringTests {
         rig.controller.setNextModeOverride(id: Mode.agentModeId)
         rig.controller.handleStart()
         await rig.controller.captureBringUpTask?.value
-        try? await Task.sleep(for: .milliseconds(150))
+        await waitFor(within: .milliseconds(150)) { false }
         rig.hub.handle(.shown(session: id61, on: true))
         await rig.controller.agentFrontTask?.value
         rig.controller.handleCommit()
@@ -2937,7 +2943,7 @@ struct AgentDeliveryWiringTests {
 
     @Test func dictationOnAHostsNewConversationPageStartsAConversationThereWithNoKeyPress() async {
         let (rig, host) = await newConversationRig()
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         await take(rig, readingTheFront: true)
         #expect(starts(rig) == ["Plan the release."])
         #expect(rig.returns.pressed.isEmpty)
@@ -2954,7 +2960,7 @@ struct AgentDeliveryWiringTests {
         let host = AgentHostTests.FakeHost()
         host.copy = AgentHostCopy(name: "Example Work", instance: "/Users/a/.work", enrolled: enrolled)
         let rig = await rig("Plan the release.", front: FrontWindow(Self.hostApp), hosts: [AgentHostIntegration(kind: AgentHostTests.kind, make: { host })])
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         rig.transport.unreachable.insert(AgentSessionID.make(
             agent: "example", native: AgentHostLocation(host: "example", instance: "/Users/a/.work", native: "new conversation").conversationKey))
         await take(rig, readingTheFront: true)
@@ -2995,7 +3001,7 @@ struct AgentDeliveryWiringTests {
         host.copy = AgentHostCopy(name: "Example Work", instance: "/Users/a/.work", enrolled: true)
         host.window = AgentHostApp(bundle: "dev.example.app", pid: 50, name: "Example", window: "cg:7", instance: "/Users/a/.work")
         let rig = await rig("Plan the release.", front: FrontWindow(Self.hostApp), hosts: [AgentHostIntegration(kind: AgentHostTests.kind, make: { host })])
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         var hello = AgentHostTests.hello(AgentSessionID.make(
             agent: "example", native: AgentHostLocation(host: "example", instance: "/Users/a/.work", native: "new conversation").conversationKey))
         hello.agent = "example"
@@ -3011,7 +3017,7 @@ struct AgentDeliveryWiringTests {
         let host = AgentHostTests.FakeHost()
         host.copy = AgentHostCopy(name: "Example Work", instance: "/Users/a/.work", enrolled: false, setUp: false)
         let rig = await rig("Plan the release.", front: FrontWindow(Self.hostApp), hosts: [AgentHostIntegration(kind: AgentHostTests.kind, make: { host })])
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         await take(rig, readingTheFront: true)
         #expect(starts(rig).isEmpty)
         let line = "Example Work\u{2019}s data folder isn\u{2019}t set up yet. Nothing sent. Reopen Example Work to set it up."
@@ -3020,7 +3026,7 @@ struct AgentDeliveryWiringTests {
 
     @Test func aNewConversationPageThatLeftTheFrontBeforeSendingIsNeverSentTo() async {
         let (rig, host) = await newConversationRig()
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         rig.controller.setNextModeOverride(id: Mode.agentModeId)
         rig.controller.handleStart()
         await rig.controller.captureBringUpTask?.value
@@ -3034,7 +3040,7 @@ struct AgentDeliveryWiringTests {
 
     @Test func aKeyPressBeforeTheReadLandedKeepsTheNewConversationPageFromCounting() async {
         let (rig, _) = await newConversationRig()
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         rig.controller.setNextModeOverride(id: Mode.agentModeId)
         rig.controller.handleStart()
         await rig.controller.captureBringUpTask?.value
@@ -3051,7 +3057,7 @@ struct AgentDeliveryWiringTests {
 
     @Test func aNamedConversationStillGoesToThatConversationFromTheNewConversationPage() async {
         let (rig, _) = await newConversationRig("Tell keyscribe, run the tests.")
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         await take(rig, readingTheFront: true)
         #expect(starts(rig).isEmpty)
         #expect(rig.texts == ["run the tests."])
@@ -3064,7 +3070,7 @@ struct AgentDeliveryWiringTests {
         let focus = Focus(result)
         focus.whileFocusing = { front.snapshot = Self.terminal }
         let rig = await rig("Switch to keyscribe blue.", focused: "claude:s1", voiceCommands: runner, focus: focus, front: front)
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         await take(rig)
         #expect(focus.sessions == ["claude:s2"])
         #expect(runner.recorded == [VoiceCommandOrigin(bundleId: "com.apple.TextEdit", pid: 42, windowId: "cg:7")])
@@ -3075,7 +3081,7 @@ struct AgentDeliveryWiringTests {
         let runner = BackRunner()
         let rig = await rig("Switch to keyscribe blue.", focused: "claude:s1", voiceCommands: runner, focus: Focus(),
                       front: FrontWindow(Self.terminal), sessionInFront: Front("claude:s1"))
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         await take(rig)
         #expect(runner.recorded == [VoiceCommandOrigin(bundleId: "com.mitchellh.ghostty", pid: 9, windowId: "cg:3", session: "claude:s1")])
     }
@@ -3084,7 +3090,7 @@ struct AgentDeliveryWiringTests {
         let runner = BackRunner()
         let rig = await rig("Switch to keyscribe blue.", focused: "claude:s1", voiceCommands: runner, focus: Focus(),
                       front: FrontWindow(Self.terminal), sessionInFront: Front("claude:s1", window: "cg:5"))
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         await take(rig)
         #expect(runner.recorded.isEmpty)
     }
@@ -3093,7 +3099,7 @@ struct AgentDeliveryWiringTests {
         let runner = BackRunner()
         let rig = await rig("Switch to keyscribe blue.", focused: "claude:s1", voiceCommands: runner, focus: Focus(),
                       front: FrontWindow(Self.terminal), sessionInFront: Front("claude:s2"))
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         await take(rig)
         #expect(runner.recorded.isEmpty)
     }
@@ -3102,7 +3108,7 @@ struct AgentDeliveryWiringTests {
         let runner = BackRunner()
         let focus = Focus()
         let rig = await rig("", focused: "claude:s1", voiceCommands: runner, focus: focus, sessionInFront: Front("claude:s2"))
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         let sessions = try? #require(runner.sessions)
         #expect(await sessions?.inFront() == FrontSession(id: "claude:s2", app: FrontApp(bundle: "com.mitchellh.ghostty", pid: 9, name: "Ghostty", window: "cg:3")))
         #expect(sessions?.handle("claude:s2") == "keyscribe blue")
@@ -3113,7 +3119,7 @@ struct AgentDeliveryWiringTests {
     @Test func withAgentsOffTheRunnerHasNoSessionsToReturnTo() async {
         let runner = BackRunner()
         let rig = await rig("", focused: "claude:s1", enabled: false, voiceCommands: runner, focus: Focus(), sessionInFront: Front("claude:s2"))
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         #expect(await runner.sessions?.inFront() == nil)
         #expect(await runner.sessions?.open("claude:s2", { true }) == AgentFocusResult.none)
         #expect(runner.sessions?.handle("claude:s2") == nil)
@@ -3122,7 +3128,7 @@ struct AgentDeliveryWiringTests {
     @Test func openingAConversationAlreadyInFrontKeepsTheEarlierReturnDestination() async {
         let runner = BackRunner()
         let rig = await rig("Switch to keyscribe blue.", focused: "claude:s1", voiceCommands: runner, focus: Focus(), front: FrontWindow(Self.terminal))
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         await take(rig)
         #expect(runner.recorded.isEmpty)
     }
@@ -3133,7 +3139,7 @@ struct AgentDeliveryWiringTests {
         let focus = Focus(.none)
         focus.whileFocusing = { front.snapshot = Self.terminal }
         let rig = await rig("Switch to keyscribe blue.", focused: "claude:s1", voiceCommands: runner, focus: focus, front: front)
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         await take(rig)
         #expect(runner.recorded.isEmpty)
     }
@@ -3142,7 +3148,7 @@ struct AgentDeliveryWiringTests {
         let runner = BackRunner()
         let focus = Focus()
         let rig = await rig("Go back.", focused: "claude:s1", voiceCommands: runner, focus: focus, front: FrontWindow(Self.terminal))
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         await take(rig, readingTheFront: true)
         let entry = await lastHistoryEntry(rig)
         #expect(runner.ran.map(\.transcript) == ["go back"])
@@ -3162,7 +3168,7 @@ struct AgentDeliveryWiringTests {
         runner.outcome = .done(summary: "docs", command: "Replays the last spoken reply.")
         let reader = SlowReader()
         let rig = await rig(text, focused: "claude:s1", voiceCommands: runner, places: reader)
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         while let reading = rig.hub.placeTracker?.reading { await reading.value }
         rig.controller.placeNamesGrace = .seconds(60)
         reader.blocking = true
@@ -3179,7 +3185,7 @@ struct AgentDeliveryWiringTests {
         let runner = BackRunner()
         runner.outcome = .done(summary: "docs", command: "Replays the last spoken reply.")
         let rig = await rig(text, focused: "claude:s1", voiceCommands: runner)
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         await take(rig, readingTheFront: true)
         let entry = await lastHistoryEntry(rig)
         #expect(runner.ran.map(\.transcript) == ["repeat that"])
@@ -3191,7 +3197,7 @@ struct AgentDeliveryWiringTests {
 
     @Test func renamingThisSessionRenamesTheFocusedConversationAndSendsNothing() async {
         let rig = await rig("Rename this session to Auth Refactor 2.", focused: "claude:s1")
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         await take(rig)
         let entry = await lastHistoryEntry(rig)
         #expect(rig.sent.isEmpty)
@@ -3206,7 +3212,7 @@ struct AgentDeliveryWiringTests {
 
     @Test func renamingThisSessionRenamesTheConversationInFront() async {
         let rig = await inFront("Rename this session to docs")
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         await take(rig, readingTheFront: true)
         #expect(rig.sent.isEmpty)
         #expect(rig.hub.handle(of: "claude:s2") == "docs")
@@ -3216,7 +3222,7 @@ struct AgentDeliveryWiringTests {
 
     @Test func aRenameIsSavedForTheNextLaunch() async {
         let rig = await rig("Rename this session to docs", focused: "claude:s1")
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         await take(rig)
         let saved = try? String(contentsOf: rig.supportDir.appendingPathComponent("agents").appendingPathComponent(AgentNameStore.fileName), encoding: .utf8)
         #expect(saved?.contains("docs") == true)
@@ -3228,7 +3234,7 @@ struct AgentDeliveryWiringTests {
     ])
     func aRenameThatCannotTakeTheNameKeepsTheOldOne(text: String, message: String) async {
         let rig = await rig(text, focused: "claude:s1")
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         await take(rig)
         let entry = await lastHistoryEntry(rig)
         #expect(rig.sent.isEmpty)
@@ -3240,7 +3246,7 @@ struct AgentDeliveryWiringTests {
 
     @Test func aRenameWithNoCurrentConversationSaysSoAndRenamesNothing() async {
         let rig = await rig("Rename this session to docs")
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         await take(rig)
         #expect(rig.sent.isEmpty)
         #expect(rig.hub.handle(of: "claude:s1") == "keyscribe")
@@ -3257,7 +3263,7 @@ struct AgentDeliveryWiringTests {
     ])
     func aRenameWithoutAUsableNameIsHeldAndSendsNothing(text: String, message: String) async {
         let rig = await rig(text, focused: "claude:s1")
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         await take(rig)
         let entry = await lastHistoryEntry(rig)
         #expect(rig.sent.isEmpty)
@@ -3274,7 +3280,7 @@ struct AgentDeliveryWiringTests {
     ])
     func scratchThatInsideARenameCorrectsTheName(text: String) async {
         let rig = await rig(text, focused: "claude:s1")
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         await take(rig)
         #expect(rig.sent.isEmpty)
         #expect(rig.hub.handle(of: "claude:s1") == "notes")
@@ -3287,7 +3293,7 @@ struct AgentDeliveryWiringTests {
             .init(heard: "Keys Crab", replace: "keyscribe", regex: false),
         ])
         let rig = await rig("Rename this session to Keys Crab docs", modes: [mode], focused: "claude:s1")
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         await take(rig)
         #expect(rig.sent.isEmpty)
         #expect(rig.hub.handle(of: "claude:s1") == "keyscribe docs")
@@ -3296,12 +3302,12 @@ struct AgentDeliveryWiringTests {
     @Test func turningAgentsOffWhileFindingTheConversationInFrontRenamesNothing() async {
         let slow = SlowFront()
         let rig = await inFront("Rename this session to docs", glance: slow, frontGrace: .seconds(30))
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         rig.controller.setNextModeOverride(id: Mode.agentModeId)
         rig.controller.handleStart()
         await rig.controller.captureBringUpTask?.value
         rig.controller.handleCommit()
-        try? await Task.sleep(for: .milliseconds(150))
+        await waitFor(within: .milliseconds(150)) { false }
         var settings = rig.controller.settings
         settings.features.setEnabled(false, for: .agents)
         rig.controller.updateSettings(settings)
@@ -3318,7 +3324,7 @@ struct AgentDeliveryWiringTests {
     ])
     func renameWordsInsideAMessageAreStillAMessage(text: String, sent: String) async {
         let rig = await rig(text, focused: "claude:s1")
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         await take(rig)
         #expect(rig.texts == [sent])
         #expect(rig.hub.handle(of: "claude:s1") == "keyscribe")
@@ -3328,7 +3334,7 @@ struct AgentDeliveryWiringTests {
         let runner = BackRunner()
         runner.outcome = .failed(message: "Nothing to go back to.")
         let rig = await rig("go back", focused: "claude:s1", voiceCommands: runner)
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         await take(rig)
         let entry = await lastHistoryEntry(rig)
         #expect(rig.sent.isEmpty)
@@ -3345,7 +3351,7 @@ struct AgentDeliveryWiringTests {
     func goBackInsideAMessageIsStillAMessage(text: String, sent: String) async {
         let runner = BackRunner()
         let rig = await rig(text, focused: "claude:s1", voiceCommands: runner)
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         await take(rig)
         #expect(rig.texts == [sent])
         #expect(runner.ran.isEmpty)
@@ -3355,12 +3361,12 @@ struct AgentDeliveryWiringTests {
         let runner = BackRunner()
         runner.outcome = .done(summary: "Kept the reply from keyscribe", command: "Keeps the reply.")
         let rig = await rig("That sounded wrong.", focused: "claude:s1", voiceCommands: runner)
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         let (output, _) = speaking(rig)
         rig.controller.recordSpokenReply(heard("keyscribe: Done.", origin: nil))
-        for _ in 0..<200 where rig.controller.lastHeardReply == nil {
-            try? await Task.sleep(for: .milliseconds(5))
+        await waitFor {
             rig.controller.waitForHistoryWrites()
+            return rig.controller.lastHeardReply != nil
         }
         #expect(rig.controller.lastHeardReply?.conversation == "keyscribe")
         await take(rig)
@@ -3372,13 +3378,13 @@ struct AgentDeliveryWiringTests {
     @Test func thatSoundedWrongReachesTheAgentOnceReplyUpdatesAreTurnedOff() async {
         let runner = BackRunner()
         let rig = await rig("That sounded wrong.", focused: "claude:s1", voiceCommands: runner)
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         var updatesOn = true
         let (output, _) = speaking(rig, enabled: { updatesOn })
         rig.controller.recordSpokenReply(heard("keyscribe: Done.", origin: nil))
-        for _ in 0..<200 where rig.controller.lastHeardReply == nil {
-            try? await Task.sleep(for: .milliseconds(5))
+        await waitFor {
             rig.controller.waitForHistoryWrites()
+            return rig.controller.lastHeardReply != nil
         }
         #expect(rig.controller.lastHeardReply != nil)
         updatesOn = false
@@ -3390,7 +3396,7 @@ struct AgentDeliveryWiringTests {
 
     @Test func aHeldMessageSaysItsWordsAreKeptAndKeepsThem() async {
         let rig = await rig("Tell frontend to run the tests", focused: "claude:s1")
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         await take(rig)
         #expect(rig.sent.isEmpty)
         #expect(rig.hud.states.contains { state in
@@ -3404,7 +3410,7 @@ struct AgentDeliveryWiringTests {
     @Test(arguments: ["Cancel.", "never mind", "Please cancel"])
     func cancelAloneSendsNothingAndLeavesACancelledEntry(text: String) async {
         let rig = await rig(text, focused: "claude:s1")
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         await take(rig)
         let entry = await lastHistoryEntry(rig)
         #expect(rig.sent.isEmpty)
@@ -3419,7 +3425,7 @@ struct AgentDeliveryWiringTests {
 
     @Test func cancelInsideAMessageIsStillAMessage() async {
         let rig = await rig("Tell keyscribe cancel the deployment", focused: "claude:s2")
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         await take(rig)
         #expect(rig.texts == ["cancel the deployment"])
     }
@@ -3427,7 +3433,7 @@ struct AgentDeliveryWiringTests {
     @Test(arguments: ["Keyscribe blue.", "Tell keyscribe blue", "Keyscribe blue, please."])
     func aConversationNameAloneHoldsAndAsksForTheInstruction(text: String) async {
         let rig = await rig(text, focused: "claude:s1")
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         await take(rig)
         #expect(rig.sent.isEmpty)
         #expect(rig.captured.insertedText == nil)
@@ -3442,7 +3448,7 @@ struct AgentDeliveryWiringTests {
     @Test func openingAConversationBringsItForwardAndSendsNothing() async {
         let focus = Focus()
         let rig = await rig("Switch to keyscribe blue.", focused: "claude:s1", focus: focus)
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         await take(rig)
         #expect(focus.sessions == ["claude:s2"])
         #expect(rig.sent.isEmpty)
@@ -3453,7 +3459,7 @@ struct AgentDeliveryWiringTests {
     @Test(arguments: [AgentFocusResult.app("Ghostty"), .unsupported("kitty"), .notAllowed("Ghostty"), .none])
     func aConversationWhoseTerminalWasNotSelectedSaysSo(result: AgentFocusResult) async {
         let rig = await rig("Open keyscribe blue.", focused: "claude:s1", focus: Focus(result))
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         await take(rig)
         #expect(rig.sent.isEmpty)
         #expect(rig.hud.states.contains(result.hudState(handle: "keyscribe blue", detail: "Agent")))
@@ -3479,24 +3485,24 @@ struct AgentDeliveryWiringTests {
     @Test func aCancelledOpenNeverShowsThePermissionHintAfterwards() async {
         let focus = HeldFocus()
         let rig = await rig("Open keyscribe blue.", focused: "claude:s1", focus: focus)
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         rig.controller.setNextModeOverride(id: Mode.agentModeId)
         rig.controller.handleStart()
         await rig.controller.captureBringUpTask?.value
         rig.controller.handleCommit()
-        for _ in 0..<200 where !focus.started { try? await Task.sleep(for: .milliseconds(5)) }
+        await waitFor { focus.started }
         #expect(focus.started)
         rig.controller.cancel()
         focus.released = true
         await rig.controller.dictationTask?.value
-        for _ in 0..<200 where !focus.asked { try? await Task.sleep(for: .milliseconds(5)) }
+        await waitFor { focus.asked }
         #expect(focus.asked)
         #expect(!rig.hud.states.contains { if case .transcribing(_, let status?) = $0 { status.hasPrefix("Allow access") } else { false } })
     }
 
     @Test func whileATerminalIsBeingFoundTheHUDSaysWhichConversationIsOpening() async {
         let rig = await rig("Open keyscribe blue.", focused: "claude:s1", focus: Focus())
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         await take(rig)
         #expect(rig.hud.states.contains(.transcribing(mode: "keyscribe blue", status: "Opening\u{2026}")))
     }
@@ -3504,7 +3510,7 @@ struct AgentDeliveryWiringTests {
     @Test func whileATerminalAsksForPermissionTheHUDSaysWhatItIsFor() async {
         let focus = Focus(.exact, asking: "Ghostty")
         let rig = await rig("Open keyscribe blue.", focused: "claude:s1", focus: focus)
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         await take(rig)
         #expect(rig.hud.states.contains(.transcribing(mode: "keyscribe blue", status: "Allow access to Ghostty to open its tab")))
     }
@@ -3512,7 +3518,7 @@ struct AgentDeliveryWiringTests {
     @Test func anOpenVerbFollowedByAnInstructionIsSentAsSaid() async {
         let focus = Focus()
         let rig = await rig("Open the readme and fix the typo.", focused: "claude:s1", focus: focus)
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         await take(rig)
         #expect(focus.sessions.isEmpty)
         #expect(rig.sent.map(\.1) == ["claude:s1"])
@@ -3526,7 +3532,7 @@ struct AgentDeliveryWiringTests {
         let rig = await rig(
             "Tell keyscribe blue to run the tests.", modes: [mode],
             connection: Connection(id: "c", name: "C", provider: .gemini, model: "m", keyRef: "k"), llm: llm)
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         rig.controller.setNextModeOverride(id: Mode.agentModeId)
         rig.controller.handleStart()
         await rig.controller.captureBringUpTask?.value
@@ -3554,15 +3560,15 @@ struct AgentDeliveryWiringTests {
             id: 1, choice: VoiceCommandChoice(family: .navigation, target: "x", matches: []), request: "", origin: nil,
             rows: [], places: [], scripts: [])
         let rig = await rig("", voiceCommands: runner)
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         let notice = HUDState.error(message: "keyscribe isn\u{2019}t connected to \(Branding.appName). Nothing sent.", action: nil, heard: nil)
 
         rig.controller.showAgentNotice(.notSent("keyscribe", reason: .connectorNotRunning))
-        try? await Task.sleep(for: .milliseconds(100))
+        await waitFor(within: .milliseconds(100)) { false }
         #expect(!rig.hud.states.contains(notice))
 
         runner.pendingChoice = nil
-        for _ in 0..<200 where !rig.hud.states.contains(notice) { try? await Task.sleep(for: .milliseconds(5)) }
+        await waitFor { rig.hud.states.contains(notice) }
         #expect(rig.hud.states.contains(notice))
     }
 
@@ -3572,7 +3578,7 @@ struct AgentDeliveryWiringTests {
             id: 1, choice: VoiceCommandChoice(family: .navigation, target: "x", matches: []), request: "", origin: nil,
             rows: [], places: [], scripts: [])
         let rig = await rig("", voiceCommands: runner)
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         let uncertainA = HUDState.advisory(message: "May not have reached keyscribe: check its terminal")
         let notSentB = AgentDeliveryWiringTests.notSentNotice("keyscribe blue")
         let sentC = HUDState.commandDone(summary: "backend", detail: "Sent")
@@ -3582,7 +3588,7 @@ struct AgentDeliveryWiringTests {
         rig.controller.showAgentNotice(.sent("backend"))
         runner.pendingChoice = nil
 
-        for _ in 0..<400 where !rig.hud.states.contains(notSentB) { try? await Task.sleep(for: .milliseconds(5)) }
+        await waitFor { rig.hud.states.contains(notSentB) }
         let shown = rig.hud.states.filter { [uncertainA, notSentB, sentC].contains($0) }
         #expect(shown == [uncertainA, notSentB])
     }
@@ -3592,17 +3598,16 @@ struct AgentDeliveryWiringTests {
     }
 
     private func lastHistoryEntry(_ rig: Rig) async -> HistoryEntry? {
-        rig.controller.waitForHistoryWrites()
-        for _ in 0..<50 {
-            if let entry = rig.history.entries().first { return entry }
-            try? await Task.sleep(for: .milliseconds(10))
+        await waitFor {
+            rig.controller.waitForHistoryWrites()
+            return !rig.history.entries().isEmpty
         }
-        return nil
+        return rig.history.entries().first
     }
 
     @Test func historyRecordsWhyATakeWasNotSent() async {
         let rig = await rig("Tell frontend to run the tests.", focused: "claude:s1")
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         await take(rig)
         let entry = await lastHistoryEntry(rig)
         #expect(entry?.failureReason == "No conversation named \u{201C}frontend\u{201D}. Nothing sent.")
@@ -3610,7 +3615,7 @@ struct AgentDeliveryWiringTests {
 
     @Test func aConversationWithoutItsConnectorSaysSoRatherThanSuggestingAReload() async {
         let rig = await rig("Run the tests.", focused: "claude:s1")
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         rig.transport.live = false
         rig.hub.refresh()
         await take(rig)
@@ -3627,7 +3632,7 @@ struct AgentDeliveryWiringTests {
 
     @Test func historyRecordsAMessageWithWhereItWentAndHowThatWasChosen() async {
         let rig = await rig("Run the tests.", focused: "claude:s1")
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         await take(rig)
         let entry = await lastHistoryEntry(rig)
         #expect(entry?.summary == "Sent to keyscribe")
@@ -3644,7 +3649,7 @@ struct AgentDeliveryWiringTests {
         var mode = agentMode()
         mode.commands.liveEdits = true
         let rig = await rig("Run the tests insert new line then lint.", modes: [mode], focused: "claude:s1")
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         await take(rig)
         let entry = await lastHistoryEntry(rig)
         #expect(fact(entry, "Conversation") == "keyscribe \u{00B7} claude \u{00B7} s1")
@@ -3653,7 +3658,7 @@ struct AgentDeliveryWiringTests {
 
     @Test func historyRecordsAnOpenAsAnOpenWithNothingSent() async {
         let rig = await rig("Open keyscribe blue.", focused: "claude:s1", focus: Focus(.pane(app: "Ghostty", multiplexer: "herdr", uncertain: false)))
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         await take(rig, readingTheFront: true)
         let entry = await lastHistoryEntry(rig)
         #expect(entry?.summary == "Brought Ghostty forward; keyscribe blue\u{2019}s herdr pane not selected")
@@ -3666,7 +3671,7 @@ struct AgentDeliveryWiringTests {
     @Test func anOpenThatFindsNoConversationIsRecordedAsAnOpen() async {
         let focus = Focus()
         let rig = await rig("Open two.", focused: "claude:s1", focus: focus)
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         await take(rig)
         let entry = await lastHistoryEntry(rig)
         #expect(focus.sessions.isEmpty)
@@ -3684,7 +3689,7 @@ struct AgentDeliveryWiringTests {
     func anOpenVerbWithAFewWordsNamingNothingIsHeldAndNeverSent(text: String, line: String, recorded: String) async {
         let focus = Focus()
         let rig = await rig(text, focused: "claude:s1", focus: focus)
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         await take(rig)
         let entry = await lastHistoryEntry(rig)
         #expect(rig.sent.isEmpty)
@@ -3695,7 +3700,7 @@ struct AgentDeliveryWiringTests {
 
     @Test func anUnknownNameOffersOneRetryWithTheConversationItResemblesAndOpensItsSettings() async {
         let rig = await rig("Tell keyscribe green to run the tests.", focused: "claude:s2")
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         await take(rig)
         let entry = await lastHistoryEntry(rig)
         #expect(rig.sent.isEmpty)
@@ -3709,7 +3714,7 @@ struct AgentDeliveryWiringTests {
 
     @Test func aQueuedMessageUpdatesItsOwnEntryWhenItIsSentLater() async {
         let rig = await rig("Run the tests.", focused: "claude:s1", firstStatus: "busy")
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         await take(rig)
         let queued = await lastHistoryEntry(rig)
         #expect(queued?.summary == "Queued for keyscribe")
@@ -3717,9 +3722,9 @@ struct AgentDeliveryWiringTests {
 
         rig.registry.firstStatus = "idle"
         rig.hub.handle(.turnComplete(session: "claude:s1", reason: "answer", answer: ""))
-        for _ in 0..<200 where rig.history.entries().first?.summary != "Sent to keyscribe" {
-            try? await Task.sleep(for: .milliseconds(5))
+        await waitFor {
             rig.controller.waitForHistoryWrites()
+            return rig.history.entries().first?.summary == "Sent to keyscribe"
         }
         let entries = rig.history.entries()
         #expect(entries.count == 1)
@@ -3732,7 +3737,7 @@ struct AgentDeliveryWiringTests {
 
     @Test func aDeliveryLeftWaitingThatLaterSettlesKeepsTheEarlierStep() async {
         let rig = await rig("Run the tests.", focused: "claude:s1", receiptTimeout: .milliseconds(20))
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         rig.transport.confirms = false
         await take(rig)
         let waiting = await lastHistoryEntry(rig)
@@ -3740,9 +3745,9 @@ struct AgentDeliveryWiringTests {
 
         guard case .submit(let request, _, _, _, _, _, _, _) = rig.sent.first?.0 else { Issue.record("nothing handed off"); return }
         rig.hub.handle(.submitted(request: request, turn: ""))
-        for _ in 0..<200 where rig.history.entries().first?.summary != "Sent to keyscribe" {
-            try? await Task.sleep(for: .milliseconds(5))
+        await waitFor {
             rig.controller.waitForHistoryWrites()
+            return rig.history.entries().first?.summary == "Sent to keyscribe"
         }
         let settled = rig.history.entries().first
         #expect(settled?.summary == "Sent to keyscribe")
@@ -3762,22 +3767,17 @@ struct AgentDeliveryWiringTests {
     }
 
     private func release(_ sleeps: AgentHubTests.Sleeps, _ length: Duration) async {
-        let until = Date().addingTimeInterval(20)
-        while !sleeps.pending.contains(length), Date() < until { try? await Task.sleep(for: .milliseconds(2)) }
-        #expect(sleeps.pending.contains(length))
+        #expect(await waitFor { sleeps.pending.contains(length) })
         sleeps.release { $0 == length }
     }
 
     private func eventually(_ done: @MainActor () -> Bool) async {
-        let until = Date().addingTimeInterval(20)
-        while !done(), Date() < until {
-            try? await Task.sleep(for: .milliseconds(5))
-        }
+        await waitFor { done() }
     }
 
     @Test func aHostThatNeverCollectsATakeShowsWaitingThenNothingSentWithItsWordsReadyToPasteWhenShown() async {
         let rig = await rig("Run the tests.", focused: "claude:s1", receiptTimeout: .seconds(8), handOffLimit: .seconds(60))
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         rig.transport.withdrawable = true
         let sleeps = await gatedTake(rig)
         #expect(rig.hud.states.contains(AgentOutput.receiptState(.waiting("keyscribe"), mode: "Agent", heard: "")))
@@ -3793,7 +3793,7 @@ struct AgentDeliveryWiringTests {
 
     @Test func theUnsentWordsAreReadyToPasteWithHistoryOff() async {
         let rig = await rig("Run the tests.", focused: "claude:s1", historyEnabled: false, receiptTimeout: .seconds(8), handOffLimit: .seconds(60))
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         rig.transport.withdrawable = true
         let sleeps = await gatedTake(rig)
         rig.controller.rememberResult("a dictation made since")
@@ -3806,7 +3806,7 @@ struct AgentDeliveryWiringTests {
 
     @Test func aTakeConfirmedSentHoldsNoWordsAfterwards() async {
         let rig = await rig("Run the tests.", focused: "claude:s1")
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         await take(rig)
         guard case .submit(let request, _, _, _, _, _, _, _) = rig.sent.first?.0 else { Issue.record("nothing handed off"); return }
         rig.controller.rememberResult("a dictation made since")
@@ -3819,7 +3819,7 @@ struct AgentDeliveryWiringTests {
 
     @Test func aHostThatCollectedATakeAndNeverAnsweredEndsInDoubtNotNothingSent() async {
         let rig = await rig("Run the tests.", focused: "claude:s1", receiptTimeout: .seconds(8), handOffLimit: .seconds(60))
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         let sleeps = await gatedTake(rig)
         await release(sleeps, .seconds(60))
         let inDoubt = AgentOutput.receiptState(.uncertain("keyscribe"), mode: "Agent", heard: "")
@@ -3837,13 +3837,13 @@ struct AgentDeliveryWiringTests {
 
     @Test func aReceiptForADeliveryTheHubForgotNoLongerChangesItsEntry() async {
         let rig = await rig("Run the tests.", focused: "claude:s1", receiptTimeout: .milliseconds(20))
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         rig.transport.confirms = false
         await take(rig)
         guard case .submit(let request, _, _, _, _, _, _, _) = rig.sent.first?.0 else { Issue.record("nothing handed off"); return }
         rig.controller.forgetAgentReceipt(request: request)
         rig.controller.showAgentNotice(.sent("keyscribe"), request: request)
-        try? await Task.sleep(for: .milliseconds(50))
+        await waitFor(within: .milliseconds(50)) { false }
         rig.controller.waitForHistoryWrites()
         let entry = rig.history.entries().first
         #expect(entry?.summary == "keyscribe is busy; still waiting")
@@ -3862,7 +3862,7 @@ struct AgentDeliveryWiringTests {
         #expect(sent?.summary == "Sent to keyscribe")
         guard case .submit(let request, _, _, _, _, _, _, _) = rig.sent.first?.0 else {
             Issue.record("nothing handed off")
-            try? FileManager.default.removeItem(at: rig.supportDir)
+            rig.cleanUp()
             return nil
         }
         return (rig, request)
@@ -3870,14 +3870,14 @@ struct AgentDeliveryWiringTests {
 
     @Test func aSteeredTakeTheConversationLaterTurnsAwayNoLongerReadsAsSentInHistory() async {
         guard let (rig, request) = await steeredTake() else { return }
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         let kept = "Not sent to keyscribe: its prompt box already has text. Send or clear that text there, then say this again"
 
         rig.hub.handle(.turnComplete(session: "claude:s1", reason: "aborted", answer: ""))
         rig.hub.handle(.refused(request: request, reason: "draft"))
-        for _ in 0..<200 where rig.history.entries().first?.summary == "Sent to keyscribe" {
-            try? await Task.sleep(for: .milliseconds(5))
+        await waitFor {
             rig.controller.waitForHistoryWrites()
+            return rig.history.entries().first?.summary != "Sent to keyscribe"
         }
         let entry = rig.history.entries().first
         #expect(entry?.summary == kept)
@@ -3894,18 +3894,18 @@ struct AgentDeliveryWiringTests {
     }
 
     private func settled(_ rig: Rig, until done: (HistoryEntry?) -> Bool) async -> HistoryEntry? {
-        for _ in 0..<200 where !done(rig.history.entries().first) {
-            try? await Task.sleep(for: .milliseconds(5))
+        await waitFor {
             rig.controller.waitForHistoryWrites()
+            return done(rig.history.entries().first)
         }
         return rig.history.entries().first
     }
 
     @Test func aSteeredTakeLeftInThePromptBoxAfterEscIsSentWithReturnWhenItsConversationIsInFront() async {
         guard let rig = await leftInBoxAfterEsc(inFront: "claude:s1") else { return }
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
-        for _ in 0..<200 where rig.returns.pressed.isEmpty { try? await Task.sleep(for: .milliseconds(5)) }
-        try? await Task.sleep(for: .milliseconds(50))
+        defer { rig.cleanUp() }
+        await waitFor { !rig.returns.pressed.isEmpty }
+        await waitFor(within: .milliseconds(50)) { false }
         rig.controller.waitForHistoryWrites()
         #expect(rig.returns.pressed == [.return])
         #expect(rig.history.entries().first?.summary == "Sent to keyscribe")
@@ -3914,7 +3914,7 @@ struct AgentDeliveryWiringTests {
 
     @Test func twoSteeredTakesLeftInOnePromptBoxAfterEscAreSentWithOneReturnAndBothStaySent() async {
         guard let (rig, first) = await steeredTake(features: ["readiness", "steer", "fill"]) else { return }
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         await take(rig)
         guard case .submit(let second, _, _, _, _, _, _, _) = rig.sent.last?.0, second != first else {
             Issue.record("the second take was not handed off")
@@ -3925,8 +3925,8 @@ struct AgentDeliveryWiringTests {
         rig.hub.handle(.turnComplete(session: "claude:s1", reason: "aborted", answer: ""))
         rig.hub.handle(.refused(request: first, reason: "filled"))
         rig.hub.handle(.refused(request: second, reason: "filled"))
-        for _ in 0..<200 where rig.returns.pressed.isEmpty { try? await Task.sleep(for: .milliseconds(5)) }
-        try? await Task.sleep(for: .milliseconds(100))
+        await waitFor { !rig.returns.pressed.isEmpty }
+        await waitFor(within: .milliseconds(100)) { false }
         rig.controller.waitForHistoryWrites()
         #expect(rig.returns.pressed == [.return])
         #expect(rig.history.entries().prefix(2).map(\.summary) == ["Sent to keyscribe", "Sent to keyscribe"])
@@ -3934,7 +3934,7 @@ struct AgentDeliveryWiringTests {
 
     @Test func aSteeredTakeLeftInThePromptBoxAfterEscWaitsThereWhenItsConversationIsNotInFront() async {
         guard let rig = await leftInBoxAfterEsc(inFront: "claude:s2") else { return }
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         let entry = await settled(rig) { $0?.summary != "Sent to keyscribe" }
         #expect(rig.returns.pressed.isEmpty)
         #expect(entry?.summary?.contains("Press Return there to send it") == true)
@@ -3942,7 +3942,7 @@ struct AgentDeliveryWiringTests {
 
     @Test func aSteeredTakeLeftInThePromptBoxAfterEscIsNeverSentWithReturnWhileARecordingIsOpen() async {
         guard let (rig, request) = await steeredTake(features: ["readiness", "steer", "fill"]) else { return }
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         rig.returns.typedBy = "claude:s1"
         rig.controller.handleStart()
         await rig.controller.captureBringUpTask?.value
@@ -3956,24 +3956,24 @@ struct AgentDeliveryWiringTests {
 
     @Test func aSteeredTakeWhoseReplyIsFollowedAfterItsEntryWasWrittenSaysSoInHistory() async {
         guard let (rig, _) = await steeredTake() else { return }
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
 
         rig.hub.handle(.absorbed(session: "claude:s1", turn: "t1", prompt: AgentPromptDigest.of("Run the tests.")))
-        for _ in 0..<200 where fact(rig.history.entries().first, "Delivery")?.contains("its reply is followed") != true {
-            try? await Task.sleep(for: .milliseconds(5))
+        await waitFor {
             rig.controller.waitForHistoryWrites()
+            return fact(rig.history.entries().first, "Delivery")?.contains("its reply is followed") == true
         }
         #expect(fact(rig.history.entries().first, "Delivery")?.contains("its reply is followed") == true)
     }
 
     @Test func aSteeredTakeTheTurnReadIsNoLongerTrackedForALateOutcome() async {
         guard let (rig, request) = await steeredTake() else { return }
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
 
         rig.hub.handle(.absorbed(session: "claude:s1", turn: "t1", prompt: AgentPromptDigest.of("Run the tests.")))
         rig.hub.handle(.refused(request: request, reason: "draft"))
         rig.controller.showAgentNotice(.kept("keyscribe", reason: .composing), request: request)
-        try? await Task.sleep(for: .milliseconds(50))
+        await waitFor(within: .milliseconds(50)) { false }
         rig.controller.waitForHistoryWrites()
         let entry = rig.history.entries().first
         #expect(entry?.summary == "Sent to keyscribe")
@@ -3982,12 +3982,12 @@ struct AgentDeliveryWiringTests {
 
     @Test func withHistoryOffALateReceiptStillShowsAndWritesNothing() async {
         let rig = await rig("Run the tests.", focused: "claude:s1", firstStatus: "busy", historyEnabled: false)
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         await take(rig)
         rig.registry.firstStatus = "idle"
         rig.hub.handle(.turnComplete(session: "claude:s1", reason: "answer", answer: ""))
         let sent = HUDState.commandDone(summary: "keyscribe", detail: "Sent")
-        for _ in 0..<200 where !rig.hud.states.contains(sent) { try? await Task.sleep(for: .milliseconds(5)) }
+        await waitFor { rig.hud.states.contains(sent) }
         #expect(rig.hud.states.contains(sent))
         rig.controller.waitForHistoryWrites()
         #expect(rig.history.entries().isEmpty)
@@ -3995,7 +3995,7 @@ struct AgentDeliveryWiringTests {
 
     @Test func aConfirmationRightBehindAnUncertainReceiptStillReachesHistory() async {
         let rig = await rig("Run the tests.", focused: "claude:s1")
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         rig.transport.uncertainThenConfirmed = true
         await take(rig)
         rig.controller.waitForHistoryWrites()
@@ -4014,7 +4014,7 @@ struct AgentDeliveryWiringTests {
             "Run the tests.", modes: [mode], focused: "claude:s1",
             connection: Connection(id: "c", name: "C", provider: .gemini, model: "m", keyRef: "k"), llm: FailingLLM(),
             firstStatus: "busy")
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         await take(rig)
         let queued = await lastHistoryEntry(rig)
         #expect(queued?.summary == "Queued for keyscribe")
@@ -4023,9 +4023,9 @@ struct AgentDeliveryWiringTests {
 
         rig.registry.firstStatus = "idle"
         rig.hub.handle(.turnComplete(session: "claude:s1", reason: "answer", answer: ""))
-        for _ in 0..<200 where rig.history.entries().first?.summary != "Sent to keyscribe" {
-            try? await Task.sleep(for: .milliseconds(5))
+        await waitFor {
             rig.controller.waitForHistoryWrites()
+            return rig.history.entries().first?.summary == "Sent to keyscribe"
         }
         let sent = rig.history.entries().first
         #expect(sent?.summary == "Sent to keyscribe")
@@ -4035,18 +4035,19 @@ struct AgentDeliveryWiringTests {
 
     @Test func everyPendingMessageUpdatesItsEntryWhenItIsSent() async {
         let rig = await rig("Run the tests.", focused: "claude:s1", firstStatus: "busy")
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         let count = 25
         for _ in 0..<count { await take(rig) }
         rig.registry.firstStatus = "idle"
         for _ in 0..<count {
+            let delivered = rig.texts.count
             rig.hub.handle(.turnComplete(session: "claude:s1", reason: "answer", answer: ""))
-            for _ in 0..<20 { await Task.yield() }
+            await waitFor { rig.texts.count > delivered || rig.texts.count == count }
         }
         let sentCount = { rig.history.entries().filter { $0.summary == "Sent to keyscribe" }.count }
-        for _ in 0..<400 where sentCount() < count {
-            try? await Task.sleep(for: .milliseconds(5))
+        await waitFor {
             rig.controller.waitForHistoryWrites()
+            return sentCount() >= count
         }
         #expect(rig.texts.count == count)
         #expect(sentCount() == count)
@@ -4054,7 +4055,7 @@ struct AgentDeliveryWiringTests {
 
     @Test func turningTheBridgeOffStopsUpdatingPendingEntries() async {
         let rig = await rig("Run the tests.", focused: "claude:s1", receiptTimeout: .milliseconds(20))
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         rig.transport.confirms = false
         await take(rig)
         let uncertain = await lastHistoryEntry(rig)
@@ -4062,7 +4063,7 @@ struct AgentDeliveryWiringTests {
 
         rig.controller.agents = nil
         rig.controller.showAgentNotice(.sent("keyscribe"), request: request)
-        try? await Task.sleep(for: .milliseconds(50))
+        await waitFor(within: .milliseconds(50)) { false }
         rig.controller.waitForHistoryWrites()
         #expect(rig.history.entries().first == uncertain)
     }
@@ -4075,7 +4076,7 @@ struct AgentDeliveryWiringTests {
             "Run the tests.", modes: [mode], focused: "claude:s1",
             connection: Connection(id: "c", name: "C", provider: .gemini, model: "m", keyRef: "k"), llm: llm,
             firstStatus: "busy")
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         rig.controller.setNextModeOverride(id: Mode.agentModeId)
         rig.controller.handleStart()
         await rig.controller.captureBringUpTask?.value
@@ -4083,7 +4084,7 @@ struct AgentDeliveryWiringTests {
         await llm.started.wait()
         rig.controller.insertLocalTranscriptNow()
         llm.release.fire()
-        for _ in 0..<200 where rig.controller.isBusy { try? await Task.sleep(for: .milliseconds(5)) }
+        await waitFor { !rig.controller.isBusy }
         let queued = await lastHistoryEntry(rig)
         #expect(queued?.summary == "Queued for keyscribe")
         #expect(queued?.outcome == .localFallback)
@@ -4091,9 +4092,9 @@ struct AgentDeliveryWiringTests {
 
         rig.registry.firstStatus = "idle"
         rig.hub.handle(.turnComplete(session: "claude:s1", reason: "answer", answer: ""))
-        for _ in 0..<200 where rig.history.entries().first?.summary != "Sent to keyscribe" {
-            try? await Task.sleep(for: .milliseconds(5))
+        await waitFor {
             rig.controller.waitForHistoryWrites()
+            return rig.history.entries().first?.summary == "Sent to keyscribe"
         }
         let sent = rig.history.entries().first
         #expect(sent?.summary == "Sent to keyscribe")
@@ -4108,7 +4109,7 @@ struct AgentDeliveryWiringTests {
             "Run the tests.", modes: [mode], focused: "claude:s1",
             connection: Connection(id: "c", name: "C", provider: .gemini, model: "m", keyRef: "k"), llm: FailingLLM(),
             firstStatus: "busy")
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         rig.transport.confirms = false
         await take(rig)
         let queued = await lastHistoryEntry(rig)
@@ -4119,9 +4120,9 @@ struct AgentDeliveryWiringTests {
         await rig.hub.rescan()
         guard case .submit(let request, _, _, _, _, _, _, _) = rig.sent.first?.0 else { Issue.record("nothing handed off"); return }
         rig.hub.handle(.refused(request: request, reason: "busy elsewhere"))
-        for _ in 0..<200 where rig.history.entries().first?.outcome != .failed {
-            try? await Task.sleep(for: .milliseconds(5))
+        await waitFor {
             rig.controller.waitForHistoryWrites()
+            return rig.history.entries().first?.outcome == .failed
         }
         let refused = rig.history.entries().first
         #expect(refused?.outcome == .failed)
@@ -4132,7 +4133,7 @@ struct AgentDeliveryWiringTests {
     @Test func anUnknownNameSaysNothingAboutARunningAgentItDoesNotMatch() async {
         let pi = AgentCandidate(agent: "pi", pid: 40, startedAt: 1, cwd: "/src/reviews", setup: "/Users/me/.pi/agent")
         let rig = await rig("Tell zebra, what is next?", focused: "claude:s1", unconnected: [pi])
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         await take(rig)
         #expect(rig.sent.isEmpty)
         guard case .error(let message, _, _, _) = rig.hud.states.last else { Issue.record("no error"); return }
@@ -4147,7 +4148,7 @@ struct AgentDeliveryWiringTests {
         let pi = AgentCandidate(agent: "pi", pid: 40, startedAt: 1, cwd: "/src/reviews", setup: "/Users/me/.pi/agent")
         let other = AgentCandidate(agent: "pi", pid: 41, startedAt: 1, cwd: "/src/api", setup: "/Users/me/.pi/agent")
         let rig = await rig("Tell review, what is next?", focused: "claude:s1", unconnected: [pi, other])
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         await take(rig)
         #expect(rig.sent.isEmpty)
         guard case .error(let message, let action, _, _) = rig.hud.states.last else { Issue.record("no error"); return }
@@ -4160,7 +4161,7 @@ struct AgentDeliveryWiringTests {
         let other = AgentCandidate(agent: "pi", pid: 41, startedAt: 2, cwd: "/work/reviews", setup: "/Users/me/.pi/agent")
         let unrelated = AgentCandidate(agent: "pi", pid: 42, startedAt: 3, cwd: "/src/api", setup: "/Users/me/.pi/agent")
         let rig = await rig("Tell reviews, what is next?", focused: "claude:s1", unconnected: [pi, other, unrelated])
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         await take(rig)
         #expect(rig.sent.isEmpty)
         guard case .error(let message, let action, _, _) = rig.hud.states.last else { Issue.record("no error"); return }
@@ -4183,7 +4184,7 @@ struct AgentDeliveryWiringTests {
     @Test func aMissingSessionNumberSaysNothingAboutSessionsThatAreNotConnected() async {
         let pi = AgentCandidate(agent: "pi", pid: 40, startedAt: 1, cwd: "/src/reviews", setup: "/Users/me/.pi/agent")
         let rig = await rig("Tell session 7, run the tests.", focused: "claude:s1", unconnected: [pi])
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         await take(rig)
         guard case .error(let message, _, _, _) = rig.hud.states.last else { Issue.record("no error"); return }
         #expect(!message.contains("not connected"))
@@ -4192,14 +4193,14 @@ struct AgentDeliveryWiringTests {
     @Test func aNameThatIsFoundSaysNothingAboutSessionsThatAreNotConnected() async {
         let pi = AgentCandidate(agent: "pi", pid: 40, startedAt: 1, cwd: "/src/reviews", setup: "/Users/me/.pi/agent")
         let rig = await rig("Tell keyscribe blue, run the tests.", focused: "claude:s1", unconnected: [pi])
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         await take(rig)
         #expect(rig.sent.map(\.1) == ["claude:s2"])
     }
 
     @Test func aRefusalAfterQueuingIsSpokenOnceAndKeepsTheMessageInHistory() async {
         let rig = await rig("Run the tests.", focused: "claude:s1", firstStatus: "busy")
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         let (output, speaker) = speaking(rig)
         rig.transport.confirms = false
         await take(rig)
@@ -4209,11 +4210,11 @@ struct AgentDeliveryWiringTests {
         await rig.hub.rescan()
         guard case .submit(let request, _, _, _, _, _, _, _) = rig.sent.first?.0 else { Issue.record("nothing handed off"); return }
         rig.hub.handle(.refused(request: request, reason: "draft"))
-        for _ in 0..<200 where rig.history.entries().first?.outcome != .failed {
-            try? await Task.sleep(for: .milliseconds(5))
-            rig.controller.waitForHistoryWrites()
-        }
         let line = "Not sent to keyscribe: its prompt box already has text. Send or clear that text there, then say this again"
+        await waitFor {
+            rig.controller.waitForHistoryWrites()
+            return rig.history.entries().first?.steps?.last?.text == line
+        }
         #expect(speaker.spoken == ["keyscribe didn\u{2019}t take that: its prompt box has text"])
         let entry = rig.history.entries().first
         #expect(entry?.steps?.map(\.text) == ["Queued for keyscribe", line])
@@ -4249,7 +4250,7 @@ struct AgentDeliveryWiringTests {
 
     @Test func aDeliveredMessageIsNotSpoken() async {
         let rig = await rig("Run the tests.", focused: "claude:s1")
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         let (output, speaker) = speaking(rig)
         await take(rig)
         #expect(rig.hud.states.contains(.commandDone(summary: "keyscribe", detail: "Sent")))
@@ -4259,11 +4260,12 @@ struct AgentDeliveryWiringTests {
 
     @Test func aRefusalAtOnceIsSpokenExactlyOnce() async {
         let rig = await rig("Run the tests.", focused: "claude:s1")
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         let (output, speaker) = speaking(rig)
         rig.transport.refusal = "draft"
         await take(rig)
-        try? await Task.sleep(for: .milliseconds(100))
+        await waitFor { !speaker.spoken.isEmpty }
+        await waitFor(within: .milliseconds(100)) { false }
         rig.controller.waitForHistoryWrites()
         #expect(speaker.spoken == ["keyscribe didn\u{2019}t take that: its prompt box has text"])
         withExtendedLifetime(output) {}
@@ -4307,7 +4309,7 @@ struct AgentDeliveryWiringTests {
 
     @Test func aMessageToAConversationWaitingForApprovalQueuesAndSaysWhy() async {
         let rig = await rig("Run the tests.", focused: "claude:s1", firstStatus: "waiting", firstWaitingFor: "permission prompt")
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         await take(rig)
         #expect(rig.texts.isEmpty)
         #expect(rig.hud.states.contains(AgentOutput.receiptState(.queued("keyscribe", waitingOn: .approval), mode: "Agent", heard: "")))
@@ -4350,7 +4352,7 @@ struct AgentDeliveryWiringTests {
 
     @Test func checkingOnANamedConversationAnswersAndSendsNothing() async {
         let rig = await rig("Okay, check on keyscribe blue.", focused: "claude:s1")
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         await take(rig)
         let entry = await lastHistoryEntry(rig)
         #expect(rig.sent.isEmpty)
@@ -4365,7 +4367,7 @@ struct AgentDeliveryWiringTests {
     @Test func checkingOnTheNamedConversationReportsTheApproval() async {
         let rig = await rig(
             "Please check on keyscribe", focused: "claude:s2", firstStatus: "waiting", firstWaitingFor: "permission prompt")
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         await take(rig)
         #expect(rig.sent.isEmpty)
         #expect(showsAnswer(rig, "Status for keyscribe: waiting for approval. Nothing sent. Say \u{201C}open keyscribe\u{201D} to see it."))
@@ -4373,7 +4375,7 @@ struct AgentDeliveryWiringTests {
 
     @Test func thePendingQuestionIsReadAsAsked() async {
         let rig = await rig("Check on keyscribe.", focused: "claude:s1", firstStatus: "waiting", firstWaitingFor: "custom")
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         rig.hub.handle(.waiting(session: "claude:s1", prompt: AgentPrompt(kind: "select", title: "Keep the schema or add a migration?")))
         let (output, speaker) = speaking(rig)
         await take(rig)
@@ -4384,7 +4386,7 @@ struct AgentDeliveryWiringTests {
 
     @Test func aPromptWithoutAQuestionIsDescribedThroughTheChosenService() async {
         let rig = await rig("Check on keyscribe.", focused: "claude:s1", firstStatus: "waiting", firstWaitingFor: "custom")
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         rig.hub.handle(.waiting(session: "claude:s1", prompt: AgentPrompt(kind: "confirm", tool: "bash", detail: "git push origin main")))
         let (output, _) = speaking(rig, llm: DescribingLLM(), connection: Self.service.id)
         await take(rig)
@@ -4394,7 +4396,7 @@ struct AgentDeliveryWiringTests {
 
     @Test func aDescriptionOfAPromptThatWasReplacedMeanwhileIsNeverShown() async {
         let rig = await rig("Check on keyscribe.", focused: "claude:s1", firstStatus: "waiting", firstWaitingFor: "custom")
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         rig.hub.handle(.waiting(session: "claude:s1", prompt: AgentPrompt(kind: "confirm", tool: "bash", detail: "git push origin main")))
         let llm = DescribingLLM()
         let hub = rig.hub
@@ -4408,7 +4410,7 @@ struct AgentDeliveryWiringTests {
 
     @Test func checkingOnThisConversationChecksTheConversationInFront() async {
         let rig = await rig("Check on this conversation.", focused: "claude:s1", firstStatus: "busy")
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         await take(rig)
         #expect(rig.sent.isEmpty)
         #expect(showsAnswer(rig, "Status for keyscribe: working. No pending input request is reported. Nothing sent."))
@@ -4417,7 +4419,7 @@ struct AgentDeliveryWiringTests {
 
     @Test func checkingOnThisConversationWithNoConversationInFrontAsksForAName() async {
         let rig = await rig("Check on this conversation.")
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         await take(rig)
         #expect(rig.sent.isEmpty)
         #expect(rig.hud.states.contains {
@@ -4427,7 +4429,7 @@ struct AgentDeliveryWiringTests {
 
     @Test func checkingOnThisConversationWithoutAWayToSeeInputSaysWhy() async {
         let rig = await rig("Check on this conversation.", focused: "claude:s1")
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         rig.controller.inputAfter = { _ in nil }
         await take(rig, readingTheFront: true)
         #expect(rig.sent.isEmpty)
@@ -4438,7 +4440,7 @@ struct AgentDeliveryWiringTests {
 
     @Test func renamingWithoutAWayToSeeInputSaysWhyAndKeepsTheName() async {
         let rig = await rig("Rename this conversation to builder.", focused: "claude:s1")
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         rig.controller.inputAfter = { _ in nil }
         await take(rig, readingTheFront: true)
         #expect(rig.hub.handle(of: "claude:s1") == "keyscribe")
@@ -4450,12 +4452,12 @@ struct AgentDeliveryWiringTests {
     @Test func turningAgentsOffWhileFindingTheConversationInFrontAnswersNothing() async {
         let slow = SlowFront()
         let rig = await inFront("Check on this conversation.", glance: slow, frontGrace: .seconds(30))
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         rig.controller.setNextModeOverride(id: Mode.agentModeId)
         rig.controller.handleStart()
         await rig.controller.captureBringUpTask?.value
         rig.controller.handleCommit()
-        try? await Task.sleep(for: .milliseconds(150))
+        await waitFor(within: .milliseconds(150)) { false }
         var settings = rig.controller.settings
         settings.features.setEnabled(false, for: .agents)
         rig.controller.updateSettings(settings)
@@ -4467,7 +4469,7 @@ struct AgentDeliveryWiringTests {
 
     @Test func aMessageRetryNeverNamesAConversationWithoutItsConnector() async {
         let rig = await rig("Tell keyscribe green to run the tests.", focused: "claude:s1")
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         rig.transport.unreachable = ["claude:s1"]
         rig.hub.refresh()
         await take(rig)
@@ -4480,7 +4482,7 @@ struct AgentDeliveryWiringTests {
 
     @Test func noConversationThatCanReceiveAMessageLeavesOnlyTheProblemAndTheSettingsButton() async {
         let rig = await rig("Tell frontend to run the tests.", focused: "claude:s1")
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         rig.transport.live = false
         rig.hub.refresh()
         await take(rig)
@@ -4491,7 +4493,7 @@ struct AgentDeliveryWiringTests {
 
     @Test func anOpenRetryStillNamesAConversationWithoutItsConnector() async {
         let rig = await rig("Go to session keyscribe review", focused: "claude:s1")
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         rig.transport.live = false
         rig.hub.refresh()
         await take(rig)
@@ -4502,7 +4504,7 @@ struct AgentDeliveryWiringTests {
 
     @Test func aDisconnectedConversationIsNeverOfferedAsTheRetry() async {
         let rig = await rig("Tell keyscribe green to run the tests.")
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         rig.hub.disconnect("claude:s1")
         await take(rig)
         #expect(rig.hud.states.contains {
@@ -4514,7 +4516,7 @@ struct AgentDeliveryWiringTests {
 
     @Test func aDisconnectedConversationIsReportedAsDisconnectedNotEnded() async {
         let rig = await rig("Check on keyscribe blue.", focused: "claude:s1")
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         rig.hub.disconnect("claude:s2")
         await take(rig)
         #expect(rig.texts.isEmpty)
@@ -4529,7 +4531,7 @@ struct AgentDeliveryWiringTests {
     ])
     func checkingOnAConversationThatIsNotThereHoldsKeepsTheWordsAndLeavesTheRecipient(text: String, problem: String) async {
         let rig = await rig(text, focused: "claude:s1")
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         await take(rig)
         #expect(rig.sent.isEmpty)
         #expect(rig.hud.states.contains {
@@ -4541,7 +4543,7 @@ struct AgentDeliveryWiringTests {
 
     @Test func checkingOnANameWhileNamesCannotBeLoadedHoldsAndKeepsTheWords() async {
         let rig = await rig("Check on keyscribe blue.", focused: "claude:s1", namesFile: "not json")
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         await take(rig)
         #expect(rig.sent.isEmpty)
         #expect(rig.hud.states.contains {
@@ -4554,7 +4556,7 @@ struct AgentDeliveryWiringTests {
 
     @Test func theBeforeANameWithoutABreakIsHeldRatherThanSentToTheCurrentConversation() async {
         let rig = await rig("Tell the keyscribe blue run the tests", focused: "claude:s1")
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         await take(rig)
         #expect(rig.sent.isEmpty)
         #expect(rig.hud.states.contains {
@@ -4572,7 +4574,7 @@ struct AgentDeliveryWiringTests {
 
     @Test func aSpokenAnswerIsDroppedWhenTheConnectorGoesAwayBeforeItPlays() async {
         let rig = await rig("Check on keyscribe.", focused: "claude:s1")
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         let silencer = SpeechSilencer()
         let speaker = Speaker()
         let output = SpokenResultOutput(
@@ -4585,7 +4587,7 @@ struct AgentDeliveryWiringTests {
         rig.transport.live = false
         rig.hub.refresh()
         silencer.recordingEnded()
-        for _ in 0..<200 { await Task.yield() }
+        await waitFor(within: .milliseconds(200)) { false }
         #expect(speaker.spoken.isEmpty)
         withExtendedLifetime(output) {}
     }
@@ -4594,7 +4596,7 @@ struct AgentDeliveryWiringTests {
         let running = Int(ProcessInfo.processInfo.processIdentifier)
         let rig = await rig(
             "Check on keyscribe.", focused: "claude:s2", firstStatus: "waiting", firstWaitingFor: "permission prompt", firstPid: running)
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         rig.registry.unreadable = true
         await rig.hub.rescan()
         await take(rig)
@@ -4609,7 +4611,7 @@ struct AgentDeliveryWiringTests {
 
     @Test func whoNeedsMeIsNotSpokenOnceItCouldNoLongerCheckEveryConversation() async {
         let rig = await rig("Who needs me?", focused: "claude:s1")
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         let silencer = SpeechSilencer()
         let speaker = Speaker()
         let output = SpokenResultOutput(
@@ -4622,14 +4624,14 @@ struct AgentDeliveryWiringTests {
         rig.registry.unreadable = true
         await rig.hub.rescan()
         silencer.recordingEnded()
-        for _ in 0..<200 { await Task.yield() }
+        await waitFor(within: .milliseconds(200)) { false }
         #expect(speaker.spoken.isEmpty)
         withExtendedLifetime(output) {}
     }
 
     @Test func whoNeedsMeCountsAWaitingConversationWithoutItsConnector() async {
         let rig = await rig("Who needs me?", focused: "claude:s2", firstStatus: "waiting", firstWaitingFor: "permission prompt")
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         rig.transport.live = false
         rig.hub.refresh()
         await take(rig)
@@ -4638,7 +4640,7 @@ struct AgentDeliveryWiringTests {
 
     @Test func whoNeedsMeNamesTheConversationsWaitingForInput() async {
         let rig = await rig("Check on all conversations.", focused: "claude:s2", firstStatus: "waiting", firstWaitingFor: "permission prompt")
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         await take(rig)
         #expect(rig.sent.isEmpty)
         #expect(showsAnswer(rig, "Status for all conversations: one needs you: keyscribe. Nothing sent."))
@@ -4662,7 +4664,7 @@ struct AgentDeliveryWiringTests {
     ])
     func aQuestionThatIsNotAStatusCheckIsSentAsAMessage(text: String, sent: String) async {
         let rig = await rig(text, focused: "claude:s1")
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        defer { rig.cleanUp() }
         await take(rig)
         #expect(rig.texts == [sent])
     }

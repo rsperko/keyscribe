@@ -108,7 +108,7 @@ final class SpeechModelsModelTests: XCTestCase {
             recorder: recorder, verifyResult: .failed, activeId: "parakeet", replacedActiveId: "moonshine-base-en")
 
         model.test("parakeet")
-        await settleTasks()
+        await settleTasks(model)
 
         XCTAssertEqual(recorder.activeChanges.last, "parakeet-tdt-ctc-110m")
         XCTAssertEqual(
@@ -150,8 +150,8 @@ final class SpeechModelsModelTests: XCTestCase {
         func release() { held.signal() }
     }
 
-    private func settleTasks() async {
-        for _ in 0..<5 { await Task.yield() }
+    private func settleTasks(_ model: SpeechModelsModel) async {
+        await waitFor { model.modelOperationOwner == nil && !model.rows.contains { $0.operationInFlight } }
     }
 
     // Yielding a fixed number of times does not guarantee a native waiter resumed and its task unwound.
@@ -159,11 +159,7 @@ final class SpeechModelsModelTests: XCTestCase {
     private func waitUntil(
         _ condition: () -> Bool, _ message: String, file: StaticString = #filePath, line: UInt = #line
     ) async {
-        let deadline = Date().addingTimeInterval(5)
-        while Date() < deadline {
-            if condition() { return }
-            await Task.yield()
-        }
+        if await waitFor({ condition() }) { return }
         XCTFail("timed out waiting for \(message)", file: file, line: line)
     }
 
@@ -205,7 +201,7 @@ final class SpeechModelsModelTests: XCTestCase {
         let model = makeModel(recorder: recorder, download: { _, _ in throw Boom() })
 
         model.startDownload("whisper")   // a real, not-yet-installed catalog id
-        await settleTasks()
+        await settleTasks(model)
 
         XCTAssertEqual(recorder.removed, ["whisper"])
         XCTAssertNotNil(try row("whisper", in: model).errorText)
@@ -218,7 +214,7 @@ final class SpeechModelsModelTests: XCTestCase {
         let model = makeModel(recorder: recorder, download: { _, _ in throw Boom() })
 
         model.startDownload("parakeet")   // already in initialInstalledIds
-        await settleTasks()
+        await settleTasks(model)
 
         XCTAssertEqual(recorder.removed, [])   // guarded: installed models are preserved
     }
@@ -228,7 +224,7 @@ final class SpeechModelsModelTests: XCTestCase {
         let model = makeModel(recorder: recorder)
         model.requestDelete("parakeet")
         model.cancelDelete()
-        await settleTasks()
+        await settleTasks(model)
         XCTAssertTrue(try row("parakeet", in: model).isUsable)
         XCTAssertTrue(recorder.removed.isEmpty)
         XCTAssertTrue(recorder.evicted.isEmpty)
@@ -239,7 +235,7 @@ final class SpeechModelsModelTests: XCTestCase {
         let model = makeModel(recorder: recorder, verifyResult: .passed)
 
         model.test("parakeet")
-        await settleTasks()
+        await settleTasks(model)
 
         XCTAssertEqual(recorder.evicted, ["parakeet"])
         XCTAssertTrue(try row("parakeet", in: model).testPassed)
@@ -251,7 +247,7 @@ final class SpeechModelsModelTests: XCTestCase {
         let model = makeModel(recorder: recorder, verifyResult: .passed)
 
         model.test("parakeet-tdt-ctc-110m")   // the active engine
-        await settleTasks()
+        await settleTasks(model)
 
         XCTAssertEqual(recorder.evicted, [])
     }
@@ -264,7 +260,7 @@ final class SpeechModelsModelTests: XCTestCase {
             deferWhileBusy: { recorder.deferred.append($0) })
 
         model.test("parakeet")
-        await settleTasks()
+        await settleTasks(model)
 
         XCTAssertEqual(recorder.markedFailed, ["parakeet"])
         XCTAssertEqual(recorder.evicted, ["parakeet"])
@@ -280,7 +276,7 @@ final class SpeechModelsModelTests: XCTestCase {
         let model = makeModel(recorder: recorder, verifyResult: .failed, activeId: "parakeet")
 
         model.test("parakeet")   // the active engine
-        await settleTasks()
+        await settleTasks(model)
 
         XCTAssertEqual(recorder.markedFailed, ["parakeet"])
         XCTAssertFalse(recorder.activeChanges.isEmpty)
@@ -309,7 +305,7 @@ final class SpeechModelsModelTests: XCTestCase {
         XCTAssertFalse(model.hasFailedModel)
 
         model.test("parakeet")
-        await settleTasks()
+        await settleTasks(model)
 
         XCTAssertTrue(model.hasFailedModel)
     }
@@ -320,7 +316,7 @@ final class SpeechModelsModelTests: XCTestCase {
         XCTAssertTrue(model.hasFailedModel)
 
         model.test("parakeet")
-        await settleTasks()
+        await settleTasks(model)
 
         XCTAssertFalse(model.hasFailedModel)
     }
@@ -330,7 +326,7 @@ final class SpeechModelsModelTests: XCTestCase {
         let model = makeModel(recorder: recorder, verifyResult: .passed, initialFailedIds: ["parakeet"])
 
         model.test("parakeet")
-        await settleTasks()
+        await settleTasks(model)
 
         XCTAssertEqual(recorder.clearedFailed, ["parakeet"])
         XCTAssertTrue(try row("parakeet", in: model).isUsable)
@@ -343,7 +339,7 @@ final class SpeechModelsModelTests: XCTestCase {
             recorder: recorder, verifyResult: .skipped, initialFailedIds: ["parakeet"])
 
         model.test("parakeet")
-        await settleTasks()
+        await settleTasks(model)
 
         XCTAssertTrue(try row("parakeet", in: model).verificationFailed)
         XCTAssertFalse(try row("parakeet", in: model).isUsable)
@@ -360,7 +356,7 @@ final class SpeechModelsModelTests: XCTestCase {
         let model = makeModel(recorder: recorder, verifyResult: .skipped)
 
         model.startDownload("whisper")
-        await settleTasks()
+        await settleTasks(model)
 
         XCTAssertEqual(recorder.markedInstalled, [])
         XCTAssertEqual(recorder.markedFailed, [])
@@ -376,7 +372,7 @@ final class SpeechModelsModelTests: XCTestCase {
         let model = makeModel(recorder: recorder, verifyResult: .skipped, activeId: "parakeet")
 
         model.test("parakeet")
-        await settleTasks()
+        await settleTasks(model)
 
         XCTAssertEqual(recorder.evicted, [])
     }
@@ -388,7 +384,7 @@ final class SpeechModelsModelTests: XCTestCase {
             activeId: "parakeet", initialFailedIds: ["parakeet"])
 
         model.test("parakeet")
-        await settleTasks()
+        await settleTasks(model)
 
         XCTAssertEqual(recorder.evicted, ["parakeet"])
     }
@@ -402,9 +398,9 @@ final class SpeechModelsModelTests: XCTestCase {
         let model = makeModel(recorder: recorder, download: { _, _ in try await gate.hold() })
 
         model.startDownload("whisper")
-        await settleTasks()
+        await waitFor { (try? self.row("whisper", in: model))?.downloadFraction != nil }
         model.startDownload("qwen3-asr-1.7b")
-        await settleTasks()
+        await waitFor { (try? self.row("qwen3-asr-1.7b", in: model))?.errorText != nil }
 
         XCTAssertNotNil(try row("whisper", in: model).downloadFraction)
         XCTAssertNil(try row("qwen3-asr-1.7b", in: model).downloadFraction)
@@ -420,9 +416,9 @@ final class SpeechModelsModelTests: XCTestCase {
         let model = makeModel(recorder: recorder, download: { _, _ in throw Recorder.Failure() })
 
         model.startDownload("whisper")
-        await settleTasks()
+        await settleTasks(model)
         model.startDownload("qwen3-asr-1.7b")
-        await settleTasks()
+        await settleTasks(model)
 
         XCTAssertEqual(recorder.removed, ["whisper", "qwen3-asr-1.7b"])
     }
@@ -432,9 +428,9 @@ final class SpeechModelsModelTests: XCTestCase {
         let model = makeModel(recorder: recorder, verifyResult: .passed)
 
         model.startDownload("whisper")
-        await settleTasks()
+        await settleTasks(model)
         model.startDownload("qwen3-asr-1.7b")
-        await settleTasks()
+        await settleTasks(model)
 
         XCTAssertEqual(recorder.markedInstalled, ["whisper", "qwen3-asr-1.7b"])
     }
@@ -447,10 +443,10 @@ final class SpeechModelsModelTests: XCTestCase {
         recorder.markInstalledShouldFail = true
 
         model.startDownload("whisper")
-        await settleTasks()
+        await settleTasks(model)
         recorder.markInstalledShouldFail = false
         model.startDownload("qwen3-asr-1.7b")
-        await settleTasks()
+        await settleTasks(model)
 
         XCTAssertTrue(recorder.markedInstalled.contains("qwen3-asr-1.7b"))
     }
@@ -464,10 +460,10 @@ final class SpeechModelsModelTests: XCTestCase {
         let model = makeModel(recorder: recorder, download: { _, _ in try await gate.hold() })
 
         model.startDownload("whisper")
-        await settleTasks()
+        await waitFor { (try? self.row("whisper", in: model))?.downloadFraction != nil }
         model.requestDelete("parakeet")
         model.confirmDelete()
-        await settleTasks()
+        await waitFor { (try? self.row("parakeet", in: model))?.errorText != nil }
 
         XCTAssertEqual(recorder.removed, [])
         XCTAssertNotNil(try row("whisper", in: model).downloadFraction)
@@ -486,7 +482,7 @@ final class SpeechModelsModelTests: XCTestCase {
         let model = makeModel(recorder: recorder, verifyResult: .passed)
 
         model.reinstall("parakeet")
-        await settleTasks()
+        await settleTasks(model)
 
         XCTAssertEqual(recorder.removed, ["parakeet"])
         XCTAssertEqual(recorder.markedInstalled, ["parakeet"])
@@ -498,7 +494,7 @@ final class SpeechModelsModelTests: XCTestCase {
         let model = makeModel(recorder: recorder, verifyResult: .failed)
 
         model.startDownload("whisper")
-        await settleTasks()
+        await settleTasks(model)
 
         XCTAssertEqual(recorder.markedInstalled, ["whisper"])
         XCTAssertTrue(try row("whisper", in: model).verificationFailed)
@@ -512,7 +508,7 @@ final class SpeechModelsModelTests: XCTestCase {
         let model = makeModel(recorder: recorder, download: { _, _ in throw Boom() })
 
         model.startDownload("whisper")
-        await settleTasks()
+        await settleTasks(model)
 
         XCTAssertEqual(
             try row("whisper", in: model).errorText,
@@ -531,9 +527,9 @@ final class SpeechModelsModelTests: XCTestCase {
             download: { _, callback in progress.callback = callback })
 
         model.startDownload("whisper")
-        await settleTasks()
+        await settleTasks(model)
         progress.callback?(ModelLoadProgress(phase: "Downloading…", fraction: 0.5))
-        await settleTasks()
+        await waitFor(within: .milliseconds(200)) { false }
 
         XCTAssertNil(try row("whisper", in: model).downloadFraction)
         XCTAssertTrue(try row("whisper", in: model).isUsable)
@@ -546,7 +542,7 @@ final class SpeechModelsModelTests: XCTestCase {
 
         model.requestDelete("parakeet")
         model.confirmDelete()
-        await settleTasks()
+        await settleTasks(model)
 
         XCTAssertFalse(try row("parakeet", in: model).isUsable)
         XCTAssertTrue(try row("parakeet", in: model).verificationFailed)
@@ -555,7 +551,7 @@ final class SpeechModelsModelTests: XCTestCase {
         XCTAssertEqual(recorder.markedInstalled, ["parakeet"])
         XCTAssertEqual(recorder.markedFailed, ["parakeet"])
         model.reinstall("parakeet")
-        await settleTasks()
+        await settleTasks(model)
         XCTAssertEqual(recorder.removed, ["parakeet", "parakeet"])
     }
 
@@ -566,7 +562,7 @@ final class SpeechModelsModelTests: XCTestCase {
 
         model.requestDelete("parakeet")
         model.confirmDelete()
-        await settleTasks()
+        await settleTasks(model)
 
         XCTAssertTrue(try row("parakeet", in: model).isUsable)
         XCTAssertNotNil(try row("parakeet", in: model).errorText)

@@ -169,7 +169,7 @@ struct TranscribeGateRecoveryTests {
                 return nil
             }
         }
-        for _ in 0..<1000 where !waits().contains(true) { try await Task.sleep(for: .milliseconds(10)) }
+        await waitFor { waits().contains(true) }
         try await Task.sleep(for: .milliseconds(400))
         #expect(controller.isBusy)
         #expect(waits() == [false, true])

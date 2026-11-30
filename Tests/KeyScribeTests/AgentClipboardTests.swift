@@ -7,11 +7,16 @@ import Testing
 @MainActor
 struct AgentClipboardTests {
     private func clipboard(_ fill: (NSPasteboard) -> Void, now: Date = Date()) -> (AgentClipboard, URL) {
-        let pasteboard = NSPasteboard.withUniqueName()
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("agent-clipboard-\(UUID().uuidString)")
+        let pasteboard = NSPasteboard(name: NSPasteboard.Name(folder.lastPathComponent))
         pasteboard.clearContents()
         fill(pasteboard)
-        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("agent-clipboard-\(UUID().uuidString)")
         return (AgentClipboard(pasteboard: pasteboard, folder: folder, now: { now }, restorePending: {}), folder)
+    }
+
+    private func cleanUp(_ folder: URL) {
+        NSPasteboard(name: NSPasteboard.Name(folder.lastPathComponent)).releaseGlobally()
+        try? FileManager.default.removeItem(at: folder)
     }
 
     private func pixel(_ type: NSBitmapImageRep.FileType) -> Data {
@@ -23,7 +28,7 @@ struct AgentClipboardTests {
 
     @Test func textIsTheTextAsToday() {
         let (reader, folder) = clipboard { $0.setString("x = 1", forType: .string) }
-        defer { try? FileManager.default.removeItem(at: folder) }
+        defer { cleanUp(folder) }
         #expect(reader.read() == ClipboardTokenizer.Clip(text: "x = 1"))
         #expect(!FileManager.default.fileExists(atPath: folder.path))
     }
@@ -32,14 +37,14 @@ struct AgentClipboardTests {
         let (reader, folder) = clipboard {
             $0.writeObjects([URL(fileURLWithPath: "/tmp/a.png") as NSURL, URL(fileURLWithPath: "/tmp/My Notes.pdf") as NSURL])
         }
-        defer { try? FileManager.default.removeItem(at: folder) }
+        defer { cleanUp(folder) }
         #expect(reader.read() == .files(["/tmp/a.png", "/tmp/My Notes.pdf"]))
         #expect(reader.images(in: "/tmp/a.png").isEmpty)
     }
 
     @Test func anImageIsSavedAsAPNGTheAgentCanOpen() throws {
         let (reader, folder) = clipboard { $0.setData(pixel(.tiff), forType: .tiff) }
-        defer { try? FileManager.default.removeItem(at: folder) }
+        defer { cleanUp(folder) }
         let clip = try #require(reader.read())
         #expect(clip.isFiles)
         #expect(clip.text.hasPrefix(folder.path + "/") && clip.text.hasSuffix(".png"))
@@ -51,10 +56,11 @@ struct AgentClipboardTests {
 
     @Test func theSameClipboardSaidTwiceIsSavedOnce() throws {
         let pasteboard = NSPasteboard.withUniqueName()
+        defer { pasteboard.releaseGlobally() }
         pasteboard.clearContents()
         pasteboard.setData(pixel(.png), forType: .png)
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("agent-clipboard-\(UUID().uuidString)")
-        defer { try? FileManager.default.removeItem(at: folder) }
+        defer { cleanUp(folder) }
         let reader = AgentClipboard(pasteboard: pasteboard, folder: folder, restorePending: {})
         let first = try #require(reader.read())
         #expect(reader.read() == first)
@@ -73,7 +79,7 @@ struct AgentClipboardTests {
             $0.setString("https://example.com/cat.png", forType: .string)
             $0.setData(pixel(.png), forType: .png)
         }
-        defer { try? FileManager.default.removeItem(at: folder) }
+        defer { cleanUp(folder) }
         let clip = try #require(reader.read())
         #expect(clip.isFiles && clip.text.hasSuffix(".png"))
         let (prose, proseFolder) = clipboard {
@@ -81,17 +87,17 @@ struct AgentClipboardTests {
             $0.setString("see https://example.com/cat.png", forType: .string)
             $0.setData(pixel(.png), forType: .png)
         }
-        defer { try? FileManager.default.removeItem(at: proseFolder) }
+        defer { cleanUp(proseFolder) }
         #expect(prose.read() == ClipboardTokenizer.Clip(text: "see https://example.com/cat.png"))
     }
 
     @Test func whatTheClipboardHeldIsCountedAndAnEmptyOneIsNoticed() throws {
         let (reader, folder) = clipboard { $0.setData(pixel(.png), forType: .png) }
-        defer { try? FileManager.default.removeItem(at: folder) }
+        defer { cleanUp(folder) }
         let image = try #require(reader.read()).text
         #expect(reader.note(for: "see \(image)", attached: true) == AgentOutput.ClipboardNote(images: 1, files: 0, attached: true))
         let (empty, emptyFolder) = clipboard { _ in }
-        defer { try? FileManager.default.removeItem(at: emptyFolder) }
+        defer { cleanUp(emptyFolder) }
         #expect(empty.read() == nil)
         #expect(empty.note(for: "insert clipboard contents", attached: false) == AgentOutput.ClipboardNote(missed: true))
         empty.beginTake()
@@ -101,7 +107,7 @@ struct AgentClipboardTests {
     @Test func aPNGIsKeptAsItIs() throws {
         let png = pixel(.png)
         let (reader, folder) = clipboard { $0.setData(png, forType: .png) }
-        defer { try? FileManager.default.removeItem(at: folder) }
+        defer { cleanUp(folder) }
         let clip = try #require(reader.read())
         #expect(try Data(contentsOf: URL(fileURLWithPath: clip.text)) == png)
     }
@@ -109,7 +115,7 @@ struct AgentClipboardTests {
     @Test func aPDFIsSavedAsAFileButIsNoImage() throws {
         let pdf = Data("%PDF-1.4\n%%EOF\n".utf8)
         let (reader, folder) = clipboard { $0.setData(pdf, forType: .pdf) }
-        defer { try? FileManager.default.removeItem(at: folder) }
+        defer { cleanUp(folder) }
         let clip = try #require(reader.read())
         #expect(clip.isFiles && clip.text.hasSuffix(".pdf"))
         #expect(try Data(contentsOf: URL(fileURLWithPath: clip.text)) == pdf)
@@ -118,13 +124,13 @@ struct AgentClipboardTests {
 
     @Test func anEmptyClipboardIsNothing() {
         let (reader, folder) = clipboard { _ in }
-        defer { try? FileManager.default.removeItem(at: folder) }
+        defer { cleanUp(folder) }
         #expect(reader.read() == nil)
     }
 
     @Test func expiredFilesAreRemovedWithoutAnotherSave() throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("agent-clipboard-\(UUID().uuidString)")
-        defer { try? FileManager.default.removeItem(at: folder) }
+        defer { cleanUp(folder) }
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let start = Date(timeIntervalSince1970: 1_800_000_000)
         let old = folder.appendingPathComponent("clipboard-1-a.png")
@@ -141,7 +147,7 @@ struct AgentClipboardTests {
 
     @Test func aFolderLeftOpenToOthersIsClosedAgainOnTheNextSave() throws {
         let (reader, folder) = clipboard { $0.setData(pixel(.png), forType: .png) }
-        defer { try? FileManager.default.removeItem(at: folder) }
+        defer { cleanUp(folder) }
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o755])
         _ = try #require(reader.read())
         let permissions = try FileManager.default.attributesOfItem(atPath: folder.path)[.posixPermissions] as? Int
@@ -152,10 +158,11 @@ struct AgentClipboardTests {
         let start = Date(timeIntervalSince1970: 1_800_000_000)
         var now = start
         let pasteboard = NSPasteboard.withUniqueName()
+        defer { pasteboard.releaseGlobally() }
         pasteboard.clearContents()
         pasteboard.setData(pixel(.png), forType: .png)
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("agent-clipboard-\(UUID().uuidString)")
-        defer { try? FileManager.default.removeItem(at: folder) }
+        defer { cleanUp(folder) }
         let reader = AgentClipboard(pasteboard: pasteboard, folder: folder, now: { now }, restorePending: {})
         let copyAgain = {
             pasteboard.clearContents()

@@ -73,8 +73,7 @@ struct PreconnectWiringTests {
     private let conn = Connection(id: "c1", name: "C1", provider: .gemini, model: "m", keyRef: "k")
 
     private func poll(_ condition: () -> Bool) async -> Bool {
-        for _ in 0..<60 { if condition() { return true }; try? await Task.sleep(for: .milliseconds(10)) }
-        return condition()
+        await waitFor { condition() }
     }
 
     @Test func aRewriteModePreconnectsItsConnectionDuringRecording() async {

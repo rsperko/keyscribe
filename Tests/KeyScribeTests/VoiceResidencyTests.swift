@@ -18,8 +18,9 @@ struct VoiceResidencyTests {
         }
     }
 
-    private func settled() async {
-        for _ in 0..<200 { await Task.yield() }
+    private func held(_ steps: Steps) async {
+        await waitFor { steps.held != nil }
+        await waitFor(within: .milliseconds(100)) { false }
     }
 
     @Test func aReleaseAskedForWhileALoadRunsWaitsForItAndSoWins() async {
@@ -27,10 +28,10 @@ struct VoiceResidencyTests {
         let voice = VoiceResidency(load: { await steps.hold("load") }, unload: { await MainActor.run { steps.log.append("release") } })
         voice.warm()
         voice.release()
-        await settled()
+        await held(steps)
         #expect(steps.log == ["load started"])
         steps.open()
-        await settled()
+        await waitFor { steps.log.count >= 3 }
         #expect(steps.log == ["load started", "load ended", "release"])
     }
 
@@ -39,10 +40,10 @@ struct VoiceResidencyTests {
         let voice = VoiceResidency(load: { await MainActor.run { steps.log.append("load") } }, unload: { await steps.hold("release") })
         voice.release()
         voice.warm()
-        await settled()
+        await held(steps)
         #expect(steps.log == ["release started"])
         steps.open()
-        await settled()
+        await waitFor { steps.log.count >= 3 }
         #expect(steps.log == ["release started", "release ended", "load"])
     }
 }

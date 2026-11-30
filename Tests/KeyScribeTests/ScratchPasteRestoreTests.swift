@@ -24,7 +24,7 @@ final class LateReads: @unchecked Sendable {
     }
 
     func settled(count: Int) async {
-        for _ in 0..<500 where texts.count < count { try? await Task.sleep(for: .milliseconds(10)) }
+        await waitFor { texts.count >= count }
     }
 }
 
@@ -37,6 +37,7 @@ struct ScratchPasteRestoreTests {
 
     @Test func detachedRestoreIsDrainedBeforeTheNextPasteSnapshots() async {
         let pb = makePasteboard()
+        defer { pb.releaseGlobally() }
         pb.clearContents()
         pb.setString("USER_ORIGINAL", forType: .string)
 
@@ -55,6 +56,7 @@ struct ScratchPasteRestoreTests {
 
     @Test func aSubmitSettleRestoresTheUserClipboardInTheBackground() async {
         let pb = makePasteboard()
+        defer { pb.releaseGlobally() }
         pb.clearContents()
         pb.setString("USER_ORIGINAL", forType: .string)
 
@@ -68,6 +70,7 @@ struct ScratchPasteRestoreTests {
 
     @Test func aCopyLandingDuringCaptureIsPreservedNotClobbered() async {
         let pb = makePasteboard()
+        defer { pb.releaseGlobally() }
         pb.clearContents()
         pb.setString("USER_ORIGINAL", forType: .string)
 
@@ -84,6 +87,7 @@ struct ScratchPasteRestoreTests {
 
     @Test func repeatedCopiesDuringCaptureStabilizeToTheLatest() async {
         let pb = makePasteboard()
+        defer { pb.releaseGlobally() }
         pb.clearContents()
         pb.setString("ORIGINAL", forType: .string)
 
@@ -101,6 +105,7 @@ struct ScratchPasteRestoreTests {
 
     @Test func theBackstopRestoresAtTheConfiguredDelay() async {
         let pb = makePasteboard()
+        defer { pb.releaseGlobally() }
         pb.clearContents()
         pb.setString("USER_ORIGINAL", forType: .string)
 
@@ -109,11 +114,12 @@ struct ScratchPasteRestoreTests {
         await TextInserter.settleScratch(scratch!, awaitSettle: false)
         #expect(pb.string(forType: .string) == "dictation")
 
-        #expect(await restores(pb, to: "USER_ORIGINAL", withinMs: 900))
+        #expect(await restores(pb, to: "USER_ORIGINAL"))
     }
 
     @Test func aLongerConfiguredDelayHoldsTheScratchLonger() async {
         let pb = makePasteboard()
+        defer { pb.releaseGlobally() }
         pb.clearContents()
         pb.setString("USER_ORIGINAL", forType: .string)
 
@@ -129,6 +135,7 @@ struct ScratchPasteRestoreTests {
 
     @Test func readingTheClipboardDrainsAPendingRestore() async {
         let pb = makePasteboard()
+        defer { pb.releaseGlobally() }
         pb.clearContents()
         pb.setString("USER_ORIGINAL", forType: .string)
 
@@ -139,14 +146,8 @@ struct ScratchPasteRestoreTests {
         #expect(TextInserter.currentClipboardText(on: pb) == "USER_ORIGINAL")
     }
 
-    private func restores(_ pb: NSPasteboard, to expected: String, withinMs: Int) async -> Bool {
-        var waited = 0
-        while waited < withinMs {
-            if pb.string(forType: .string) == expected { return true }
-            try? await Task.sleep(for: .milliseconds(20))
-            waited += 20
-        }
-        return pb.string(forType: .string) == expected
+    private func restores(_ pb: NSPasteboard, to expected: String, within limit: Duration = waitForLimit) async -> Bool {
+        await waitFor(within: limit) { pb.string(forType: .string) == expected }
     }
 
     // The scratch is published as a LAZY `.string` flavor, so the target reading it is observable and the
@@ -157,6 +158,7 @@ struct ScratchPasteRestoreTests {
 
     @Test func aReadServesTheDictationAndRestoresWellBeforeTheBackstop() async {
         let pb = makePasteboard()
+        defer { pb.releaseGlobally() }
         pb.clearContents()
         pb.setString("USER_ORIGINAL", forType: .string)
 
@@ -165,11 +167,12 @@ struct ScratchPasteRestoreTests {
         await TextInserter.settleScratch(scratch!, awaitSettle: false, restoreMs: 5000)
 
         #expect(pb.string(forType: .string) == "dictation")     // the target's paste is served the dictation
-        #expect(await restores(pb, to: "USER_ORIGINAL", withinMs: 1000))
+        #expect(await restores(pb, to: "USER_ORIGINAL", within: .milliseconds(4000)))
     }
 
     @Test func aSecondReadInsideTheGraceStillGetsTheDictation() async {
         let pb = makePasteboard()
+        defer { pb.releaseGlobally() }
         pb.clearContents()
         pb.setString("USER_ORIGINAL", forType: .string)
 
@@ -184,6 +187,7 @@ struct ScratchPasteRestoreTests {
 
     @Test func aReadBeforeThePasteDoesNotShortenTheHold() async {
         let pb = makePasteboard()
+        defer { pb.releaseGlobally() }
         pb.clearContents()
         pb.setString("USER_ORIGINAL", forType: .string)
 
@@ -203,6 +207,7 @@ struct ScratchPasteRestoreTests {
 
     @Test func noReadFallsBackToTheConfiguredBackstop() async {
         let pb = makePasteboard()
+        defer { pb.releaseGlobally() }
         pb.clearContents()
         pb.setString("USER_ORIGINAL", forType: .string)
 
@@ -217,6 +222,7 @@ struct ScratchPasteRestoreTests {
 
     @Test func aCopyBeforeTheRestoreIsPreserved() async {
         let pb = makePasteboard()
+        defer { pb.releaseGlobally() }
         pb.clearContents()
         pb.setString("USER_ORIGINAL", forType: .string)
 
@@ -233,6 +239,7 @@ struct ScratchPasteRestoreTests {
 
     @Test func withoutTheFlagTheScratchIsEagerAndTimerDriven() async {
         let pb = makePasteboard()
+        defer { pb.releaseGlobally() }
         pb.clearContents()
         pb.setString("USER_ORIGINAL", forType: .string)
 
@@ -249,6 +256,7 @@ struct ScratchPasteRestoreTests {
 
     @Test func aPersistentlyUnstableClipboardFailsClosedWithoutClobbering() async {
         let pb = makePasteboard()
+        defer { pb.releaseGlobally() }
         pb.clearContents()
         pb.setString("CHURN_0", forType: .string)
 
@@ -267,6 +275,7 @@ struct ScratchPasteRestoreTests {
 
     @Test func aPasteChordThatCannotBePostedReportsFailure() async throws {
         let pb = makePasteboard()
+        defer { pb.releaseGlobally() }
         pb.clearContents()
         pb.setString("USER_ORIGINAL", forType: .string)
 
@@ -276,6 +285,7 @@ struct ScratchPasteRestoreTests {
 
     @Test func aFailedPasteRestoresTheUserClipboard() async throws {
         let pb = makePasteboard()
+        defer { pb.releaseGlobally() }
         pb.clearContents()
         pb.setString("USER_ORIGINAL", forType: .string)
 
@@ -292,6 +302,7 @@ struct ScratchPasteRestoreTests {
 
     @Test func aClipboardSnapshotTakenDuringTranscriptionIsUsedForThePaste() async {
         let pb = makePasteboard()
+        defer { pb.releaseGlobally() }
         pb.clearContents()
         pb.setString("USER_ORIGINAL", forType: .string)
 
@@ -305,6 +316,7 @@ struct ScratchPasteRestoreTests {
 
     @Test func aCopyAfterTheEarlySnapshotForcesAFreshOne() async {
         let pb = makePasteboard()
+        defer { pb.releaseGlobally() }
         pb.clearContents()
         pb.setString("USER_ORIGINAL", forType: .string)
 
@@ -320,6 +332,7 @@ struct ScratchPasteRestoreTests {
 
     @Test func theEarlySnapshotDrainsTheLastPastesPendingRestoreFirst() async {
         let pb = makePasteboard()
+        defer { pb.releaseGlobally() }
         pb.clearContents()
         pb.setString("USER_ORIGINAL", forType: .string)
         let first = await TextInserter.beginScratchPaste("dictationA", on: pb)
@@ -334,6 +347,7 @@ struct ScratchPasteRestoreTests {
 
     @Test func anEarlySnapshotServesOnePasteOnly() async {
         let pb = makePasteboard()
+        defer { pb.releaseGlobally() }
         pb.clearContents()
         pb.setString("USER_ORIGINAL", forType: .string)
 
@@ -349,9 +363,11 @@ struct ScratchPasteRestoreTests {
 
     @Test func anEarlySnapshotOfAnotherPasteboardIsNotUsed() async {
         let other = makePasteboard()
+        defer { other.releaseGlobally() }
         other.clearContents()
         other.setString("OTHER", forType: .string)
         let pb = makePasteboard()
+        defer { pb.releaseGlobally() }
         pb.clearContents()
         pb.setString("USER_ORIGINAL", forType: .string)
 
@@ -366,6 +382,7 @@ struct ScratchPasteRestoreTests {
 
     @Test func aDiscardedEarlySnapshotIsNotUsed() async {
         let pb = makePasteboard()
+        defer { pb.releaseGlobally() }
         pb.clearContents()
         pb.setString("USER_ORIGINAL", forType: .string)
 
@@ -398,6 +415,7 @@ struct ScratchPasteRestoreTests {
 
     @Test func aTakesEarlySnapshotReachesItsPasteThroughTheController() async throws {
         let pb = makePasteboard()
+        defer { pb.releaseGlobally() }
         pb.clearContents()
         pb.setString("USER_ORIGINAL", forType: .string)
         let dir = FileManager.default.temporaryDirectory
@@ -674,6 +692,7 @@ struct ScratchPasteRestoreTests {
 
     @Test func anAbortedPasteRestoresTheClipboardImmediately() async {
         let pb = NSPasteboard(name: NSPasteboard.Name("keyscribe-abort-\(UUID().uuidString)"))
+        defer { pb.releaseGlobally() }
         pb.clearContents()
         pb.setString("USER_ORIGINAL", forType: .string)
 

@@ -247,7 +247,7 @@ struct VoiceCommandsSettingsModelTests {
     }
 
     private func waitFor(_ condition: () -> Bool) async throws {
-        for _ in 0..<500 where !condition() { try await Task.sleep(for: .milliseconds(20)) }
+        await KeyScribeTests.waitFor { condition() }
         #expect(condition())
     }
 

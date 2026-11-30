@@ -107,7 +107,7 @@ struct ClipboardPrefetchWiringTests {
         controller.handleStart()
         await controller.captureBringUpTask?.value
         controller.handleCommit()
-        for _ in 0..<100 where !engine.isInside { try await Task.sleep(for: .milliseconds(5)) }
+        await waitFor { engine.isInside }
         try #require(engine.isInside)
         await Task.yield()
         controller.cancel()

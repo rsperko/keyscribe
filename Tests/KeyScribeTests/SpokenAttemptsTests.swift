@@ -78,7 +78,7 @@ struct SpokenAttemptsTests {
         let held = attempts.begin(text: "docs: Done.", voice: "af_heart")
         attempts.awaitLink(held)
         attempts.link(held, to: "e1")
-        for _ in 0..<200 where attempts.heldCount > 0 { try? await Task.sleep(for: .milliseconds(5)) }
+        await waitFor { attempts.heldCount == 0 }
         #expect(attempts.heldCount == 0)
         #expect(attempts.linkedEntries == 0)
         #expect(changes >= 3)

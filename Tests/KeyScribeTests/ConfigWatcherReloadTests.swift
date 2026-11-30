@@ -56,11 +56,7 @@ struct ConfigWatcherReloadTests {
     }
 
     private func eventually(_ h: Harness, heard expected: [String]) async -> Bool {
-        for _ in 0..<60 {
-            if liveHeard(h) == expected { return true }
-            try? await Task.sleep(for: .milliseconds(50))
-        }
-        return false
+        await waitFor { liveHeard(h) == expected }
     }
 
     @Test func inPlaceWriteReloads() async throws {

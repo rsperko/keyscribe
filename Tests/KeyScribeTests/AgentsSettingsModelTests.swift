@@ -50,8 +50,7 @@ struct AgentsSettingsModelTests {
     }
 
     private func until(_ condition: () -> Bool) async {
-        let deadline = Date().addingTimeInterval(30)
-        while !condition(), Date() < deadline { try? await Task.sleep(for: .milliseconds(5)) }
+        await waitFor { condition() }
     }
 
     private func makeModel(

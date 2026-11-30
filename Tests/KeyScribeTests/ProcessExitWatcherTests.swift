@@ -15,7 +15,7 @@ struct ProcessExitWatcherTests {
         try process.run()
         watcher.watch([Int(process.processIdentifier)])
         #expect(exits.count == 0)
-        for _ in 0..<300 where exits.count == 0 { try await Task.sleep(for: .milliseconds(10)) }
+        await waitFor { exits.count > 0 }
         #expect(exits.count == 1)
         watcher.watch([Int(process.processIdentifier)])
         try await Task.sleep(for: .milliseconds(100))

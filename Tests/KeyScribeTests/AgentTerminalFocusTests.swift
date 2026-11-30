@@ -311,7 +311,7 @@ struct AgentTerminalFocusTests {
             if argv.last == "next" { release.wait() }
         })
         let task = Task { await focus.focus(session: "s1", pid: 30, environment: [:], asking: { _ in }) }
-        while !calls.events.contains("/bin/zellij next") { await Task.yield() }
+        await waitFor { calls.events.contains("/bin/zellij next") }
         task.cancel()
         release.signal()
         #expect(await task.value == .none)
@@ -332,7 +332,7 @@ struct AgentTerminalFocusTests {
         let release = DispatchSemaphore(value: 0)
         let focus = focuser([Self.tmux] + Self.ghostty, calls: calls, onRun: { _ in release.wait() })
         let task = Task { await focus.focus(session: "s1", pid: 30, environment: [:], asking: { _ in }) }
-        while calls.events.count < 2 { await Task.yield() }
+        await waitFor { calls.events.count >= 2 }
         task.cancel()
         release.signal()
         #expect(await task.value == .none)

@@ -173,7 +173,7 @@ struct UltimateHostTests {
         let ultimate = host(Front())
         let reader = AgentPlaceTrackerTests.Reader()
         let hub = AgentHub(transport: AgentHubTests.FakeTransport(), discovery: [], names: nil, focus: nil, front: nil,
-                           receiptTimeout: .milliseconds(50), scanDeadline: .seconds(3), places: reader,
+                           receiptTimeout: .milliseconds(50), scanDeadline: .seconds(3600), places: reader,
                            hosts: [AgentHostIntegration(kind: UltimateHost.kind, make: { ultimate })], hostAllowed: { _ in true })
         await hub.rescan()
         while let reading = hub.placeTracker?.reading { await reading.value }
@@ -530,7 +530,7 @@ struct UltimateHostTests {
         _ = await ultimate.scan()
         ultimate.observe(.shown(session: "61@\(Self.home)", on: true, pageConversation: "61"))
         let reading = Task { @MainActor in await ultimate.focusInFront(requireClaim: true) }
-        while !entered.on { await Task.yield() }
+        await waitFor { entered.on }
         release.open()
         let focus = await reading.value
         #expect(focus?.conversation == location("61"))
@@ -567,7 +567,7 @@ struct UltimateHostTests {
             transport: transport, discovery: [], names: nil, focus: nil, front: nil,
             receiptTimeout: .milliseconds(50), handOffLimit: .seconds(30), scanDeadline: .seconds(30), places: nil,
             hosts: [AgentHostIntegration(kind: UltimateHost.kind, make: { ultimate })], hostAllowed: { _ in true },
-            hostDeadline: .seconds(2), hostConfirmDelay: .seconds(3), heldLimit: .milliseconds(100),
+            hostDeadline: .seconds(3600), hostConfirmDelay: .seconds(3), heldLimit: .milliseconds(100),
             processEnvironment: { _, _ in [:] }, processParent: { _ in nil }, now: Date.init,
             makeId: { "r1" }, accessibilityTrusted: { true })
         let id = session("61")
@@ -596,7 +596,7 @@ struct UltimateHostTests {
             transport: transport, discovery: [], names: nil, focus: nil, front: nil,
             receiptTimeout: .milliseconds(50), handOffLimit: .seconds(30), scanDeadline: .seconds(30), places: nil,
             hosts: [AgentHostIntegration(kind: UltimateHost.kind, make: { ultimate })], hostAllowed: { _ in true },
-            hostDeadline: .seconds(2), hostConfirmDelay: .seconds(3), heldLimit: .milliseconds(100),
+            hostDeadline: .seconds(3600), hostConfirmDelay: .seconds(3), heldLimit: .milliseconds(100),
             processEnvironment: { _, _ in [:] }, processParent: { _ in nil }, now: Date.init,
             makeId: { "r1" }, accessibilityTrusted: { true })
         let id61 = session("61")
@@ -641,7 +641,7 @@ struct UltimateHostTests {
             transport: transport, discovery: [], names: nil, focus: nil, front: nil,
             receiptTimeout: .milliseconds(50), handOffLimit: .seconds(30), scanDeadline: .seconds(30), places: nil,
             hosts: [AgentHostIntegration(kind: UltimateHost.kind, make: { ultimate })], hostAllowed: { _ in true },
-            hostDeadline: .seconds(2), hostConfirmDelay: .seconds(3), heldLimit: .milliseconds(100),
+            hostDeadline: .seconds(3600), hostConfirmDelay: .seconds(3), heldLimit: .milliseconds(100),
             processEnvironment: { _, _ in [:] }, processParent: { _ in nil }, now: Date.init,
             makeId: { "r1" }, accessibilityTrusted: { true })
         let id = session("61")
@@ -761,7 +761,7 @@ struct UltimateHostTests {
         #expect(await ultimate.open(location("61"), stillWanted: { true }) == .requested)
         front.app = Self.browser
         ultimate.observe(.shown(session: "61@\(Self.home)", on: true, pageConversation: "61"))
-        for _ in 0..<50 { await Task.yield() }
+        await waitFor { ultimate.appShowing(location("61")) != nil }
         front.app = Self.terminal
         #expect(await ultimate.open(location("53"), stillWanted: { true }) == .opened)
         #expect(front.openedPages == ["http://ultimate.localhost:4747/?conversation=61"])
@@ -773,9 +773,9 @@ struct UltimateHostTests {
         _ = await ultimate.scan()
         front.app = Self.browser
         ultimate.observe(.shown(session: "61@\(Self.home)", on: false, problem: "What Ultimate shows has no message box. Open a conversation, or say its name."))
-        for _ in 0..<50 { await Task.yield() }
+        await waitFor(within: .milliseconds(50)) { false }
         ultimate.observe(.shown(session: "61@\(Self.home)", on: true, pageConversation: "61"))
-        for _ in 0..<50 { await Task.yield() }
+        await waitFor { ultimate.appShowing(location("61")) != nil }
         front.app = Self.terminal
         #expect(await ultimate.open(location("53"), stillWanted: { true }) == .opened)
         #expect(front.activated == [Self.browser.pid])

@@ -71,7 +71,7 @@ final class SpeechModelsModel: ObservableObject {
     // Download-and-verify loads a whole engine into RAM (up to 3.7 GB in the catalog), so only one such
     // operation runs at a time. Holds the model id rather than a flag so `reinstall` can keep ownership
     // across its internal handoff into `startDownload` instead of blocking its own follow-up.
-    private var modelOperationOwner: String?
+    private(set) var modelOperationOwner: String?
 
     // Strictly non-reentrant. Admitting a second claim for the SAME id would let a reinstall or delete run
     // against a model whose verification is still in flight, evicting or removing files underneath it —

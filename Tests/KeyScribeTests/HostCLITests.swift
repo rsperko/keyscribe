@@ -9,23 +9,16 @@ struct HostCLITests {
         return url
     }
 
-    private static func gone(_ pid: Int32, within seconds: Double = 2) async -> Bool {
-        let until = Date().addingTimeInterval(seconds)
-        while Date() < until {
-            if kill(pid, 0) != 0 && errno == ESRCH { return true }
-            try? await Task.sleep(for: .milliseconds(20))
-        }
-        return false
+    private static func gone(_ pid: Int32) async -> Bool {
+        await waitFor { kill(pid, 0) != 0 && errno == ESRCH }
     }
 
     private static func grandchildPid(in file: URL) async -> Int32? {
-        for _ in 0..<100 {
-            if let text = try? String(contentsOf: file, encoding: .utf8), let pid = Int32(text.trimmingCharacters(in: .whitespacesAndNewlines)) {
-                return pid
-            }
-            try? await Task.sleep(for: .milliseconds(20))
+        func pid() -> Int32? {
+            (try? String(contentsOf: file, encoding: .utf8)).flatMap { Int32($0.trimmingCharacters(in: .whitespacesAndNewlines)) }
         }
-        return nil
+        await waitFor { pid() != nil }
+        return pid()
     }
 
     @Test func standardOutputAndStandardErrorStaySeparate() async throws {

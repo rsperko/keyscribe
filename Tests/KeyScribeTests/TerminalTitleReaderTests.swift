@@ -131,7 +131,7 @@ struct TerminalTitleReaderTests {
         let slow = Gate()
         defer { slow.release() }
         let budget: TerminalTitleReader.Wait = { answered in
-            while answered() < 1 { await Task.yield() }
+            await waitFor { answered() >= 1 }
         }
         let read = await reader(facts(), Scripts(.value(ghosttyAnswer)), scriptsWaitFor: slow, budget: budget).titles(of: [30, 70])
         #expect(read.titles == [70: Self.first])

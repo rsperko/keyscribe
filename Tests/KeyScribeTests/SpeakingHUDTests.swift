@@ -73,7 +73,7 @@ struct SpeakingHUDTests {
     }
 
     private func settle(until done: () -> Bool) async {
-        for _ in 0..<200 where !done() { try? await Task.sleep(for: .milliseconds(10)) }
+        await waitFor { done() }
     }
 
     private func answerPanel(readingTime: Duration = .milliseconds(50), voiceOver: Bool = false) -> (SpeakingHUDController, () -> Int) {
@@ -89,7 +89,7 @@ struct SpeakingHUDTests {
     @Test func aFinishedAnswerClosesItselfAfterTimeToReadIt() async {
         let (hud, closed) = answerPanel()
         defer { hud.hide() }
-        try? await Task.sleep(for: .milliseconds(150))
+        await waitFor(within: .milliseconds(150)) { false }
         #expect(closed() == 0)
         hud.finished()
         await settle { closed() == 1 }
@@ -101,7 +101,7 @@ struct SpeakingHUDTests {
         defer { hud.hide() }
         hud.finished()
         hud.hover(true)
-        try? await Task.sleep(for: .milliseconds(150))
+        await waitFor(within: .milliseconds(150)) { false }
         #expect(closed() == 0)
         hud.hover(false)
         await settle { closed() == 1 }
@@ -112,7 +112,7 @@ struct SpeakingHUDTests {
         let (hud, closed) = answerPanel(voiceOver: true)
         defer { hud.hide() }
         hud.finished()
-        try? await Task.sleep(for: .milliseconds(150))
+        await waitFor(within: .milliseconds(150)) { false }
         #expect(closed() == 0)
     }
 
@@ -121,7 +121,7 @@ struct SpeakingHUDTests {
         defer { hud.hide() }
         hud.finished()
         hud.show(name: "Ask", summary: "Second.", answer: true, preparing: true)
-        try? await Task.sleep(for: .milliseconds(200))
+        await waitFor(within: .milliseconds(200)) { false }
         #expect(closed() == 0)
     }
 
@@ -304,9 +304,9 @@ struct SpeakingHUDTests {
         hud.show(name: "keyscribe blue", summary: "Done.")
         hud.toggleSummary()
         let panel = try #require(hud.panel)
-        try await Task.sleep(for: .milliseconds(50))
+        await waitFor(within: .milliseconds(50)) { false }
         panel.setFrameOrigin(NSPoint(x: 30, y: screen.maxY - panel.frame.height - 30))
-        for _ in 0..<200 where anchors.isEmpty { try await Task.sleep(for: .milliseconds(20)) }
+        await waitFor { !anchors.isEmpty }
         #expect(anchors == [.topLeft])
         #expect(HUDAnchorStore.load(defaults) == .topLeft)
         #expect(stops == 0)

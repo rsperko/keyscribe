@@ -166,12 +166,18 @@ struct VoiceCommandChoiceWiringTests {
         }
 
         func waitForSleepers(_ count: Int) async {
-            for _ in 0..<500 where timer.pending < count { await Task.yield() }
+            await waitFor { timer.pending >= count }
         }
 
-        func settle() async throws {
-            for _ in 0..<20 { await Task.yield() }
-            try await Task.sleep(for: .milliseconds(30))
+        func settle(until done: () -> Bool) async {
+            await waitFor {
+                controller.waitForHistoryWrites()
+                return done()
+            }
+        }
+
+        func pause() async {
+            await waitFor(within: .milliseconds(200)) { false }
             controller.waitForHistoryWrites()
         }
 
@@ -346,10 +352,10 @@ struct VoiceCommandChoiceWiringTests {
         await h.dictate("open mail")
         await h.waitForSleepers(1)
         h.timer.advance(29)
-        try await h.settle()
+        await h.pause()
         #expect(h.prompt != nil)
         h.timer.advance(1)
-        try await h.settle()
+        await h.settle { h.prompt == nil && h.hud.last == .hidden }
         #expect(h.prompt == nil)
         #expect(h.hud.last == .hidden)
         let hiddenCount = h.hud.states.count
@@ -398,16 +404,16 @@ struct VoiceCommandChoiceWiringTests {
         await h.dictate("open mail")
         await h.waitForSleepers(1)
         h.timer.advance(20)
-        try await h.settle()
+        await h.pause()
         await h.waitForSleepers(1)
         await h.dictate("seven")
         await h.waitForSleepers(2)
         h.timer.advance(20)
-        try await h.settle()
+        await h.pause()
         #expect(h.prompt != nil)
         #expect(waiting(h.hud.last) != nil)
         h.timer.advance(10)
-        try await h.settle()
+        await h.settle { h.prompt == nil }
         #expect(h.prompt == nil)
     }
 
@@ -439,7 +445,7 @@ struct VoiceCommandChoiceWiringTests {
         #expect(started.result.hasPrefix("Selected Notify for \u{201C}run ship staging\u{201D}: "))
         #expect(h.system.scriptRuns.map(\.arguments) == [["staging"]])
         h.system.finishLate?(.finished(status: 1, lastError: "boom"))
-        try await h.settle()
+        await h.settle { h.history.entries().first?.outcome == .commandFailed }
         let finished = try #require(h.history.entries().first)
         #expect(finished.outcome == .commandFailed)
         #expect(finished.id == started.id)
@@ -453,12 +459,13 @@ struct VoiceCommandChoiceWiringTests {
         let gate = Gate()
         h.system.whileReadingTabs = { await gate.wait() }
         h.controller.chooseVoiceCommand(choice: prompt.id, candidate: prompt.rows[1].identity)
-        for _ in 0..<50 where !gate.entered { await Task.yield() }
+        await waitFor { gate.entered }
         #expect(gate.entered)
         h.engine.text = "hello"
         await h.press("right_command")
         gate.open()
-        try await h.settle()
+        await h.pause()
+        await h.settle { h.history.entries().contains { $0.outcome == .commandCancelled } }
         #expect(h.system.openedURLs.isEmpty)
         #expect(!h.hud.states.contains(.commandDone(summary: "Work Mail")))
         #expect(!h.history.entries().contains { $0.outcome == .commandNeedsChoice })
@@ -473,14 +480,14 @@ struct VoiceCommandChoiceWiringTests {
         let gate = Gate()
         h.system.whileReadingTabs = { await gate.wait() }
         h.controller.chooseVoiceCommand(choice: prompt.id, candidate: prompt.rows[1].identity)
-        for _ in 0..<50 where !gate.entered { await Task.yield() }
+        await waitFor { gate.entered }
         #expect(gate.entered)
         await h.dictate("hello", trigger: "right_command")
         let newer = try #require(h.hud.last)
         #expect(newer != .hidden)
         #expect(waiting(newer) == nil)
         gate.open()
-        try await h.settle()
+        await h.pause()
         #expect(h.system.openedURLs.isEmpty)
         #expect(h.hud.last == newer)
     }
@@ -495,7 +502,7 @@ struct VoiceCommandChoiceWiringTests {
         let gate = Gate()
         h.system.whileReadingTabs = { await gate.wait() }
         h.controller.chooseVoiceCommand(choice: prompt.id, candidate: prompt.rows[1].identity)
-        for _ in 0..<50 where !gate.entered { await Task.yield() }
+        await waitFor { gate.entered }
         #expect(gate.entered)
         switch stop {
         case .voiceCommandsTurnedOff:
@@ -508,7 +515,8 @@ struct VoiceCommandChoiceWiringTests {
             h.controller.handleSystemSleep()
         }
         gate.open()
-        try await h.settle()
+        await h.pause()
+        await h.settle { h.history.entries().map(\.outcome) == [.commandCancelled] }
         #expect(h.system.openedURLs.isEmpty)
         #expect(!h.hud.states.contains(.commandDone(summary: "Work Mail")))
         #expect(h.history.entries().map(\.outcome) == [.commandCancelled])
@@ -524,12 +532,12 @@ struct VoiceCommandChoiceWiringTests {
         h.engine.text = "two"
         await h.press()
         h.controller.handleCommit()
-        for _ in 0..<500 where !gate.entered { await Task.yield() }
+        await waitFor { gate.entered }
         #expect(gate.entered)
         h.controller.handleSystemSleep()
         gate.open()
         await h.controller.dictationTask?.value
-        try await h.settle()
+        await h.pause()
         #expect(h.system.openedURLs.isEmpty)
         #expect(!h.hud.states.contains(.commandDone(summary: "Work Mail")))
     }
@@ -541,12 +549,12 @@ struct VoiceCommandChoiceWiringTests {
         h.engine.text = "open mail"
         await h.press()
         h.controller.handleCommit()
-        for _ in 0..<500 where !gate.entered { await Task.yield() }
+        await waitFor { gate.entered }
         #expect(gate.entered)
         h.controller.handleSystemSleep()
         gate.open()
         await h.controller.dictationTask?.value
-        try await h.settle()
+        await h.pause()
         #expect(h.system.openedURLs.isEmpty)
         #expect(h.prompt == nil)
         #expect(!h.hud.states.contains { if case .choice = $0 { true } else { false } })
@@ -591,7 +599,7 @@ struct VoiceCommandChoiceWiringTests {
         await h.dictate("open mail")
         let prompt = try #require(h.prompt)
         h.controller.chooseVoiceCommand(choice: prompt.id, candidate: prompt.rows[1].identity)
-        try await h.settle()
+        await h.settle { h.hud.lastShown == .commandDone(summary: "Work Mail") && h.history.entries().first?.outcome == .command }
         #expect(h.system.openedURLs.map(\.0) == ["https://inbox.example.org/"])
         #expect(h.hud.lastShown == .commandDone(summary: "Work Mail"))
         let entries = h.history.entries()
@@ -600,7 +608,7 @@ struct VoiceCommandChoiceWiringTests {
         #expect(entry.outcome == .command)
         #expect(entry.result.hasPrefix("Selected Work Mail for \u{201C}open mail\u{201D}: "))
         h.controller.chooseVoiceCommand(choice: prompt.id, candidate: prompt.rows[0].identity)
-        try await h.settle()
+        await h.pause()
         #expect(h.system.openedURLs.count == 1)
     }
 
@@ -613,7 +621,7 @@ struct VoiceCommandChoiceWiringTests {
         h.controller.handleCommit()
         h.controller.chooseVoiceCommand(choice: prompt.id, candidate: prompt.rows[0].identity)
         await h.controller.dictationTask?.value
-        try await h.settle()
+        await h.settle { h.hud.lastShown == .commandDone(summary: "Personal Mail") }
         #expect(h.system.openedURLs.map(\.0) == ["https://mail.example.net/"])
         #expect(h.hud.lastShown == .commandDone(summary: "Personal Mail"))
     }
@@ -648,7 +656,7 @@ struct VoiceCommandChoiceWiringTests {
         let first = try #require(h.prompt)
         h.system.scriptResult = offering("#random-dev", "#random-ops")
         h.controller.chooseVoiceCommand(choice: first.id, candidate: first.rows[1].identity)
-        try await h.settle()
+        await h.settle { waiting(h.hud.last).map { $0.id != first.id } == true }
         let second = try #require(waiting(h.hud.last))
         #expect(second.id != first.id)
         #expect(second.rows.map(\.name) == ["#random-dev", "#random-ops"])
@@ -677,7 +685,7 @@ struct VoiceCommandChoiceWiringTests {
         h.system.scriptResult = offering("#general", "#random")
         h.system.whileRunningScript = { [h] in stop(how, h) }
         await h.dictate("run channel gen")
-        try await h.settle()
+        await h.settle { h.prompt == nil && h.runner.pendingChoice == nil && waiting(h.hud.last) == nil }
         #expect(h.prompt == nil)
         #expect(h.runner.pendingChoice == nil)
         #expect(waiting(h.hud.last) == nil)
@@ -692,7 +700,7 @@ struct VoiceCommandChoiceWiringTests {
         h.system.scriptResult = offering("#random-dev", "#random-ops")
         h.system.whileRunningScript = { [h] in stop(how, h) }
         h.controller.chooseVoiceCommand(choice: first.id, candidate: first.rows[1].identity)
-        try await h.settle()
+        await h.settle { h.system.scriptChoices == [nil, "C2"] && h.prompt == nil && waiting(h.hud.last) == nil }
         #expect(h.system.scriptChoices == [nil, "C2"])
         #expect(h.prompt == nil)
         #expect(h.runner.pendingChoice == nil)
@@ -704,7 +712,7 @@ struct VoiceCommandChoiceWiringTests {
         await h.dictate("open mail")
         let prompt = try #require(h.prompt)
         h.controller.cancelVoiceCommandChoice(choice: prompt.id)
-        try await h.settle()
+        await h.settle { h.prompt == nil && h.history.entries().map(\.outcome) == [.commandCancelled] }
         #expect(h.prompt == nil)
         #expect(h.hud.last == .hidden)
         #expect(h.history.entries().map(\.outcome) == [.commandCancelled])
@@ -874,7 +882,7 @@ struct VoiceCommandChoiceWiringTests {
         try await Task.sleep(for: .milliseconds(150))
         #expect(help(h.hud.last) != nil)
         h.controller.help.hover(false)
-        for _ in 0..<100 where h.hud.last != .hidden { try await Task.sleep(for: .milliseconds(20)) }
+        await waitFor { h.hud.last == .hidden }
         #expect(h.hud.last == .hidden)
     }
 
@@ -901,9 +909,7 @@ struct VoiceCommandChoiceWiringTests {
         h.controller.handleCommit()
         await h.controller.dictationTask?.value
         #expect(h.hud.last != .advisory(message: HUDState.settingsReplaced))
-        for _ in 0..<200 where h.hud.last != .advisory(message: HUDState.settingsReplaced) {
-            try await Task.sleep(for: .milliseconds(20))
-        }
+        await waitFor { h.hud.last == .advisory(message: HUDState.settingsReplaced) }
         #expect(h.hud.last == .advisory(message: HUDState.settingsReplaced))
         #expect(h.hud.states.filter { $0 == .advisory(message: HUDState.settingsReplaced) }.count == 1)
     }
@@ -915,9 +921,7 @@ struct VoiceCommandChoiceWiringTests {
         #expect(!h.hud.states.contains(.advisory(message: HUDState.settingsReplaced)))
         h.controller.cancel()
         await h.controller.dictationTask?.value
-        for _ in 0..<100 where h.hud.last != .advisory(message: HUDState.settingsReplaced) {
-            try await Task.sleep(for: .milliseconds(20))
-        }
+        await waitFor { h.hud.last == .advisory(message: HUDState.settingsReplaced) }
         #expect(h.hud.last == .advisory(message: HUDState.settingsReplaced))
         #expect(h.hud.states.filter { $0 == .advisory(message: HUDState.settingsReplaced) }.count == 1)
     }
@@ -937,7 +941,7 @@ struct VoiceCommandChoiceWiringTests {
     }
 
     private func waitForHUD(_ h: Harness, _ done: () -> Bool) async throws {
-        for _ in 0..<150 where !done() { try await Task.sleep(for: .milliseconds(20)) }
+        await waitFor { done() }
     }
 
     @Test(arguments: [true, false])

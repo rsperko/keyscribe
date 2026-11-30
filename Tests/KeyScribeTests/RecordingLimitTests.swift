@@ -141,18 +141,13 @@ struct RecordingLimitTests {
     private func runUntilIdle(_ h: Harness) async {
         h.controller.handleStart()
         await h.controller.captureBringUpTask?.value
-        for _ in 0..<400 where h.controller.isBusy || h.controller.lastRecord == nil {
-            try? await Task.sleep(for: .milliseconds(5))
-        }
+        await waitFor { !h.controller.isBusy && h.controller.lastRecord != nil }
         await h.controller.dictationTask?.value
     }
 
     private func historyEntry(_ h: Harness) async -> HistoryEntry? {
-        for _ in 0..<40 {
-            if let entry = h.history.entries().first { return entry }
-            try? await Task.sleep(for: .milliseconds(10))
-        }
-        return nil
+        await waitFor { !h.history.entries().isEmpty }
+        return h.history.entries().first
     }
 
     private func stoppedStates(_ hud: HUDSpy) -> [HUDState] {
@@ -180,9 +175,7 @@ struct RecordingLimitTests {
         #expect(reads <= 3)
         h.audio.level = 0.5
         let raised = HUDState.recording(mode: "Plain", level: 0.5, latchedTrigger: nil, countdown: nil, agents: nil)
-        for _ in 0..<200 where h.hud.states.last != raised {
-            try await Task.sleep(for: .milliseconds(10))
-        }
+        await waitFor { h.hud.states.last == raised }
         #expect(h.hud.states.last == raised)
         h.controller.handleCommit()
         await h.controller.dictationTask?.value
@@ -368,9 +361,7 @@ struct RecordingLimitTests {
         h.controller.handleStart()
         await h.controller.captureBringUpTask?.value
         let deadline = try #require(h.controller.recordingDeadline)
-        for _ in 0..<400 where h.controller.isBusy || h.controller.lastRecord == nil {
-            try? await Task.sleep(for: .milliseconds(5))
-        }
+        await waitFor { !h.controller.isBusy && h.controller.lastRecord != nil }
         await h.controller.dictationTask?.value
 
         let drawn = zip(h.hud.states, h.hud.times).compactMap { state, time -> (shown: Int, left: Int)? in

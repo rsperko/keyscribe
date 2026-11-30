@@ -6,7 +6,7 @@ import Testing
 @MainActor
 struct AgentHubTests {
     private func untilSent(_ transport: FakeTransport, _ count: Int) async {
-        for _ in 0..<10_000 where transport.sent.count < count { await Task.yield() }
+        await waitFor { transport.sent.count >= count }
     }
 
     final class FakeTransport: AgentTransport {
@@ -710,14 +710,19 @@ struct AgentHubTests {
         #expect(origins == ["r9"])
     }
 
-    final class Waits: @unchecked Sendable { var seen: [Duration] = [] }
+    final class Waits: @unchecked Sendable {
+        private let lock = NSLock()
+        private var all: [Duration] = []
+        var seen: [Duration] { lock.withLock { all } }
+        func saw(_ wait: Duration) { lock.withLock { all.append(wait) } }
+    }
 
     @Test func aLongTurnADictationStartedIsSaidToBeStillWorkingUntilItEnds() async {
         let (hub, transport, registry, _) = makeHub()
         await connected(hub, transport, registry, status: "busy")
         greet(hub, working())
         let waits = Waits()
-        hub.sleep = { waits.seen.append($0); await Task.yield() }
+        hub.sleep = { waits.saw($0); await Task.yield() }
         hub.stillWorkingWanted = { true }
         var cues: [String] = []
         var ended: [String] = []
@@ -730,7 +735,7 @@ struct AgentHubTests {
         hub.handle(.turnStarted(session: "claude:s1", turn: "t1"))
         hub.handle(.absorbed(session: "claude:s1", turn: "t1", prompt: AgentPromptDigest.of("use the other file")))
         hub.followSteer(of: "claude:s1", for: "r9", text: "use the other file")
-        for _ in 0..<500 { await Task.yield() }
+        await waitFor { !ended.isEmpty }
         #expect(cues == ["keyscribe", "keyscribe"])
         #expect(ended == ["claude:s1"])
         #expect(Array(waits.seen.filter { [AgentHub.stillWorkingFirst, AgentHub.stillWorkingAgain].contains($0) }.prefix(2))
@@ -746,7 +751,7 @@ struct AgentHubTests {
         var cues = 0
         hub.onStillWorking = { _, _, _ in cues += 1 }
         hub.handle(.turnStarted(session: "claude:s1", turn: "t1"))
-        for _ in 0..<200 { await Task.yield() }
+        await waitFor(within: .milliseconds(200)) { false }
         #expect(cues == 0)
     }
 
@@ -756,7 +761,7 @@ struct AgentHubTests {
             await connected(hub, transport, registry, status: "busy")
             greet(hub, working())
             let waits = Waits()
-            hub.sleep = { waits.seen.append($0); await Task.yield() }
+            hub.sleep = { waits.saw($0); await Task.yield() }
             hub.stillWorkingWanted = { stops }
             var cues = 0
             hub.onStillWorking = { _, _, _ in cues += 1 }
@@ -764,7 +769,7 @@ struct AgentHubTests {
             hub.handle(.absorbed(session: "claude:s1", turn: "t1", prompt: AgentPromptDigest.of("use the other file")))
             hub.followSteer(of: "claude:s1", for: "r9", text: "use the other file")
             if stops { hub.stop() }
-            for _ in 0..<200 { await Task.yield() }
+            await waitFor(within: .milliseconds(200)) { false }
             #expect(cues == 0)
             #expect(!waits.seen.contains(AgentHub.stillWorkingAgain))
         }
@@ -786,7 +791,7 @@ struct AgentHubTests {
         registry.set("s1", status: "waiting", waitingFor: "permission prompt")
         await hub.rescan()
         gate.open = true
-        for _ in 0..<200 { await Task.yield() }
+        await waitFor(within: .milliseconds(200)) { false }
         #expect(cues == 0)
         hub.handle(.turnComplete(session: "claude:s1", reason: "answer", answer: "Done."))
     }
@@ -803,7 +808,7 @@ struct AgentHubTests {
         hub.handle(.waiting(session: "claude:s1", prompt: AgentPrompt(kind: "confirm", title: "Allow rm?")))
         hub.handle(.absorbed(session: "claude:s1", turn: "t1", prompt: AgentPromptDigest.of("use the other file")))
         hub.followSteer(of: "claude:s1", for: "r9", text: "use the other file")
-        for _ in 0..<200 { await Task.yield() }
+        await waitFor(within: .milliseconds(200)) { false }
         #expect(cues == 0)
         hub.handle(.turnComplete(session: "claude:s1", reason: "answer", answer: "Done."))
     }
@@ -1439,7 +1444,7 @@ struct AgentHubTests {
         #expect(await first == .waiting("keyscribe"))
         hub.handle(.submitted(request: "r1", turn: "t1"))
         await pass(sleeps, .seconds(60))
-        for _ in 0..<50 { await Task.yield() }
+        await waitFor(within: .milliseconds(200)) { false }
         #expect(notices.items == [.sent("keyscribe")])
     }
 
@@ -1544,7 +1549,7 @@ struct AgentHubTests {
     }
 
     private func untilChecked(_ transport: FakeTransport) async {
-        for _ in 0..<500 where checks(transport).isEmpty { try? await Task.sleep(for: .milliseconds(5)) }
+        await waitFor { !checks(transport).isEmpty }
     }
 
     @Test func aMissingReceiptIsCheckedBeforeDoubtAndAMessageTheCheckFindsIsSentWithItsReplyFollowed() async {
@@ -3078,9 +3083,7 @@ struct AgentHubTests {
     }
 
     private func waitUntil(_ done: @MainActor () -> Bool) async {
-        let until = Date().addingTimeInterval(20)
-        while !done(), Date() < until { try? await Task.sleep(for: .milliseconds(2)) }
-        #expect(done())
+        #expect(await waitFor { done() })
     }
 
     enum OneConversationEvent: String, CaseIterable, Sendable { case turnStarted, turnComplete, waiting }
@@ -3540,7 +3543,7 @@ struct AgentHubTests {
             .title(session: "fake:f\(i)", text: "task \(i)"),
             .shown(session: "fake:f\(i)", on: false),
         ] })
-        for _ in 0..<200 { await Task.yield() }
+        await waitFor { changes > 0 && fake.scans > scansBefore && hub.handle(of: "fake:f7") == "task seven" }
 
         #expect(changes == 1)
         #expect(fake.scans == scansBefore + 1)
@@ -3555,14 +3558,14 @@ struct AgentHubTests {
         transport.live = ["fake:f1"]
         await hub.rescan()
         hub.handle(.title(session: "fake:f1", text: "release notes"))
-        for _ in 0..<100 { await Task.yield() }
+        await waitFor { hub.handle(of: "fake:f1") == "release notes" }
         let rebuilds = hub.rosterRebuilds, scans = fake.scans
         hub.handle(.title(session: "fake:f1", text: "release notes"))
-        for _ in 0..<100 { await Task.yield() }
+        await waitFor(within: .milliseconds(200)) { false }
         #expect(hub.rosterRebuilds == rebuilds)
         #expect(fake.scans == scans)
         hub.handle(.title(session: "fake:f1", text: "docs"))
-        for _ in 0..<100 { await Task.yield() }
+        await waitFor { hub.handle(of: "fake:f1") == "docs" }
         #expect(hub.handle(of: "fake:f1") == "docs")
     }
 
@@ -3688,7 +3691,7 @@ struct AgentHubTests {
         fake.blocked = true
         let hub = AgentHub(transport: FakeTransport(), discovery: [fake], scanDeadline: .seconds(5))
         async let first: Void = hub.rescan(rereadingTitles: false)
-        while fake.scans == 0 { await Task.yield() }
+        await waitFor { fake.scans > 0 }
         async let second: Void = hub.rescan(rereadingTitles: false)
         try? await Task.sleep(for: .milliseconds(20))
         fake.blocked = false
@@ -3704,7 +3707,7 @@ struct AgentHubTests {
         var changes = 0
         hub.onChange = { changes += 1 }
         async let scanning: Void = hub.rescan()
-        try? await Task.sleep(for: .milliseconds(10))
+        await waitFor { fake.scans > 0 }
         hub.stop()
         fake.blocked = false
         await scanning
@@ -3727,7 +3730,7 @@ struct AgentHubTests {
         fake.result = .found([session(named: "Alpha two")])
         fake.blocked = true
         async let scanning: Void = hub.rescan()
-        for _ in 0..<10_000 where fake.scans < 2 { await Task.yield() }
+        await waitFor { fake.scans >= 2 }
         try? await Task.sleep(for: .milliseconds(2))
         hub.handle(.title(session: "fake:f1", text: "Bravo"))
         #expect(hub.directory.conversations.first?.handle == "bravo")
@@ -3964,7 +3967,7 @@ struct AgentHubTests {
         await connected(hub, transport, registry)
         hub.handle(focusHello())
         let task = Task { await hub.focusInPlace("claude:s1", definition: "cmux", within: .seconds(30)) }
-        while transport.sent.isEmpty { await Task.yield() }
+        await waitFor { !transport.sent.isEmpty }
         task.cancel()
         #expect(await task.value == .notFound)
         #expect(transport.withdrawn == ["r1"])
@@ -4166,8 +4169,7 @@ struct AgentHubTests {
         await hub.rescan()
         #expect(hub.directory.conversations.first?.state == .idle)
         hub.handle(.turnStarted(session: "pi:s1", turn: "t1"))
-        let until = Date().addingTimeInterval(5)
-        while hub.directory.conversations.first?.state != .working, Date() < until { try? await Task.sleep(for: .milliseconds(10)) }
+        await waitFor { hub.directory.conversations.first?.state == .working }
         #expect(hub.directory.conversations.first?.state == .working)
     }
 
@@ -4486,7 +4488,7 @@ struct AgentHubTests {
         await hub.rescan()
         let before = fake.scans
         #expect(hub.startHostRefreshForPress() == nil)
-        for _ in 0..<50 where fake.scans == before { await Task.yield() }
+        await waitFor { fake.scans != before }
         #expect(fake.scans == before + 1)
     }
 
