@@ -4206,7 +4206,7 @@ struct AgentHostTests {
         let hub = makeHub(host)
         await hub.rescan()
         host.isEnabled = false
-        #expect(await hub.deliver("fix the test", to: Self.id("t1")) == .notSent("docs", reason: .connectorNotRunning))
+        #expect(await hub.deliver("fix the test", to: Self.id("t1")) == .notSent("docs", reason: .connectorNotRunning()))
         #expect(host.delivered.isEmpty)
     }
 

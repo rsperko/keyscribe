@@ -614,6 +614,18 @@ test("reading the front declines with no focused page, and answers nothing when 
   assert.equal(await reading, null)
 })
 
+test("a disconnected conversation in front is named with how to reconnect it, never by its number", async () => {
+  for (const [id, name] of [[53, "@ultimate"], [61, "The conversation Ultimate shows"]] as const) {
+    const h = harness()
+    await h.connect()
+    await h.command({ op: "quiet", id: "q", expectedSession: session(id) })
+    h.connector.page({ page: "p1", focused: true, conversation: id, draft: false })
+    await h.flush()
+    assert.equal(h.events("shown").at(-1).problem, `${name} is disconnected from KeyScribe. Reconnect it in KeyScribe\u2019s Agent settings.`)
+    assert.deepEqual(h.submitted, [])
+  }
+})
+
 test("a read answers what the app would be told: a conversation that is not listed is a problem, not a recipient", async () => {
   const h = harness()
   await h.connect()
@@ -625,7 +637,8 @@ test("a read answers what the app would be told: a conversation that is not list
   h.connector.page({ page: "p1", seq: 2, focused: true, conversation: 999, draft: false, read: ask!.id, reads: true })
   const answer = await reading
   assert.equal(answer?.conversation, null)
-  assert.match(answer?.problem ?? "", /999/)
+  assert.match(answer?.problem ?? "", /isn’t connected/)
+  assert.doesNotMatch(answer?.problem ?? "", /999|listed/)
 })
 
 test("stopping answers a read still waiting", async () => {
@@ -667,7 +680,7 @@ test("a page with several message boxes and none chosen names them in its proble
   const h = harness()
   await h.connect()
   h.connector.page({ page: "p1", seq: 1, focused: true, conversation: null, draft: false,
-    problem: "Ultimate has several writable composers. Click in the one to use.", choices: [61, 62] })
+    problem: "Ultimate shows several message boxes. Click in the one to use.", choices: [61, 62] })
   await h.flush()
   const problem = h.events("shown").at(-1).problem as string
   assert.match(problem, /ultimate 61, ultimate 62/)
@@ -1072,7 +1085,7 @@ test("an unlisted page reports what it shows rather than assigning its take to a
   h.connector.page({ page: "p1", focused: true, conversation: 999, draft: false })
   await h.flush()
   assert.equal(h.events("shown").at(-1).on, false)
-  assert.equal(h.events("shown").at(-1).problem, "Ultimate shows conversation 999, but it is not listed.")
+  assert.equal(h.events("shown").at(-1).problem, "The conversation Ultimate shows isn’t connected to KeyScribe yet. Try again in a moment, or say its name.")
   h.connector.page({ page: "p1", focused: true, conversation: null, draft: false, problem: "A dialog covers Ultimate’s composer." })
   await h.flush()
   assert.equal(h.events("shown").at(-1).problem, "A dialog covers Ultimate’s composer.")
@@ -1142,7 +1155,7 @@ test("the page says what is in front when no message box can take a take", async
   assert.match(composerProblem({ ...base, blocked: true }), /dialog/)
   assert.match(composerProblem({ ...base, elsewhere: true, editors: 1 }), /not a conversation’s message box\. Click in a message box, or say the conversation’s name/)
   assert.match(composerProblem({ ...base, elsewhere: true }), /not a conversation’s message box\. Open a conversation, or say its name/)
-  assert.match(composerProblem({ ...base, editors: 2 }), /several writable composers/)
+  assert.match(composerProblem({ ...base, editors: 2 }), /several message boxes/)
   assert.match(composerProblem({ ...base, home: false }), /has no message box\. Open a conversation, or say its name/)
   assert.match(composerProblem(base), /composer is not ready/)
 })

@@ -1559,18 +1559,56 @@ test("a watch that breaks falls back to the ten-second check for good, without s
   assert.equal(h.watching.filter((w) => !w.closed).length, 0)
 })
 
-test("a refused launch is never tried again until the bridge relaunches", async () => {
+test("an unreachable bridge is retried with growing waits, never given up for the rest of its launch", async () => {
   const h = harness()
   await h.start()
   h.open("/event")[0].refuse()
   await h.settle()
-  await h.advance(60_000)
+  await h.advance(29_000)
   assert.equal(h.requests.length, 1)
+  await h.advance(10_000)
+  assert.equal(h.requests.length, 2)
+  assert.equal(h.requests[1].body.op, "hello")
+  h.requests[1].refuse()
+  await h.settle()
+  await h.advance(59_000)
+  assert.equal(h.requests.length, 2)
+  await h.advance(20_000)
+  assert.equal(h.requests.length, 3)
+})
+
+test("an unreachable bridge that relaunches is tried at once, without waiting out its backoff", async () => {
+  const h = harness()
+  await h.start()
+  h.open("/event")[0].refuse()
+  await h.settle()
   h.ready("L2")
   await h.advance(10_000)
   assert.equal(h.requests.length, 2)
   assert.equal(h.requests[1].body.op, "hello")
 })
+
+for (const staleFrom of [1, 2]) {
+  test(`a context that throws from call ${staleFrom} on never stops the connector for good once it answers again`, async () => {
+    const h = harness()
+    let calls = 0
+    let stale = true
+    Object.defineProperty(h.live, "idle", {
+      configurable: true,
+      get() {
+        calls += 1
+        if (stale && calls >= staleFrom) throw new Error("ctx is stale")
+        return true
+      },
+    })
+    await h.start()
+    await h.advance(1_000)
+    const before = h.requests.length
+    stale = false
+    await h.advance(40_000)
+    assert.ok(h.requests.slice(before).some((r) => r.body.op === "hello"), "the connector never said hello again")
+  })
+}
 
 test("a bridge that keeps hanging is retried with growing waits", async () => {
   const h = harness()
@@ -1647,11 +1685,49 @@ test("a rejected hello goes quiet until a new session", async () => {
   await h.settle()
   await h.advance(120_000)
   assert.equal(h.requests.length, 1)
-  assert.equal(h.readyChecks(), 1)
   h.emit("session_shutdown", { reason: "new" })
   h.live.session = "s2"
   await h.start("new")
   assert.equal(h.requests.length, 2)
+})
+
+for (const [refusal, answer] of [["rejected", 400], ["refused as another installation", 403]] as const) {
+  test(`a hello ${refusal} is tried again once the app relaunches, and the stop shows in the status line until then`, async () => {
+    const h = harness()
+    await h.start()
+    h.open("/event")[0].answer(answer)
+    await h.settle()
+    await h.advance(120_000)
+    assert.equal(h.requests.length, 1)
+    assert.match(h.statuses.at(-1) ?? "", /not connected.*\/reload/)
+    h.ready("L2")
+    await h.advance(10_000)
+    assert.equal(h.requests.length, 2)
+    assert.equal(h.requests[1].body.op, "hello")
+    h.open("/event")[0].answer(200, "{}")
+    await h.settle()
+    assert.equal(h.statuses.at(-1), undefined)
+  })
+}
+
+test("a bridge on another protocol is tried again when a relaunched app speaks the connector's own", async () => {
+  const h = harness()
+  h.ready("L1", 3)
+  await h.start()
+  await h.advance(60_000)
+  assert.equal(h.requests.length, 0)
+  assert.match(h.statuses.at(-1) ?? "", /\/reload/)
+  h.ready("L2", 2)
+  await h.advance(10_000)
+  assert.equal(h.requests.length, 1)
+})
+
+test("a retired connector says so in the status line", async () => {
+  const h = harness()
+  await h.connect()
+  await h.deliver([{ op: "retire", id: "retire" }])
+  await h.settle()
+  assert.match(h.statuses.at(-1) ?? "", /not connected.*\/reload/)
 })
 
 test("a bridge on another protocol is left alone", async () => {

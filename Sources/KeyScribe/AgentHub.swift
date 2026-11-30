@@ -26,7 +26,7 @@ enum AgentReceipt: Equatable {
         case composing, typedSince, interrupted, connectionGap, dialog, inPromptBox(PromptBoxCause), declined(by: String, saying: String, besideText: Bool)
     }
     enum NotSentReason: Equatable {
-        case conversationEnded, connectorNotRunning, conversationChanged, stopped, cancelled, expired, disconnected, refused(String), hostRefused(String)
+        case conversationEnded, connectorNotRunning(fix: String? = nil), conversationChanged, stopped, cancelled, expired, disconnected, refused(String), hostRefused(String)
         case hostTakesNoMessages(String)
         case newConversationNotInFront(String), couldNotStart(String)
     }
@@ -2030,6 +2030,19 @@ final class AgentHub {
 
     static let footerNameLimit = 20
 
+    var connectorEnrolled: (_ agent: String) -> Bool = { _ in false }
+
+    private func notRunning(_ id: String?) -> AgentReceipt.NotSentReason {
+        guard let kind = id.flatMap({ kind(of: $0) }), connectorEnrolled(kind.id) else { return .connectorNotRunning() }
+        return .connectorNotRunning(fix: Self.reconnectStep(kind))
+    }
+
+    static func reconnectStep(_ kind: AgentKind) -> String? {
+        if let reload = kind.reloadCommand { return "Run \(reload) in it, then try again." }
+        if let resume = kind.resumeCommand { return "Quit it and reopen it with \(resume), then try again." }
+        return nil
+    }
+
     static func updateStep(_ kind: AgentKind) -> String {
         kind.reloadCommand ?? kind.resumeCommand.map { "restart with \($0)" } ?? "restart"
     }
@@ -2276,7 +2289,7 @@ final class AgentHub {
         case .needsReview(let reason):
             return .kept(handle, reason: Self.kept(reason))
         case .disconnected:
-            return .notSent(handle, reason: .connectorNotRunning)
+            return .notSent(handle, reason: notRunning(id))
         }
     }
 
@@ -2470,7 +2483,7 @@ final class AgentHub {
         case .undelivered(let request, "connectionGap", false):
             fail(request, .kept(requests[request]?.handle ?? "", reason: .connectionGap))
         case .undelivered(let request, _, false):
-            fail(request, .notSent(requests[request]?.handle, reason: .connectorNotRunning))
+            fail(request, .notSent(requests[request]?.handle, reason: notRunning(requests[request]?.message.conversation)))
         case .absorbed(let session, let turn, let prompt, let wire):
             let stamp = nextStamp()
             if let wire, let request = request(sentAs: wire, to: session) {
@@ -3679,7 +3692,7 @@ final class AgentHub {
                 report(.kept(handle ?? "", reason: Self.kept(reason)), for: release.message.id, in: release.message.conversation)
             case .disconnected:
                 retries[release.message.id] = nil
-                report(.notSent(handle, reason: .connectorNotRunning), for: release.message.id, in: release.message.conversation)
+                report(.notSent(handle, reason: notRunning(release.message.conversation)), for: release.message.id, in: release.message.conversation)
             case .queue:
                 break
             }
@@ -3848,6 +3861,7 @@ final class AgentRuntime {
             processParent: { SystemTerminalFacts.parent(of: $0) })
         box.hub = hub
         hub.drainEvents = { inbox.drain() }
+        hub.connectorEnrolled = { !(setups.setups?.enrolled(agent: $0).isEmpty ?? true) }
         let exits = ProcessExitWatcher { [weak hub] in
             Task { @MainActor in
                 guard let hub else { return }

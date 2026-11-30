@@ -166,8 +166,8 @@ export function served(host: Pick<Host, 'home'>, config: Pick<Config, 'setup'> |
 }
 
 export function unlistedReason(c: Pick<Conversation, 'id' | 'label'>): string | undefined {
-  if (c.id === root) return 'Ultimate shows its root context, which has no writable composer.'
-  if (c.label === 'lander') return 'Ultimate shows its lander, which has no writable composer.'
+  if (c.id === root) return 'Ultimate shows its root context, which has no message box. Open a conversation, or say its name.'
+  if (c.label === 'lander') return 'Ultimate shows its lander, which has no message box. Open a conversation, or say its name.'
   return undefined
 }
 
@@ -271,7 +271,7 @@ function start(host: Host, config: Config) {
 
   const connector = keyscribe(
     { version: '', home: realpathSync(host.home), list, submit,
-      unavailable: id => unlistedReason(host.conversations().find(c => c.id === id) ?? { id }) ?? `Ultimate shows conversation ${id}, but it is not listed.` },
+      unavailable: id => unlistedReason(host.conversations().find(c => c.id === id) ?? { id }) },
     {
       pid: process.pid,
       now,

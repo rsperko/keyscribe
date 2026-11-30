@@ -737,8 +737,8 @@ merge today”) are a message. A conversation named with an everyday word makes
 “check on this conversation” says “No conversation focused. Nothing sent. Say “check on” and a conversation’s
 name.”
 
-Every answer starts with “Status for docs:” and says “Nothing sent.” after what is reported (the HUD's
-“open” hint follows it), the same words every held take uses. It says only what is reported,
+Every answer starts with “Status for docs:” and ends with what is reported (the HUD's “open” hint follows
+it); it never says “Nothing sent.”, since a status check sends nothing. It says only what is reported,
 in this order: the prompt's own question when it is short (“waiting for your answer to “keep the schema or add
 a migration?””), read with the same redaction as a spoken reply, and for an approval only when its title asks a
 question (ends in “?”), since bb titles an approval with its reason; else a description from the chosen summary
@@ -759,7 +759,7 @@ is still waiting to play or being described, so the same news is not heard twice
 queued. A conversation the user disconnected is reported as disconnected, with **Agent
 Settings…**. Checking all conversations counts the conversations waiting for input, typed turns and
 conversations without a connector included, and names them in recording order (“Status for all
-conversations: two need you: docs and backend. Nothing sent.”); a state carried over from an earlier
+conversations: two need you: docs and backend.”); a state carried over from an earlier
 check is not counted. When some agents could not be checked, a state is carried over, or a conversation
 without a connector could be waiting without reporting it, the answer adds “Some conversations couldn’t be
 checked.”, and with none to name it says “no pending input requests are reported, but some conversations
@@ -1013,12 +1013,18 @@ the turn that read the message: the running turn when it took it in, unless an e
 reply, or the turn the message starts when the running one ended first; it is heard once.
 
 A take addressed to a conversation that is not connected, or that the user disconnected, says so by name
-(“docs isn’t connected to {app}. Nothing sent.”, “docs is disconnected. Nothing sent.”, or “The conversation in front is
+(“docs isn’t connected to {app}. Nothing sent.”, followed by its agent's step when its connector is set up, such as
+“Run /reload in it, then try again.”, “docs is disconnected. Nothing sent.”, or “The conversation in front is
 disconnected”) with **Agent Settings…**, and never falls through to another conversation. A
 disconnected conversation's name is still recognized for this, but it never appears in the numbered list.
 "The conversation in front is disconnected" needs the conversation's terminal facts, which only a connected
 conversation sends; one disconnected since before the app last started, in a multiplexer pane, may not be
 recognized as the one in front, and the take then says no conversation is focused.
+A host page that shows a conversation the user disconnected names it the same way (“@ultimate is disconnected from
+{app}. Reconnect it in {app}’s Agent settings.”), and a line about what a page shows never uses the host's internal
+number for a conversation. A connector that stopped trying to connect says so in the agent's own status line, with the
+command that connects it again.
+
 A running agent whose connector has not connected has no name the app could match, so a spoken name meant for
 it asks like any unknown name. While such a process is listed in Settings, a spoken name that matches no
 conversation, or only sounds like one, but is that process's folder or its whole description, says so with

@@ -1346,13 +1346,15 @@ struct AgentHubTests {
         #expect(transport.sent.count == 2)
     }
 
-    @Test func aConversationWithoutItsConnectorIsNotSentAndKept() async {
+    @Test(arguments: [false, true])
+    func aConversationWithoutItsConnectorIsNotSentAndSaysToReloadOnlyWhenItsConnectorIsSetUp(_ enrolled: Bool) async {
         let (hub, _, registry, _) = makeHub()
+        hub.connectorEnrolled = { $0 == "claude" && enrolled }
         registry.set("s1")
         await hub.rescan()
 
         let receipt = await hub.deliver("run the tests", to: "claude:s1")
-        #expect(receipt == .notSent("keyscribe", reason: .connectorNotRunning))
+        #expect(receipt == .notSent("keyscribe", reason: .connectorNotRunning(fix: enrolled ? "Run /reload-plugins in it, then try again." : nil)))
     }
 
     @Test func anEndedConversationIsNotSent() async {
@@ -1901,6 +1903,8 @@ struct AgentHubTests {
 
     @Test func aMessageRefusedAsWorkingIsCheckedUnderItsRetryAndARetryRefusedAgainIsQueuedAgain() async {
         let (hub, transport, registry, notices) = makeHub(receiptTimeout: .milliseconds(20))
+        let sleeps = Sleeps()
+        hub.handOffSleep = { await sleeps.sleep($0) }
         await connected(hub, transport, registry)
         canCheck(hub)
         async let receipt = hub.deliver("run the tests", to: "claude:s1")
@@ -1908,6 +1912,8 @@ struct AgentHubTests {
         hub.handle(.refused(request: "r1", reason: "working"))
         #expect(await receipt == .queued("keyscribe"))
         hub.handle(.turnComplete(session: "claude:s1", reason: "answer", answer: ""))
+        await waitFor { sleeps.pending.filter { $0 == .milliseconds(20) }.count == 2 }
+        sleeps.release { $0 == .milliseconds(20) }
         await untilChecked(transport)
         #expect(checks(transport).map { if case .check(_, _, let request, _) = $0 { request } else { "" } } == ["r1~1"])
         hub.handle(.checked(request: "r1~1", check: "check-r1-2", report: AgentDeliveryReport(state: .refused, reason: "working")))
@@ -3713,8 +3719,9 @@ struct AgentHubTests {
         fake.result = .found([Self.fakeSession("f1")])
         transport.live = ["fake:f1"]
         await hub.rescan()
+        let firstScans = fake.scans
         hub.handle(.title(session: "fake:f1", text: "release notes"))
-        await waitFor { hub.handle(of: "fake:f1") == "release notes" }
+        await waitFor { hub.handle(of: "fake:f1") == "release notes" && fake.scans > firstScans }
         let rebuilds = hub.rosterRebuilds, scans = fake.scans
         hub.handle(.title(session: "fake:f1", text: "release notes"))
         await waitFor(within: .milliseconds(200)) { false }

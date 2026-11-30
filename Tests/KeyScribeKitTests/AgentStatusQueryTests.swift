@@ -116,23 +116,23 @@ struct AgentStatusAnswerTests {
     }
 
     @Test(arguments: [
-        (AgentLiveState.idle, "Status for architect: idle. No pending input request is reported. Nothing sent."),
-        (.working, "Status for architect: working. No pending input request is reported. Nothing sent."),
-        (.waitingApproval, "Status for architect: waiting for approval. Nothing sent."),
-        (.waitingQuestion, "Status for architect: waiting for an answer. Nothing sent."),
-        (.userDialog, "Status for architect: a dialog is open. Nothing sent."),
+        (AgentLiveState.idle, "Status for architect: idle. No pending input request is reported."),
+        (.working, "Status for architect: working. No pending input request is reported."),
+        (.waitingApproval, "Status for architect: waiting for approval."),
+        (.waitingQuestion, "Status for architect: waiting for an answer."),
+        (.userDialog, "Status for architect: a dialog is open."),
     ])
     func theStateAloneSaysOnlyWhatIsReported(state: AgentLiveState, line: String) {
         #expect(status(state) == line)
     }
 
-    @Test func everyAnswerSaysItIsAStatusCheckAndThatNothingWasSent() {
+    @Test func everyAnswerSaysItIsAStatusCheckAndNeverThatNothingWasSent() {
         let states: [AgentLiveState] = [.idle, .working, .waitingApproval, .waitingQuestion, .userDialog, .disconnected]
         for state in states {
             for (connected, current) in [(true, true), (true, false), (false, true)] {
                 let line = status(state, connected: connected, current: current)
                 #expect(line.hasPrefix("Status for architect: "))
-                #expect(line.hasSuffix(" Nothing sent."))
+                #expect(!line.contains("Nothing sent"))
                 #expect(!line.contains("ready for another message"))
                 #expect(!line.contains("isn\u{2019}t waiting"))
             }
@@ -140,9 +140,9 @@ struct AgentStatusAnswerTests {
     }
 
     @Test(arguments: [
-        (AgentLiveState.waitingApproval, "Status for architect: last seen waiting for approval. Its current status is unavailable. Nothing sent."),
-        (.working, "Status for architect: last seen working. Its current status is unavailable. Nothing sent."),
-        (.idle, "Status for architect: last seen idle. Its current status is unavailable. Nothing sent."),
+        (AgentLiveState.waitingApproval, "Status for architect: last seen waiting for approval. Its current status is unavailable."),
+        (.working, "Status for architect: last seen working. Its current status is unavailable."),
+        (.idle, "Status for architect: last seen idle. Its current status is unavailable."),
     ])
     func aStateCarriedFromAnEarlierCheckIsLastReported(state: AgentLiveState, line: String) {
         #expect(status(state, current: false, prompt: AgentPrompt(title: "Keep the schema?"), description: "Asks.") == line)
@@ -164,36 +164,36 @@ struct AgentStatusAnswerTests {
         let prompt = AgentPrompt(kind: "select", title: "Keep the existing schema or add a migration?")
         #expect(AgentStatusAnswer.question(in: prompt) == "Keep the existing schema or add a migration?")
         #expect(status(.userDialog, prompt: prompt, description: "Asks something else.")
-            == "Status for architect: waiting for your answer to \u{201C}Keep the existing schema or add a migration?\u{201D} Nothing sent.")
+            == "Status for architect: waiting for your answer to \u{201C}Keep the existing schema or add a migration?\u{201D}")
     }
 
     @Test func aQuestionWithoutClosingPunctuationStillEndsItsSentence() {
         #expect(status(.waitingQuestion, prompt: AgentPrompt(title: "Pick a branch"))
-            == "Status for architect: waiting for your answer to \u{201C}Pick a branch\u{201D}. Nothing sent.")
+            == "Status for architect: waiting for your answer to \u{201C}Pick a branch\u{201D}.")
     }
 
     @Test func aDescriptionIsUsedWhenThereIsNoUsableQuestion() {
         let prompt = AgentPrompt(kind: "confirm", tool: "bash", detail: "git push origin main")
         #expect(AgentStatusAnswer.question(in: prompt) == nil)
         #expect(status(.userDialog, prompt: prompt, description: "Asks whether to allow pushing to main.")
-            == "Status for architect: Asks whether to allow pushing to main. Nothing sent.")
+            == "Status for architect: Asks whether to allow pushing to main.")
     }
 
     @Test func anApprovalsTitleIsReadAsTheQuestionOnlyWhenItAsksOne() {
         #expect(AgentStatusAnswer.question(in: AgentPrompt(kind: "confirm", title: "Allow pushing to main?")) == "Allow pushing to main?")
         let reason = AgentPrompt(kind: "confirm", title: "Needs the network", tool: "command", detail: "curl example.com")
         #expect(AgentStatusAnswer.question(in: reason) == nil)
-        #expect(status(.userDialog, prompt: reason, description: "Asks to run curl.") == "Status for architect: Asks to run curl. Nothing sent.")
-        #expect(status(.userDialog, prompt: reason) == "Status for architect: waiting for approval. Nothing sent.")
-        #expect(status(.userDialog, prompt: AgentPrompt(kind: "input")) == "Status for architect: waiting for an answer. Nothing sent.")
-        #expect(status(.userDialog, prompt: AgentPrompt(kind: "custom")) == "Status for architect: a dialog is open. Nothing sent.")
+        #expect(status(.userDialog, prompt: reason, description: "Asks to run curl.") == "Status for architect: Asks to run curl.")
+        #expect(status(.userDialog, prompt: reason) == "Status for architect: waiting for approval.")
+        #expect(status(.userDialog, prompt: AgentPrompt(kind: "input")) == "Status for architect: waiting for an answer.")
+        #expect(status(.userDialog, prompt: AgentPrompt(kind: "custom")) == "Status for architect: a dialog is open.")
     }
 
     @Test func anOpenDialogLastSeenIsNamedByItsPromptsKind() {
         #expect(status(.userDialog, connected: false, prompt: AgentPrompt(kind: "confirm"))
-            == "Status for architect: not connected. Its current status is unavailable. Last seen waiting for approval. Nothing sent.")
+            == "Status for architect: not connected. Its current status is unavailable. Last seen waiting for approval.")
         #expect(status(.userDialog, current: false, prompt: AgentPrompt(kind: "input"))
-            == "Status for architect: last seen waiting for an answer. Its current status is unavailable. Nothing sent.")
+            == "Status for architect: last seen waiting for an answer. Its current status is unavailable.")
     }
 
     @Test func eachPromptKindNamesTheStateItWaitsIn() {
@@ -212,19 +212,19 @@ struct AgentStatusAnswerTests {
 
     @Test func aConversationThatIsNotConnectedHasNoCurrentStatus() {
         #expect(status(.waitingApproval, connected: false)
-            == "Status for architect: not connected. Its current status is unavailable. Last seen waiting for approval. Nothing sent.")
-        #expect(status(.disconnected) == "Status for architect: not connected. Its current status is unavailable. Nothing sent.")
+            == "Status for architect: not connected. Its current status is unavailable. Last seen waiting for approval.")
+        #expect(status(.disconnected) == "Status for architect: not connected. Its current status is unavailable.")
         #expect(status(.working, connected: false)
-            == "Status for architect: not connected. Its current status is unavailable. Last seen working. Nothing sent.")
+            == "Status for architect: not connected. Its current status is unavailable. Last seen working.")
     }
 
     @Test(arguments: [
-        ([String](), true, "Status for all conversations: no pending input requests are reported. Nothing sent."),
-        ([], false, "Status for all conversations: no pending input requests are reported, but some conversations couldn\u{2019}t be checked. Nothing sent."),
-        (["Architect"], true, "Status for all conversations: one needs you: Architect. Nothing sent."),
-        (["Architect", "Backend"], true, "Status for all conversations: two need you: Architect and Backend. Nothing sent."),
-        (["A", "B", "C"], true, "Status for all conversations: three need you: A, B and C. Nothing sent."),
-        (["Architect"], false, "Status for all conversations: one needs you: Architect. Some conversations couldn\u{2019}t be checked. Nothing sent."),
+        ([String](), true, "Status for all conversations: no pending input requests are reported."),
+        ([], false, "Status for all conversations: no pending input requests are reported, but some conversations couldn\u{2019}t be checked."),
+        (["Architect"], true, "Status for all conversations: one needs you: Architect."),
+        (["Architect", "Backend"], true, "Status for all conversations: two need you: Architect and Backend."),
+        (["A", "B", "C"], true, "Status for all conversations: three need you: A, B and C."),
+        (["Architect"], false, "Status for all conversations: one needs you: Architect. Some conversations couldn\u{2019}t be checked."),
     ])
     func allConversationsCountsThenNames(handles: [String], complete: Bool, line: String) {
         #expect(AgentStatusAnswer.all(handles, complete: complete) == line)

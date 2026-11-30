@@ -69,8 +69,8 @@ test("a page's held request fails while no connector serves the project, so the 
 
 test("one rule lists every writable sidebar conversation with what the app needs, and says why the rest are not listed", () => {
   const kinds: Array<[string, any, any]> = [
-    ["root", { id: 1, cwd: "/w" }, "Ultimate shows its root context, which has no writable composer."],
-    ["lander", { id: 2, label: "lander", title: "@lander", cwd: "/w" }, "Ultimate shows its lander, which has no writable composer."],
+    ["root", { id: 1, cwd: "/w" }, "Ultimate shows its root context, which has no message box. Open a conversation, or say its name."],
+    ["lander", { id: 2, label: "lander", title: "@lander", cwd: "/w" }, "Ultimate shows its lander, which has no message box. Open a conversation, or say its name."],
     ["standing agent", { id: 3, label: "agent", title: "@ultimate", cwd: "/w", inputAt: 5000, answerAt: 9000 },
       { id: 3, handle: "@ultimate", title: "@ultimate", cwd: "/w", activeAt: 9, standing: true }],
     ["branch", { id: 4, label: "coordinator", title: "Discussing plum orchards", cwd: "/w/wt/4", inputAt: 7000 },

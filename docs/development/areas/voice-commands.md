@@ -293,6 +293,18 @@ every rule above applies to it, with these sharpenings:
 - **Validate connection identity on both sides of the bridge.** Recheck session, connection,
   expiry, and cancellation immediately before acting. Reconnection holds stale dictation for
   review; it never grants old queued commands permission to run again.
+- **A connector that stops trying stops only until the app launches again.** A plugin whose hello is refused (another
+  protocol, an installation the app does not admit, or any other refusal) goes quiet for that launch, then says hello
+  once to the next launch the ready file names (`PiConnector/index.ts`, `stop` and `wake`); only a retire, or an
+  installation replaced under it, ends it until the agent reloads it. A bridge it cannot reach is retried with growing
+  waits (`backoff`) and at once when the ready file names a new launch, never given up for the rest of a launch, and a
+  throw inside the connector's poll or send loop pauses (`errorPause`) and carries on rather than ending the loop. A
+  bridge that stops removes the socket file only while it is still the one that bridge bound, so an earlier launch
+  quitting after a later one started never cuts the later one off. Each stop shows in the agent's status line with
+  what to run, and the app logs every refused hello with the agent, session and reason
+  (`AgentBridgeServer.refuse`). A take to a conversation whose connector is not connected names that agent's reload
+  or resume step when its connector is set up (`AgentHub.reconnectStep`), and only then, since a reload does not
+  install a connector.
 - **Reply text is in memory only.** A turn's final reply crosses the bridge bounded, for the spoken result of a
   turn the user's dictation started or that the user asked from inside the agent to hear; it is never written to History or logs, and the only place it may go is
   the AI service the user chose for summaries, after redaction, together with the dictation the reply came right

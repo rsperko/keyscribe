@@ -32,6 +32,7 @@ final class AgentBridgeServer: @unchecked Sendable {
     var socketURL: URL { directory.appendingPathComponent("bridge.sock") }
     var readyURL: URL { directory.appendingPathComponent("ready.json") }
     private(set) var launch: String?
+    private var boundSocket: FileIdentity?
 
     private let token: String
     private let admits: @Sendable (_ agent: String, _ installation: String?) -> Bool
@@ -121,6 +122,7 @@ final class AgentBridgeServer: @unchecked Sendable {
         }
         _ = fcntl(fd, F_SETFL, fcntl(fd, F_GETFL) | O_NONBLOCK)
         listenFD = fd
+        boundSocket = Self.identity(of: path)
 
         let accept = DispatchSource.makeReadSource(fileDescriptor: fd, queue: queue)
         accept.setEventHandler { [weak self] in self?.acceptAll() }
@@ -185,8 +187,20 @@ final class AgentBridgeServer: @unchecked Sendable {
             if listenFD >= 0 { close(listenFD) }
             listenFD = -1
             hungUp = [:]
-            unlink(socketURL.path)
+            if let bound = boundSocket, Self.identity(of: socketURL.path) == bound { unlink(socketURL.path) }
+            boundSocket = nil
         }
+    }
+
+    private struct FileIdentity: Equatable {
+        var device: dev_t
+        var inode: ino_t
+    }
+
+    private static func identity(of path: String) -> FileIdentity? {
+        var info = stat()
+        guard lstat(path, &info) == 0 else { return nil }
+        return FileIdentity(device: info.st_dev, inode: info.st_ino)
     }
 
     func enqueue(_ command: AgentCommand, for session: String, instance: String? = nil) {
@@ -444,9 +458,11 @@ final class AgentBridgeServer: @unchecked Sendable {
         }
         let event: AgentEvent
         if case .hello(let hello) = received {
-            guard hello.protocolVersion == AgentBridgeCodec.protocolVersion else { return respond(fd, status: 426) }
-            guard hello.connection != nil else { return respond(fd, status: 400) }
-            guard admits(hello.agent, hello.installation) else { return respond(fd, status: 403) }
+            guard hello.protocolVersion == AgentBridgeCodec.protocolVersion else {
+                return refuse(hello, fd, status: 426, because: "it speaks protocol \(hello.protocolVersion), not \(AgentBridgeCodec.protocolVersion)")
+            }
+            guard hello.connection != nil else { return refuse(hello, fd, status: 400, because: "it names no connection") }
+            guard admits(hello.agent, hello.installation) else { return refuse(hello, fd, status: 403, because: Self.notAdmitted) }
             event = received.renamingSession { AgentSessionID.make(agent: hello.agent, native: $0) }
         } else {
             guard let instance = envelope.instance, let connection = envelope.connection,
@@ -522,9 +538,17 @@ final class AgentBridgeServer: @unchecked Sendable {
         }
     }
 
+    private static let notAdmitted = "its installation is not one of the enrolled setups"
+
+    private func refuse(_ hello: AgentEvent.Hello, _ fd: Int32, status: Int, because reason: String) {
+        Log.agents.error(
+            "hello refused (\(status, privacy: .public)): \(hello.agent, privacy: .public) session \(hello.session, privacy: .public), pid \(hello.pid, privacy: .public): \(reason, privacy: .public)")
+        respond(fd, status: status)
+    }
+
     private func register(_ greeted: AgentEvent.Hello, filedUnder filed: String?, answering fd: Int32) {
         guard greeting.remove(fd) != nil else { return }
-        guard admits(greeted.agent, greeted.installation) else { return respond(fd, status: 403) }
+        guard admits(greeted.agent, greeted.installation) else { return refuse(greeted, fd, status: 403, because: Self.notAdmitted) }
         var hello = greeted
         if let filed {
             sendBack(Set(filedByInstance.filter { $0.key != hello.instance && $0.value.id == filed }.keys))

@@ -1185,7 +1185,7 @@ struct AgentDeliveryWiringTests {
         let rig = await herdrNamedRig(text, firstStatus: "waiting", firstWaitingFor: "permission prompt")
         defer { rig.cleanUp() }
         #expect(rig.sent.isEmpty)
-        #expect(showsAnswer(rig, "Status for marvin: waiting for approval. Nothing sent. Say \u{201C}open marvin\u{201D} to see it."))
+        #expect(showsAnswer(rig, "Status for marvin: waiting for approval. Say \u{201C}open marvin\u{201D} to see it."))
     }
 
     @Test func aRetryUsesTheNameAPaneTookDuringTheTakeNotTheOneItLeft() async {
@@ -3851,7 +3851,7 @@ struct AgentDeliveryWiringTests {
         defer { rig.cleanUp() }
         let notice = HUDState.error(message: "keyscribe isn\u{2019}t connected to \(Branding.appName). Nothing sent.", action: nil, heard: nil)
 
-        rig.controller.showAgentNotice(.notSent("keyscribe", reason: .connectorNotRunning))
+        rig.controller.showAgentNotice(.notSent("keyscribe", reason: .connectorNotRunning()))
         await waitFor(within: .milliseconds(100)) { false }
         #expect(!rig.hud.states.contains(notice))
 
@@ -3872,13 +3872,23 @@ struct AgentDeliveryWiringTests {
         let sentC = HUDState.commandDone(summary: "backend", detail: "Sent")
 
         rig.controller.showAgentNotice(.uncertain("keyscribe"))
-        rig.controller.showAgentNotice(.notSent("keyscribe blue", reason: .connectorNotRunning))
+        rig.controller.showAgentNotice(.notSent("keyscribe blue", reason: .connectorNotRunning()))
         rig.controller.showAgentNotice(.sent("backend"))
         runner.pendingChoice = nil
 
         await waitFor { rig.hud.states.contains(notSentB) }
         let shown = rig.hud.states.filter { [uncertainA, notSentB, sentC].contains($0) }
         #expect(shown == [uncertainA, notSentB])
+    }
+
+    @Test func aConversationWhoseConnectorIsNotConnectedSaysHowToReconnectIt() async {
+        let rig = await rig("")
+        defer { rig.cleanUp() }
+        rig.controller.showAgentNotice(.notSent("pi task", reason: .connectorNotRunning(fix: AgentHub.reconnectStep(.pi))))
+        let notice = HUDState.error(
+            message: "pi task isn\u{2019}t connected to \(Branding.appName). Nothing sent. Run /reload in it, then try again.", action: nil, heard: nil)
+        await waitFor { rig.hud.states.contains(notice) }
+        #expect(rig.hud.states.contains(notice))
     }
 
     private static func notSentNotice(_ handle: String) -> HUDState {
@@ -4520,7 +4530,7 @@ struct AgentDeliveryWiringTests {
         (.kept("docs", reason: .inPromptBox(.awaitingReturn)), "docs has your message in its prompt box. Press Return there to send it."),
         (.kept("docs", reason: .inPromptBox(.besideText)), "docs has your message in its prompt box. Press Return there to send it."),
         (.notSent("docs", reason: .conversationEnded), "docs didn\u{2019}t take that: it has ended"),
-        (.notSent("docs", reason: .connectorNotRunning), "docs didn\u{2019}t take that: it isn\u{2019}t connected"),
+        (.notSent("docs", reason: .connectorNotRunning()), "docs didn\u{2019}t take that: it isn\u{2019}t connected"),
         (.notSent("docs", reason: .conversationChanged), "docs didn\u{2019}t take that: it switched conversations"),
         (.notSent("docs", reason: .stopped), "docs didn\u{2019}t take that: after a stopped turn it takes only typed messages"),
         (.notSent("docs", reason: .expired), "docs didn\u{2019}t take that: it timed out"),
@@ -4644,7 +4654,7 @@ struct AgentDeliveryWiringTests {
         await take(rig)
         let entry = await lastHistoryEntry(rig)
         #expect(rig.sent.isEmpty)
-        #expect(showsAnswer(rig, "Status for keyscribe blue: idle. No pending input request is reported. Nothing sent."))
+        #expect(showsAnswer(rig, "Status for keyscribe blue: idle. No pending input request is reported."))
         #expect(entry?.outcome == .inserted)
         #expect(entry?.summary == "Checked keyscribe blue")
         #expect(fact(entry, "Command") == "Check status")
@@ -4658,7 +4668,7 @@ struct AgentDeliveryWiringTests {
         defer { rig.cleanUp() }
         await take(rig)
         #expect(rig.sent.isEmpty)
-        #expect(showsAnswer(rig, "Status for keyscribe: waiting for approval. Nothing sent. Say \u{201C}open keyscribe\u{201D} to see it."))
+        #expect(showsAnswer(rig, "Status for keyscribe: waiting for approval. Say \u{201C}open keyscribe\u{201D} to see it."))
     }
 
     @Test func thePendingQuestionIsReadAsAsked() async {
@@ -4667,8 +4677,8 @@ struct AgentDeliveryWiringTests {
         rig.hub.handle(.waiting(session: "claude:s1", prompt: AgentPrompt(kind: "select", title: "Keep the schema or add a migration?")))
         let (output, speaker) = speaking(rig)
         await take(rig)
-        #expect(showsAnswer(rig, "Status for keyscribe: waiting for your answer to \u{201C}Keep the schema or add a migration?\u{201D} Nothing sent. Say \u{201C}open keyscribe\u{201D} to see it."))
-        #expect(speaker.spoken == ["Status for keyscribe: waiting for your answer to \u{201C}Keep the schema or add a migration?\u{201D} Nothing sent."])
+        #expect(showsAnswer(rig, "Status for keyscribe: waiting for your answer to \u{201C}Keep the schema or add a migration?\u{201D} Say \u{201C}open keyscribe\u{201D} to see it."))
+        #expect(speaker.spoken == ["Status for keyscribe: waiting for your answer to \u{201C}Keep the schema or add a migration?\u{201D}"])
         withExtendedLifetime(output) {}
     }
 
@@ -4678,7 +4688,7 @@ struct AgentDeliveryWiringTests {
         rig.hub.handle(.waiting(session: "claude:s1", prompt: AgentPrompt(kind: "confirm", tool: "bash", detail: "git push origin main")))
         let (output, _) = speaking(rig, llm: DescribingLLM(), connection: Self.service.id)
         await take(rig)
-        #expect(showsAnswer(rig, "Status for keyscribe: Asks whether to allow pushing to main. Nothing sent. Say \u{201C}open keyscribe\u{201D} to see it."))
+        #expect(showsAnswer(rig, "Status for keyscribe: Asks whether to allow pushing to main. Say \u{201C}open keyscribe\u{201D} to see it."))
         withExtendedLifetime(output) {}
     }
 
@@ -4691,7 +4701,7 @@ struct AgentDeliveryWiringTests {
         llm.during = { await MainActor.run { hub.handle(.waiting(session: "claude:s1", prompt: AgentPrompt(kind: "confirm", tool: "bash", detail: "rm -rf build"))) } }
         let (output, _) = speaking(rig, llm: llm, connection: Self.service.id)
         await take(rig)
-        #expect(showsAnswer(rig, "Status for keyscribe: waiting for approval. Nothing sent. Say \u{201C}open keyscribe\u{201D} to see it."))
+        #expect(showsAnswer(rig, "Status for keyscribe: waiting for approval. Say \u{201C}open keyscribe\u{201D} to see it."))
         #expect(!rig.hud.states.contains { $0.primaryText?.contains("pushing") == true })
         withExtendedLifetime(output) {}
     }
@@ -4701,7 +4711,7 @@ struct AgentDeliveryWiringTests {
         defer { rig.cleanUp() }
         await take(rig)
         #expect(rig.sent.isEmpty)
-        #expect(showsAnswer(rig, "Status for keyscribe: working. No pending input request is reported. Nothing sent."))
+        #expect(showsAnswer(rig, "Status for keyscribe: working. No pending input request is reported."))
         #expect(fact(await lastHistoryEntry(rig), "Chosen by") == "The conversation in front")
     }
 
@@ -4871,7 +4881,7 @@ struct AgentDeliveryWiringTests {
         rig.controller.spokenUpdates = output
         silencer.recordingStarted()
         await take(rig)
-        #expect(showsAnswer(rig, "Status for keyscribe: idle. No pending input request is reported. Nothing sent."))
+        #expect(showsAnswer(rig, "Status for keyscribe: idle. No pending input request is reported."))
         rig.transport.live = false
         rig.hub.refresh()
         silencer.recordingEnded()
@@ -4888,13 +4898,13 @@ struct AgentDeliveryWiringTests {
         rig.registry.unreadable = true
         await rig.hub.rescan()
         await take(rig)
-        #expect(showsAnswer(rig, "Status for keyscribe: last seen waiting for approval. Its current status is unavailable. Nothing sent."))
+        #expect(showsAnswer(rig, "Status for keyscribe: last seen waiting for approval. Its current status is unavailable."))
         let who = await self.rig("Who needs me?", focused: "claude:s2", firstStatus: "waiting", firstWaitingFor: "permission prompt", firstPid: running)
         defer { try? FileManager.default.removeItem(at: who.supportDir) }
         who.registry.unreadable = true
         await who.hub.rescan()
         await take(who)
-        #expect(showsAnswer(who, "Status for all conversations: no pending input requests are reported, but some conversations couldn\u{2019}t be checked. Nothing sent."))
+        #expect(showsAnswer(who, "Status for all conversations: no pending input requests are reported, but some conversations couldn\u{2019}t be checked."))
     }
 
     @Test func whoNeedsMeIsNotSpokenOnceItCouldNoLongerCheckEveryConversation() async {
@@ -4908,7 +4918,7 @@ struct AgentDeliveryWiringTests {
         rig.controller.spokenUpdates = output
         silencer.recordingStarted()
         await take(rig)
-        #expect(showsAnswer(rig, "Status for all conversations: no pending input requests are reported. Nothing sent."))
+        #expect(showsAnswer(rig, "Status for all conversations: no pending input requests are reported."))
         rig.registry.unreadable = true
         await rig.hub.rescan()
         silencer.recordingEnded()
@@ -4923,7 +4933,7 @@ struct AgentDeliveryWiringTests {
         rig.transport.live = false
         rig.hub.refresh()
         await take(rig)
-        #expect(showsAnswer(rig, "Status for all conversations: one needs you: keyscribe. Some conversations couldn\u{2019}t be checked. Nothing sent."))
+        #expect(showsAnswer(rig, "Status for all conversations: one needs you: keyscribe. Some conversations couldn\u{2019}t be checked."))
     }
 
     @Test func whoNeedsMeNamesTheConversationsWaitingForInput() async {
@@ -4931,7 +4941,7 @@ struct AgentDeliveryWiringTests {
         defer { rig.cleanUp() }
         await take(rig)
         #expect(rig.sent.isEmpty)
-        #expect(showsAnswer(rig, "Status for all conversations: one needs you: keyscribe. Nothing sent."))
+        #expect(showsAnswer(rig, "Status for all conversations: one needs you: keyscribe."))
         let entry = await lastHistoryEntry(rig)
         #expect(fact(entry, "Command") == "Check status")
         #expect(fact(entry, "Conversation") == "All conversations")

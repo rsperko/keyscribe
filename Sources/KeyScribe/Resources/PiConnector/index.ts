@@ -77,6 +77,7 @@ const queueBytesLimit = 16 * 1024
 const eventDeadline = 2000
 const pollDeadline = 310000
 const discoveryInterval = 10000
+const errorPause = 10000
 const admitLimit = 4096
 const keystrokeQuiet = 3000
 const retitleDelay = 3000
@@ -187,7 +188,6 @@ function core(pi: ExtensionAPI, host: Host, settings: Settings, adapter: Adapter
   let appAbsent = false
   let watchBroken = false
   let launch: string | null = null
-  let refusedLaunch: string | null = null
   let failures = 0
   let cooldown: { cancel: () => void; over: Promise<void>; release: () => void } | null = null
   let greeting: { target: string; generation: number; result: Promise<boolean> } | null = null
@@ -196,6 +196,9 @@ function core(pi: ExtensionAPI, host: Host, settings: Settings, adapter: Adapter
   const admitted = new Set<string>()
   let installation = settings.loadedFrom
   let retired = false
+  let stoppedLaunch: string | null = null
+  let setupRefused = false
+  let stopNotice: string | null = null
   let quiet = false
   let ctx: ExtensionContext | null = null
   let cwd = ""
@@ -262,18 +265,41 @@ function core(pi: ExtensionAPI, host: Host, settings: Settings, adapter: Adapter
         resolve()
       }
       nudge = done
-      if (dormant) return
+      const relaunch = dormant && !retired && !!config
+      if (dormant && !relaunch) return
       if (cooldown) cooldown.over.then(done)
-      const folder = appAbsent && config && !watchBroken ? config.readyPath.slice(0, config.readyPath.lastIndexOf("/")) : null
+      const folder = (appAbsent || relaunch) && config && !watchBroken ? config.readyPath.slice(0, config.readyPath.lastIndexOf("/")) : null
       const unwatch = folder ? host.watch?.(folder, done, () => { watchBroken = true; done() }) ?? null : null
       if (unwatch) {
         cancel = unwatch
-        void readiness().then((ready) => { if (ready) done() })
+        void readiness().then((ready) => { if (ready && (!relaunch || ready.launch !== stoppedLaunch)) done() })
       } else {
         if (folder) watchBroken = true
         cancel = host.after(discoveryInterval, done)
       }
     })
+  }
+
+  function stop(at: string | null, why: string, refused = false): void {
+    stoppedLaunch = at
+    setupRefused = refused
+    goDormant()
+    notice(why)
+  }
+
+  function wake(): void {
+    dormant = false
+    stoppedLaunch = null
+    setupRefused = false
+    config = null
+    launch = null
+    failures = 0
+  }
+
+  function notice(text: string | null): void {
+    if (!text && !stopNotice) return
+    stopNotice = text
+    if (ctx) ctx.ui.setStatus(statusKey(), text ? `${statusKey()}: ${text}` : undefined)
   }
 
   function goDormant(): void {
@@ -348,7 +374,11 @@ function core(pi: ExtensionAPI, host: Host, settings: Settings, adapter: Adapter
     if (promise && typeof (promise as Promise<unknown>).catch === "function") (promise as Promise<unknown>).catch(() => {})
   }
 
+  const settledItems = new WeakSet<Item>()
+
   function settle(item: Item, ok: Outcome): void {
+    if (settledItems.has(item)) return
+    settledItems.add(item)
     if (item.done) item.done(ok)
   }
 
@@ -401,25 +431,35 @@ function core(pi: ExtensionAPI, host: Host, settings: Settings, adapter: Adapter
       while (outbox.length === 0) await new Promise<void>((resolve) => { wakeSender = resolve })
       const item = outbox.shift() as Item
       outboxBytes -= item.body.length
-      if (!deliverable(item)) {
-        settle(item, false)
-        continue
+      try {
+        await send(item)
+      } catch (err) {
+        try {
+          settle(item, false)
+        } catch (ignored) {}
       }
-      const { result, settled } = await exchange(open("/event", item.render ? item.render() : item.body), eventDeadline)
-      if (result === late) {
-        settle(item, "late")
-        if (item.kind !== "hello" && item.generation === generation) lose()
-        await settled
-        continue
-      }
-      const outcome: Outcome = result === unreachable ? "unreachable"
-        : (result as Response).status === 403 ? "retired"
-        : !(result as Response).ok ? "rejected"
-        : deliverable(item) ? "ok" : "stale"
-      if (outcome === "ok" && item.answer) item.answer((result as Response).text)
-      settle(item, outcome)
-      if (outcome !== "ok" && item.kind !== "hello" && item.generation === generation) lose()
     }
+  }
+
+  async function send(item: Item): Promise<void> {
+    if (!deliverable(item)) {
+      settle(item, false)
+      return
+    }
+    const { result, settled } = await exchange(open("/event", item.render ? item.render() : item.body), eventDeadline)
+    if (result === late) {
+      settle(item, "late")
+      if (item.kind !== "hello" && item.generation === generation) lose()
+      await settled
+      return
+    }
+    const outcome: Outcome = result === unreachable ? "unreachable"
+      : (result as Response).status === 403 ? "retired"
+      : !(result as Response).ok ? "rejected"
+      : deliverable(item) ? "ok" : "stale"
+    if (outcome === "ok" && item.answer) item.answer((result as Response).text)
+    settle(item, outcome)
+    if (outcome !== "ok" && item.kind !== "hello" && item.generation === generation) lose()
   }
 
   function greet(target: string): Promise<boolean> {
@@ -439,7 +479,7 @@ function core(pi: ExtensionAPI, host: Host, settings: Settings, adapter: Adapter
     const ready = await readiness()
     if (!ready || !stillWanted() || !config) return false
     if (ready.protocol !== config.protocol) {
-      goDormant()
+      stop(ready.launch, `not connected: this plugin does not match ${appName()}\u2019s version. Run /reload.`)
       return false
     }
     if (ready.launch !== launch) {
@@ -448,7 +488,7 @@ function core(pi: ExtensionAPI, host: Host, settings: Settings, adapter: Adapter
       token = ""
       endCooldown()
     }
-    if (launch === refusedLaunch || cooldown) return false
+    if (cooldown) return false
     if (!token) {
       let read = ""
       try {
@@ -467,9 +507,9 @@ function core(pi: ExtensionAPI, host: Host, settings: Settings, adapter: Adapter
       failures = 0
       poke()
     } else if (outcome === "unreachable") {
-      refusedLaunch = attemptLaunch
+      coolDown()
     } else if (outcome === "rejected") {
-      goDormant()
+      stop(attemptLaunch, `not connected: ${appName()} refused the connection. Run /reload to try again.`)
     } else if (outcome === "late") {
       coolDown()
     }
@@ -500,8 +540,9 @@ function core(pi: ExtensionAPI, host: Host, settings: Settings, adapter: Adapter
         answer: (text) => { goQuiet(quietIn(text)) },
         done: (outcome) => {
           if (hello === attempt) hello = null
-          if (outcome === "retired") retire()
+          if (outcome === "retired") retire(attemptLaunch)
           if (outcome === "ok") {
+            notice(null)
             helloSession = target
             connection = attempt.connection
             admitted.clear()
@@ -611,8 +652,8 @@ function core(pi: ExtensionAPI, host: Host, settings: Settings, adapter: Adapter
     if (config && session) quietly(greet(session))
   }
 
-  function retire(): void {
-    retired = true
+  function retire(refusedAt?: string): void {
+    if (refusedAt === undefined) retired = true
     stopStaleWatch()
     goDormant()
     generation += 1
@@ -623,6 +664,8 @@ function core(pi: ExtensionAPI, host: Host, settings: Settings, adapter: Adapter
     drain(() => false)
     clearOwnedUI()
     cancelPoll()
+    if (refusedAt === undefined) stop(null, `not connected to ${appName()}. Run /reload to connect again.`)
+    else stop(refusedAt, `not connected: ${appName()} no longer has this setup. Reconnect it in ${appName()}\u2019s Agent settings, then run /reload.`, true)
   }
 
   function leave(): void {
@@ -657,12 +700,8 @@ function core(pi: ExtensionAPI, host: Host, settings: Settings, adapter: Adapter
     lastKeyAt = null
     if (freshReasons.includes(reason)) freshSession = id
     stopKeys = context.ui.onTerminalInput(() => { lastKeyAt = host.now(); return undefined })
-    if (dormant && !retired) {
-      dormant = false
-      config = null
-      launch = null
-      failures = 0
-    }
+    if (dormant && !retired && !setupRefused) wake()
+    else if (stopNotice) context.ui.setStatus(statusKey(), `${statusKey()}: ${stopNotice}`)
     if (config) quietly(greet(id))
     poke()
     const resolve = wakeIdentity
@@ -935,78 +974,94 @@ function core(pi: ExtensionAPI, host: Host, settings: Settings, adapter: Adapter
 
   async function pollLoop(): Promise<void> {
     for (;;) {
-      if (dormant) {
-        await rest()
-        continue
-      }
-      if (!config) {
-        try {
-          await loadConfig()
-        } catch (err) {
-          config = null
-          goDormant()
-        }
-        continue
-      }
-      if (!session) {
-        await new Promise<void>((resolve) => { wakeIdentity = resolve })
-        continue
-      }
-      const target = session
-      const gen = generation
-      if (target !== helloSession) {
-        if (!(await greet(target)) && session === target && helloSession !== target) await rest()
-        continue
-      }
-      polling = open("/poll", JSON.stringify({ session: target, instance, connection, wait: pollDeadline / 1000 }))
-      const { result, settled } = await exchange(polling, pollDeadline)
-      polling = null
-      if (result === late) {
-        if (current(target, gen)) lose()
-        await settled
-        continue
-      }
-      if (!current(target, gen)) continue
-      if (result === unreachable || !(result as Response).ok) {
-        if (result !== unreachable && (result as Response).status !== 409) coolDown()
-        lose()
-        continue
-      }
-      let commands: Command[] = []
       try {
-        commands = JSON.parse((result as Response).text)
+        await pollStep()
       } catch (err) {
-        lose()
-        continue
+        try {
+          lose()
+          notice(`not connected: ${String((err && (err as Error).message) || err).slice(0, 120)}. Retrying; run /reload if this stays.`)
+        } catch (ignored) {}
+        await sleep(errorPause)
       }
-      if (adapter.retitle) adapter.retitle()
-      for (const cmd of commands) {
-        if (!current(target, gen)) break
-        if (cmd.op === "retire") {
-          retire()
-          break
-        }
-        if (cmd.op === "quiet" || cmd.op === "admit") {
-          reply(gen, { op: "ack", request: cmd.id })
-          goQuiet(cmd.op === "quiet")
-          if (cmd.op === "admit") {
-            lose()
-            break
-          }
-          continue
-        }
-        if (admitted.has(cmd.id)) {
-          reply(gen, { op: "ack", request: cmd.id })
-          continue
-        }
-        if (admitted.size >= admitLimit) {
+    }
+  }
+
+  async function pollStep(): Promise<void> {
+    if (dormant) {
+      await rest()
+      if (dormant && !retired && config) {
+        const ready = await readiness()
+        if (ready && ready.launch !== stoppedLaunch) wake()
+      }
+      return
+    }
+    if (!config) {
+      try {
+        await loadConfig()
+      } catch (err) {
+        config = null
+        goDormant()
+      }
+      return
+    }
+    if (!session) {
+      await new Promise<void>((resolve) => { wakeIdentity = resolve })
+      return
+    }
+    const target = session
+    const gen = generation
+    if (target !== helloSession) {
+      if (!(await greet(target)) && session === target && helloSession !== target) await rest()
+      return
+    }
+    polling = open("/poll", JSON.stringify({ session: target, instance, connection, wait: pollDeadline / 1000 }))
+    const { result, settled } = await exchange(polling, pollDeadline)
+    polling = null
+    if (result === late) {
+      if (current(target, gen)) lose()
+      await settled
+      return
+    }
+    if (!current(target, gen)) return
+    if (result === unreachable || !(result as Response).ok) {
+      if (result !== unreachable && (result as Response).status !== 409) coolDown()
+      lose()
+      return
+    }
+    let commands: Command[] = []
+    try {
+      commands = JSON.parse((result as Response).text)
+    } catch (err) {
+      lose()
+      return
+    }
+    if (adapter.retitle) adapter.retitle()
+    for (const cmd of commands) {
+      if (!current(target, gen)) break
+      if (cmd.op === "retire") {
+        retire()
+        break
+      }
+      if (cmd.op === "quiet" || cmd.op === "admit") {
+        reply(gen, { op: "ack", request: cmd.id })
+        goQuiet(cmd.op === "quiet")
+        if (cmd.op === "admit") {
           lose()
           break
         }
-        admitted.add(cmd.id)
-        reply(gen, { op: "ack", request: cmd.id })
-        quietly(handle(cmd, gen))
+        continue
       }
+      if (admitted.has(cmd.id)) {
+        reply(gen, { op: "ack", request: cmd.id })
+        continue
+      }
+      if (admitted.size >= admitLimit) {
+        lose()
+        break
+      }
+      admitted.add(cmd.id)
+      reply(gen, { op: "ack", request: cmd.id })
+      quietly(handle(cmd, gen))
     }
   }
 

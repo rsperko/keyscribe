@@ -17,7 +17,7 @@ export type Ultimate = {
   version: string
   home: string
   list: () => Summary[]
-  unavailable?: (id: number) => string
+  unavailable?: (id: number) => string | undefined
   submit: (id: number, text: string, images: Image[], requestId: string, stillWanted: () => boolean) => Promise<number | null>
 }
 export type Waiting = { kind?: string; title?: string; detail?: string }
@@ -227,7 +227,7 @@ export function composerProblem(state: { blocked: boolean; elsewhere: boolean; e
 export function severalComposers(names: string[]): string {
   return names.length > 1
     ? `Ultimate shows several message boxes (${names.join(", ")}). Click in the one to use, or say its name.`
-    : "Ultimate has several writable composers. Click in the one to use."
+    : "Ultimate shows several message boxes. Click in the one to use."
 }
 
 export function typingConversation(editors: Array<{ id: number; active: boolean; sideMode?: boolean }>, blocked: boolean): number | null {
@@ -916,6 +916,13 @@ export function keyscribe(ultimate: Ultimate, host: Host, loadConfig: () => Prom
     return !!m && m.helloed && !m.quiet
   }
 
+  function unavailableLine(id: number): string {
+    const app = appNameOf(config)
+    const m = members.get(id)
+    if (m?.quiet) return `${m.title ?? "The conversation Ultimate shows"} is disconnected from ${app}. Reconnect it in ${app}’s Agent settings.`
+    return ultimate.unavailable?.(id) ?? `The conversation Ultimate shows isn’t connected to ${app} yet. Try again in a moment, or say its name.`
+  }
+
   function shownOf(front: {
     conversation: number | null; draft: boolean; newConversation: boolean; pageConversation?: string; problem?: string; choices: number[]
   } | null): { target: number | null; draft: boolean; newConversation: boolean; pageConversation?: string; problem?: string } {
@@ -926,7 +933,7 @@ export function keyscribe(ultimate: Ultimate, host: Host, loadConfig: () => Prom
     const newConversation = !wantedProblem && wantedNew
     const draft = (target !== null || newConversation) && (front?.draft ?? false)
     const problem = !wantedNew && wanted !== null && !reachable(wanted)
-      ? ultimate.unavailable?.(wanted) ?? `Ultimate shows conversation ${wanted}, but it is not listed.`
+      ? unavailableLine(wanted)
       : wantedProblem ? problemOf({ problem: wantedProblem, choices: front?.choices ?? [] }) : wantedProblem
     const pageConversation = target !== null || newConversation || problem ? front?.pageConversation : undefined
     return { target, draft, newConversation, pageConversation, problem }

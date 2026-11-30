@@ -86,10 +86,8 @@ public enum AgentStatusAnswer {
             case .waitingApproval, .waitingQuestion, .userDialog: waitingBody(state, prompt: prompt, description: description)
             }
         }
-        return "Status for \(handle): \(body) \(nothingSent)"
+        return "Status for \(handle): \(body)"
     }
-
-    private static let nothingSent = "Nothing sent."
 
     private static func waitingBody(_ state: AgentLiveState, prompt: AgentPrompt?, description: String?) -> String {
         if let question = question(in: prompt) { return "waiting for your answer to \u{201C}\(question)\u{201D}" + (".?!".contains(question.last ?? ".") ? "" : ".") }
@@ -128,6 +126,6 @@ public enum AgentStatusAnswer {
             let list = handles.count > 1 ? handles.dropLast().joined(separator: ", ") + " and " + handles[handles.count - 1] : handles[0]
             body = "\(count) \(handles.count == 1 ? "needs" : "need") you: \(list)." + (complete ? "" : " Some \(unchecked).")
         }
-        return "Status for all conversations: \(body) \(nothingSent)"
+        return "Status for all conversations: \(body)"
     }
 }

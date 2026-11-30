@@ -439,7 +439,7 @@ final class AgentOutput {
             let name = handle ?? "That conversation"
             let message = switch reason {
             case .conversationEnded: "That conversation has ended. \(nothingSent)"
-            case .connectorNotRunning: "\(name) isn\u{2019}t connected to \(Branding.appName). \(nothingSent)"
+            case .connectorNotRunning(let fix): "\(name) isn\u{2019}t connected to \(Branding.appName). \(nothingSent)" + (fix.map { " " + $0 } ?? "")
             case .conversationChanged: "\(name) switched to another conversation. \(nothingSent)"
             case .stopped: "\(name)\u{2019}s last turn was interrupted, so it takes only a message you type. \(nothingSent) Type one there, then dictate again."
             case .cancelled: cancelledLine

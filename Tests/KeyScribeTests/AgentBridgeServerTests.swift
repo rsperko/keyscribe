@@ -304,6 +304,17 @@ struct AgentBridgeServerTests {
         #expect(!FileManager.default.fileExists(atPath: dir.appendingPathComponent("bridge.sock").path))
     }
 
+    @Test func anEarlierLaunchStoppingAfterALaterOneStartedLeavesTheLaterOneReachable() throws {
+        let (earlier, _, dir) = try makeServer()
+        let later = AgentBridgeServer(directory: dir, token: "secret", admits: { $1 == "inst-1" }) { _ in }
+        try later.start()
+        defer { later.stop() }
+        earlier.stop()
+        #expect(FileManager.default.fileExists(atPath: dir.appendingPathComponent("bridge.sock").path))
+        #expect(readiness(dir)?["launch"] as? String == later.launch)
+        #expect(try readyHello(dir, gap: false) == 200)
+    }
+
     @Test func stoppingLeavesAReadinessItDoesNotOwn() throws {
         let (server, _, dir) = try makeServer()
         let other = Data(#"{"launch":"someone-else","protocol":1}"#.utf8)
