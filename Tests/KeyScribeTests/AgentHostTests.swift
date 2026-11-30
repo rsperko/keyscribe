@@ -1603,6 +1603,30 @@ struct AgentHostTests {
         #expect(host.delivered.map(\.0) == ["run the tests"])
     }
 
+    @Test(arguments: [
+        ("not yet collected", false, nil as String?, AgentReceipt.notSent("docs", reason: .disconnected)),
+        ("collected, then the box was empty", true, "empty", AgentReceipt.notSent("docs", reason: .disconnected)),
+        ("collected, then sent", true, nil, AgentReceipt.sentWithDraft("docs")),
+    ] as [(String, Bool, String?, AgentReceipt)])
+    func aConversationDisconnectedWhileItsDraftJoinWaitsIsNeverSentTheMessageAnotherWay(
+        _ when: String, collected: Bool, refusal: String?, receipt: AgentReceipt
+    ) async {
+        let host = FakeHost()
+        let transport = FakeTransport()
+        let hub = await pluginJoined(host, transport: transport)
+        let delivery = Task { await hub.deliver("run the tests", to: Self.id("t1"), request: "q1", inFront: true) }
+        await waitFor { !joinCommands(transport).isEmpty }
+        let wire = joinCommands(transport)[0].id
+        if collected { transport.collected.insert(wire) }
+        hub.disconnect(Self.id("t1"))
+        if collected {
+            hub.handle(refusal.map { .refused(request: wire, reason: $0, detail: nil) } ?? .submitted(request: wire, turn: ""))
+        }
+        #expect(await delivery.value == receipt)
+        #expect(transport.withdrawn.contains(wire))
+        #expect(host.delivered.isEmpty)
+    }
+
     private func joinCommands(_ transport: FakeTransport) -> [(id: String, text: String)] {
         transport.sent.compactMap { if case .submit(let id, _, let text, _, _, _, _, true) = $0.0 { (id, text) } else { nil } }
     }

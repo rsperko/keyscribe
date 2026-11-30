@@ -238,7 +238,7 @@ final class AgentHub {
     }
     private var promptBoxChecks: [String: CheckedContinuation<Bool, Never>] = [:]
     private enum HostJoin { case sent, empty, kept(AgentReceipt.KeptReason), unknown }
-    private var hostJoins: [String: CheckedContinuation<HostJoin, Never>] = [:]
+    private var hostJoins: [String: (session: String, answer: CheckedContinuation<HostJoin, Never>)] = [:]
     private enum HostStart { case sent(withDraft: Bool), refused(String, detail: String?), unknown }
     private var hostStarts: [String: CheckedContinuation<HostStart, Never>] = [:]
     private var startFollows: [String: [HostFollow]] = [:]
@@ -1071,6 +1071,9 @@ final class AgentHub {
                 clearHandOff(request)
                 settle(request, .notSent(entry.handle, reason: .disconnected))
             }
+        }
+        for (wire, join) in hostJoins where (join.session == id || join.session == counterpart(of: id)) && transport.withdraw(wire) {
+            hostJoins.removeValue(forKey: wire)?.answer.resume(returning: .empty)
         }
         stopAwaiting(id)
         nextRequested.remove(id)
@@ -2046,6 +2049,11 @@ final class AgentHub {
                     break
                 }
             }
+            if exclusions.excludes(id) {
+                if queuing { outbox.finish(request) }
+                stopFollowingHosted(request, in: id)
+                return .notSent(handle, reason: .disconnected)
+            }
             if source.host.reportsDeliveredTurns, let index = hostFollows[id]?.firstIndex(where: { $0.request == request }) {
                 hostFollows[id]?[index].named = true
             }
@@ -2296,11 +2304,11 @@ final class AgentHub {
         case .undelivered(let request, _, let mayHaveArrived) where hostStarts[request] != nil:
             hostStarts.removeValue(forKey: request)?.resume(returning: mayHaveArrived ? .unknown : .refused("", detail: nil))
         case .submitted(let request, _, _) where hostJoins[request] != nil:
-            hostJoins.removeValue(forKey: request)?.resume(returning: .sent)
+            hostJoins.removeValue(forKey: request)?.answer.resume(returning: .sent)
         case .refused(let request, let reason, _) where hostJoins[request] != nil:
-            hostJoins.removeValue(forKey: request)?.resume(returning: Self.hostJoin(refusal: reason))
+            hostJoins.removeValue(forKey: request)?.answer.resume(returning: Self.hostJoin(refusal: reason))
         case .undelivered(let request, _, let mayHaveArrived) where hostJoins[request] != nil:
-            hostJoins.removeValue(forKey: request)?.resume(returning: mayHaveArrived ? .unknown : .empty)
+            hostJoins.removeValue(forKey: request)?.answer.resume(returning: mayHaveArrived ? .unknown : .empty)
         case .submitted(let request, let turn, let report):
             confirm(request, turn: turn, report: report)
         case .checked(_, let check, let report) where promptBoxChecks[check] != nil:
@@ -3304,9 +3312,9 @@ final class AgentHub {
         send(.submit(id: wire, expectedSession: id, text: text, expiresAt: deadline(after: wait), merge: true), to: id)
         Task { [weak self] in
             try? await Task.sleep(for: wait)
-            self?.hostJoins.removeValue(forKey: wire)?.resume(returning: .unknown)
+            self?.hostJoins.removeValue(forKey: wire)?.answer.resume(returning: .unknown)
         }
-        return await withCheckedContinuation { hostJoins[wire] = $0 }
+        return await withCheckedContinuation { hostJoins[wire] = (id, $0) }
     }
 
     private static let unclearRefusal = "unclear"
