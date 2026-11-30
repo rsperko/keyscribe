@@ -936,6 +936,7 @@ final class AgentTake {
     private func sendFromPromptBox(
         _ id: String, handle: String, steering: String?, through agents: AgentHub, keepActing: () -> Bool, request: String
     ) async -> AgentReceipt? {
+        let disconnectedBefore = agents.disconnections(of: id)
         guard keepActing(), let shown = await agents.sessionInFrontWithoutAsking(), shown.id == id, keepActing()
         else { return nil }
         if agents.checksPromptBox(id) {
@@ -944,6 +945,7 @@ final class AgentTake {
                   let focused = frontApp(), focused.pid == shown.app.pid, shown.app.window == nil || focused.window == shown.app.window
             else { return nil }
         }
+        guard !agents.isExcluded(id), agents.disconnections(of: id) == disconnectedBefore, keepActing() else { return nil }
         let typedBefore = agents.typedCount(id)
         if steering == nil { agents.awaitTypedTurn(of: id, request: request) }
         await submitKey(.return)

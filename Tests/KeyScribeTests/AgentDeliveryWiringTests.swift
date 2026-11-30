@@ -666,6 +666,46 @@ struct AgentDeliveryWiringTests {
         #expect(rig.hud.states.last == AgentOutput.receiptState(.kept("keyscribe", reason: .inPromptBox(.awaitingReturn)), mode: "Agent", heard: ""))
     }
 
+    @Test(arguments: [false, true])
+    func returnIsNeverPressedForAConversationDisconnectedWhileItsBoxIsChecked(afterTheAnswer: Bool) async {
+        let front = Front("claude:s1")
+        let rig = await workingRig(front)
+        defer { rig.cleanUp() }
+        let app = front.answer?.app
+        if afterTheAnswer {
+            rig.controller.frontApp = {
+                rig.hub.disconnect("claude:s1")
+                return app
+            }
+        } else {
+            rig.controller.frontApp = { app }
+            rig.transport.onCheck = { rig.hub.disconnect("claude:s1") }
+        }
+        await take(rig)
+        #expect(boxed(rig) == [true])
+        #expect(rig.returns.pressed.isEmpty)
+    }
+
+    @Test func returnIsNeverPressedWhenTheConversationIsDisconnectedAndReconnectedAfterItsBoxReadsReady() async {
+        let front = Front("claude:s1")
+        let rig = await workingRig(front)
+        defer { rig.cleanUp() }
+        let app = front.answer?.app
+        rig.controller.frontApp = { app }
+        rig.transport.promptBox = nil
+        rig.transport.onCheck = {
+            Task { @MainActor in
+                guard case .check(let check, _, let request, _)? = rig.sent.last(where: { if case .check = $0.0 { true } else { false } })?.0 else { return }
+                rig.hub.handle(.checked(request: request, check: check, report: .init(state: .refused, reason: "filled", promptBox: "ready")))
+                rig.hub.disconnect("claude:s1")
+                rig.hub.reconnect("claude:s1")
+            }
+        }
+        await take(rig)
+        #expect(boxed(rig) == [true])
+        #expect(rig.returns.pressed.isEmpty)
+    }
+
     @Test func returnIsNeverPressedWhenAnotherPaneOfTheSameWindowComesToFrontWhileTheBoxIsChecked() async {
         let front = Front("claude:s1")
         let rig = await workingRig(front)

@@ -1604,13 +1604,10 @@ struct AgentHostTests {
     }
 
     @Test(arguments: [
-        ("not yet collected", false, nil as String?, AgentReceipt.notSent("docs", reason: .disconnected)),
-        ("collected, then the box was empty", true, "empty", AgentReceipt.notSent("docs", reason: .disconnected)),
-        ("collected, then sent", true, nil, AgentReceipt.sentWithDraft("docs")),
-    ] as [(String, Bool, String?, AgentReceipt)])
-    func aConversationDisconnectedWhileItsDraftJoinWaitsIsNeverSentTheMessageAnotherWay(
-        _ when: String, collected: Bool, refusal: String?, receipt: AgentReceipt
-    ) async {
+        ("not yet collected", false, AgentReceipt.notSent("docs", reason: .disconnected)),
+        ("already collected", true, AgentReceipt.uncertain("docs")),
+    ] as [(String, Bool, AgentReceipt)])
+    func aConversationDisconnectedWhileItsDraftJoinWaitsIsNeverSentTheMessageAnotherWay(_ when: String, collected: Bool, receipt: AgentReceipt) async {
         let host = FakeHost()
         let transport = FakeTransport()
         let hub = await pluginJoined(host, transport: transport)
@@ -1619,11 +1616,42 @@ struct AgentHostTests {
         let wire = joinCommands(transport)[0].id
         if collected { transport.collected.insert(wire) }
         hub.disconnect(Self.id("t1"))
-        if collected {
-            hub.handle(refusal.map { .refused(request: wire, reason: $0, detail: nil) } ?? .submitted(request: wire, turn: ""))
-        }
         #expect(await delivery.value == receipt)
+        hub.reconnect(Self.id("t1"))
+        hub.handle(.refused(request: wire, reason: "empty", detail: nil))
         #expect(transport.withdrawn.contains(wire))
+        #expect(host.delivered.isEmpty)
+    }
+
+    @Test(arguments: [
+        ("not yet collected", false, AgentReceipt.notSent("docs", reason: .cancelled)),
+        ("already collected", true, AgentReceipt.uncertain("docs")),
+    ] as [(String, Bool, AgentReceipt)])
+    func aDraftJoinWhoseSendIsCancelledIsNeverSentTheMessageAnotherWay(_ when: String, collected: Bool, receipt: AgentReceipt) async {
+        let host = FakeHost()
+        let transport = FakeTransport()
+        let hub = await pluginJoined(host, transport: transport)
+        let delivery = Task { await hub.deliver("run the tests", to: Self.id("t1"), request: "q1", inFront: true) }
+        await waitFor { !joinCommands(transport).isEmpty }
+        let wire = joinCommands(transport)[0].id
+        if collected { transport.collected.insert(wire) }
+        delivery.cancel()
+        #expect(await delivery.value == receipt)
+        hub.handle(.refused(request: wire, reason: "empty", detail: nil))
+        #expect(transport.withdrawn.contains(wire))
+        #expect(host.delivered.isEmpty)
+    }
+
+    @Test func aJoinAnsweredThenDisconnectedAndReconnectedBeforeItsSendResumesIsNeverSentThroughTheHost() async {
+        let host = FakeHost()
+        let transport = FakeTransport()
+        let hub = await pluginJoined(host, transport: transport)
+        let delivery = Task { await hub.deliver("run the tests", to: Self.id("t1"), request: "q1", inFront: true) }
+        await waitFor { !joinCommands(transport).isEmpty }
+        hub.handle(.refused(request: joinCommands(transport)[0].id, reason: "empty", detail: nil))
+        hub.disconnect(Self.id("t1"))
+        hub.reconnect(Self.id("t1"))
+        #expect(await delivery.value == .notSent("docs", reason: .disconnected))
         #expect(host.delivered.isEmpty)
     }
 
@@ -1770,6 +1798,36 @@ struct AgentHostTests {
         await waitFor { done || !startCommands(transport).isEmpty }
         if let wire = startCommands(transport).first?.id, let answer { hub.handle(answer(wire)) }
         return await delivery.value
+    }
+
+    @Test func aNewConversationStartedThroughAnotherKeepsWaitingWhenThatOneIsDisconnected() async {
+        let host = FakeHost()
+        let transport = FakeTransport()
+        let hub = await startReady(host, transport: transport)
+        let delivery = Task { await hub.deliver("plan the release", to: Self.newConversation, request: "q1", inFront: true) }
+        await waitFor { !startCommands(transport).isEmpty }
+        let wire = startCommands(transport)[0].id
+        hub.disconnect(Self.id("t1"))
+        #expect(!transport.withdrawn.contains(wire))
+        hub.handle(.submitted(request: wire, turn: "", report: AgentDeliveryReport(state: .seen)))
+        #expect(await delivery.value == .sent("a new Example conversation"))
+    }
+
+    @Test(arguments: [
+        ("not yet collected", false, AgentReceipt.notSent(nil, reason: .cancelled)),
+        ("already collected", true, AgentReceipt.uncertain("a new Example conversation")),
+    ] as [(String, Bool, AgentReceipt)])
+    func aNewConversationWhoseStartIsCancelledIsWithdrawnOrUnconfirmed(_ when: String, collected: Bool, receipt: AgentReceipt) async {
+        let host = FakeHost()
+        let transport = FakeTransport()
+        let hub = await startReady(host, transport: transport)
+        let delivery = Task { await hub.deliver("plan the release", to: Self.newConversation, request: "q1", inFront: true) }
+        await waitFor { !startCommands(transport).isEmpty }
+        let wire = startCommands(transport)[0].id
+        if collected { transport.collected.insert(wire) }
+        delivery.cancel()
+        #expect(await delivery.value == receipt)
+        #expect(transport.withdrawn.contains(wire))
     }
 
     @Test func aStartedConversationWhoseTurnCompletesBeforeTurnStartedStillDeliversItsReply() async {

@@ -211,6 +211,7 @@ final class AgentOutput {
             case .inPromptBox: return "\(handle) has your message in its prompt box. Press Return there to send it."
             case .declined(let host, let said, _): return "\(host) didn\u{2019}t start it: \(said)"
             }
+        case .notSent(_, .cancelled): return nil
         case .notSent(let handle, let reason):
             let it = handle == nil ? "the conversation" : "it"
             let why = switch reason {
@@ -218,6 +219,7 @@ final class AgentOutput {
             case .connectorNotRunning: "\(it) isn\u{2019}t connected"
             case .conversationChanged: "\(it) switched conversations"
             case .stopped: "after a stopped turn \(it) takes only typed messages"
+            case .cancelled: "\(it) was cancelled"
             case .expired: "\(it) timed out"
             case .refused: "\(it) wouldn\u{2019}t accept it"
             case .hostRefused(let why): why.trimmingCharacters(in: CharacterSet(charactersIn: ". "))
@@ -440,6 +442,7 @@ final class AgentOutput {
             case .connectorNotRunning: "\(name) isn\u{2019}t connected to \(Branding.appName). \(nothingSent)"
             case .conversationChanged: "\(name) switched to another conversation. \(nothingSent)"
             case .stopped: "\(name)\u{2019}s last turn was interrupted, so it takes only a message you type. \(nothingSent) Type one there, then dictate again."
+            case .cancelled: cancelledLine
             case .expired: "\(name) didn\u{2019}t take it in time. \(nothingSent)"
             case .refused: "\(name) refused the message. \(nothingSent)"
             case .hostRefused(let why): "\(name) didn\u{2019}t take the message: \(Self.finished(why)) \(nothingSent)"

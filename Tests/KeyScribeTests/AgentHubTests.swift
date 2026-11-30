@@ -697,6 +697,26 @@ struct AgentHubTests {
         #expect(await answer == ready)
     }
 
+    @Test(arguments: [false, true])
+    func disconnectingAConversationEndsItsPromptBoxCheckAsNotReadyEvenOnceCollected(collected: Bool) async {
+        let (hub, transport, registry, _) = makeHub()
+        await connected(hub, transport, registry, status: "busy")
+        greet(hub, working())
+        let sentBefore = transport.sent.count
+        async let receipt = hub.deliver("use the other file", to: "claude:s1", inFront: true)
+        await untilSent(transport, sentBefore + 1)
+        hub.handle(.refused(request: "r1", reason: "filled"))
+        _ = await receipt
+        async let answer = hub.promptBoxReady("r1", in: "claude:s1")
+        await untilSent(transport, sentBefore + 2)
+        guard case .check(let check, "claude:s1", "r1", _)? = transport.sent.last?.0 else { Issue.record("no check"); return }
+        if collected { transport.collected.insert(check) }
+        hub.disconnect("claude:s1")
+        #expect(transport.withdrawn.contains(check))
+        #expect(await answer == false)
+        hub.handle(.checked(request: "r1", check: check, report: .init(state: .refused, reason: "filled", promptBox: "ready")))
+    }
+
     @Test func aSteerTheRunningTurnTookInBeforeItsReturnWasConfirmedStillHasThatTurnsReply() async {
         let (hub, transport, registry, _) = makeHub()
         await connected(hub, transport, registry, status: "busy")
@@ -3892,6 +3912,21 @@ struct AgentHubTests {
         #expect(await answer == .selected)
     }
 
+    @Test(arguments: [false, true])
+    func disconnectingAConversationEndsItsFocusAndWithdrawsItWhetherOrNotCollected(collected: Bool) async {
+        let (hub, transport, registry, _) = makeHub()
+        await connected(hub, transport, registry)
+        hub.handle(focusHello())
+        let sentBefore = transport.sent.count
+        async let answer = hub.focusInPlace("claude:s1", definition: "mux")
+        await untilSent(transport, sentBefore + 1)
+        if collected { transport.collected.insert("r1") }
+        hub.disconnect("claude:s1")
+        #expect(transport.withdrawn.contains("r1"))
+        if collected { hub.handle(.focused(request: "r1")) }
+        #expect(await answer == .notFound)
+    }
+
     @Test(arguments: ["cmux", "mux"])
     func aConnectorFromBeforeNamedFocusIsNeverAskedAndSaysItNeedsAnUpdate(definition: String) async {
         let (hub, transport, registry, _) = makeHub()
@@ -3952,12 +3987,11 @@ struct AgentHubTests {
         #expect(notices.items.isEmpty)
     }
 
-    @Test func anUnansweredFocusIsWithdrawnAndALateAnswerChangesNothing() async {
+    @Test func anUnansweredFocusEndsAndALateAnswerChangesNothing() async {
         let (hub, transport, registry, notices) = makeHub()
         await connected(hub, transport, registry)
         hub.handle(focusHello())
         #expect(await hub.focusInPlace("claude:s1", definition: "cmux", within: .milliseconds(20)) == .notFound)
-        #expect(transport.withdrawn == ["r1"])
         hub.handle(.focused(request: "r1"))
         #expect(notices.items.isEmpty)
     }

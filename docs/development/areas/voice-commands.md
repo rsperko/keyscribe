@@ -526,6 +526,21 @@ every rule above applies to it, with these sharpenings:
   longer take, replacement or dictionary output that equals a live session name addresses that session.
 - **Cancel withdraws the request itself, not just its HUD.** A message the user cancelled must not
   still send, and a cancelled message must not stay visible as if it will.
+- **A request that waits on one reply goes through `AgentPendingReplies`.** It routes each reply by the request's
+  id (a prompt-box check by its own id), ends the wait at its timeout (the bridge's own sweep drops the expired
+  request), and unwinds every wait when the hub stops. Each kind of request says at its call what a reply and a
+  timeout mean for it, and one rule for a cancel and for a disconnect: keep waiting, or end, withdrawing the request
+  and answering by whether a connector had already collected it. A send ends as not sent when it was withdrawn
+  uncollected and as unconfirmed when it was collected, so an interrupted send is never followed by another way of
+  sending it; a read-only check or a focus ends the same either way, so a late “ready” can never press Return;
+  starting a new conversation through another one's plugin keeps waiting through that conversation's disconnect.
+  A new kind of request adds that mapping, never its own store, timer or disconnect handling. A message's receipt
+  is not one of these: it follows the outbox's own retries and hand-offs.
+- **A disconnect ends every send already under way, and a reconnect never revives one.** Whether a conversation is
+  excluded now loses a disconnect that a reconnect already undid, so a send records the conversation's disconnect
+  count (`AgentHub.disconnections(of:)`) when it starts and compares it right before its last side effect: the
+  hosted fallback after a draft join, and Return on a filled prompt box. A reply that arrived before the disconnect
+  can then never complete the send after a reconnect.
 - **An agent that takes messages during a turn gets the dictation at once, wherever it is.** A connector whose
   hello lists `steer` (Pi's, which sends with Pi's own `deliverAs: "steer"`) and bb (`--mode auto`) put the message
   into the running turn the way typing there does, with no keystroke, so focus plays no part. The policy hands it

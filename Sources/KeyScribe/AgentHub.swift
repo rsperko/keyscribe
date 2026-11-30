@@ -26,7 +26,7 @@ enum AgentReceipt: Equatable {
         case composing, typedSince, interrupted, connectionGap, dialog, inPromptBox(PromptBoxCause), declined(by: String, saying: String, besideText: Bool)
     }
     enum NotSentReason: Equatable {
-        case conversationEnded, connectorNotRunning, conversationChanged, stopped, expired, disconnected, refused(String), hostRefused(String)
+        case conversationEnded, connectorNotRunning, conversationChanged, stopped, cancelled, expired, disconnected, refused(String), hostRefused(String)
         case hostTakesNoMessages(String)
         case newConversationNotInFront(String), couldNotStart(String)
     }
@@ -210,7 +210,8 @@ final class AgentHub {
     private var outbox = AgentOutbox()
     private var requests: [String: Request] = [:]
     private var waiters: [String: CheckedContinuation<AgentReceipt, Never>] = [:]
-    private var focusWaiters: [String: CheckedContinuation<TerminalSelection, Never>] = [:]
+    private let pending: AgentPendingReplies
+    private var disconnections: [String: Int] = [:]
     private(set) var installations: [String: String] = [:]
     private struct Connector {
         let session: String
@@ -236,11 +237,8 @@ final class AgentHub {
     private var filledWires: [String: String] = [:] {
         didSet { if filledWires.count > Self.keptDeliveries { filledWires.remove(at: filledWires.startIndex) } }
     }
-    private var promptBoxChecks: [String: CheckedContinuation<Bool, Never>] = [:]
-    private enum HostJoin { case sent, empty, kept(AgentReceipt.KeptReason), unknown }
-    private var hostJoins: [String: (session: String, answer: CheckedContinuation<HostJoin, Never>)] = [:]
-    private enum HostStart { case sent(withDraft: Bool), refused(String, detail: String?), unknown }
-    private var hostStarts: [String: CheckedContinuation<HostStart, Never>] = [:]
+    private enum HostJoin { case sent, empty, kept(AgentReceipt.KeptReason), unknown, withdrawn(AgentReceipt.NotSentReason) }
+    private enum HostStart { case sent(withDraft: Bool), refused(String, detail: String?), unknown, withdrawn }
     private var startFollows: [String: [HostFollow]] = [:]
     private var newConversationShown: [String: String] = [:]
     private struct HostReportWaiter {
@@ -293,6 +291,7 @@ final class AgentHub {
         self.heldLimit = heldLimit
         self.exclusions = exclusions
         self.transport = transport
+        pending = AgentPendingReplies(withdraw: transport.withdraw)
         self.disconnectGrace = disconnectGrace
         self.scanDeadline = scanDeadline
         nameStore = names
@@ -862,18 +861,27 @@ final class AgentHub {
         startFollows[copy] = follows
         let wire = makeId()
         let wait = receiptTimeout
-        send(.start(id: wire, expectedSession: carrier, text: text, expiresAt: deadline(after: wait)), to: carrier)
-        Task { [weak self] in
-            try? await Task.sleep(for: wait)
-            self?.hostStarts.removeValue(forKey: wire)?.resume(returning: .unknown)
+        let answer = await pending.wait(
+            for: wire, in: carrier, timeout: wait, timedOut: HostStart.unknown, cancelled: .ends(uncollected: .withdrawn, collected: .unknown),
+            disconnected: .keepsWaiting,
+            send: { send(.start(id: wire, expectedSession: carrier, text: text, expiresAt: deadline(after: wait)), to: carrier) }
+        ) { event in
+            switch event {
+            case .submitted(_, _, let report): .sent(withDraft: report.withDraft)
+            case .refused(_, let reason, let detail): reason == Self.unclearRefusal ? .unknown : .refused(reason, detail: detail)
+            case .undelivered(_, _, let mayHaveArrived): mayHaveArrived ? .unknown : .refused("", detail: nil)
+            default: nil
+            }
         }
-        let answer = await withCheckedContinuation { hostStarts[wire] = $0 }
         switch answer {
         case .sent(let withDraft):
             return withDraft ? .sentWithDraft(name) : .sent(name)
         case .unknown:
             uncertainHosted[request] = (name, Self.newConversation(in: host), false)
             return .uncertain(name)
+        case .withdrawn:
+            startFollows[copy]?.removeAll { $0.request == request }
+            return .notSent(nil, reason: .cancelled)
         case .refused(let reason, let detail):
             startFollows[copy]?.removeAll { $0.request == request }
             if let detail { return .kept(name, reason: .declined(by: source.kind.displayName, saying: detail, besideText: reason == "added")) }
@@ -947,18 +955,16 @@ final class AgentHub {
         }
         let id = makeId()
         let expiresAt = deadline(after: timeout)
-        return await withTaskCancellationHandler {
-            await withCheckedContinuation { continuation in
-                guard !Task.isCancelled else { return continuation.resume(returning: .notFound) }
-                focusWaiters[id] = continuation
-                send(.focus(id: id, expectedSession: session, expiresAt: expiresAt, definition: definition), to: session)
-                Task { [weak self] in
-                    try? await Task.sleep(for: timeout)
-                    self?.abandonFocus(id)
-                }
+        return await pending.wait(
+            for: id, in: session, timeout: timeout, timedOut: TerminalSelection.notFound, cancelled: .ends(.notFound), disconnected: .ends(.notFound),
+            send: { send(.focus(id: id, expectedSession: session, expiresAt: expiresAt, definition: definition), to: session) }
+        ) { event in
+            switch event {
+            case .focused: .selected
+            case .refused(_, let reason, _): reason == "unknownFocus" ? .outdated : .notFound
+            case .undelivered: .notFound
+            default: nil
             }
-        } onCancel: {
-            Task { @MainActor [weak self] in self?.abandonFocus(id) }
         }
     }
 
@@ -973,12 +979,6 @@ final class AgentHub {
     }
 
     var olderConnectors: Set<String> { Set(directory.conversations.filter(runsOlderConnector).map(\.id)) }
-
-    private func abandonFocus(_ id: String) {
-        guard let waiter = focusWaiters.removeValue(forKey: id) else { return }
-        _ = transport.withdraw(id)
-        waiter.resume(returning: .notFound)
-    }
 
     private var hostRenames: [String: String] = [:]
     private var renamingInHost: Set<String> = []
@@ -1052,6 +1052,7 @@ final class AgentHub {
         guard exclusions.isKnown else { return }
         exclusions.insert(id)
         if let other = counterpart(of: id) { exclusions.insert(other) }
+        for session in [id] + [counterpart(of: id)].compactMap({ $0 }) { disconnections[session, default: 0] += 1 }
         for (request, conversation) in delivering where conversation == id { stopFollowingHosted(request, in: id) }
         hostFollows[id] = nil
         continuing[id] = nil
@@ -1072,9 +1073,7 @@ final class AgentHub {
                 settle(request, .notSent(entry.handle, reason: .disconnected))
             }
         }
-        for (wire, join) in hostJoins where (join.session == id || join.session == counterpart(of: id)) && transport.withdraw(wire) {
-            hostJoins.removeValue(forKey: wire)?.answer.resume(returning: .empty)
-        }
+        pending.withdraw(sessions: Set([id] + [counterpart(of: id)].compactMap { $0 }))
         stopAwaiting(id)
         nextRequested.remove(id)
         waitingPrompts[id] = nil
@@ -1084,6 +1083,8 @@ final class AgentHub {
         refresh()
         onChange?()
     }
+
+    func disconnections(of id: String) -> Int { disconnections[id, default: 0] }
 
     func reconnect(_ id: String) {
         guard exclusions.isKnown, exclusions.remove(id) else { return }
@@ -1368,6 +1369,7 @@ final class AgentHub {
         onStillWorking = nil
         onStillWorkingEnded = nil
         for id in Array(hostReportWaiters.keys) { resumeHostReportWaiter(id, false) }
+        pending.stop()
         for source in hosts { source.host.unwatch() }
         for discovery in discoveries { discovery.stop() }
         scanTask?.cancel()
@@ -1989,6 +1991,7 @@ final class AgentHub {
         _ text: String, to id: String, request: String?, images: [String], inFront: Bool, released: Bool
     ) async -> AgentReceipt {
         if let source = startingHost(id) { return await start(text, through: source, request: request ?? makeId(), inFront: inFront) }
+        let disconnectedBefore = disconnections(of: id)
         let conversation = directory.listed(id: id)
         if released, let request, exclusions.excludes(id) || conversation.flatMap(deliveringHost(of:)) == nil { outbox.finish(request) }
         if exclusions.excludes(id) { return .notSent(disconnected.first { $0.id == id }?.handle, reason: .disconnected) }
@@ -2045,11 +2048,15 @@ final class AgentHub {
                     if follows { uncertainHosted[request] = (handle, id, true) }
                     settleHostDelivery(request, in: id, expires: waitEnds)
                     return .uncertain(handle)
+                case .withdrawn(let reason):
+                    if queuing { outbox.finish(request) }
+                    stopFollowingHosted(request, in: id)
+                    return .notSent(handle, reason: reason)
                 case .empty:
                     break
                 }
             }
-            if exclusions.excludes(id) {
+            if exclusions.excludes(id) || disconnections(of: id) != disconnectedBefore {
                 if queuing { outbox.finish(request) }
                 stopFollowingHosted(request, in: id)
                 return .notSent(handle, reason: .disconnected)
@@ -2244,6 +2251,10 @@ final class AgentHub {
             if case .hello(let hello) = event { installations[session] = hello.installation }
             return nil
         }
+        if pending.handle(event) {
+            if reconciling, attentionPasses == passes { reconcileAttention(changed: []) }
+            return nil
+        }
         switch event {
         case .hello(let hello):
             for (request, entry) in requests where entry.message.conversation == hello.session {
@@ -2293,28 +2304,12 @@ final class AgentHub {
             shownByHost[slot] = on ? session : nil
             shownWithDraft[slot] = on && draft ? session : nil
             newConversationShown[slot] = !on && newConversation ? session : nil
-        case .focused(let request):
-            focusWaiters.removeValue(forKey: request)?.resume(returning: .selected)
+        case .focused:
+            break
         case .ack:
             break
-        case .submitted(let request, _, let report) where hostStarts[request] != nil:
-            hostStarts.removeValue(forKey: request)?.resume(returning: .sent(withDraft: report.withDraft))
-        case .refused(let request, let reason, let detail) where hostStarts[request] != nil:
-            hostStarts.removeValue(forKey: request)?.resume(returning: reason == Self.unclearRefusal ? .unknown : .refused(reason, detail: detail))
-        case .undelivered(let request, _, let mayHaveArrived) where hostStarts[request] != nil:
-            hostStarts.removeValue(forKey: request)?.resume(returning: mayHaveArrived ? .unknown : .refused("", detail: nil))
-        case .submitted(let request, _, _) where hostJoins[request] != nil:
-            hostJoins.removeValue(forKey: request)?.answer.resume(returning: .sent)
-        case .refused(let request, let reason, _) where hostJoins[request] != nil:
-            hostJoins.removeValue(forKey: request)?.answer.resume(returning: Self.hostJoin(refusal: reason))
-        case .undelivered(let request, _, let mayHaveArrived) where hostJoins[request] != nil:
-            hostJoins.removeValue(forKey: request)?.answer.resume(returning: mayHaveArrived ? .unknown : .empty)
         case .submitted(let request, let turn, let report):
             confirm(request, turn: turn, report: report)
-        case .checked(_, let check, let report) where promptBoxChecks[check] != nil:
-            promptBoxChecks.removeValue(forKey: check)?.resume(returning: report.promptBox == "ready")
-        case .refused(let check, _, _) where promptBoxChecks[check] != nil, .undelivered(let check, _, _) where promptBoxChecks[check] != nil:
-            promptBoxChecks.removeValue(forKey: check)?.resume(returning: false)
         case .checked(let request, let check, let report):
             guard requests[request]?.check?.id == check else { break }
             trace(request) {
@@ -2329,10 +2324,6 @@ final class AgentHub {
                 if lost { inDoubt(request, follows: false) } else { keepWaiting(request, follows: false) }
                 stopFollowing(request)
             }
-        case .refused(let request, let reason, _) where focusWaiters[request] != nil:
-            focusWaiters.removeValue(forKey: request)?.resume(returning: reason == "unknownFocus" ? .outdated : .notFound)
-        case .undelivered(let request, _, _) where focusWaiters[request] != nil:
-            focusWaiters.removeValue(forKey: request)?.resume(returning: .notFound)
         case .refused(let request, let reason, _):
             refuse(request, reason: reason)
         case .undelivered(let request, AgentCommandQueue.Undeliverable.instanceGone.rawValue, true):
@@ -3309,12 +3300,19 @@ final class AgentHub {
     private func joinDraft(_ text: String, in id: String) async -> HostJoin {
         let wire = makeId()
         let wait = receiptTimeout
-        send(.submit(id: wire, expectedSession: id, text: text, expiresAt: deadline(after: wait), merge: true), to: id)
-        Task { [weak self] in
-            try? await Task.sleep(for: wait)
-            self?.hostJoins.removeValue(forKey: wire)?.answer.resume(returning: .unknown)
+        return await pending.wait(
+            for: wire, in: id, timeout: wait, timedOut: HostJoin.unknown,
+            cancelled: .ends(uncollected: .withdrawn(.cancelled), collected: .unknown),
+            disconnected: .ends(uncollected: .withdrawn(.disconnected), collected: .unknown),
+            send: { send(.submit(id: wire, expectedSession: id, text: text, expiresAt: deadline(after: wait), merge: true), to: id) }
+        ) { event in
+            switch event {
+            case .submitted: .sent
+            case .refused(_, let reason, _): Self.hostJoin(refusal: reason)
+            case .undelivered(_, _, let mayHaveArrived): mayHaveArrived ? .unknown : .empty
+            default: nil
+            }
         }
-        return await withCheckedContinuation { hostJoins[wire] = (id, $0) }
     }
 
     private static let unclearRefusal = "unclear"
@@ -3332,12 +3330,16 @@ final class AgentHub {
         guard let wire = filledWires.removeValue(forKey: request) else { return false }
         let check = makeId()
         let wait = promptBoxCheckWait
-        send(.check(id: check, expectedSession: conversation, request: wire, expiresAt: deadline(after: wait)), to: conversation)
-        Task { [weak self] in
-            try? await Task.sleep(for: wait)
-            self?.promptBoxChecks.removeValue(forKey: check)?.resume(returning: false)
+        return await pending.wait(
+            for: check, in: conversation, timeout: wait, timedOut: false, cancelled: .ends(false), disconnected: .ends(false),
+            send: { send(.check(id: check, expectedSession: conversation, request: wire, expiresAt: deadline(after: wait)), to: conversation) }
+        ) { event in
+            switch event {
+            case .checked(_, _, let report): report.promptBox == "ready"
+            case .refused, .undelivered: false
+            default: nil
+            }
         }
-        return await withCheckedContinuation { promptBoxChecks[check] = $0 }
     }
 
     func followSteer(of conversation: String, for request: String, text: String) {
