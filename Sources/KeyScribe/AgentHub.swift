@@ -219,6 +219,7 @@ final class AgentHub {
         let isHost: Bool
         let features: Set<String>
         let codeVersion: String?
+        let commands: [AgentHostCommand]
     }
     private var connectors: [String: Connector] = [:]
     private var sessionInstances: [String: [String]] = [:]
@@ -966,13 +967,15 @@ final class AgentHub {
 
     typealias HostCommandOutcome = AgentHostCommandOutcome
 
-    func hostCommands(of session: String) -> [String] { commandTarget(of: session)?.commands ?? [] }
+    func hostCommands(of session: String) -> [AgentHostCommand] { commandTarget(of: session)?.commands ?? [] }
 
     private enum CommandTarget {
-        case host(source: HostDiscovery, location: AgentHostLocation, commands: [String])
-        case connector(instance: String, commands: [String])
+        case host(source: HostDiscovery, location: AgentHostLocation, commands: [AgentHostCommand])
+        case connector(instance: String, commands: [AgentHostCommand])
 
-        var commands: [String] {
+        func offers(_ id: String, argument: String?) -> Bool { commands.contains { $0.id == id && (argument == nil || $0.argument != nil) } }
+
+        var commands: [AgentHostCommand] {
             switch self {
             case .host(_, _, let commands), .connector(_, let commands): commands
             }
@@ -982,11 +985,11 @@ final class AgentHub {
     private func commandTarget(of session: String) -> CommandTarget? {
         guard !stopped, !exclusions.excludes(session) else { return nil }
         if let conversation = directory.conversation(id: session), let (source, location) = host(of: conversation) {
-            let commands = AgentHostCommand.listed(names: source.host.commands(at: location))
+            let commands = AgentCommandSpeech.usable(source.host.commands(at: location))
             if !commands.isEmpty { return .host(source: source, location: location, commands: commands) }
         }
         guard let instance = commandHolder(of: session), liveInstance(instance) else { return nil }
-        return .connector(instance: instance, commands: AgentHostCommand.listed(in: connectors[instance]?.features ?? []))
+        return .connector(instance: instance, commands: connectors[instance]?.commands ?? [])
     }
 
     private func commandHolder(of session: String) -> String? {
@@ -995,17 +998,19 @@ final class AgentHub {
         return source.isEnabled && pluginHolds(session) ? plugin(of: session) : nil
     }
 
-    func runHostCommand(_ name: String, in session: String, stillWanted: @escaping @MainActor () -> Bool) async -> HostCommandOutcome {
+    func runHostCommand(
+        _ name: String, argument: String? = nil, in session: String, stillWanted: @escaping @MainActor () -> Bool
+    ) async -> HostCommandOutcome {
         guard stillWanted(), let target = commandTarget(of: session) else { return .notSent }
-        guard target.commands.contains(name) else { return .unsupported }
+        guard target.offers(name, argument: argument) else { return .unsupported }
         switch target {
         case .host(let source, let location, _):
             let wanted: @MainActor () -> Bool = { [weak self] in
-                guard let self, stillWanted(), case .host(_, let current, let commands)? = self.commandTarget(of: session) else { return false }
-                return current == location && commands.contains(name)
+                guard let self, stillWanted(), let target = self.commandTarget(of: session), case .host(_, let current, _) = target else { return false }
+                return current == location && target.offers(name, argument: argument)
             }
             return await within(receiptTimeout, otherwise: .uncertain) {
-                await source.host.run(command: name, at: location, stillWanted: wanted)
+                await source.host.run(command: name, argument: argument, at: location, stillWanted: wanted)
             }
         case .connector(let instance, _):
             let id = makeId()
@@ -1013,10 +1018,11 @@ final class AgentHub {
             let expiresAt = deadline(after: timeout)
             return await withTaskCancellationHandler {
                 await withCheckedContinuation { continuation in
-                    guard !Task.isCancelled, stillWanted(), case .connector(instance, let commands)? = commandTarget(of: session), commands.contains(name)
+                    guard !Task.isCancelled, stillWanted(), let target = commandTarget(of: session), case .connector(instance, _) = target, target.offers(name, argument: argument)
                     else { return continuation.resume(returning: HostCommandOutcome.notSent) }
                     commandWaiters[id] = (session, continuation)
-                    transport.enqueue(.command(id: id, expectedSession: session, name: name, expiresAt: expiresAt), for: session, instance: instance)
+                    transport.enqueue(
+                        .command(id: id, expectedSession: session, name: name, argument: argument, expiresAt: expiresAt), for: session, instance: instance)
                     Task { [weak self] in
                         try? await Task.sleep(for: timeout)
                         self?.abandonCommand(id)
@@ -3336,7 +3342,8 @@ final class AgentHub {
             sessionInstances[earlier]?.removeAll { $0 == hello.instance }
         }
         connectors[hello.instance] = Connector(
-            session: hello.session, isHost: isHost, features: Set(hello.features), codeVersion: isHost ? nil : hello.codeVersion)
+            session: hello.session, isHost: isHost, features: Set(hello.features), codeVersion: isHost ? nil : hello.codeVersion,
+            commands: AgentCommandSpeech.usable(hello.commands))
         let replaced = (sessionInstances[hello.session] ?? []).filter { $0 != hello.instance && connectors[$0]?.isHost == isHost }
         for instance in replaced { connectors[instance] = nil }
         sessionInstances[hello.session, default: []].removeAll { $0 == hello.instance || replaced.contains($0) }

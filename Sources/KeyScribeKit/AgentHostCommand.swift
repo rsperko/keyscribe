@@ -1,78 +1,178 @@
 import Foundation
 
-public enum AgentHostCommand {
-    public enum Match: Equatable, Sendable {
-        case run(String)
-        case extraWords(String)
+public struct AgentHostCommand: Codable, Hashable, Sendable {
+    public var id: String
+    public var title: String
+    public var words: [String]
+    public var native: String?
+    public var argument: String?
 
-        public var name: String {
+    public init(id: String, title: String, words: [String], native: String?, argument: String? = nil) {
+        self.id = id
+        self.title = title
+        self.words = words
+        self.native = native
+        self.argument = argument
+    }
+
+    public var shown: String { native ?? title }
+}
+
+public enum AgentCommandSpeech {
+    public enum Match: Equatable, Sendable {
+        case run(AgentHostCommand, argument: String?)
+        case extraWords(AgentHostCommand)
+
+        public var command: AgentHostCommand {
             switch self {
-            case .run(let name), .extraWords(let name): name
+            case .run(let command, _), .extraWords(let command): command
             }
         }
     }
 
-    public static let featurePrefix = "command:"
+    public static let leadWord = "slash"
+    static let titleLimit = 60
+    static let labelLimit = 40
+    static let wordsLimit = 6
+    static let idLimit = 40
 
-    public static func listed(in features: some Sequence<String>) -> [String] {
-        listed(names: features.compactMap { $0.hasPrefix(featurePrefix) ? String($0.dropFirst(featurePrefix.count)) : nil })
+    public static func spoken(_ command: AgentHostCommand) -> String {
+        leadWord + " " + (command.words.first ?? command.id)
     }
 
-    public static func listed(names: some Sequence<String>) -> [String] {
-        var seen = Set<String>()
-        return names.filter(isName).sorted().filter { seen.insert(key($0)).inserted }
+    public static func usable(_ declared: [AgentHostCommand]) -> [AgentHostCommand] {
+        var ids = Set<String>()
+        var claimed = Set<String>()
+        var offered: [AgentHostCommand] = []
+        let distinct = declared.filter { isId($0.id) && ids.insert($0.id).inserted }.sorted { $0.id < $1.id }
+        for var command in distinct {
+            guard let title = label(command.title, limit: titleLimit) else { continue }
+            let native = command.native.map { label($0, limit: labelLimit) }
+            let argument = command.argument.map { label($0, limit: labelLimit) }
+            if native == .some(nil) || argument == .some(nil) { continue }
+            command.title = title
+            command.native = native ?? nil
+            command.argument = argument ?? nil
+            command.words = command.words.compactMap(phrase).filter { claimed.insert(key($0)).inserted }
+            if !command.words.isEmpty { offered.append(command) }
+        }
+        return offered
     }
 
-    public static func spoken(_ name: String) -> String {
-        "slash " + name.split(whereSeparator: { $0 == "-" || $0 == "_" }).joined(separator: " ")
+    public static func isCommandForm(_ take: TakeText) -> Bool {
+        guard take.payload.issuedTokens.isEmpty else { return false }
+        var reader = Reader(take.localText)
+        guard let first = reader.leadWord() else { return false }
+        return first.isEmpty ? reader.next().map { isWord($0.key) } == true : isWord(first)
     }
 
-    public static func typed(_ name: String) -> String { "/" + name }
-
-    public static func isSlashForm(_ take: TakeText) -> Bool {
-        nameWords(take)?.first.map(isName) == true
-    }
-
-    public static func match(_ take: TakeText, listed: [String]) -> Match? {
-        guard !listed.isEmpty, let words = nameWords(take) else { return nil }
-        let keys = Dictionary(listed.map { (key($0), $0) }, uniquingKeysWith: { kept, _ in kept })
-        var found: (name: String, length: Int)?
+    public static func match(_ take: TakeText, in commands: [AgentHostCommand]) -> Match? {
+        guard !commands.isEmpty, take.payload.issuedTokens.isEmpty else { return nil }
+        let text = take.localText
+        var reader = Reader(text)
+        guard let first = reader.leadWord() else { return nil }
+        var phrases: [String: AgentHostCommand] = [:]
+        for command in commands {
+            for words in command.words { phrases[key(words)] = phrases[key(words)] ?? command }
+        }
+        let longest = phrases.keys.map(\.count).max() ?? 0
+        var found: (command: AgentHostCommand, end: String.Index)?
         var joined = ""
-        for (index, word) in words.enumerated() {
-            guard isName(word) else { break }
-            joined += key(word)
-            if let name = keys[joined] { found = (name, index + 1) }
+        var pending = first.isEmpty ? reader.next() : Reader.Token(key: first, start: text.startIndex, end: reader.firstEnd)
+        while let word = pending, isWord(word.key) {
+            joined += key(word.key)
+            guard joined.count <= longest else { break }
+            if let command = phrases[joined] { found = (command, word.end) }
+            pending = reader.next()
         }
         guard let found else { return nil }
-        return found.length == words.count ? .run(found.name) : .extraWords(found.name)
+        let rest = text[found.end...]
+        guard !rest.trimmingCharacters(in: edgePunctuation.union(.whitespacesAndNewlines)).isEmpty else { return .run(found.command, argument: nil) }
+        guard found.command.argument != nil else { return .extraWords(found.command) }
+        return .run(found.command, argument: argument(rest))
     }
 
-    private static func nameWords(_ take: TakeText) -> [String]? {
-        guard take.payload.issuedTokens.isEmpty else { return nil }
-        var words = take.localText.split(whereSeparator: \.isWhitespace).map { trimmed(String($0)) }.filter { !$0.isEmpty }
-        guard let first = words.first else { return nil }
-        if first.lowercased() == "slash" || first == "/" {
-            words.removeFirst()
-        } else if first.hasPrefix("/") {
-            words[0] = String(first.dropFirst())
-        } else {
-            return nil
+    private struct Reader {
+        struct Token {
+            let key: String
+            let start: String.Index
+            let end: String.Index
         }
-        return words
+
+        let text: String
+        var index: String.Index
+        private(set) var firstEnd: String.Index
+
+        init(_ text: String) {
+            self.text = text
+            index = text.startIndex
+            firstEnd = text.startIndex
+        }
+
+        mutating func leadWord() -> String? {
+            guard let first = next(), text[first.start].unicodeScalars.allSatisfy({ !edgePunctuation.contains($0) }) else { return nil }
+            firstEnd = first.end
+            if first.key == AgentCommandSpeech.leadWord || first.key == "/" { return "" }
+            guard first.key.hasPrefix("/") else { return nil }
+            return String(first.key.dropFirst())
+        }
+
+        mutating func next() -> Token? {
+            while index < text.endIndex, text[index].isWhitespace { index = text.index(after: index) }
+            guard index < text.endIndex else { return nil }
+            let start = index
+            while index < text.endIndex, !text[index].isWhitespace { index = text.index(after: index) }
+            return Token(key: trimmed(String(text[start..<index])).lowercased(), start: start, end: index)
+        }
     }
 
     private static let edgePunctuation = CharacterSet(charactersIn: ".,;:!?")
+    private static let separator = CharacterSet(charactersIn: ",;:").union(.whitespacesAndNewlines)
+
+    private static func argument(_ rest: Substring) -> String {
+        var text = rest.drop { $0.unicodeScalars.allSatisfy(separator.contains) }
+        if text.first == ".", text.dropFirst().first?.isWhitespace == true {
+            text = text.dropFirst().drop { $0.unicodeScalars.allSatisfy(separator.contains) }
+        }
+        text = trimmedEnd(text)
+        if text.hasSuffix("."), !text.hasSuffix("..") { text = trimmedEnd(text.dropLast()) }
+        return String(text)
+    }
+
+    private static func trimmedEnd(_ text: Substring) -> Substring {
+        var text = text
+        while let last = text.last, last.isWhitespace { text.removeLast() }
+        return text
+    }
 
     private static func trimmed(_ word: String) -> String {
         word.trimmingCharacters(in: edgePunctuation.union(.whitespaces))
     }
 
-    private static func isName(_ word: String) -> Bool {
+    private static func phrase(_ words: String) -> String? {
+        let parts = words.split(whereSeparator: \.isWhitespace).map(String.init)
+        guard !parts.isEmpty, parts.count <= wordsLimit, parts.allSatisfy(isWord) else { return nil }
+        return parts.joined(separator: " ")
+    }
+
+    private static func isWord(_ word: String) -> Bool {
         guard let first = word.unicodeScalars.first, CharacterSet.alphanumerics.contains(first) else { return false }
         return word.unicodeScalars.allSatisfy { CharacterSet.alphanumerics.contains($0) || $0 == "-" || $0 == "_" }
     }
 
-    private static func key(_ word: String) -> String {
-        word.lowercased().filter { $0 != "-" && $0 != "_" }
+    private static func isId(_ id: String) -> Bool {
+        guard !id.isEmpty, id.count <= idLimit, let first = id.unicodeScalars.first, CharacterSet.lowercaseLetters.contains(first) || CharacterSet.decimalDigits.contains(first)
+        else { return false }
+        return id.unicodeScalars.allSatisfy { CharacterSet.lowercaseLetters.contains($0) || CharacterSet.decimalDigits.contains($0) || $0 == "-" || $0 == "_" }
+    }
+
+    private static func label(_ text: String, limit: Int) -> String? {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, trimmed.count <= limit, !trimmed.contains(where: \.isNewline) else { return nil }
+        return trimmed
+    }
+
+    private static func key(_ words: String) -> String {
+        words.lowercased().filter { $0 != "-" && $0 != "_" && !$0.isWhitespace }
     }
 }

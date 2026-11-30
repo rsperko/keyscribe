@@ -170,7 +170,9 @@ struct CheatSheetPhraseTests {
         case .status(let query): #expect(AgentStatusQuery.parse(phrase.said, names: ["backend"]) == query)
         case .rename(let name): #expect(AgentRename.parse(phrase.said) == .rename(name))
         case .intent(let intent): #expect(VoiceCommandGrammar.parse(phrase.said) == intent)
-        case .hostCommand(let name): #expect(AgentHostCommand.match(Self.take(phrase.said), listed: [name]) == .run(name))
+        case .hostCommand(let id):
+            let command = AgentHostCommand(id: id, title: id, words: [id], native: "/" + id)
+            #expect(AgentCommandSpeech.match(Self.take(phrase.said), in: [command]) == .run(command, argument: nil))
         }
     }
 
@@ -194,7 +196,7 @@ struct CheatSheetPhraseTests {
             }
         case "Talk to agents":
             if case .rename = AgentRename.parse(said) { return "rename" }
-            if AgentHostCommand.isSlashForm(take(said)) { return "hostCommand" }
+            if AgentCommandSpeech.isCommandForm(take(said)) { return "hostCommand" }
             if let query = AgentStatusQuery.parse(said, names: ["backend"]) {
                 if case .check(let address?) = query { return "status:check:\(caseName(address))" }
                 return "status:\(String(describing: query))"

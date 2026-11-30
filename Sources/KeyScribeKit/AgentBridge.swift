@@ -8,11 +8,11 @@ public enum AgentCommand: Equatable, Sendable {
     case admit(id: String, expectedSession: String)
     case check(id: String, expectedSession: String, request: String, expiresAt: Date)
     case start(id: String, expectedSession: String, text: String, expiresAt: Date)
-    case command(id: String, expectedSession: String, name: String, expiresAt: Date)
+    case command(id: String, expectedSession: String, name: String, argument: String?, expiresAt: Date)
 
     public var id: String {
         switch self {
-        case .submit(let id, _, _, _, _, _, _, _), .status(let id, _, _), .start(let id, _, _, _), .command(let id, _, _, _): id
+        case .submit(let id, _, _, _, _, _, _, _), .status(let id, _, _), .start(let id, _, _, _), .command(let id, _, _, _, _): id
         case .focus(let id, _, _, _), .quiet(let id, _), .admit(let id, _), .check(let id, _, _, _): id
         }
     }
@@ -20,7 +20,7 @@ public enum AgentCommand: Equatable, Sendable {
     public var expiresAt: Date? {
         switch self {
         case .focus(_, _, let expiresAt, _), .submit(_, _, _, _, let expiresAt, _, _, _), .check(_, _, _, let expiresAt), .start(_, _, _, let expiresAt),
-             .command(_, _, _, let expiresAt):
+             .command(_, _, _, _, let expiresAt):
             expiresAt
         case .status, .quiet, .admit: nil
         }
@@ -99,12 +99,15 @@ public enum AgentEvent: Equatable, Sendable {
         public var codeVersion: String?
         public var quiet: Bool
         public var turn: String?
+        public var commands: [AgentHostCommand]
         public init(
             protocolVersion: Int, agent: String, agentVersion: String, instance: String, session: String, pid: Int,
             features: [String] = [], title: String? = nil, prompts: Int? = nil, idle: Bool? = nil, gap: Bool? = nil,
             connection: String? = nil, installation: String? = nil, environment: [String: String] = [:], cwd: String? = nil,
-            waiting: AgentPrompt? = nil, codeVersion: String? = nil, quiet: Bool = false, turn: String? = nil
+            waiting: AgentPrompt? = nil, codeVersion: String? = nil, quiet: Bool = false, turn: String? = nil,
+            commands: [AgentHostCommand] = []
         ) {
+            self.commands = commands
             self.turn = turn
             self.codeVersion = codeVersion
             self.quiet = quiet
@@ -190,7 +193,8 @@ extension AgentCommand {
         case .admit(let id, let s): .admit(id: id, expectedSession: rename(s))
         case .check(let id, let s, let request, let expiresAt): .check(id: id, expectedSession: rename(s), request: request, expiresAt: expiresAt)
         case .start(let id, let s, let text, let expiresAt): .start(id: id, expectedSession: rename(s), text: text, expiresAt: expiresAt)
-        case .command(let id, let s, let name, let expiresAt): .command(id: id, expectedSession: rename(s), name: name, expiresAt: expiresAt)
+        case .command(let id, let s, let name, let argument, let expiresAt):
+            .command(id: id, expectedSession: rename(s), name: name, argument: argument, expiresAt: expiresAt)
         }
     }
 }
@@ -329,6 +333,29 @@ public enum AgentBridgeCodec {
         var prompt: String?
         var from: String?
         var accepted: [AcceptedWire]?
+        var argument: String?
+        var commands: DeclaredCommands?
+    }
+
+    private struct DeclaredCommands: Codable {
+        var commands: [AgentHostCommand]
+
+        private struct Entry: Decodable {
+            var command: AgentHostCommand?
+
+            init(from decoder: any Decoder) throws {
+                command = try? AgentHostCommand(from: decoder)
+            }
+        }
+
+        init(from decoder: any Decoder) throws {
+            commands = ((try? decoder.singleValueContainer().decode([Entry].self)) ?? []).compactMap(\.command)
+        }
+
+        func encode(to encoder: any Encoder) throws {
+            var container = encoder.singleValueContainer()
+            try container.encode(commands)
+        }
     }
 
     public static func encode(_ commands: [AgentCommand]) throws -> Data {
@@ -358,7 +385,7 @@ public enum AgentBridgeCodec {
                 protocolVersion: p, agent: agent, agentVersion: w.agentVersion ?? "", instance: instance, session: session, pid: pid,
                 features: w.features ?? [], title: w.title, prompts: w.prompts, idle: w.idle, gap: w.gap, connection: w.connection,
                 installation: w.installation, environment: w.environment ?? [:], cwd: w.cwd, waiting: w.waiting,
-                codeVersion: w.codeVersion, turn: w.turn))
+                codeVersion: w.codeVersion, turn: w.turn, commands: w.commands?.commands ?? []))
         case "ack":
             return .ack(request: try required(w.request))
         case "submitted":
@@ -431,8 +458,8 @@ public enum AgentBridgeCodec {
             Wire(op: "check", id: id, expectedSession: s, request: request, expiresAt: milliseconds(expiresAt))
         case .start(let id, let s, let t, let expiresAt):
             Wire(op: "start", id: id, expectedSession: s, text: t, expiresAt: milliseconds(expiresAt))
-        case .command(let id, let s, let name, let expiresAt):
-            Wire(op: "command", id: id, expectedSession: s, expiresAt: milliseconds(expiresAt), name: name)
+        case .command(let id, let s, let name, let argument, let expiresAt):
+            Wire(op: "command", id: id, expectedSession: s, expiresAt: milliseconds(expiresAt), name: name, argument: argument)
         }
     }
 
@@ -458,7 +485,8 @@ public enum AgentBridgeCodec {
         case "admit": return .admit(id: id, expectedSession: s)
         case "check": return .check(id: id, expectedSession: s, request: try required(w.request), expiresAt: try date(w.expiresAt))
         case "start": return .start(id: id, expectedSession: s, text: try required(w.text), expiresAt: try date(w.expiresAt))
-        case "command": return .command(id: id, expectedSession: s, name: try required(w.name), expiresAt: try date(w.expiresAt))
+        case "command":
+            return .command(id: id, expectedSession: s, name: try required(w.name), argument: w.argument, expiresAt: try date(w.expiresAt))
         default: throw CodecError.unknownOp(w.op)
         }
     }

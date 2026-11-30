@@ -790,10 +790,11 @@ and narrator are separate from KeyScribe and can speak too; turn them off in Ult
 ### Can I run an agent's own commands, like /compact, by voice?
 
 Yes, for the commands its connector, or the app it runs in, offers, while **Run agent commands by voice** is on in **Settings ▸ Advanced ▸
-Experimental features**. In the Agent mode, with the conversation in front, say **“slash”** and the command's name,
+Experimental features**. In the Agent mode, with the conversation in front, say **“slash”** and the command,
 such as “slash compact”, as the whole dictation. It runs right away in that conversation, as the agent's own command
-does, or not at all: if the agent is busy or showing a question, the panel says so and nothing runs later. Words after
-the name aren't sent; the panel asks you to say the command alone. A command that isn't offered, or any other
+does, or not at all: if the agent is busy or showing a question, the panel says so and nothing runs later. A command
+that takes instructions gets the words you say after it, such as “slash compact keep the release plan”. After one
+that takes none, the panel asks you to say the command alone. A command that isn't offered, or any other
 “slash …” take, is sent as words, as before. While recording, “what can I say” lists the commands the conversation in
 front offers. A replacement rule or a dictionary term can fix a command name that's often misheard.
 

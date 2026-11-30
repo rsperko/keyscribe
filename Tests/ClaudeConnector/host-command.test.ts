@@ -9,13 +9,15 @@ const engineRefusal = 'test: next() passed an argument with messages that are no
 function compactions(on: any) {
   const calls: Array<(answer: any) => void> = []
   const engine = { refuses: false, held: false, veto: null as string | null }
-  on('session.compact', () => {
+  const asked: any[] = []
+  on('session.compact', ($: any, e: any) => {
+    asked.push(e)
     if (engine.refuses) throw new Error('refused')
     if (engine.veto) return { skip: engine.veto }
     if (!engine.held) return compacted
     return new Promise((resolve) => { calls.push(resolve) })
   })
-  return { engine, calls }
+  return { engine, calls, asked }
 }
 
 async function sent(h: any, cmd: any = command()) {
@@ -24,12 +26,13 @@ async function sent(h: any, cmd: any = command()) {
   await h.answerEvents()
 }
 
-const offered = (h: any) => h.events()[0].features.filter((f: string) => f.startsWith('command:'))
+const ids = (hello: any) => (hello.commands || []).map((c: any) => c.id)
+const offered = (h: any) => ids(h.events()[0])
 
 test('the hello lists each host command the connector can run on this Claude Code', async ($, on) => {
   const h = harness(on)
   await h.connect($)
-  expect(offered(h)).toEqual(['command:compact'])
+  expect(offered(h)).toEqual(['compact'])
 })
 
 for (const version of ['2.1.331', '2.0.999', 'unknown']) {
@@ -55,26 +58,46 @@ test('a version read that never answers is given up on, the hello goes out offer
   await h.settle()
   const hello = h.open('/event')[0]
   expect(hello.body.op).toBe('hello')
-  expect(hello.body.features.filter((f: string) => f.startsWith('command:'))).toEqual([])
+  expect(ids(hello.body)).toEqual([])
   hello.answer(200)
   await h.settle()
   await dropConnection(h)
   const again = h.events().filter((b: any) => b.op === 'hello').at(-1)
-  expect(again.features.filter((f: string) => f.startsWith('command:'))).toEqual([])
+  expect(ids(again)).toEqual([])
   expect(h.version.reads).toBe(1)
   h.version.release()
   await h.settle()
   await dropConnection(h)
   const answered = h.events().filter((b: any) => b.op === 'hello').at(-1)
-  expect(answered.features.filter((f: string) => f.startsWith('command:'))).toEqual(['command:compact'])
+  expect(ids(answered)).toEqual(['compact'])
   expect(h.version.reads).toBe(1)
+})
+
+test('the hello declares each command with its title, its spoken words, its own name and what words after it become', async ($, on) => {
+  const h = harness(on)
+  await h.connect($)
+  expect(h.events()[0].commands).toEqual([
+    { id: 'compact', title: 'Compact the conversation', words: ['compact'], native: '/compact', argument: 'instructions' },
+  ])
+  expect(h.events()[0].features.some((f: string) => f.startsWith('command:'))).toBe(false)
+})
+
+test('the words after a command reach Claude Code as its instructions, and a command with none is asked plainly', async ($, on) => {
+  const h = harness(on)
+  const { asked } = compactions(on)
+  await h.connect($)
+  await sent(h, command('c1', 'compact', { argument: 'keep the release plan' }))
+  await sent(h, command('c2'))
+  expect(said(h, 'c1')).toEqual(['started'])
+  expect(said(h, 'c2')).toEqual(['started'])
+  expect(asked.map((e) => e.instructions ?? null)).toEqual(['keep the release plan', null])
 })
 
 test('a newer Claude Code is offered compact', async ($, on) => {
   const h = harness(on)
   h.live.version = '2.2.0'
   await h.connect($)
-  expect(offered(h)).toEqual(['command:compact'])
+  expect(offered(h)).toEqual(['compact'])
 })
 
 test('a compaction that runs is started at once, reported no further, and noted in the transcript when it ends', async ($, on) => {

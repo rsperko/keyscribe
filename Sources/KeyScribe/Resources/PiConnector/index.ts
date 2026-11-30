@@ -71,6 +71,7 @@ type Command = {
   request?: string
   definition?: string
   name?: string
+  argument?: string
 }
 
 const queueLimit = 64
@@ -100,7 +101,7 @@ const backoff = [30000, 60000, 120000, 300000]
 const late = { late: true } as const
 const unreachable = { unreachable: true } as const
 const freshReasons = ["startup", "new", "fork"]
-const features = ["focus", "focusDefinitions", "label", "readiness", "notify", "images", "check", "steer", "merge", "command:compact"]
+const features = ["focus", "focusDefinitions", "label", "readiness", "notify", "images", "check", "steer", "merge"]
 const commandRefusalWindow = 50
 const ompFeatures = ["focus", "focusDefinitions", "label", "readiness", "notify", "images", "check", "steer", "merge"]
 
@@ -110,10 +111,15 @@ export function readAloudToolName(plugin: string): string {
   return `${plugin.replace(/[^A-Za-z0-9]+/g, "_")}_${readAloudTool}`
 }
 
+type DeclaredCommand = { id: string; title: string; words: string[]; native?: string; argument?: string }
+
+const compactCommand: DeclaredCommand = { id: "compact", title: "Compact the conversation", words: ["compact"], native: "/compact", argument: "instructions" }
+
 type Adapter = {
   agent: string
   version: () => string
   features: string[]
+  commands: DeclaredCommand[]
   title: () => string | undefined
   quiet: (context: ExtensionContext) => boolean
   idleDelivery?: "followUp"
@@ -478,9 +484,9 @@ function core(pi: ExtensionAPI, host: Host, settings: Settings, adapter: Adapter
     }
   }
 
-  function helloFeatures(): string[] {
+  function declaredCommands(): DeclaredCommand[] {
     const compacts = !!ctx && typeof ctx.compact === "function"
-    return adapter.features.filter((feature) => feature !== "command:compact" || compacts)
+    return adapter.commands.filter((command) => command.id !== "compact" || compacts)
   }
 
   function idle(): boolean {
@@ -493,12 +499,12 @@ function core(pi: ExtensionAPI, host: Host, settings: Settings, adapter: Adapter
     const render = () => JSON.stringify(quiet ? {
       op: "hello", protocol: (config as Config).protocol, installation: (config as Config).installation,
       codeVersion: settings.builtVersion ?? undefined, agent: adapter.agent, agentVersion: adapter.version(),
-      instance, connection: attempt.connection, session: target, pid: host.pid, cwd, features: helloFeatures(), idle: idle(), gap: freshSession !== target,
+      instance, connection: attempt.connection, session: target, pid: host.pid, cwd, features: adapter.features, commands: declaredCommands(), idle: idle(), gap: freshSession !== target,
     } : {
       op: "hello", protocol: (config as Config).protocol, installation: (config as Config).installation,
       codeVersion: settings.builtVersion ?? undefined, agent: adapter.agent, agentVersion: adapter.version(),
       instance, connection: attempt.connection, session: target, pid: host.pid, cwd,
-      features: helloFeatures(), title: adapter.title() || undefined, prompts, waiting: waiting || undefined,
+      features: adapter.features, commands: declaredCommands(), title: adapter.title() || undefined, prompts, waiting: waiting || undefined,
       idle: idle(), gap: freshSession !== target, turn: currentTurn || undefined,
       environment: terminalPlace(),
     })
@@ -933,7 +939,8 @@ function core(pi: ExtensionAPI, host: Host, settings: Settings, adapter: Adapter
 
   async function runHostCommand(cmd: Command, gen: number): Promise<void> {
     const context = ctx
-    if (cmd.name !== "compact" || !adapter.features.includes("command:compact") || !context || typeof context.compact !== "function") {
+    const declared = declaredCommands().find((command) => command.id === cmd.name)
+    if (!declared || declared.id !== "compact" || (cmd.argument && !declared.argument) || !context || typeof context.compact !== "function") {
       return refuse(gen, cmd.id, "unsupported")
     }
     if (!(host.now() < (cmd.expiresAt || 0))) return refuse(gen, cmd.id, "expired")
@@ -952,6 +959,7 @@ function core(pi: ExtensionAPI, host: Host, settings: Settings, adapter: Adapter
     askedCompaction = mine
     try {
       context.compact({
+        ...(cmd.argument ? { customInstructions: cmd.argument } : {}),
         onComplete: () => finish({}),
         onError: (error: Error) => finish({ reason: "failed", detail: String(error && error.message || error).slice(0, 300) }),
       })
@@ -1235,7 +1243,7 @@ function core(pi: ExtensionAPI, host: Host, settings: Settings, adapter: Adapter
 export function connector(pi: ExtensionAPI, host: Host, settings: Settings): void {
   if (hostedByOmp(pi)) return
   const c = core(pi, host, settings, {
-    agent: "pi", version: () => "", features, title: () => pi.getSessionName(),
+    agent: "pi", version: () => "", features, commands: [compactCommand], title: () => pi.getSessionName(),
     quiet: (context) => context.isIdle(), idleDelivery: "followUp", acceptsWhenSent: false,
   })
 
@@ -1293,7 +1301,7 @@ export function ompConnector(pi: ExtensionAPI, host: Host, settings: Settings): 
   }
 
   const c = core(pi, host, settings, {
-    agent: "omp", version: () => ompVersion(pi), features: ompFeatures, title: () => title() || undefined,
+    agent: "omp", version: () => ompVersion(pi), features: ompFeatures, commands: [], title: () => title() || undefined,
     quiet: (ctx) => ctx.isIdle() && !paused, promptDelivery: "aside", acceptsWhenSent: true, retitle: () => retitle(),
   })
 

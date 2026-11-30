@@ -288,7 +288,8 @@ test("a session start says hello with the process, its directory, its name and w
   assert.equal(hello.cwd, "/work")
   assert.equal(hello.session, "s1")
   assert.equal(hello.title, "frontend")
-  assert.deepEqual(hello.features, ["focus", "focusDefinitions", "label", "readiness", "notify", "images", "check", "steer", "merge", "command:compact"])
+  assert.deepEqual(hello.features, ["focus", "focusDefinitions", "label", "readiness", "notify", "images", "check", "steer", "merge"])
+  assert.deepEqual(hello.commands, [{ id: "compact", title: "Compact the conversation", words: ["compact"], native: "/compact", argument: "instructions" }])
   assert.equal(hello.prompts, 0)
   assert.equal(hello.idle, true)
   assert.equal(hello.gap, false)
@@ -2072,6 +2073,19 @@ test("an idle Pi compacts when asked and is started at once, with nothing report
   assert.deepEqual(commandSaid(h), ["started"])
 })
 
+test("the words after compact reach Pi as its instructions, and a compact with none passes none", async () => {
+  const h = harness()
+  await h.connect()
+  await commandSent(h, hostCommand("c1", "compact", { argument: "keep the release plan" }))
+  assert.equal((h.compactions[0] as any).customInstructions, "keep the release plan")
+  h.compactions[0].onComplete?.({ summary: "s", tokensBefore: 900 })
+  await h.settle()
+  await commandSent(h, hostCommand("c2"))
+  assert.equal("customInstructions" in h.compactions[1], false)
+  assert.deepEqual(commandSaid(h, "c1"), ["started"])
+  assert.deepEqual(commandSaid(h, "c2"), ["started"])
+})
+
 test("a compaction Pi turns down at once is refused with its words, and one it turns down later is not reported", async () => {
   for (const late of [false, true]) {
     const h = harness()
@@ -2126,7 +2140,7 @@ test("a Pi without a compaction call never lists compact in its hello", async ()
   const h = harness()
   delete (h.ctx as any).compact
   const hello = await h.connect()
-  assert.equal(hello.features.includes("command:compact"), false)
+  assert.deepEqual(hello.commands, [])
   assert.equal(hello.features.includes("merge"), true)
 })
 

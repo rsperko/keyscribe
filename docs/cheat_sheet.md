@@ -108,7 +108,7 @@ the agent in Settings > Modes > Agent). [Name] is a conversation name shown ther
 | `check on [name]` | Known conversation | Reports its status. Sends nothing. |
 | `check on all conversations` | Agent mode | Names the conversations waiting for you. Sends nothing. |
 | `rename this conversation to [name]` | Conversation in front | Renames it. Say only the rename. |
-| `slash [command]`<br>Example: `slash compact` | Conversation in front, with **Run agent commands by voice** on | Runs the agent's own command, such as `/compact`. Only commands its connector or host app offers; say nothing after the name. |
+| `slash [command]`<br>Example: `slash compact` | Conversation in front, with **Run agent commands by voice** on | Runs the agent's own command, such as `/compact`. Only commands its connector or host app offers; words after a command that takes instructions are its instructions, such as `slash compact keep the plan`. |
 | `repeat that` | Replies read aloud | Replays the last spoken reply. |
 | `read the whole reply` | Replies read aloud | Reads the last reply in full. |
 | `that sounded wrong` | Replies read aloud | Keeps the reply you just heard in History, with its audio. |

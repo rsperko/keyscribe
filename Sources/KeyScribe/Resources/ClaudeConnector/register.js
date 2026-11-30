@@ -15,7 +15,10 @@ const stallRetries = 3
 const late = { late: true }
 const unreachable = { unreachable: true }
 const hostCommands = {
-  compact: { since: [2, 1, 332], done: 'Compacted this conversation', failed: 'Couldn’t compact this conversation' },
+  compact: {
+    title: 'Compact the conversation', words: ['compact'], native: '/compact', argument: 'instructions', since: [2, 1, 332],
+    done: 'Compacted this conversation', failed: 'Couldn’t compact this conversation',
+  },
 }
 const commandRefusalWindow = 50
 const versionReadLimit = 500
@@ -346,11 +349,11 @@ function sayHello($, target, attemptLaunch) {
   const render = () => JSON.stringify(quiet ? {
     op: 'hello', protocol: config.protocol, installation: config.installation, codeVersion: builtVersion ?? undefined, agent: 'claude', agentVersion: '',
     instance, connection: attempt.connection, session: target, pid: 0,
-    features: helloFeatures(), idle: turnKnown && currentTurn === null, gap: freshSession !== target,
+    features, commands: declaredCommands(), idle: turnKnown && currentTurn === null, gap: freshSession !== target,
   } : {
     op: 'hello', protocol: config.protocol, installation: config.installation, codeVersion: builtVersion ?? undefined, agent: 'claude', agentVersion: '',
     instance, connection: attempt.connection, session: target, pid: 0,
-    features: helloFeatures(), prompts,
+    features, commands: declaredCommands(), prompts,
     idle: turnKnown && currentTurn === null, gap: freshSession !== target, turn: currentTurn || undefined,
     environment: place && Object.keys(place).length ? place : undefined,
   })
@@ -794,13 +797,16 @@ function atLeast(version, since) {
   return true
 }
 
-function helloFeatures() {
-  return [...features, ...(offered || []).map((name) => 'command:' + name)]
+async function startHostCommand($, id, argument) {
+  if (id === 'compact') return $.session.compact(argument ? { instructions: argument } : undefined)
+  throw new Error('no call runs ' + id)
 }
 
-async function startHostCommand($, name) {
-  if (name === 'compact') return $.session.compact()
-  throw new Error('no call runs ' + name)
+function declaredCommands() {
+  return (offered || []).map((id) => {
+    const { title, words, native, argument } = hostCommands[id]
+    return { id, title, words, native, argument }
+  })
 }
 
 function commandFailure(err) {
@@ -811,12 +817,12 @@ function commandFailure(err) {
 
 async function runHostCommand($, cmd, gen) {
   const command = (offered || []).includes(cmd.name) ? hostCommands[cmd.name] : null
-  if (!command) return refuse($, gen, cmd.id, 'unsupported')
+  if (!command || (cmd.argument && !command.argument)) return refuse($, gen, cmd.id, 'unsupported')
   if (!((await $.clock.now()) < cmd.expiresAt)) return refuse($, gen, cmd.id, 'expired')
   if (quiet) return refuse($, gen, cmd.id, 'disconnected')
   if (!current(cmd.expectedSession, gen)) return refuse($, gen, cmd.id, 'sessionChanged')
   let ended = null
-  const running = startHostCommand($, cmd.name).then(
+  const running = startHostCommand($, cmd.name, cmd.argument || undefined).then(
     (result) => { ended = result && result.skip ? { reason: 'skipped', detail: String(result.skip).slice(0, 300) } : {} },
     (err) => { ended = commandFailure(err) })
   await Promise.race([running, $.clock.sleep(commandRefusalWindow)])

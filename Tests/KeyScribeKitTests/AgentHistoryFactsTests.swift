@@ -48,11 +48,15 @@ struct AgentHistoryFactsTests {
     }
 
     @Test func aHostCommandRecordsTheConversationTheCommandAndItsOutcome() {
-        let list = AgentHistoryFacts.hostCommand(focused: "s-docs", command: "compact", outcome: "Requested", conversations: roster)
+        let list = AgentHistoryFacts.hostCommand(focused: "s-docs", command: "/compact", outcome: "Requested", conversations: roster)
         #expect(list.map(\.label) == ["Command", "Conversation", "Agent command", "Chosen by", "Outcome"])
         #expect(list.map(\.value) == ["Run agent command", "docs \u{00B7} claude \u{00B7} s-docs", "/compact", "The conversation in front", "Requested"])
-        #expect(AgentHistoryFacts.hostCommand(focused: "s-docs", command: "compact", outcome: nil, conversations: roster).map(\.label)
+        #expect(AgentHistoryFacts.hostCommand(focused: "s-docs", command: "/compact", outcome: nil, conversations: roster).map(\.label)
             == ["Command", "Conversation", "Agent command", "Chosen by"])
+        let instructed = AgentHistoryFacts.hostCommand(
+            focused: "s-docs", command: "/compact", argument: ("instructions", "keep the plan"), outcome: "Requested", conversations: roster)
+        #expect(instructed.map(\.label) == ["Command", "Conversation", "Agent command", "Instructions", "Chosen by", "Outcome"])
+        #expect(instructed[3].value == "keep the plan")
     }
 
     @Test func aStatusCheckRecordsTheConversationAndHowItWasChosenButNoAnswer() {

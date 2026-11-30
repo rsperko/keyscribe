@@ -23,7 +23,7 @@ struct SpokenHelpCoverageTests {
             return help.group(SpokenHelp.Heading.commands) + help.group(SpokenHelp.Heading.saved)
         default:
             let help = SpokenHelp.agent(
-                title: "", focused: "backend", example: "backend", readsReplies: true, canRepeat: true, hostCommands: ["compact"], stages: [])
+                title: "", focused: "backend", example: "backend", readsReplies: true, canRepeat: true, hostCommands: [AgentHostCommandTests.compact], stages: [])
             return help.group(SpokenHelp.Heading.commands)
         }
     }

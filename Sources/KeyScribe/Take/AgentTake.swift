@@ -487,7 +487,7 @@ final class AgentTake {
             let text = TakeText(
                 routed.transcript, pipeline: TakeStages.dictation(text: host.takePlan.postSTTTextStages(for: mode), clip: nil, redaction: false),
                 trimsTrailingPunctuation: false)
-            if AgentHostCommand.isSlashForm(text),
+            if AgentCommandSpeech.isCommandForm(text),
                await runHostCommand(text, focused: focused, through: agents, heard: heard, mode: mode, snapshot: snapshot) {
                 return
             }
@@ -721,16 +721,20 @@ final class AgentTake {
         if Task.isCancelled { return true }
         guard let id = focused(), !snapshot.disconnected.values.contains(id), !agents.isExcluded(id) else { return false }
         let handle = agents.handle(of: id) ?? "The conversation in front"
+        guard let match = AgentCommandSpeech.match(text, in: agents.hostCommands(of: id)) else { return false }
+        let typed = match.command.shown
+        let instructions: (label: String, text: String)? = if case .run(let command, let words?) = match, let label = command.argument { (label, words) } else { nil }
+        let carriesWords = if case .run(_, nil) = match { false } else { true }
         func fail(_ message: String, facts: [HistoryEntry.Fact]) {
+            if carriesWords { host.rememberResult(text.localText) }
             finishAgent(state: .error(message: message, action: nil, heard: HeardExcerpt(heard: heard)),
                         outcome: .failed, heard: heard, body: "", transformed: nil, rewrite: nil, transitioned: true, facts: facts)
         }
-        guard let match = AgentHostCommand.match(text, listed: agents.hostCommands(of: id)) else { return false }
-        let typed = AgentHostCommand.typed(match.name)
         func facts(_ outcome: String?) -> [HistoryEntry.Fact] {
-            AgentHistoryFacts.hostCommand(focused: id, command: match.name, outcome: outcome, conversations: snapshot.conversations)
+            AgentHistoryFacts.hostCommand(focused: id, command: typed, argument: instructions, outcome: outcome, conversations: snapshot.conversations)
         }
         if host.captureWasLost {
+            if carriesWords { host.rememberResult(text.localText) }
             host.finishCommandCaptureLost()
             return true
         }
@@ -745,13 +749,13 @@ final class AgentTake {
                  facts: facts("Not run: stopped at the recording limit"))
             return true
         }
-        guard case .run(let name) = match else {
-            fail("\(typed) takes no words after it yet. \(AgentOutput.nothingSent) Say only \u{201C}\(AgentHostCommand.spoken(match.name))\u{201D}.",
+        guard case .run(let command, let argument) = match else {
+            fail("\(typed) takes no words after it. \(AgentOutput.nothingSent) Say only \u{201C}\(AgentCommandSpeech.spoken(match.command))\u{201D}.",
                  facts: facts("Not run: more words followed it"))
             return true
         }
         hud.present(.transcribing(mode: handle, status: "Running \(typed)\u{2026}"))
-        let outcome = await agents.runHostCommand(name, in: id, stillWanted: lease.stillWanted)
+        let outcome = await agents.runHostCommand(command.id, argument: argument, in: id, stillWanted: lease.stillWanted)
         if Task.isCancelled { return true }
         if outcome == .notSent, !lease.stillWanted() {
             host.cancelQuietly()
@@ -761,7 +765,8 @@ final class AgentTake {
         case .started:
             host.recordReplacementUsage(text.payload.replacementEffects)
             agents.noteUsed(id)
-            finishAgent(state: .commandDone(summary: "Requested \(typed) in \(handle)", detail: mode.name), outcome: .inserted, heard: heard,
+            let detail = instructions.map { HeardExcerpt.quoted($0.text) } ?? mode.name
+            finishAgent(state: .commandDone(summary: "Requested \(typed) in \(handle)", detail: detail), outcome: .inserted, heard: heard,
                         body: "", transformed: nil, rewrite: nil, transitioned: true, hideAfter: 4, facts: facts("Requested"), actedOn: id)
         case .refused(let reason, let detail):
             let (line, why) = switch reason {
@@ -776,6 +781,7 @@ final class AgentTake {
         case .notSent:
             fail("Couldn\u{2019}t reach \(handle), so \(typed) didn\u{2019}t run.", facts: facts("Not sent"))
         case .uncertain:
+            if carriesWords { host.rememberResult(text.localText) }
             finishAgent(state: .advisory(message: "Couldn\u{2019}t confirm \(typed) reached \(handle). It may still run."), outcome: .failed,
                         heard: heard, body: "", transformed: nil, rewrite: nil, transitioned: true, hideAfter: 8, facts: facts("Unconfirmed"))
         case .unsupported:

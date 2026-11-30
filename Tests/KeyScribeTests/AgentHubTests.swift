@@ -3882,8 +3882,10 @@ struct AgentHubTests {
         .hello(.init(protocolVersion: 1, agent: "claude", agentVersion: "", instance: "i1", session: session, pid: 0, features: ["focus", "focusDefinitions"]))
     }
 
-    private func commandHello(_ features: [String] = ["box", "command:compact"], codeVersion: String? = nil) -> AgentEvent {
-        .hello(.init(protocolVersion: 1, agent: "claude", agentVersion: "", instance: "i1", session: "claude:s1", pid: 0, features: features, codeVersion: codeVersion))
+    private func commandHello(_ commands: [AgentHostCommand] = [.named("compact")], codeVersion: String? = nil) -> AgentEvent {
+        .hello(.init(
+            protocolVersion: 1, agent: "claude", agentVersion: "", instance: "i1", session: "claude:s1", pid: 0, features: ["box"],
+            codeVersion: codeVersion, commands: commands))
     }
 
     private static func names() -> AgentNameStore {
@@ -3939,8 +3941,8 @@ struct AgentHubTests {
         let (hub, transport, registry, _) = makeHub()
         await connected(hub, transport, registry)
         hub.handle(commandHello())
-        #expect(hub.hostCommands(of: "claude:s1") == ["compact"])
-        hub.handle(commandHello(["box"]))
+        #expect(hub.hostCommands(of: "claude:s1").map(\.id) == ["compact"])
+        hub.handle(commandHello([]))
         #expect(hub.hostCommands(of: "claude:s1").isEmpty)
         #expect(hub.hostCommands(of: "claude:nobody").isEmpty)
     }
@@ -3953,7 +3955,7 @@ struct AgentHubTests {
         let sentBefore = transport.sent.count
         async let answer = hub.runHostCommand("compact", in: "claude:s1", stillWanted: { true })
         await untilSent(transport, sentBefore + 1)
-        #expect(transport.sent.map(\.0).last == .command(id: "r1", expectedSession: "claude:s1", name: "compact", expiresAt: clock.now.addingTimeInterval(3)))
+        #expect(transport.sent.map(\.0).last == .command(id: "r1", expectedSession: "claude:s1", name: "compact", argument: nil, expiresAt: clock.now.addingTimeInterval(3)))
         hub.handle(.started(request: "r1"))
         #expect(await answer == .started)
     }
@@ -4007,12 +4009,21 @@ struct AgentHubTests {
         #expect(transport.sent.count == sentBefore + 1)
     }
 
+    @Test func wordsForACommandThatTakesNoneAreNeverSent() async {
+        let (hub, transport, registry, _) = makeHub()
+        await connected(hub, transport, registry)
+        hub.handle(commandHello([.named("compact")]))
+        let sentBefore = transport.sent.count
+        #expect(await hub.runHostCommand("compact", argument: "keep the plan", in: "claude:s1", stillWanted: { true }) == .unsupported)
+        #expect(transport.sent.count == sentBefore)
+    }
+
     @Test func aConnectorThatDoesNotOfferTheCommandIsNeverAsked() async {
-        for features in [["box"], ["box", "command:compact"]] {
+        for commands in [[], [AgentHostCommand.named("compact")]] {
             let (hub, transport, registry, _) = makeHub()
             hub.bundledVersion = { _ in "v2" }
             await connected(hub, transport, registry)
-            hub.handle(commandHello(features, codeVersion: "v1"))
+            hub.handle(commandHello(commands, codeVersion: "v1"))
             let sentBefore = transport.sent.count
             #expect(await hub.runHostCommand("clear", in: "claude:s1", stillWanted: { true }) == .unsupported)
             #expect(transport.sent.count == sentBefore)

@@ -46,7 +46,7 @@ struct AgentDeliveryWiringTests {
         func silence(agents: Set<String>) {}
         func enqueue(_ command: AgentCommand, for session: String, instance: String?) {
             sent.append((command, session))
-            if case .command(let id, _, _, _) = command {
+            if case .command(let id, _, _, _, _) = command {
                 let events = commandReply(id)
                 Task { @MainActor [weak hub] in for event in events { hub?.handle(event) } }
                 return
@@ -3258,18 +3258,18 @@ struct AgentDeliveryWiringTests {
     }
 
     private func commandRig(
-        _ text: String, features: [String] = ["box", "command:compact"], focused: String? = "claude:s1", enabled: Bool = true,
+        _ text: String, commands: [AgentHostCommand] = [.named("compact")], focused: String? = "claude:s1", enabled: Bool = true,
         codeVersion: String? = nil, maxRecordingSeconds: Double = RecordingLimit.backstopSeconds
     ) async -> Rig {
         let rig = await rig(text, focused: focused, maxRecordingSeconds: maxRecordingSeconds, hostCommands: enabled)
         rig.hub.handle(.hello(.init(
-            protocolVersion: 1, agent: "claude", agentVersion: "", instance: "i1", session: "claude:s1", pid: 10, features: features,
-            codeVersion: codeVersion)))
+            protocolVersion: 1, agent: "claude", agentVersion: "", instance: "i1", session: "claude:s1", pid: 10, features: ["box"],
+            codeVersion: codeVersion, commands: commands)))
         return rig
     }
 
     private func commands(_ rig: Rig) -> [String] {
-        rig.sent.compactMap { if case .command(_, let session, let name, _) = $0.0 { "\(session) \(name)" } else { nil } }
+        rig.sent.compactMap { if case .command(_, let session, let name, _, _) = $0.0 { "\(session) \(name)" } else { nil } }
     }
 
     @Test(arguments: ["Slash compact.", "slash compact", "/compact"])
@@ -3288,8 +3288,35 @@ struct AgentDeliveryWiringTests {
         #expect(fact(entry, "Chosen by") == "The conversation in front")
     }
 
+    @Test func wordsAfterACommandThatTakesThemTravelAsItsArgument() async {
+        let rig = await commandRig("Slash compact, keep the release plan.", commands: [.named("compact", argument: "instructions")])
+        defer { rig.cleanUp() }
+        await take(rig, readingTheFront: true)
+        #expect(rig.sent.compactMap { if case .command(_, _, let name, let argument, _) = $0.0 { "\(name) \(argument ?? "-")" } else { nil } }
+            == ["compact keep the release plan"])
+        #expect(rig.texts.isEmpty)
+    }
+
+    @Test func aCommandWithoutTheHostsOwnNameIsShownByItsTitle() async {
+        let notes = AgentHostCommand(id: "release-notes", title: "Write release notes", words: ["release notes"], native: nil)
+        let rig = await commandRig("slash release notes", commands: [notes])
+        defer { rig.cleanUp() }
+        await take(rig, readingTheFront: true)
+        #expect(commands(rig) == ["claude:s1 release-notes"])
+        #expect(rig.hud.states.contains(.commandDone(summary: "Requested Write release notes in keyscribe", detail: "Agent")))
+        #expect(fact(await lastHistoryEntry(rig), "Agent command") == "Write release notes")
+    }
+
+    @Test func aCommandItsConnectorDeclaredBadlyIsNeverOffered() async {
+        let rig = await commandRig("slash compact", commands: [AgentHostCommand(id: "Compact!", title: "Compact", words: ["compact"], native: "/compact")])
+        defer { rig.cleanUp() }
+        await take(rig, readingTheFront: true)
+        #expect(commands(rig).isEmpty)
+        #expect(rig.texts.count == 1)
+    }
+
     @Test func withTheFeatureOffOrACommandTheConnectorDoesNotOfferTheTakeIsAnOrdinaryMessage() async {
-        for rig in [await commandRig("slash compact", enabled: false), await commandRig("slash compact", features: ["box"]),
+        for rig in [await commandRig("slash compact", enabled: false), await commandRig("slash compact", commands: []),
                     await commandRig("slash clear")] {
             defer { rig.cleanUp() }
             await take(rig, readingTheFront: true)
@@ -3319,7 +3346,7 @@ struct AgentDeliveryWiringTests {
         await take(rig, readingTheFront: true)
         #expect(rig.sent.filter { if case .status = $0.0 { false } else { true } }.isEmpty)
         #expect(rig.hud.states.contains(.error(
-            message: "/compact takes no words after it yet. Nothing sent. Say only \u{201C}slash compact\u{201D}.", action: nil,
+            message: "/compact takes no words after it. Nothing sent. Say only \u{201C}slash compact\u{201D}.", action: nil,
             heard: HeardExcerpt(heard: "Slash compact, keep the plan."))))
     }
 
@@ -3341,6 +3368,65 @@ struct AgentDeliveryWiringTests {
         #expect(rig.hud.states.contains { if case .error(let message, _, _, _) = $0 { message == line } else if case .advisory(let message) = $0 { message == line } else { false } })
         #expect(entry?.outcome == .failed)
         #expect(fact(entry, "Agent command") == "/compact")
+    }
+
+    @Test(arguments: [
+        [AgentEvent.refused(request: "", reason: "working")],
+        [.refused(request: "", reason: "failed", detail: "Not enough messages to compact.")],
+        [.undelivered(request: "", reason: "connectionGap", handedOff: true)],
+        [.undelivered(request: "", reason: "instanceGone", handedOff: false)],
+    ])
+    func aCommandWithInstructionsThatDoesNotStartKeepsTheWordsAndRecordsThem(events: [AgentEvent]) async {
+        let rig = await commandRig("slash compact keep the release plan", commands: [.named("compact", argument: "instructions")])
+        defer { rig.cleanUp() }
+        rig.transport.commandReply = { id in events.map { Self.answering($0, id) } }
+        await take(rig, readingTheFront: true)
+        #expect(rig.controller.lastResult == "slash compact keep the release plan")
+        #expect(fact(await lastHistoryEntry(rig), "Instructions") == "keep the release plan")
+    }
+
+    @Test func aCommandStartedWithInstructionsShowsThemAndRecordsThem() async {
+        let rig = await commandRig("slash compact keep the release plan", commands: [.named("compact", argument: "instructions")])
+        defer { rig.cleanUp() }
+        await take(rig, readingTheFront: true)
+        #expect(rig.hud.states.contains(.commandDone(summary: "Requested /compact in keyscribe", detail: "\u{201C}keep the release plan\u{201D}")))
+        #expect(fact(await lastHistoryEntry(rig), "Instructions") == "keep the release plan")
+    }
+
+    @Test func extraWordsAfterACommandThatTakesNoneAreKeptForPasteLastDictation() async {
+        let rig = await commandRig("slash compact keep the plan")
+        defer { rig.cleanUp() }
+        await take(rig, readingTheFront: true)
+        #expect(commands(rig).isEmpty)
+        #expect(rig.controller.lastResult == "slash compact keep the plan")
+    }
+
+    @Test func aCommandWithInstructionsHeardAfterTheMicrophoneStoppedKeepsTheWords() async {
+        let rig = await commandRig("slash compact keep the release plan", commands: [.named("compact", argument: "instructions")])
+        defer { rig.cleanUp() }
+        rig.controller.setNextModeOverride(id: Mode.agentModeId)
+        rig.controller.handleStart()
+        await rig.controller.captureBringUpTask?.value
+        await rig.controller.agentFrontTask?.value
+        rig.audio.loseCapture()
+        rig.controller.handleCommit()
+        await rig.controller.dictationTask?.value
+        #expect(commands(rig).isEmpty)
+        #expect(rig.hud.states.contains(.error(message: "The microphone stopped, so the command did not run.", action: nil)))
+        #expect(rig.controller.lastResult == "slash compact keep the release plan")
+    }
+
+    @Test func longOrMultiLineInstructionsAreShownFoldedAndShortened() async {
+        let long = "keep:\nthe release plan\n" + String(repeating: "and every open review finding ", count: 6)
+        let rig = await commandRig("slash compact " + long, commands: [.named("compact", argument: "instructions")])
+        defer { rig.cleanUp() }
+        await take(rig, readingTheFront: true)
+        let detail = rig.hud.states.compactMap { if case .commandDone(_, let detail) = $0 { detail } else { nil } }.first ?? ""
+        #expect(!detail.contains("\n"))
+        #expect(detail.hasPrefix("\u{201C}keep: the release plan and every"))
+        #expect(detail.hasSuffix("\u{2026}"))
+        #expect(detail.count <= HeardExcerpt.characterBudget + 2)
+        #expect(fact(await lastHistoryEntry(rig), "Instructions")?.contains("\n") == true)
     }
 
     private static func answering(_ event: AgentEvent, _ id: String) -> AgentEvent {
@@ -3365,7 +3451,7 @@ struct AgentDeliveryWiringTests {
     @Test func aHostCommandFollowedByTheClipboardIsHeldAndNothingIsSent() async {
         let rig = await rig("slash compact insert clipboard contents", focused: "claude:s1", clipboard: "secret notes", hostCommands: true)
         defer { rig.cleanUp() }
-        rig.hub.handle(.hello(.init(protocolVersion: 1, agent: "claude", agentVersion: "", instance: "i1", session: "claude:s1", pid: 10, features: ["box", "command:compact"])))
+        rig.hub.handle(.hello(.init(protocolVersion: 1, agent: "claude", agentVersion: "", instance: "i1", session: "claude:s1", pid: 10, features: ["box"], commands: [.named("compact")])))
         await take(rig, readingTheFront: true)
         #expect(commands(rig).isEmpty)
         #expect(rig.texts.isEmpty)

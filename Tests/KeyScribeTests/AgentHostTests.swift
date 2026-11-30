@@ -37,9 +37,13 @@ struct AgentHostTests {
         private(set) var ran: [(String, AgentHostLocation)] = []
         private(set) var ranWanted: [Bool] = []
         let commandGate = Gate()
-        func commands(at location: AgentHostLocation) -> [String] { commandNames }
-        func run(command name: String, at location: AgentHostLocation, stillWanted: @escaping @MainActor () -> Bool) async -> AgentHostCommandOutcome {
+        private(set) var ranArguments: [String?] = []
+        func commands(at location: AgentHostLocation) -> [AgentHostCommand] { commandNames.map { AgentHostCommand.named($0) } }
+        func run(
+            command name: String, argument: String?, at location: AgentHostLocation, stillWanted: @escaping @MainActor () -> Bool
+        ) async -> AgentHostCommandOutcome {
             ran.append((name, location))
+            ranArguments.append(argument)
             await commandGate.pass()
             await stall()
             let wanted = stillWanted()
@@ -1289,10 +1293,10 @@ struct AgentHostTests {
         AgentSession(agent: "claude", id: native, pid: pid, cwd: "/src/docs", state: .idle)
     }
 
-    static func hello(_ session: String, features: [String] = ["promptDigest"]) -> AgentEvent.Hello {
+    static func hello(_ session: String, features: [String] = ["promptDigest"], commands: [AgentHostCommand] = []) -> AgentEvent.Hello {
         AgentEvent.Hello(
             protocolVersion: 3, agent: "claude", agentVersion: "", instance: "i1", session: session, pid: 0, features: features,
-            connection: "i1", installation: "inst-1")
+            connection: "i1", installation: "inst-1", commands: commands)
     }
 
     private func joined(
@@ -1343,8 +1347,8 @@ struct AgentHostTests {
         }
     }
 
-    static func pluginHello(_ session: String, features: [String]) -> AgentEvent.Hello {
-        var hello = hello(session, features: features)
+    static func pluginHello(_ session: String, features: [String], commands: [AgentHostCommand] = []) -> AgentEvent.Hello {
+        var hello = hello(session, features: features, commands: commands)
         hello.agent = "example"
         hello.instance = pluginInstance
         hello.connection = "plugin-1"
@@ -1992,7 +1996,7 @@ struct AgentHostTests {
         host.commandNames = ["compact", "clear"]
         let hub = makeHub(host)
         await hub.rescan()
-        #expect(hub.hostCommands(of: Self.id("t1")) == ["clear", "compact"])
+        #expect(hub.hostCommands(of: Self.id("t1")).map(\.id) == ["clear", "compact"])
     }
 
     @Test func aHostedThreadOffersOnlyTheCommandsItsOwnPluginListsAndNoneWithoutIt() async {
@@ -2002,12 +2006,12 @@ struct AgentHostTests {
         let hub = makeHub(host, transport: transport)
         await hub.rescan()
         transport.live.insert(Self.id("t1"))
-        hub.handle(.hello(Self.hello(Self.id("t1"), features: ["command:compact"])))
+        hub.handle(.hello(Self.hello(Self.id("t1"), commands: [.named("compact")])))
         #expect(hub.hostCommands(of: Self.id("t1")).isEmpty)
         #expect(await hub.runHostCommand("compact", in: Self.id("t1"), stillWanted: { true }) == .notSent)
         transport.liveInstances.insert(Self.pluginInstance)
-        hub.handle(.hello(Self.pluginHello(Self.id("t1"), features: ["command:archive"])))
-        #expect(hub.hostCommands(of: Self.id("t1")) == ["archive"])
+        hub.handle(.hello(Self.pluginHello(Self.id("t1"), features: [], commands: [.named("archive")])))
+        #expect(hub.hostCommands(of: Self.id("t1")).map(\.id) == ["archive"])
         transport.liveInstances.remove(Self.pluginInstance)
         #expect(hub.hostCommands(of: Self.id("t1")).isEmpty)
         #expect(!transport.sent.contains { if case .command = $0.0 { true } else { false } })
@@ -2020,11 +2024,11 @@ struct AgentHostTests {
         let transport = FakeTransport()
         let hub = makeHub(host, transport: transport)
         await hub.rescan()
-        #expect(hub.hostCommands(of: Self.id("t1")) == ["clear", "compact"])
+        #expect(hub.hostCommands(of: Self.id("t1")).map(\.id) == ["clear", "compact"])
         transport.live.insert(Self.id("t1"))
         transport.liveInstances.insert(Self.pluginInstance)
-        hub.handle(.hello(Self.pluginHello(Self.id("t1"), features: ["command:archive"])))
-        #expect(hub.hostCommands(of: Self.id("t1")) == ["clear", "compact"])
+        hub.handle(.hello(Self.pluginHello(Self.id("t1"), features: [], commands: [.named("archive")])))
+        #expect(hub.hostCommands(of: Self.id("t1")).map(\.id) == ["clear", "compact"])
         #expect(hub.hostCommands(of: Self.id("t2")).isEmpty)
     }
 
@@ -2076,7 +2080,7 @@ struct AgentHostTests {
         await hub.rescan()
         transport.live.insert(Self.id("t1"))
         transport.liveInstances.insert(Self.pluginInstance)
-        hub.handle(.hello(Self.pluginHello(Self.id("t1"), features: ["command:archive"])))
+        hub.handle(.hello(Self.pluginHello(Self.id("t1"), features: [], commands: [.named("archive")])))
         host.isEnabled = false
         #expect(hub.hostCommands(of: Self.id("t1")).isEmpty)
         #expect(await hub.runHostCommand("compact", in: Self.id("t1"), stillWanted: { true }) == .notSent)
@@ -4313,5 +4317,11 @@ struct AgentHostTests {
         let plain = AgentHostLocation(host: "example", instance: "b@c", native: "a")
         let tricky = AgentHostLocation(host: "example", instance: "c", native: "a@b")
         #expect(plain.conversationKey != tricky.conversationKey)
+    }
+}
+
+extension AgentHostCommand {
+    static func named(_ id: String, argument: String? = nil) -> AgentHostCommand {
+        AgentHostCommand(id: id, title: id, words: [id], native: "/" + id, argument: argument)
     }
 }

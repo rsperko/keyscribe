@@ -621,18 +621,23 @@ struct AgentBridgeCodecTests {
         #expect(command.renamingSession { "bb:" + $0 } == .start(id: "r1", expectedSession: "bb:t1", text: "plan the release", expiresAt: at))
     }
 
-    @Test func aHostCommandTravelsByNameAndItsStartAndEndComeBackAgainstItsRequest() throws {
+    @Test func aHostCommandTravelsByIdWithItsArgumentAndItsStartComesBackAgainstItsRequest() throws {
         let at = Date(timeIntervalSince1970: 1_793_400_000)
-        let command = AgentCommand.command(id: "r1", expectedSession: "s1", name: "compact", expiresAt: at)
+        let command = AgentCommand.command(id: "r1", expectedSession: "s1", name: "compact", argument: "keep the plan", expiresAt: at)
         let wire = String(decoding: try AgentBridgeCodec.encode([command]), as: UTF8.self)
         #expect(wire.contains(#""op":"command""#))
         #expect(wire.contains(#""name":"compact""#))
+        #expect(wire.contains(#""argument":"keep the plan""#))
         #expect(!wire.contains("text"))
+        let bare = AgentCommand.command(id: "r2", expectedSession: "s1", name: "clear", argument: nil, expiresAt: at)
+        let bareWire = String(decoding: try AgentBridgeCodec.encode([bare]), as: UTF8.self)
+        #expect(!bareWire.contains("argument"))
+        #expect(try AgentBridgeCodec.decodeCommands(Data(bareWire.utf8)) == [bare])
         #expect(try AgentBridgeCodec.decodeCommands(Data(wire.utf8)) == [command])
         #expect(command.id == "r1")
         #expect(command.expiresAt == at)
         #expect(!command.isState)
-        #expect(command.renamingSession { "bb:" + $0 } == .command(id: "r1", expectedSession: "bb:s1", name: "compact", expiresAt: at))
+        #expect(command.renamingSession { "bb:" + $0 } == .command(id: "r1", expectedSession: "bb:s1", name: "compact", argument: "keep the plan", expiresAt: at))
         #expect(try AgentBridgeCodec.decodeEvent(Data(#"{"op":"started","request":"r1"}"#.utf8)) == .started(request: "r1"))
         #expect(AgentEvent.started(request: "r1").session == nil)
         #expect(AgentEvent.started(request: "r1").renamingSession { "bb:" + $0 } == .started(request: "r1"))
@@ -640,6 +645,21 @@ struct AgentBridgeCodecTests {
         #expect(throws: AgentBridgeCodec.CodecError.malformed) {
             try AgentBridgeCodec.decodeCommands(Data(#"[{"op":"command","id":"r1","expectedSession":"s1","expiresAt":1}]"#.utf8))
         }
+    }
+
+    @Test func aHelloCarriesTheCommandsItsConnectorDeclares() throws {
+        let hello = #"{"op":"hello","protocol":3,"agent":"claude","instance":"i1","session":"s1","pid":1,"commands":[{"id":"compact","title":"Compact the conversation","words":["compact"],"native":"/compact","argument":"instructions"},{"id":"x","title":"X"}]}"#
+        guard case .hello(let decoded) = try AgentBridgeCodec.decodeEvent(Data(hello.utf8)) else { Issue.record("not a hello"); return }
+        #expect(decoded.commands == [AgentHostCommand(id: "compact", title: "Compact the conversation", words: ["compact"], native: "/compact", argument: "instructions")])
+        for odd in [#""commands":{}"#, #""commands":"compact""#, #""commands":[1,"x",null]"#] {
+            let text = #"{"op":"hello","protocol":3,"agent":"claude","instance":"i1","session":"s1","pid":1,"features":["box"],"# + odd + "}"
+            guard case .hello(let tolerated) = try AgentBridgeCodec.decodeEvent(Data(text.utf8)) else { Issue.record("not a hello"); return }
+            #expect(tolerated.commands.isEmpty)
+            #expect(tolerated.features == ["box"])
+        }
+        let none = #"{"op":"hello","protocol":3,"agent":"claude","instance":"i1","session":"s1","pid":1}"#
+        guard case .hello(let plain) = try AgentBridgeCodec.decodeEvent(Data(none.utf8)) else { Issue.record("not a hello"); return }
+        #expect(plain.commands.isEmpty)
     }
 
     @Test func aCheckAnswerSaysWhereTheMessageIsAndAnUnknownStateIsUnknown() throws {

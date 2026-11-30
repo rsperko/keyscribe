@@ -718,24 +718,29 @@ is refused with the reason and nothing changes; with no conversation in front it
 conversation, then say the rename command again” with **Agent Settings…**. History records Rename, the conversation, the new name and how it was chosen. After “tell” and a
 name it is message text.
 
-While **Run agent commands by voice** is on, a take that is only “slash” (or “/”) and the name of a command the
+While **Run agent commands by voice** is on, a take that is “slash” (or “/”) and the words of a command the
 conversation in front offers (“slash compact”) runs that agent's own command there and sends nothing
-(`AgentHostCommand.match` over the mode's local text stages, so a replacement rule or a dictionary term can fix a
-misheard name; a verbatim span never becomes a command; the name is compared without case or separators, so “slash
-add dir” is `/add-dir`). The command is the agent's own: KeyScribe names it and never changes what it does. Only the
+(`AgentCommandSpeech.match` over the mode's local text stages, so a replacement rule or a dictionary term can fix a
+misheard word; a verbatim span never becomes a command or its words; words are compared without case or separators, so “slash
+add dir” matches a command whose words are “add dir”). Each connector or host declares its commands (what to say, a title, and
+the agent's own name for it, such as `/compact`), and the lead word “slash” is the same for every agent, so a dictation that is
+only a command's words is a message. The command is the agent's own: KeyScribe names it and never changes what it does. Only the
 conversation in front can be asked, chosen as every Agent take chooses it, when the user starts speaking; focusing
 another one afterwards never moves the command there. Nothing is ever brought forward for it, and it is not sent once
 that conversation is disconnected, the feature is turned off or the take is cancelled. A take the recording limit
 stopped never runs its command: “Stopped at the 5-minute limit, so /compact didn’t run.”, its words kept for Paste
-Last Dictation. The HUD shows “Running /compact…”, then “Requested /compact in keyscribe”, since the command finishes in the agent
+Last Dictation. The HUD names the command by the agent's own name, or by its title when the agent has none. It shows “Running /compact…”, then “Requested /compact in keyscribe”, since the command finishes in the agent
 (the agent's own pane notes when it is done or failed). It runs now or not at all: a busy agent reads “keyscribe is
 busy, so /compact didn’t run. Say it again once it’s idle.”, the agent's own refusal is shown in its words, a lost
 connection reads “Couldn’t reach keyscribe, so /compact didn’t run.”, and an unanswered one “Couldn’t confirm
-/compact reached keyscribe. It may still run.” More words after an offered name are held with “/compact takes no
-words after it yet. Nothing sent. Say only “slash compact”.”, so that later arguments never change what a take
-means. Any other “slash” take, including any for a connector that offers no commands (an older one is reported in
+/compact reached keyscribe. It may still run.” Words after a command that takes them are sent with it as its
+instructions (“slash compact keep the release plan”), cut from the text as it was dictated, line breaks and punctuation
+kept; the HUD shows them in quotes under “Requested /compact in keyscribe” and History records them, so a mishearing
+is caught. Words after one that takes none are held with “/clear takes no words after it. Nothing sent. Say only
+“slash clear”.” Whenever a take with words after its command does not start, its words are kept for Paste Last
+Dictation. Any other “slash” take, including any for a connector that offers no commands (an older one is reported in
 Settings as usual), and every take while the feature is off, is message text as before. History records Run agent command, the
-conversation, the command and its outcome.
+conversation, the command, its instructions when it had any, and its outcome.
 
 A status check is an explicit command, never a question: questions are what people say to agents, so a
 question such as “what are you waiting for?”, “do you need anything from me?” or “what does docs need from
@@ -2372,7 +2377,7 @@ with one fixed example name, “Backend” (`AgentPhrasesReference.exampleName`)
 use a conversation named “Backend.””), never a real conversation's name: the recording HUD is where real names
 help. Then **Commands**, in the HUD's order, each with what it does, renaming included (“rename this conversation
 to …”); while **Run agent commands by voice** is on, **Agent commands**: say “slash” and one of the agent's own
-commands, only those its connector or the app it runs in offers and with nothing after the name, and “what can I say” lists them for the
+commands, only those its connector or the app it runs in offers, words after it being its instructions when it takes them, and “what can I say” lists them for the
 conversation in front (`AgentPhrasesReference.hostCommandsNote`); **Where instructions go**: an instruction without a name goes
 to the conversation focused when the user starts speaking and nothing is sent with none focused, the fixed
 example (“tell Backend run the unit tests” sends only that instruction to Backend), leaving numbers to the

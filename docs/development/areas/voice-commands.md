@@ -906,18 +906,24 @@ every rule above applies to it, with these sharpenings:
   may not be drawn yet, which the box's own readiness check covers once it is. `managed-plugin.test.ts` loads a
   `prepend` plugin that passes those events by.
 - **A spoken host command runs now or is refused, and only what the agent itself refuses is a refusal.** While
-  **Run agent commands by voice** (`Feature.agentHostCommands`) is on, an Agent take that is only “slash” and a
-  command the conversation in front lists runs it there (`AgentTake.runHostCommand`). The names are each connector's
-  data (`command:<name>` in its hello, read by `AgentHostCommand.listed`); a hosted conversation takes its host's own
-  list when the host runs commands itself (`AgentHost.commands(at:)`, run by `AgentHost.run(command:at:stillWanted:)` within the
+  **Run agent commands by voice** (`Feature.agentHostCommands`) is on, an Agent take that is “slash” and the words of a
+  command the conversation in front offers runs it there (`AgentTake.runHostCommand`). Commands are each integration's
+  data (`AgentHostCommand`: id, title, spoken words, the agent's own name, an optional argument label), declared in a
+  connector's hello `commands` or by a host; adding one is a declaration and the call that runs it, never shared code.
+  The hub keeps only declarations that pass `AgentCommandSpeech.usable`, which is the one place that bounds what an
+  integration may make speakable. The lead word belongs to the core (`AgentCommandSpeech.leadWord`), the same on every
+  agent, so no integration invents a trigger and a dictation of only a command's words stays a message; “run” is not a
+  lead word, because agent messages start with it. A hosted conversation takes its host's own
+  list when the host runs commands itself (`AgentHost.commands(at:)`, run by `AgentHost.run(command:argument:at:stillWanted:)` within the
   hub's receipt timeout, past which the take says it couldn't confirm), otherwise only its host plugin's list, and
   none while that plugin is away, never the list of an agent running inside the thread (`AgentHub.hostCommands`). No shared code names an agent or a command. A name a conversation does not list,
   including every name for a connector that lists none, is an ordinary take: an older connector is reported in
-  Settings, never by turning a take into an update prompt. Recognition is `AgentHostCommand.match` over the mode's
+  Settings, never by turning a take into an update prompt. Recognition is `AgentCommandSpeech.match` over the mode's
   local text stages with the dictionary in, through a pipeline with no clipboard stage, so recognizing reads no
   clipboard. This is the one parser that lets the dictionary reach command words, which `voiceCommandReading` keeps
-  off for every other command, and what bounds it is that the whole take must be an exact listed name. A listed name
-  with more words after it is refused rather than sent, which keeps that space for arguments. With the feature on,
+  off for every other command, and what bounds it is that the whole take must be the lead word and a declared command's
+  words. Words after them are the command's argument when it declares one, cut from the original text, and otherwise
+  refuse the take rather than send it. With the feature on,
   every Agent take runs those stages once more before the ordinary path runs its own: measured 2026-11-29 in a debug
   build, about 9.5 ms for a 500-word take with a 2000-term dictionary and 200 rules, and 0.13 ms for a short one.
   The take resolves the conversation in front like a rename, asks only that one, never brings another forward, and
@@ -932,7 +938,7 @@ every rule above applies to it, with these sharpenings:
   compaction runs for seconds and nothing would act on its end; the agent's own pane notes the end (the Claude
   connector logs it there itself, only while the session that asked is still the one in that pane). Refused, started, uncertain and not sent stay distinct, each with its own
   line. A replacement rule's use is counted once, when the command starts. The Claude connector runs `compact`
-  through `$.session.compact()`, which refuses while anything holds the session, so the connector keeps no idle
+  through `$.session.compact()`, passing the take's words after it as `instructions`, which refuses while anything holds the session, so the connector keeps no idle
   check of its own and reads nothing about the turn; it waits `commandRefusalWindow`, well above the refusals
   measured at 1–3 ms (2026-11-29), before reporting `started`, and keeps nothing the call resolves with. It lists a
   command only from the Claude Code version its call was verified on (`hostCommands`' `since`); 2.1.332 is the oldest
@@ -944,7 +950,7 @@ every rule above applies to it, with these sharpenings:
   later, so the take says “Requested”, never that the command ran. Its JavaScript tests cannot hand it Claude Code's own
   refusal text (a test hook that throws is skipped), so a Swift test runs its `commandFailure` against the measured
   strings (`ClaudeConnectorInstallerTests`). `/clear` is not offered: only `$.command.run` reaches it, and that call
-  waits rather than refusing (below). The Pi connector runs `compact` through `ctx.compact()`, which does not refuse a
+  waits rather than refusing (below). The Pi connector runs `compact` through `ctx.compact()`, the take's words after it as `customInstructions`, which does not refuse a
   busy Pi but aborts its turn (below), so there the connector refuses as `working` unless Pi is idle, no compaction
   or dialog is open and nothing it sent is still pending, and checks that and calls `compact` in one synchronous
   block, so no turn can start between them. The compaction it asked for stays its own until that call's callback

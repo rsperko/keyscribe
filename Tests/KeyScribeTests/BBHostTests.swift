@@ -89,7 +89,7 @@ struct BBHostTests {
 
     @Test func aBbThreadOffersBbsOwnCompactAndClearAndNoOtherLocationDoes() {
         let bb = host(Runner()).0
-        #expect(bb.commands(at: Self.location) == ["compact", "clear"])
+        #expect(bb.commands(at: Self.location).map(\.id) == ["compact", "clear"])
         #expect(bb.commands(at: AgentHostLocation(host: "bb", instance: "/Users/b/.bb", native: "thr_abc1")).isEmpty)
         #expect(bb.commands(at: AgentHostLocation(host: "bb", instance: "/Users/a/.bb", native: "not-a-thread")).isEmpty)
     }
@@ -98,7 +98,7 @@ struct BBHostTests {
     func aCommandRunsBbsOwnThreadSubcommandOnThatThread(name: String) async {
         let runner = Runner()
         runner.answers["thread \(name)"] = Self.output(#"{"ok":true}"#)
-        #expect(await host(runner).0.run(command: name, at: Self.location, stillWanted: { true }) == .started)
+        #expect(await host(runner).0.run(command: name, argument: nil, at: Self.location, stillWanted: { true }) == .started)
         #expect(runner.calls.map(\.argv) == [[Self.cli, "thread", name, "thr_abc1", "--json"]])
     }
 
@@ -118,17 +118,18 @@ struct BBHostTests {
     func aCommandReportsWhatBbAnswered(answer: Result<HostCLI.Output, HostCLI.Failure>, outcome: AgentHostCommandOutcome) async {
         let runner = Runner()
         runner.answers["thread compact"] = answer
-        #expect(await host(runner).0.run(command: "compact", at: Self.location, stillWanted: { true }) == outcome)
+        #expect(await host(runner).0.run(command: "compact", argument: nil, at: Self.location, stillWanted: { true }) == outcome)
     }
 
     @Test func aCommandBbCannotTakeNowIsNeverRun() async {
         let runner = Runner()
         runner.answers["thread compact"] = Self.output(#"{"ok":true}"#)
-        #expect(await host(runner, running: false).0.run(command: "compact", at: Self.location, stillWanted: { true }) == .notSent)
+        #expect(await host(runner, running: false).0.run(command: "compact", argument: nil, at: Self.location, stillWanted: { true }) == .notSent)
         let elsewhere = AgentHostLocation(host: "bb", instance: "/Users/b/.bb", native: "thr_abc1")
-        #expect(await host(runner).0.run(command: "compact", at: elsewhere, stillWanted: { true }) == .notSent)
-        #expect(await host(runner).0.run(command: "archive", at: Self.location, stillWanted: { true }) == .unsupported)
-        #expect(await host(runner).0.run(command: "compact", at: Self.location, stillWanted: { false }) == .notSent)
+        #expect(await host(runner).0.run(command: "compact", argument: nil, at: elsewhere, stillWanted: { true }) == .notSent)
+        #expect(await host(runner).0.run(command: "archive", argument: nil, at: Self.location, stillWanted: { true }) == .unsupported)
+        #expect(await host(runner).0.run(command: "compact", argument: "keep the plan", at: Self.location, stillWanted: { true }) == .unsupported)
+        #expect(await host(runner).0.run(command: "compact", argument: nil, at: Self.location, stillWanted: { false }) == .notSent)
         #expect(runner.calls.isEmpty)
     }
 
@@ -136,7 +137,7 @@ struct BBHostTests {
         let runner = Runner()
         runner.answers["thread clear"] = Self.output(#"{"ok":true}"#)
         let bb = host(runner).0
-        let task = Task { await bb.run(command: "clear", at: Self.location, stillWanted: { true }) }
+        let task = Task { await bb.run(command: "clear", argument: nil, at: Self.location, stillWanted: { true }) }
         task.cancel()
         #expect(await task.value == .notSent)
         #expect(runner.calls.isEmpty)

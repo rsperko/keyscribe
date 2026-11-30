@@ -546,18 +546,21 @@ a hello on any other protocol is refused with `426` and is never registered or s
   `command` when the dictation starts with `/` or `!`. The new thread's first turn is reported under the digest
   of the dictation alone, once that thread's hello lands, so KeyScribe follows its reply within the same wait as
   any hosted dictation.
-- **A `command` runs one of the agent's own slash commands, now or not at all.** A connector lists each command it
-  can run as `command:<name>` in its hello's features, the host's own name without the slash (the names are the
-  connector's; `AgentHostCommand.listed` reads them), and offers one only where its call is known to work, refusing
-  it as `unsupported` when the running agent turns out to lack the call. A hosted conversation whose host runs commands itself takes that host's list, and the command goes to the host, never over the wire (bb runs its own thread commands through its CLI); any other hosted conversation's list is its host plugin's, and it has none while that plugin is not connected. KeyScribe
-  sends `command` (`id`, `expectedSession`, `name`, `expiresAt`) only for a listed name, only to the conversation in
+- **A `command` runs one of the agent's own commands, now or not at all.** A connector declares each command it
+  can run in its hello's `commands`: an `id`, a `title` for help and the panel, the `words` said after the lead word
+  “slash”, and optionally `native`, the agent's own name for it (such as `/compact`), and `argument`, a short label
+  for what words said after it become (such as `instructions`). KeyScribe keeps only declarations it can use
+  (`AgentCommandSpeech.usable`: a lowercase id, a short title, words of at most a few plain words that no other
+  command of that conversation claims) and ignores the rest. A connector declares a command only where its call is
+  known to work, refusing it as `unsupported` when the running agent turns out to lack the call. A hosted conversation whose host runs commands itself takes that host's list, and the command goes to the host, never over the wire (bb runs its own thread commands through its CLI); any other hosted conversation's list is its host plugin's, and it has none while that plugin is not connected. KeyScribe
+  sends `command` (`id`, `expectedSession`, `name` the command's id, `argument` when the command declares one and words followed it, `expiresAt`) only for a declared command, only to the conversation in
   front, and only while the **Run agent commands by voice** experimental feature is on; it is never queued, retried
   by KeyScribe, or held for a later turn. The connector answers `started` once the agent has not refused the request within the connector's short window, though a hook of the agent's can still turn it down afterwards, so KeyScribe reports it as requested rather than done;
   or it answers `refused` with a `reason`, instead of `started` and never after it:
   `working` (the agent is in a turn, showing a dialog or a panel, or already compacting), `failed` or `skipped`
-  (the agent turned it down; `detail` carries its words), `unsupported` (not a name it lists), and the shared
+  (the agent turned it down; `detail` carries its words), `unsupported` (not a command it declares, or an `argument` for one that takes none), and the shared
   `expired`, `sessionChanged` and `disconnected`. A `command` never changes or consumes text in the prompt box,
-  never answers a dialog, and runs once per request id on a connection. A connector that lists no commands, such as
+  never answers a dialog, and runs once per request id on a connection. A connector that declares no commands, such as
   one from before `command`, is never sent one: its takes are ordinary messages.
 - **A submit is refused as `dialog`** when the agent is showing a dialog of its own (Pi reports these around
   every extension prompt); KeyScribe keeps the take for review.

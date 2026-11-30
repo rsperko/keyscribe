@@ -66,13 +66,13 @@ public struct SpokenHelp: Equatable, Sendable {
 
     public static func agent(
         title: String, focused: String?, example: String?, readsReplies: Bool, canRepeat: Bool, canRead: Bool = false,
-        hostCommands: [String] = [], stages: [any PipelineStage]
+        hostCommands: [AgentHostCommand] = [], stages: [any PipelineStage]
     ) -> SpokenHelp {
         var commands = notingRepeat(
             agentPhrases(name: focused ?? example, inFront: focused, readsReplies: readsReplies), canRepeat: canRepeat, canRead: canRead)
         if let focused, let rename = commands.firstIndex(where: { $0.said == renameRow(inFront: focused).said }) {
             commands.insert(contentsOf: hostCommands.map {
-                Row(said: AgentHostCommand.spoken($0), effect: "Runs \(AgentHostCommand.typed($0)) in \(focused).")
+                Row(said: AgentCommandSpeech.spoken($0), effect: "Runs \($0.shown) in \(focused)." + ($0.argument.map { " Words after it become its \($0)." } ?? ""))
             }, at: rename + 1)
         }
         if focused == nil {

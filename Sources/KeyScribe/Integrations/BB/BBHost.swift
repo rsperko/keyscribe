@@ -418,13 +418,18 @@ final class BBHost: AgentHost {
         return output.status == 0
     }
 
-    private static let threadCommands = ["compact", "clear"]
+    static let threadCommands = [
+        AgentHostCommand(id: "compact", title: "Compact the thread", words: ["compact"], native: "/compact"),
+        AgentHostCommand(id: "clear", title: "Clear the thread", words: ["clear"], native: "/clear"),
+    ]
 
-    func commands(at location: AgentHostLocation) -> [String] { thread(at: location) == nil ? [] : Self.threadCommands }
+    func commands(at location: AgentHostLocation) -> [AgentHostCommand] { thread(at: location) == nil ? [] : Self.threadCommands }
 
-    func run(command name: String, at location: AgentHostLocation, stillWanted: @escaping @MainActor () -> Bool) async -> AgentHostCommandOutcome {
+    func run(
+        command name: String, argument: String?, at location: AgentHostLocation, stillWanted: @escaping @MainActor () -> Bool
+    ) async -> AgentHostCommandOutcome {
         guard thread(at: location) != nil else { return .notSent }
-        guard Self.threadCommands.contains(name) else { return .unsupported }
+        guard Self.threadCommands.contains(where: { $0.id == name }), argument == nil else { return .unsupported }
         guard !Task.isCancelled, let (build, thread) = await target(location), !Task.isCancelled, reachable(build), stillWanted() else {
             return .notSent
         }
