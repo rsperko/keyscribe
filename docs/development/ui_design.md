@@ -538,7 +538,7 @@ shortest start of the agent's name that no other agent in the list shares (“Cl
 from its id, so a new agent needs no artwork; otherwise, when the
 list mixes host apps, the app's icon. A list of one agent in one host shows no marks. An unknown host does not
 confirm a uniform roster. VoiceOver reads the agent's name with the row.
-Recording rows stay on one line: number, optional 16 pt identity mark, spoken name, and a live status only when it differs from Ready. Rows are 28 pt high, with the same five-row cap and frozen order. The full spoken name, agent identity when shown, and working directory are available on hover; VoiceOver retains the project and full state. Directories and generated titles remain in conversation details and search results instead of taking a second line in the recording roster. A connector that can
+Recording rows stay on one line: number, optional 10 pt identity mark, spoken name, and a live status only when it differs from Ready. Rows are 28 pt high, with the same five-row cap and frozen order. The full spoken name, agent identity when shown, and working directory are available on hover; VoiceOver retains the project and full state. Directories and generated titles remain in conversation details and search results instead of taking a second line in the recording roster. A connector that can
 show it labels its own session with the same name (the name in quotes on the agent's status line, after the
 connector's name, which Claude Code adds and the Pi connector writes itself), so the
 terminal on screen can be matched to its row; the label is display only and never renames the agent's

@@ -470,7 +470,7 @@ extension HUDState {
     static let indicatorWidth: CGFloat = 30
     static let headerSpacing: CGFloat = 10
     var headerTextWidth: CGFloat { panelWidth - 2 * Self.cardHorizontalPadding - Self.indicatorWidth - Self.headerSpacing }
-    static let hostIconSize: CGFloat = 16
+    static let hostIconSize: CGFloat = 10
     static let headerLineSpacing: CGFloat = 2
 
     var drawerExit: HUDDrawerExit? {

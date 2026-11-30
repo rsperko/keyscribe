@@ -561,7 +561,7 @@ private struct HUDView: View {
                 if let artwork = symbol.artwork, let image = AgentMarkArtwork.image(artwork) {
                     Image(nsImage: image).resizable().renderingMode(.template).scaledToFit()
                 } else {
-                    Text(symbol.glyph).font(.system(size: 12, weight: .heavy)).fixedSize()
+                    Text(symbol.glyph).font(.system(size: 8, weight: .heavy)).fixedSize()
                 }
             }
             .foregroundStyle(symbolStyle(symbol))
@@ -569,7 +569,7 @@ private struct HUDView: View {
             .accessibilityHidden(true)
         case .agent:
             Text(mark.letters ?? "")
-                .font(.system(size: 9, weight: .bold))
+                .font(.system(size: 7, weight: .bold))
                 .foregroundStyle(.white)
                 .fixedSize()
                 .padding(.horizontal, 2)
