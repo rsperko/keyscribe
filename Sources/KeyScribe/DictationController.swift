@@ -101,6 +101,7 @@ final class DictationController {
         var releasedAt: DispatchTime?
         var dictationTask: Task<Void, Never>?
         var rewriteEscapeTask: Task<Void, Never>?
+        var agentSendSince: Int?
         var stoppedAtLimit = false
         var rewriteSkippedAtLimit = false
         var replacementEffects: [ReplacementEffect] = []
@@ -2756,7 +2757,9 @@ extension DictationController: AgentTakeHost {
     func noteAgentDestination(_ id: String, facts: [HistoryEntry.Fact]) {
         session?.agentDestination = id
         session?.agentFacts = facts
+        session?.agentSendSince = agents?.disconnections(of: id)
     }
+    var agentSendSince: Int? { session?.agentSendSince }
     func noteUserInput(at time: UInt64) { agentTake.noteUserInput(at: time) }
     func redrawRecordingHUD() {
         if case .recording = machine.state {

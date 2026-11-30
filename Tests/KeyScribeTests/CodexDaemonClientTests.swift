@@ -39,6 +39,22 @@ struct CodexDaemonClientTests {
         #expect(client.isOpen)
     }
 
+    @Test func aRevokedCallIsNeverWrittenToTheDaemon() async throws {
+        let daemon = try FakeCodexDaemon()
+        try daemon.start()
+        defer { daemon.stop() }
+        let client = client(daemon)
+        defer { client.close() }
+        try await client.connect(timeout: 2)
+        await eventually { daemon.received.count >= 2 }
+        let authority = AgentSendAuthority(deadline: .now + .seconds(60))
+        authority.revoke()
+        await #expect(throws: CodexDaemonClient.Failure.withdrawn) {
+            try await client.call("turn/start", ["threadId": "t"], timeout: 2, authority: authority)
+        }
+        #expect(!daemon.received.contains { $0.method == "turn/start" })
+    }
+
     @Test func aMissingSocketIsUnavailableAndNeverStartsADaemon() async throws {
         let daemon = try FakeCodexDaemon()
         defer { daemon.stop() }

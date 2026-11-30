@@ -390,6 +390,102 @@ struct AgentHubTests {
         #expect(notices.map(\.1) == ["r1", "r2"])
     }
 
+    @Test func aSteerTheConnectorLaterLeftInItsBoxAfterADisconnectAndReconnectIsNeverPressed() async {
+        let (hub, transport, registry, _) = makeHub()
+        await connected(hub, transport, registry, status: "busy")
+        greet(hub, steering())
+        var presses: [String] = []
+        hub.onLeftInPromptBox = { request, _, _ in presses.append(request) }
+        let sentBefore = transport.sent.count
+        async let receipt = hub.deliver("first", to: "claude:s1")
+        await untilSent(transport, sentBefore + 1)
+        hub.handle(.submitted(request: "r1", turn: ""))
+        #expect(await receipt == .sent("keyscribe"))
+        hub.disconnect("claude:s1")
+        hub.reconnect("claude:s1")
+        hub.handle(.refused(request: "r1", reason: "filled"))
+        #expect(presses.isEmpty)
+        #expect(!hub.isLeftInPromptBox("r1", in: "claude:s1"))
+    }
+
+    @Test func aSendWhoseConversationWasDisconnectedAndReconnectedSinceTheTakeChoseItIsNotSent() async {
+        let (hub, transport, registry, _) = makeHub()
+        await connected(hub, transport, registry)
+        let since = hub.disconnections(of: "claude:s1")
+        hub.disconnect("claude:s1")
+        hub.reconnect("claude:s1")
+        let sentBefore = transport.sent.count
+        #expect(await hub.deliver("run the tests", to: "claude:s1", since: since) == .notSent("keyscribe", reason: .disconnected))
+        #expect(transport.sent.dropFirst(sentBefore).filter { if case .submit = $0.0 { true } else { false } }.isEmpty)
+    }
+
+    @Test func aCollectedRequestTheConnectorTurnsAwayAsBusyAfterADisconnectAndReconnectIsNotHeldForLater() async {
+        let (hub, transport, registry, _) = makeHub()
+        await connected(hub, transport, registry)
+        let sentBefore = transport.sent.count
+        async let receipt = hub.deliver("run the tests", to: "claude:s1")
+        await untilSent(transport, sentBefore + 1)
+        transport.collected.insert("r1")
+        hub.disconnect("claude:s1")
+        hub.reconnect("claude:s1")
+        hub.handle(.refused(request: "r1", reason: "working"))
+        #expect(await receipt == .notSent("keyscribe", reason: .disconnected))
+        hub.handle(.turnComplete(session: "claude:s1", reason: "complete", answer: ""))
+        #expect(transport.sent.dropFirst(sentBefore).filter { if case .submit = $0.0 { true } else { false } }.count == 1)
+    }
+
+    @Test func aSteerConfirmedOnlyAfterADisconnectAndReconnectIsNeverPressedWhenLaterLeftInItsBox() async {
+        let (hub, transport, registry, _) = makeHub()
+        await connected(hub, transport, registry, status: "busy")
+        greet(hub, steering())
+        var presses: [String] = []
+        hub.onLeftInPromptBox = { request, _, _ in presses.append(request) }
+        let sentBefore = transport.sent.count
+        async let receipt = hub.deliver("first", to: "claude:s1")
+        await untilSent(transport, sentBefore + 1)
+        transport.collected.insert("r1")
+        hub.disconnect("claude:s1")
+        hub.reconnect("claude:s1")
+        greet(hub, steering())
+        hub.handle(.submitted(request: "r1", turn: ""))
+        #expect(await receipt == .sent("keyscribe"))
+        hub.handle(.refused(request: "r1", reason: "filled"))
+        #expect(presses.isEmpty)
+    }
+
+    @Test func wordsLeftInABoxThatADisconnectDroppedAreForgottenAndNeverSettleANewerBatch() async {
+        let (hub, transport, registry, _) = makeHub()
+        await connected(hub, transport, registry, status: "busy")
+        greet(hub, steering())
+        var presses: [String] = []
+        hub.onLeftInPromptBox = { request, _, _ in presses.append(request) }
+        var notices: [String] = []
+        hub.onNotice = { _, request, _ in notices.append(request) }
+        var forgotten: [String] = []
+        hub.onForget = { forgotten.append($0) }
+        func steer(_ text: String) async -> String {
+            let sentBefore = transport.sent.count
+            async let receipt = hub.deliver(text, to: "claude:s1")
+            await waitFor { transport.sent.dropFirst(sentBefore).contains { if case .submit = $0.0 { true } else { false } } }
+            let id = transport.sent.dropFirst(sentBefore).first { if case .submit = $0.0 { true } else { false } }?.0.id ?? ""
+            hub.handle(.submitted(request: id, turn: ""))
+            _ = await receipt
+            return id
+        }
+        let first = await steer("first")
+        hub.handle(.refused(request: first, reason: "filled"))
+        #expect(presses == [first])
+        hub.disconnect("claude:s1")
+        #expect(forgotten.contains(first))
+        hub.reconnect("claude:s1")
+        greet(hub, steering())
+        let second = await steer("second")
+        hub.handle(.refused(request: second, reason: "filled"))
+        hub.settleLeftInPromptBox(first, in: "claude:s1", as: .kept("keyscribe", reason: .inPromptBox(.afterStop)))
+        #expect(hub.isLeftInPromptBox(second, in: "claude:s1"))
+        #expect(!notices.contains(first) && !notices.contains(second))
+    }
+
     @Test func takesLeftInOnePromptBoxThatReturnSentAreAllForgotten() async {
         let (hub, transport, registry, _) = makeHub()
         await connected(hub, transport, registry, status: "busy")

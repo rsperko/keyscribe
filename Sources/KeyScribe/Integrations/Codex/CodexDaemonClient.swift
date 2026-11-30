@@ -8,6 +8,7 @@ final class CodexDaemonClient: @unchecked Sendable {
         case closed
         case timedOut
         case rejected(code: Int?, message: String?)
+        case withdrawn
     }
 
     private struct Initialize: Encodable {
@@ -70,10 +71,13 @@ final class CodexDaemonClient: @unchecked Sendable {
         queue.async { self.send(CodexDaemon.initialized) }
     }
 
-    func call<Params: Encodable & Sendable>(_ method: String, _ params: Params, timeout: TimeInterval) async throws -> Data {
+    func call<Params: Encodable & Sendable>(
+        _ method: String, _ params: Params, timeout: TimeInterval, authority: AgentSendAuthority? = nil
+    ) async throws -> Data {
         try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Data, Error>) in
             queue.async {
                 guard self.fd >= 0, self.opening == nil else { return continuation.resume(throwing: Failure.closed) }
+                if let authority, !authority.isLive { return continuation.resume(throwing: Failure.withdrawn) }
                 self.lastID += 1
                 let id = self.lastID
                 guard let request = try? CodexDaemon.request(id: id, method: method, params: params) else {

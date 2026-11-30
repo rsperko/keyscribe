@@ -212,6 +212,7 @@ final class AgentHub {
     private var waiters: [String: CheckedContinuation<AgentReceipt, Never>] = [:]
     private let pending: AgentPendingReplies
     private var disconnections: [String: Int] = [:]
+    private var sendAuthorities: [String: [ObjectIdentifier: AgentSendAuthority]] = [:]
     private(set) var installations: [String: String] = [:]
     private struct Connector {
         let session: String
@@ -1052,7 +1053,14 @@ final class AgentHub {
         guard exclusions.isKnown else { return }
         exclusions.insert(id)
         if let other = counterpart(of: id) { exclusions.insert(other) }
-        for session in [id] + [counterpart(of: id)].compactMap({ $0 }) { disconnections[session, default: 0] += 1 }
+        let sessions = [id] + [counterpart(of: id)].compactMap { $0 }
+        for session in sessions { endSends(to: session) }
+        forgetSteered { sessions.contains($0.conversation) }
+        for left in sessions.flatMap({ leftInBox.removeValue(forKey: $0) ?? [] }) {
+            filledWires[left.request] = nil
+            onForget?(left.request)
+        }
+        uncertainHosted = uncertainHosted.filter { !sessions.contains($0.value.conversation) }
         for (request, conversation) in delivering where conversation == id { stopFollowingHosted(request, in: id) }
         hostFollows[id] = nil
         continuing[id] = nil
@@ -1085,6 +1093,26 @@ final class AgentHub {
     }
 
     func disconnections(of id: String) -> Int { disconnections[id, default: 0] }
+
+    func holds(_ id: String, since: Int) -> Bool {
+        !stopped && !exclusions.excludes(id) && disconnections(of: id) == since
+    }
+
+    private func holds(_ message: AgentOutbox.Message) -> Bool { holds(message.conversation, since: message.since) }
+
+    private func endSends(to session: String) {
+        disconnections[session, default: 0] += 1
+        for authority in (sendAuthorities.removeValue(forKey: session) ?? [:]).values { authority.revoke() }
+    }
+
+    private func dropSendAuthority(_ authority: AgentSendAuthority, of conversation: String) {
+        sendAuthorities[conversation]?[ObjectIdentifier(authority)] = nil
+        if sendAuthorities[conversation]?.isEmpty == true { sendAuthorities[conversation] = nil }
+    }
+
+    func isLeftInPromptBox(_ request: String, in conversation: String) -> Bool {
+        leftInBox[conversation]?.contains { $0.request == request } == true
+    }
 
     func reconnect(_ id: String) {
         guard exclusions.isKnown, exclusions.remove(id) else { return }
@@ -1370,6 +1398,8 @@ final class AgentHub {
         onStillWorkingEnded = nil
         for id in Array(hostReportWaiters.keys) { resumeHostReportWaiter(id, false) }
         pending.stop()
+        for authority in sendAuthorities.values.flatMap(\.values) { authority.revoke() }
+        sendAuthorities = [:]
         for source in hosts { source.host.unwatch() }
         for discovery in discoveries { discovery.stop() }
         scanTask?.cancel()
@@ -1962,9 +1992,10 @@ final class AgentHub {
     }
 
     func deliver(
-        _ text: String, to id: String, request: String? = nil, images: [String] = [], inFront: Bool = false, released: Bool = false
+        _ text: String, to id: String, request: String? = nil, images: [String] = [], inFront: Bool = false, released: Bool = false,
+        since: Int? = nil
     ) async -> AgentReceipt {
-        let receipt = await handOff(text, to: id, request: request, images: images, inFront: inFront, released: released)
+        let receipt = await handOff(text, to: id, request: request, images: images, inFront: inFront, released: released, since: since)
         noteDictated(receipt, to: id)
         return receipt
     }
@@ -1988,13 +2019,17 @@ final class AgentHub {
     }
 
     private func handOff(
-        _ text: String, to id: String, request: String?, images: [String], inFront: Bool, released: Bool
+        _ text: String, to id: String, request: String?, images: [String], inFront: Bool, released: Bool, since: Int?
     ) async -> AgentReceipt {
         if let source = startingHost(id) { return await start(text, through: source, request: request ?? makeId(), inFront: inFront) }
-        let disconnectedBefore = disconnections(of: id)
+        let since = since ?? disconnections(of: id)
+        let stillDelivering: @MainActor () -> Bool = { [weak self] in self?.holds(id, since: since) ?? false }
         let conversation = directory.listed(id: id)
-        if released, let request, exclusions.excludes(id) || conversation.flatMap(deliveringHost(of:)) == nil { outbox.finish(request) }
-        if exclusions.excludes(id) { return .notSent(disconnected.first { $0.id == id }?.handle, reason: .disconnected) }
+        if released, let request, stillDelivering(), conversation.flatMap(deliveringHost(of:)) == nil { outbox.finish(request) }
+        if !stillDelivering() {
+            if released, let request { outbox.finish(request) }
+            return .notSent(handle(of: id) ?? disconnected.first { $0.id == id }?.handle, reason: .disconnected)
+        }
         guard let conversation else { return .notSent(nil, reason: .conversationEnded) }
         lastUsed[id] = now()
         let handle = conversation.handle
@@ -2004,7 +2039,7 @@ final class AgentHub {
         if let (source, location) = deliveringHost(of: conversation) {
             let request = request ?? makeId()
             let queuing = hubQueue(for: id) != nil
-            let message = AgentOutbox.Message(id: request, conversation: id, text: text, images: images)
+            let message = AgentOutbox.Message(id: request, conversation: id, text: text, images: images, since: since)
             if queuing, !released {
                 switch outbox.send(message, state: state(of: id), canSteer: true, keeping: true) {
                 case .queue(let reason):
@@ -2056,7 +2091,7 @@ final class AgentHub {
                     break
                 }
             }
-            if exclusions.excludes(id) || disconnections(of: id) != disconnectedBefore {
+            if !stillDelivering() {
                 if queuing { outbox.finish(request) }
                 stopFollowingHosted(request, in: id)
                 return .notSent(handle, reason: .disconnected)
@@ -2064,14 +2099,37 @@ final class AgentHub {
             if source.host.reportsDeliveredTurns, let index = hostFollows[id]?.firstIndex(where: { $0.request == request }) {
                 hostFollows[id]?[index].named = true
             }
-            let answer = await within(receiptTimeout, otherwise: AgentHostDelivery.uncertain, {
-                await source.host.deliver(text, images: images, request: request, to: location)
-            })
+            let receiptDeadline = ContinuousClock.now + receiptTimeout
+            let authority = AgentSendAuthority(deadline: receiptDeadline)
+            sendAuthorities[id, default: [:]][ObjectIdentifier(authority)] = authority
+            let sending = Task { @MainActor [weak self] in
+                defer { self?.dropSendAuthority(authority, of: id) }
+                return await AgentSendAuthority.$current.withValue(authority) {
+                    await source.host.deliver(
+                        text, images: images, request: request, to: location, stillWanted: { authority.isLive && stillDelivering() })
+                }
+            }
+            let timely = await withTaskCancellationHandler {
+                await within(receiptTimeout, otherwise: AgentHostDelivery?.none) { await sending.value }
+            } onCancel: {
+                authority.revoke()
+                sending.cancel()
+            }
+            let answer = timely ?? .uncertain
+            if timely == nil {
+                let cancelled = Task.isCancelled
+                Task { [weak self] in
+                    guard await sending.value == .withdrawn, let self, !self.stopped else { return }
+                    self.stopFollowingHosted(request, in: id)
+                    guard !cancelled else { return }
+                    self.notice(.notSent(handle, reason: stillDelivering() ? .expired : .disconnected), request: request, in: id)
+                }
+            }
             let arrived = matched.remove(request) != nil
             let waitEnds = now().addingTimeInterval(Self.hostTurnWait)
             var gaveUp = false
             if queuing {
-                if answer == .queued, !exclusions.excludes(id) {
+                if answer == .queued, stillDelivering() {
                     let turnRunning = state(of: id) == .working
                     let held = outbox.retry(request, at: now(), turnRunning: turnRunning)
                     let left = heldLimit - .seconds(now().timeIntervalSince(held.since))
@@ -2094,12 +2152,16 @@ final class AgentHub {
             }
             switch answer {
             case .accepted:
+                guard stillDelivering() else {
+                    stopFollowingHosted(request, in: id)
+                    return .sent(handle)
+                }
                 settleHostDelivery(request, in: id, expires: waitEnds)
                 if follows, !source.host.reportsDeliveredTurns, running[id] != nil, let turn = turns[id] { followRunning(turn, of: id, for: request) }
                 return .sent(handle)
             case .queued where queuing:
                 stopFollowingHosted(request, in: id)
-                if exclusions.excludes(id) { return .notSent(handle, reason: .disconnected) }
+                if !stillDelivering() { return .notSent(handle, reason: .disconnected) }
                 if gaveUp { return .notSent(handle, reason: .expired) }
                 return .queued(handle, waitingOn: .working)
             case .queued:
@@ -2111,19 +2173,26 @@ final class AgentHub {
                 settleHostDelivery(request, in: id, expires: waitEnds)
                 return .sent(handle)
             case .uncertain:
+                guard stillDelivering() else {
+                    stopFollowingHosted(request, in: id)
+                    return .uncertain(handle)
+                }
                 if follows { uncertainHosted[request] = (handle, id, false) }
                 settleHostDelivery(request, in: id, expires: waitEnds)
-                confirmLater(request, handle: handle, in: id, through: source, at: location, following: follows)
+                confirmLater(request, handle: handle, in: id, through: source, at: location, following: follows, since: since)
                 return .uncertain(handle)
+            case .refused where answer == .withdrawn:
+                stopFollowingHosted(request, in: id)
+                return .notSent(handle, reason: stillDelivering() ? .expired : .disconnected)
             case .refused(let why):
                 stopFollowingHosted(request, in: id)
-                return .notSent(handle, reason: .hostRefused(why))
+                return .notSent(handle, reason: stillDelivering() ? .hostRefused(why) : .disconnected)
             case .unsupported:
                 stopFollowingHosted(request, in: id)
                 return .notSent(handle, reason: .hostTakesNoMessages(source.kind.displayName))
             }
         }
-        let message = AgentOutbox.Message(id: request ?? makeId(), conversation: id, text: text, images: images)
+        let message = AgentOutbox.Message(id: request ?? makeId(), conversation: id, text: text, images: images, since: since)
         let merge = inFront && joinsDrafts(id)
         switch outbox.send(
             message, state: state(of: id), canEnterPromptBox: inFront && takesPromptBox(id, images: images), canSteer: steers(id)
@@ -2844,7 +2913,10 @@ final class AgentHub {
     }
 
     private func carry(from old: String, to new: String) {
-        if exclusions.isKnown, exclusions.excludes(old), exclusions.insert(new) { saveExclusions() }
+        if exclusions.isKnown, exclusions.excludes(old), exclusions.insert(new) {
+            endSends(to: new)
+            saveExclusions()
+        }
         if let used = lastUsed[old], used > lastUsed[new] ?? .distantPast { lastUsed[new] = used }
         if directory.chosenNames[old] != nil { carriedNames[new] = (old, directory.previousNames(of: old)) }
     }
@@ -3064,12 +3136,13 @@ final class AgentHub {
             Log.agents.notice("delivery confirmed late: \(fact.value, privacy: .public)")
         }
         let conversation = requests[request]?.message.conversation
-        if let conversation, turn.isEmpty, features(of: conversation).contains("steer"), !takenIn.contains(request), let entry = requests[request] {
+        let authorized = requests[request].map { holds($0.message) } ?? false
+        if let conversation, authorized, turn.isEmpty, features(of: conversation).contains("steer"), !takenIn.contains(request), let entry = requests[request] {
             steered.append(Steered(wire: entry.wire, request: request, handle: entry.handle, conversation: conversation))
             if steered.count > Self.steeredLimit, let oldest = steered.first { forgetSteered { $0.wire == oldest.wire } }
             followSteer(of: conversation, for: request, text: entry.message.text)
         }
-        if let conversation, !turn.isEmpty, (turns[conversation] ?? turn) == turn {
+        if let conversation, authorized, !turn.isEmpty, (turns[conversation] ?? turn) == turn {
             if awaitingResult[conversation] != turn { stopAwaiting(conversation) }
             follow(turn, of: conversation, for: request, stamp: Self.opening)
         }
@@ -3140,6 +3213,8 @@ final class AgentHub {
         stopFollowing(request)
         let handle = entry.handle
         switch reason {
+        case "working" where !entry.answered && !holds(entry.message), "dialog" where entry.box && !entry.answered && !holds(entry.message):
+            settle(request, .notSent(handle, reason: .disconnected))
         case "working" where !entry.answered:
             requests[request] = nil
             retries[request] = entry.retry + 1
@@ -3174,7 +3249,11 @@ final class AgentHub {
     }
 
     func settleLeftInPromptBox(_ request: String, in conversation: String, as receipt: AgentReceipt?) {
-        let left = leftInBox.removeValue(forKey: conversation)?.map(\.request) ?? [request]
+        guard isLeftInPromptBox(request, in: conversation) else {
+            filledWires[request] = nil
+            return
+        }
+        let left = (leftInBox.removeValue(forKey: conversation) ?? []).map(\.request)
         for one in left {
             filledWires[one] = nil
             if let receipt { report(receipt, for: one, in: conversation) } else { onForget?(one) }
@@ -3503,7 +3582,8 @@ final class AgentHub {
                 case .handOff, .enterPromptBox:
                     Task { [weak self] in
                         guard let self, !self.stopped else { return }
-                        let receipt = await self.deliver(message.text, to: message.conversation, request: message.id, images: message.images, released: true)
+                        let receipt = await self.deliver(
+                            message.text, to: message.conversation, request: message.id, images: message.images, released: true, since: message.since)
                         guard !self.stopped else { return }
                         if case .queued = receipt { return }
                         self.report(receipt, for: message.id, in: message.conversation)
@@ -3519,6 +3599,9 @@ final class AgentHub {
                 continue
             }
             switch release.decision {
+            case .handOff where !holds(release.message), .enterPromptBox where !holds(release.message):
+                retries[release.message.id] = nil
+                report(.notSent(handle, reason: .disconnected), for: release.message.id, in: release.message.conversation)
             case .handOff, .enterPromptBox:
                 handOff(release.message, handle: handle ?? "")
             case .needsReview(let reason):
@@ -3555,10 +3638,14 @@ final class AgentHub {
     }
 
     private func confirmLater(
-        _ request: String, handle: String, in id: String, through source: HostDiscovery, at location: AgentHostLocation, following: Bool
+        _ request: String, handle: String, in id: String, through source: HostDiscovery, at location: AgentHostLocation, following: Bool,
+        since: Int
     ) {
         let delay = hostConfirmDelay
-        let stillUncertain = { [weak self] in !following || self?.uncertainHosted[request] != nil }
+        let stillUncertain = { [weak self] in
+            guard let self, self.holds(id, since: since) else { return false }
+            return !following || self.uncertainHosted[request] != nil
+        }
         Task { [weak self, weak source] in
             try? await Task.sleep(for: delay)
             guard let source, self?.stopped == false, stillUncertain(), await source.host.confirm(request: request, at: location) == true,
@@ -3751,3 +3838,4 @@ final class AgentRuntime {
         server.stop()
     }
 }
+

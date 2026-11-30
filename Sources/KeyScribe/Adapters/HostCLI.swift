@@ -23,17 +23,21 @@ public enum HostCLI {
         }
     }
 
+    public struct Withdrawn: Error, Equatable {}
+
     public static let defaultTimeout: Duration = .seconds(5)
     public static let defaultGrace: Duration = .seconds(1)
 
     public static func run(
         _ argv: [String], subcommand: String, input: Data? = nil, environment: [String: String]? = nil,
-        timeout: Duration = defaultTimeout, grace: Duration = defaultGrace, limit: Int = 1 << 20
+        timeout: Duration = defaultTimeout, grace: Duration = defaultGrace, limit: Int = 1 << 20,
+        authority: AgentSendAuthority? = AgentSendAuthority.committing
     ) async throws -> Output {
         let child = Child()
         return try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Output, Error>) in
                 DispatchQueue.global(qos: .utility).async {
+                    if let authority, !authority.isLive { return continuation.resume(throwing: Withdrawn()) }
                     let result = child.run(
                         argv, input: input, environment: environment, timeout: timeout.seconds, grace: grace.seconds, limit: limit)
                     switch result {

@@ -706,6 +706,26 @@ struct AgentDeliveryWiringTests {
         #expect(rig.returns.pressed.isEmpty)
     }
 
+    @Test func returnIsNeverPressedWhenTheConversationIsDisconnectedAndReconnectedAfterItsWordsWereFilledIn() async {
+        let front = Front("claude:s1")
+        let rig = await workingRig(front)
+        defer { rig.cleanUp() }
+        let app = front.answer?.app
+        rig.controller.frontApp = { app }
+        rig.transport.refusal = nil
+        rig.transport.onSubmit = {
+            Task { @MainActor in
+                guard let submit = rig.sent.last(where: { if case .submit = $0.0 { true } else { false } })?.0 else { return }
+                rig.hub.handle(.refused(request: submit.id, reason: "filled"))
+                rig.hub.disconnect("claude:s1")
+                rig.hub.reconnect("claude:s1")
+            }
+        }
+        await take(rig)
+        #expect(boxed(rig) == [true])
+        #expect(rig.returns.pressed.isEmpty)
+    }
+
     @Test func returnIsNeverPressedWhenAnotherPaneOfTheSameWindowComesToFrontWhileTheBoxIsChecked() async {
         let front = Front("claude:s1")
         let rig = await workingRig(front)

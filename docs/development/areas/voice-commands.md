@@ -537,10 +537,24 @@ every rule above applies to it, with these sharpenings:
   A new kind of request adds that mapping, never its own store, timer or disconnect handling. A message's receipt
   is not one of these: it follows the outbox's own retries and hand-offs.
 - **A disconnect ends every send already under way, and a reconnect never revives one.** Whether a conversation is
-  excluded now loses a disconnect that a reconnect already undid, so a send records the conversation's disconnect
-  count (`AgentHub.disconnections(of:)`) when it starts and compares it right before its last side effect: the
-  hosted fallback after a draft join, and Return on a filled prompt box. A reply that arrived before the disconnect
-  can then never complete the send after a reconnect.
+  excluded now loses a disconnect that a reconnect already undid, so a send carries one authorization from the moment
+  the take chose its conversation (`noteAgentDestination` records the conversation's `AgentHub.disconnections(of:)`):
+  the outbox message keeps it (`AgentOutbox.Message.since`), so a release, a requeue after a busy refusal, a retry and
+  the prompt box's Return all compare against that one value, never a fresh one read later. A send holds only while the
+  hub runs, the conversation is not excluded and its count has not moved. A host gets it as `stillWanted` on
+  `AgentHost.deliver(…, stillWanted:)`, together with its own task's cancellation, so a timeout, a cancel or a stopped
+  hub ends it too, and checks it right before each side effect (bb's CLI launch, each of Codex's `turn/steer` and
+  `turn/start`), answering `AgentHostDelivery.withdrawn` when it no longer holds. That last check runs on the main
+  actor, but the write or launch runs on the transport's own queue, so the send also carries an `AgentSendAuthority`
+  (bound as `AgentSendAuthority.current` around the host's send): disconnect, stop, a cancel and the receipt deadline
+  revoke it, and the transport checks it under a lock immediately before each socket write (`CodexDaemonClient.call`)
+  or process launch (`HostCLI.run`, through `AgentSendAuthority.committing`, which a host binds around its send call
+  alone so a read never carries it). Every write or launch checks it afresh, so a second attempt under one send (Codex
+  starting a turn after its steer was turned down) is stopped by a revoke that landed in between. The same token is
+  the host's `stillWanted`. A disconnect also drops every
+  per-conversation record a late answer could act on (steers awaiting their outcome, words left in the prompt box, an
+  unconfirmed hosted send), and a send that lost its authorization neither follows the reply nor confirms later. A host
+  that has not adopted the `stillWanted` form keeps the older `deliver`, which the default forwards to.
 - **An agent that takes messages during a turn gets the dictation at once, wherever it is.** A connector whose
   hello lists `steer` (Pi's, which sends with Pi's own `deliverAs: "steer"`) and bb (`--mode auto`) put the message
   into the running turn the way typing there does, with no keystroke, so focus plays no part. The policy hands it
@@ -1023,7 +1037,9 @@ every rule above applies to it, with these sharpenings:
   reads as idle. Its
   remembered name is kept until the host has answered once, so a refresh before the first scan never drops it.
 - **A host call is bounded and never retried.** Delivery is one call with the request id: accepted reads as
-  sent, queued as queued, and an uncertain or late answer as uncertain, never as not sent. Open and in-front
+  sent, queued as queued, and an uncertain or late answer as uncertain, never as not sent, with one exception: a
+  host that answers `AgentHostDelivery.withdrawn` has proved it sent nothing, so that answer, on time or after the
+  receipt deadline, reads as not sent (expired, or disconnected once the send no longer holds). Open and in-front
   wait at most `AgentHub.defaultHostDeadline`; a late open is not opened and a late in-front is unknown. A
   cancelled call is abandoned at once and its work cancelled, and Open hands the host its `stillWanted` check,
   which the host makes again after its own work and before it brings anything forward. A host

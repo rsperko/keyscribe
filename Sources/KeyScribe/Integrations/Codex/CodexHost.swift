@@ -437,6 +437,12 @@ final class CodexHost: AgentHost {
     }
 
     func deliver(_ text: String, images: [String], request: String, to location: AgentHostLocation) async -> AgentHostDelivery {
+        await deliver(text, images: images, request: request, to: location, stillWanted: { true })
+    }
+
+    func deliver(
+        _ text: String, images: [String], request: String, to location: AgentHostLocation, stillWanted: @escaping @MainActor () -> Bool
+    ) async -> AgentHostDelivery {
         guard isEnabled, let id = thread(at: location) else { return .refused("Codex no longer lists this conversation.") }
         guard let client = await client(location.instance) else { return .refused(Self.daemonDown) }
         let home = home(location.instance)
@@ -454,7 +460,7 @@ final class CodexHost: AgentHost {
         case .hold:
             return .queued
         case .send:
-            return await send(text, images: images, request: request, to: location, thread: id, home: home, client: client)
+            return await send(text, images: images, request: request, to: location, thread: id, home: home, client: client, stillWanted: stillWanted)
         }
     }
 
@@ -470,11 +476,12 @@ final class CodexHost: AgentHost {
     }
 
     private func send(
-        _ text: String, images: [String], request: String, to location: AgentHostLocation, thread id: String, home: Home, client: CodexDaemonClient
+        _ text: String, images: [String], request: String, to location: AgentHostLocation, thread id: String, home: Home, client: CodexDaemonClient,
+        stillWanted: @escaping @MainActor () -> Bool
     ) async -> AgentHostDelivery {
         let digest = AgentPromptDigest.of(text)
         remember(digest)
-        let delivery = await start(text, images: images, request: request, to: location, thread: id, home: home, client: client)
+        let delivery = await start(text, images: images, request: request, to: location, thread: id, home: home, client: client, stillWanted: stillWanted)
         switch delivery {
         case .refused, .queued: forget(digest)
         case .accepted, .uncertain, .unsupported: break
@@ -483,11 +490,14 @@ final class CodexHost: AgentHost {
     }
 
     private func start(
-        _ text: String, images: [String], request: String, to location: AgentHostLocation, thread id: String, home: Home, client: CodexDaemonClient
+        _ text: String, images: [String], request: String, to location: AgentHostLocation, thread id: String, home: Home, client: CodexDaemonClient,
+        stillWanted: @escaping @MainActor () -> Bool
     ) async -> AgentHostDelivery {
         let messageId = Self.messageId(request)
         if case .active = home.threads[id]?.status {
-            if let steered = await steer(text, images: images, request: request, to: location, thread: id, client: client) { return steered }
+            if let steered = await steer(text, images: images, request: request, to: location, thread: id, client: client, stillWanted: stillWanted) {
+                return steered
+            }
             guard let fresh = await read(id, with: client), home.client === client else { return .uncertain }
             home.threads[id] = fresh
             if fresh.status == .notLoaded { return .refused("Codex no longer has this conversation open.") }
@@ -499,9 +509,13 @@ final class CodexHost: AgentHost {
             var input: [Input]
         }
         let result: Data
+        guard !Task.isCancelled, stillWanted() else { return .withdrawn }
         do {
             result = try await client.call(
-                "turn/start", Params(threadId: id, clientUserMessageId: messageId, input: Input.of(text, images: images)), timeout: Self.callTimeout)
+                "turn/start", Params(threadId: id, clientUserMessageId: messageId, input: Input.of(text, images: images)), timeout: Self.callTimeout,
+                authority: AgentSendAuthority.current)
+        } catch CodexDaemonClient.Failure.withdrawn {
+            return .withdrawn
         } catch CodexDaemonClient.Failure.rejected {
             return .refused("Codex did not take the message.")
         } catch {
@@ -512,7 +526,8 @@ final class CodexHost: AgentHost {
     }
 
     private func steer(
-        _ text: String, images: [String], request: String, to location: AgentHostLocation, thread id: String, client: CodexDaemonClient
+        _ text: String, images: [String], request: String, to location: AgentHostLocation, thread id: String, client: CodexDaemonClient,
+        stillWanted: @escaping @MainActor () -> Bool
     ) async -> AgentHostDelivery? {
         let messageId = Self.messageId(request)
         struct List: Encodable, Sendable {
@@ -528,10 +543,13 @@ final class CodexHost: AgentHost {
             var clientUserMessageId: String
             var input: [Input]
         }
+        guard !Task.isCancelled, stillWanted() else { return .withdrawn }
         do {
             _ = try await client.call(
                 "turn/steer", Params(threadId: id, expectedTurnId: running.id, clientUserMessageId: messageId, input: Input.of(text, images: images)),
-                timeout: Self.callTimeout)
+                timeout: Self.callTimeout, authority: AgentSendAuthority.current)
+        } catch CodexDaemonClient.Failure.withdrawn {
+            return .withdrawn
         } catch CodexDaemonClient.Failure.rejected {
             return nil
         } catch {

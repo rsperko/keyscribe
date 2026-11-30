@@ -6,12 +6,14 @@ public struct AgentOutbox: Sendable {
         public let conversation: String
         public let text: String
         public let images: [String]
+        public let since: Int
 
-        public init(id: String, conversation: String, text: String, images: [String] = []) {
+        public init(id: String, conversation: String, text: String, images: [String] = [], since: Int) {
             self.id = id
             self.conversation = conversation
             self.text = text
             self.images = images
+            self.since = since
         }
     }
 

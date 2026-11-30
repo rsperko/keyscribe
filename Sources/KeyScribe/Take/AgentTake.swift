@@ -87,6 +87,7 @@ protocol AgentTakeHost: AnyObject {
     var agentFrontReader: AgentFrontReader { get set }
     var takeReleasedAt: DispatchTime? { get }
     func noteAgentDestination(_ id: String, facts: [HistoryEntry.Fact])
+    var agentSendSince: Int? { get }
     func redrawRecordingHUD()
     func lease(for feature: Feature?, stopsAtPress: Int?) -> TakeLease
     func rememberResult(_ text: String)
@@ -887,6 +888,7 @@ final class AgentTake {
         }
         let lease = host.lease(for: .agents, stopsAtPress: nil)
         guard lease.keepActing() else { return }
+        let disconnectedBefore = host.agentSendSince ?? agents.disconnections(of: id)
         host.rememberResult(text)
         hud.present(.transcribing(mode: agents.handle(of: id) ?? agents.newConversationName(id) ?? mode.name, status: "Sending\u{2026}"))
         let clipboard = agentClipboard.note(for: text, attached: agents.takesImages(id))
@@ -896,7 +898,7 @@ final class AgentTake {
             let shown = await agents.newConversationInFront()
             guard lease.keepActing() else { return }
             let inFront = captured != nil && shown?.id == id && shown?.app == captured
-            let (request, receipt) = await output.deliver(text, to: id, via: agents, inFront: inFront)
+            let (request, receipt) = await output.deliver(text, to: id, via: agents, inFront: inFront, since: disconnectedBefore)
             note(receipt, for: id, agent: runningAgent(of: id), request: request)
             finishAgent(state: AgentOutput.receiptState(receipt, mode: mode.name, heard: text, settingsMode: mode.id, clipboard: clipboard),
                         outcome: AgentOutput.dictationOutcome(receipt),
@@ -909,16 +911,16 @@ final class AgentTake {
         let checksFront = agents.takesPromptBox(id, images: images) || agents.showsDraft(id)
         let inFront = checksFront ? await agents.sessionInFrontWithoutAsking()?.id == id : false
         guard lease.keepActing() else { return }
-        var (request, receipt) = await output.deliver(text, to: id, via: agents, images: images, inFront: inFront)
+        var (request, receipt) = await output.deliver(text, to: id, via: agents, images: images, inFront: inFront, since: disconnectedBefore)
         if !checksFront, case .kept(_, .composing) = receipt, agents.joinsDrafts(id), lease.keepActing(),
            await agents.sessionInFrontWithoutAsking()?.id == id, lease.keepActing() {
             output.forgetReceipt(request: request)
-            (request, receipt) = await output.deliver(text, to: id, via: agents, images: images, inFront: true)
+            (request, receipt) = await output.deliver(text, to: id, via: agents, images: images, inFront: true, since: disconnectedBefore)
         }
         if case .kept(let handle, .inPromptBox(let cause)) = receipt, cause != .besideText,
            let sent = await sendFromPromptBox(
                id, handle: handle, steering: cause == .awaitingReturn || cause == .joinedDraftMidTurn ? text : nil, through: agents, keepActing: { lease.keepActing() },
-               request: request) {
+               request: request, disconnectedBefore: disconnectedBefore) {
             receipt = sent == .sent(handle) && (cause == .joinedDraft || cause == .joinedDraftMidTurn) ? .sentWithDraft(handle) : sent
         }
         note(receipt, for: id, agent: runningAgent(of: id), request: request)
@@ -934,9 +936,9 @@ final class AgentTake {
     // the message in the empty box. Return goes only to that conversation, only when it is the one in front, and,
     // where the connector can say, only while the box holds just the message and no approval is open.
     private func sendFromPromptBox(
-        _ id: String, handle: String, steering: String?, through agents: AgentHub, keepActing: () -> Bool, request: String
+        _ id: String, handle: String, steering: String?, through agents: AgentHub, keepActing: () -> Bool, request: String,
+        disconnectedBefore: Int
     ) async -> AgentReceipt? {
-        let disconnectedBefore = agents.disconnections(of: id)
         guard keepActing(), let shown = await agents.sessionInFrontWithoutAsking(), shown.id == id, keepActing()
         else { return nil }
         if agents.checksPromptBox(id) {
@@ -945,7 +947,7 @@ final class AgentTake {
                   let focused = frontApp(), focused.pid == shown.app.pid, shown.app.window == nil || focused.window == shown.app.window
             else { return nil }
         }
-        guard !agents.isExcluded(id), agents.disconnections(of: id) == disconnectedBefore, keepActing() else { return nil }
+        guard agents.holds(id, since: disconnectedBefore), keepActing() else { return nil }
         let typedBefore = agents.typedCount(id)
         if steering == nil { agents.awaitTypedTurn(of: id, request: request) }
         await submitKey(.return)
@@ -963,8 +965,12 @@ final class AgentTake {
 
     func sendLeftInPromptBox(_ request: String, in id: String, handle: String) async {
         guard let host, let agents = host.agents else { return }
-        let idle = { [weak host] in host?.isBusy == false }
-        let sent = idle() ? await sendFromPromptBox(id, handle: handle, steering: nil, through: agents, keepActing: idle, request: request) : nil
+        let idle = { [weak host] in host?.isBusy == false && agents.isLeftInPromptBox(request, in: id) }
+        let disconnectedBefore = agents.disconnections(of: id)
+        let sent = idle()
+            ? await sendFromPromptBox(
+                id, handle: handle, steering: nil, through: agents, keepActing: idle, request: request, disconnectedBefore: disconnectedBefore)
+            : nil
         agents.settleLeftInPromptBox(request, in: id, as: sent == .sent(handle) ? nil : sent ?? .kept(handle, reason: .inPromptBox(.afterStop)))
     }
 

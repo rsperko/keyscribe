@@ -9,9 +9,11 @@ struct BBHostTests {
         var answers: [String: Result<HostCLI.Output, HostCLI.Failure>] = [:]
         var answersOnlyOnceCancelled = false
         var calls: [(argv: [String], input: String?, environment: [String: String])] = []
+        var bound: [String: Bool] = [:]
 
         func run(_ argv: [String], subcommand: String, input: Data?, environment: [String: String]) async throws -> HostCLI.Output {
             calls.append((argv, input.map { String(decoding: $0, as: UTF8.self) }, environment))
+            bound[subcommand] = AgentSendAuthority.committing != nil
             if answersOnlyOnceCancelled { try? await Task.sleep(for: .seconds(30)) }
             switch answers[subcommand] ?? .failure(.couldNotStart(subcommand)) {
             case .success(let output): return output
@@ -143,6 +145,35 @@ struct BBHostTests {
         #expect(await host(runner).0.scan() == unreadable)
         runner.answers["thread list"] = .failure(.timedOut("thread list"))
         #expect(await host(runner).0.scan() == unreadable)
+    }
+
+    @Test func aMessageNoLongerWantedOnceItsThreadIsFoundIsNeverHandedToBB() async {
+        let runner = Runner()
+        runner.answers["thread tell"] = Self.output(#"{"ok":true,"delivery":"sent"}"#)
+        let (bb, _) = host(runner)
+        var asked = 0
+        let answer = await bb.deliver("x", images: [], request: "r", to: Self.location, stillWanted: {
+            asked += 1
+            return false
+        })
+        #expect(asked > 0)
+        #expect(answer == .withdrawn)
+        #expect(!runner.calls.contains { $0.argv.contains("tell") })
+    }
+
+    @Test func onlyTheSendItselfIsBoundToTheSendsAuthority() async {
+        let runner = Runner()
+        runner.answers["thread list"] = Self.output("[]")
+        runner.answers["thread tell"] = Self.output(#"{"ok":true,"delivery":"sent"}"#)
+        let (bb, _) = host(runner)
+        _ = await bb.scan()
+        let authority = AgentSendAuthority(deadline: .now + .seconds(60))
+        let answer = await AgentSendAuthority.$current.withValue(authority) {
+            await bb.deliver("x", images: [], request: "r", to: Self.location, stillWanted: { true })
+        }
+        #expect(answer == .accepted)
+        #expect(runner.bound["thread tell"] == true)
+        #expect(runner.bound.filter { $0.key != "thread tell" }.values.allSatisfy { !$0 })
     }
 
     @Test func whileBBIsNotOpenItsCommandIsNeverRun() async {

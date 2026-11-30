@@ -38,13 +38,13 @@ final class AgentOutput {
     }
 
     func deliver(
-        _ text: String, to id: String, via agents: AgentHub, images: [String] = [], inFront: Bool = false
+        _ text: String, to id: String, via agents: AgentHub, images: [String] = [], inFront: Bool = false, since: Int? = nil
     ) async -> (request: String, receipt: AgentReceipt) {
         let request = UUID().uuidString
         awaited[request] = AwaitedReceipt()
         sentWords.append((request, text))
         if sentWords.count > Self.rememberedTakes { sentWords.removeFirst(sentWords.count - Self.rememberedTakes) }
-        let receipt = await agents.deliver(text, to: id, request: request, images: images, inFront: inFront)
+        let receipt = await agents.deliver(text, to: id, request: request, images: images, inFront: inFront, since: since)
         if !Self.mayStillSettle(receipt) { forgetWords(request) }
         return (request, receipt)
     }

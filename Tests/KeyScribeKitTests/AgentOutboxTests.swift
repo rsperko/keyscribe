@@ -4,7 +4,7 @@ import Testing
 
 struct AgentOutboxTests {
     private func message(_ id: String, to conversation: String = "s1") -> AgentOutbox.Message {
-        AgentOutbox.Message(id: id, conversation: conversation, text: "run the tests")
+        AgentOutbox.Message(id: id, conversation: conversation, text: "run the tests", since: 0)
     }
 
     @Test func anIdleConversationGetsTheMessageAndNothingIsHeld() {
@@ -189,9 +189,9 @@ struct AgentOutboxTests {
 
     @Test func withdrawingAConversationReturnsEveryMessageHeldForItAndKeepsTheOthers() {
         var outbox = AgentOutbox()
-        _ = outbox.send(AgentOutbox.Message(id: "a1", conversation: "a", text: "one"), state: .working)
-        _ = outbox.send(AgentOutbox.Message(id: "b1", conversation: "b", text: "two"), state: .working)
-        _ = outbox.send(AgentOutbox.Message(id: "a2", conversation: "a", text: "three"), state: .working)
+        _ = outbox.send(AgentOutbox.Message(id: "a1", conversation: "a", text: "one", since: 0), state: .working)
+        _ = outbox.send(AgentOutbox.Message(id: "b1", conversation: "b", text: "two", since: 0), state: .working)
+        _ = outbox.send(AgentOutbox.Message(id: "a2", conversation: "a", text: "three", since: 0), state: .working)
         #expect(outbox.withdraw(conversation: "a").map(\.id) == ["a1", "a2"])
         #expect(outbox.held.map(\.id) == ["b1"])
     }

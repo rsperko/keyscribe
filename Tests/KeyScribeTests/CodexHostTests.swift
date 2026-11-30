@@ -27,6 +27,7 @@ struct CodexHostTests {
         var agentSaid: String?
         var steeredAgainst: String?
         var inputs: [[String: Any]] = []
+        var onSteer: (() -> Void)?
 
         static func thread(_ id: String, status: String, name: String? = nil, extra: String = "") -> String {
             let named = name.map { #","name":"\#($0)""# } ?? ""
@@ -51,6 +52,7 @@ struct CodexHostTests {
                     }
                     return .result(#"{"thread":\#(thread)}"#)
                 case "turn/steer":
+                    onSteer?()
                     steeredAgainst = params["expectedTurnId"] as? String
                     if steerRejects { return .error(code: -32600, message: "no active turn") }
                     sentClient = params["clientUserMessageId"] as? String
@@ -179,6 +181,16 @@ struct CodexHostTests {
         #expect(looks.count == 2)
     }
 
+    @Test func aMessageNoLongerWantedOnceItsThreadIsReadIsNeverStarted() async throws {
+        let (host, daemon, _) = try rig()
+        defer { daemon.stop() }
+        _ = await host.scan()
+        let answer = await host.deliver("run the tests", images: [], request: "r1", to: location(daemon), stillWanted: { false })
+        #expect(answer == .withdrawn)
+        #expect(!daemon.methods().contains("turn/start"))
+        #expect(!daemon.methods().contains("turn/steer"))
+    }
+
     @Test func anIdleThreadIsSentOneTurnCarryingOnlyTheTextAndItsOwnMessageId() async throws {
         let (host, daemon, script) = try rig()
         defer { daemon.stop() }
@@ -263,6 +275,56 @@ struct CodexHostTests {
         defer { daemon.stop() }
         _ = await host.scan()
         #expect(await host.deliver("run the tests", images: [], request: "r1", to: location(daemon)) == .accepted)
+    }
+
+    @Test func aMessageNoLongerWantedWhileTheRunningTurnIsReadIsNeverSteered() async throws {
+        let script = Script()
+        script.set(Self.one, status: Self.working)
+        script.lastTurn = "inProgress"
+        let (host, daemon, _) = try rig(script)
+        defer { daemon.stop() }
+        _ = await host.scan()
+        let answer = await host.deliver(
+            "also check the docs", images: [], request: "r1", to: location(daemon),
+            stillWanted: { !daemon.methods().contains("thread/turns/list") })
+        #expect(answer == .withdrawn)
+        #expect(!daemon.methods().contains("turn/steer"))
+        #expect(!daemon.methods().contains("turn/start"))
+    }
+
+    @Test func aMessageNoLongerWantedAfterItsSteerWasTurnedDownIsNeverStarted() async throws {
+        let script = Script()
+        script.set(Self.one, status: Self.working)
+        script.lastTurn = "inProgress"
+        script.steerRejects = true
+        let (host, daemon, _) = try rig(script)
+        defer { daemon.stop() }
+        _ = await host.scan()
+        script.set(Self.one, status: #"{"type":"idle"}"#)
+        let answer = await host.deliver(
+            "also check the docs", images: [], request: "r1", to: location(daemon),
+            stillWanted: { !daemon.methods().contains("turn/steer") })
+        #expect(answer == .withdrawn)
+        #expect(!daemon.methods().contains("turn/start"))
+    }
+
+    @Test func aSendRevokedAfterItsSteerWasTurnedDownNeverWritesTheTurnItWouldHaveStarted() async throws {
+        let script = Script()
+        script.set(Self.one, status: Self.working)
+        script.lastTurn = "inProgress"
+        script.steerRejects = true
+        let (host, daemon, _) = try rig(script)
+        defer { daemon.stop() }
+        _ = await host.scan()
+        script.set(Self.one, status: #"{"type":"idle"}"#)
+        let authority = AgentSendAuthority(deadline: .now + .seconds(60))
+        script.onSteer = { authority.revoke() }
+        let answer = await AgentSendAuthority.$current.withValue(authority) {
+            await host.deliver("also check the docs", images: [], request: "r1", to: location(daemon), stillWanted: { true })
+        }
+        #expect(daemon.methods().contains("turn/steer"))
+        #expect(!daemon.methods().contains("turn/start"))
+        #expect(answer == .withdrawn)
     }
 
     @Test func aWorkingThreadIsSteeredIntoTheTurnThatIsRunning() async throws {

@@ -163,13 +163,21 @@ struct AgentHostTests {
             return record[turn]
         }
 
-        func deliver(_ text: String, images: [String], request: String, to location: AgentHostLocation) async -> AgentHostDelivery {
+        private(set) var deliveredWanted: [Bool] = []
+        private(set) var committed: [Bool?] = []
+        func deliver(
+            _ text: String, images: [String], request: String, to location: AgentHostLocation, stillWanted: @escaping @MainActor () -> Bool
+        ) async -> AgentHostDelivery {
             delivered.append((text, request, location))
             deliveredImages.append(images)
             whileDelivering?()
             if gated { await withCheckedContinuation { gate.append($0) } }
             await stall()
-            return replies.isEmpty ? delivery : replies.removeFirst()
+            let wanted = !Task.isCancelled && stillWanted()
+            deliveredWanted.append(wanted)
+            committed.append(AgentSendAuthority.current?.isLive)
+            let reply = replies.isEmpty ? delivery : replies.removeFirst()
+            return wanted ? reply : .withdrawn
         }
     }
 
@@ -211,7 +219,7 @@ struct AgentHostTests {
         names: AgentNameStore? = nil, places: (any AgentPlaceReading)? = nil, allowed: @escaping @MainActor (String) -> Bool = { _ in true }, hostDeadline: Duration = .seconds(3600),
         claude: FakeDiscovery = FakeDiscovery(kind: .claude), environments: [Int: [String: String]] = [:], handOffLimit: Duration = .seconds(30),
         parents: [Int: Int] = [:], now: @escaping () -> Date = Date.init, accessibility: @escaping @MainActor () -> Bool = { true },
-        hostConfirmDelay: Duration = .seconds(3), receiptTimeout: Duration = .milliseconds(50),
+        hostConfirmDelay: Duration = .seconds(3), receiptTimeout: Duration = .seconds(30),
         heldLimit: Duration = .milliseconds(100)
     ) -> AgentHub {
         transport.sessionsOf = { instance in
@@ -1259,7 +1267,7 @@ struct AgentHostTests {
         let host = FakeHost()
         host.reportsDeliveredTurns = true
         let transport = FakeTransport()
-        let hub = await startReady(host, transport: transport)
+        let hub = await startReady(host, transport: transport, receiptTimeout: .milliseconds(50))
         var notices: [(AgentReceipt, String)] = []
         hub.onNotice = { receipt, request, _ in notices.append((receipt, request)) }
         var origins: [String?] = []
@@ -1302,10 +1310,11 @@ struct AgentHostTests {
     }
 
     private func pluginJoined(
-        _ host: FakeHost, transport: FakeTransport, features: [String] = ["promptDigest", "merge"], draft: Bool = true
+        _ host: FakeHost, transport: FakeTransport, features: [String] = ["promptDigest", "merge"], draft: Bool = true,
+        receiptTimeout: Duration = .seconds(30)
     ) async -> AgentHub {
         host.conversations = [Self.thread("t1")]
-        let hub = makeHub(host, transport: transport)
+        let hub = makeHub(host, transport: transport, receiptTimeout: receiptTimeout)
         await hub.rescan()
         transport.live.insert(Self.id("t1"))
         hub.handle(.hello(transport.register(Self.pluginHello(Self.id("t1"), features: features))))
@@ -1698,7 +1707,7 @@ struct AgentHostTests {
     @Test func aJoinTheHostsPluginNeverAnswersIsUncertainAndNeverSentAgainThroughTheHost() async {
         let host = FakeHost()
         let transport = FakeTransport()
-        let hub = await pluginJoined(host, transport: transport)
+        let hub = await pluginJoined(host, transport: transport, receiptTimeout: .milliseconds(50))
         #expect(await deliverAnswering(hub, transport, answer: nil) == .uncertain("docs"))
         #expect(host.delivered.isEmpty)
     }
@@ -1775,8 +1784,10 @@ struct AgentHostTests {
     static let newConversation = AgentHub.newConversation(in: "example")
     static let window = AgentHostApp(bundle: "dev.example.app", pid: 50, name: "Example", window: "cg:7", instance: instance)
 
-    private func startReady(_ host: FakeHost, transport: FakeTransport, features: [String] = ["promptDigest", "merge", "start"]) async -> AgentHub {
-        let hub = await pluginJoined(host, transport: transport, features: features, draft: false)
+    private func startReady(
+        _ host: FakeHost, transport: FakeTransport, features: [String] = ["promptDigest", "merge", "start"], receiptTimeout: Duration = .seconds(30)
+    ) async -> AgentHub {
+        let hub = await pluginJoined(host, transport: transport, features: features, draft: false, receiptTimeout: receiptTimeout)
         host.window = Self.window
         hub.handle(.shown(session: Self.id("t1"), on: false, newConversation: true))
         return hub
@@ -2329,7 +2340,7 @@ struct AgentHostTests {
     @Test func aNewConversationThePluginNeverAnswersIsUncertain() async {
         let host = FakeHost()
         let transport = FakeTransport()
-        let hub = await startReady(host, transport: transport)
+        let hub = await startReady(host, transport: transport, receiptTimeout: .milliseconds(50))
         #expect(await startAnswering(hub, transport, answer: nil) == .uncertain("a new Example conversation"))
     }
 
@@ -2633,6 +2644,122 @@ struct AgentHostTests {
         await hub.rescan()
         try? await Task.sleep(for: .milliseconds(100))
         #expect(host.delivered.map(\.1) == ["q1"])
+    }
+
+    @Test func aDictationTheHostCannotTakeYetWhoseConversationWasDisconnectedAndReconnectedMidSendIsNotSentLater() async {
+        let host = FakeHost()
+        host.queuesInHub = true
+        host.conversations = [waiting("t1", .working)]
+        let hub = makeHub(host, receiptTimeout: .seconds(5))
+        await hub.rescan()
+        host.gated = true
+        host.replies = [.queued]
+        let first = Task { await hub.deliver("run the tests", to: Self.id("t1"), request: "q1") }
+        await settled { host.delivered.count == 1 }
+        hub.disconnect(Self.id("t1"))
+        hub.reconnect(Self.id("t1"))
+        host.openGate()
+        #expect(await first.value == .notSent(hub.handle(of: Self.id("t1")), reason: .disconnected))
+        #expect(host.deliveredWanted == [false])
+        hub.handle(.turnComplete(session: Self.id("t1"), reason: "complete", answer: ""))
+        host.watcher?(.listing)
+        await hub.rescan()
+        await waitFor(within: .milliseconds(200)) { false }
+        #expect(host.delivered.map(\.1) == ["q1"])
+    }
+
+    @Test func aSendTheHubGaveUpOnOrStoppedForIsNoLongerWantedByTheHost() async {
+        for ending in ["timeout", "stop"] {
+            let host = FakeHost()
+            host.conversations = [waiting("t1", .idle)]
+            let hub = makeHub(host, receiptTimeout: ending == "timeout" ? .milliseconds(50) : .seconds(30))
+            await hub.rescan()
+            host.gated = true
+            let first = Task { await hub.deliver("run the tests", to: Self.id("t1"), request: "q1") }
+            await settled { host.delivered.count == 1 }
+            var notices: [AgentReceipt] = []
+            hub.onNotice = { receipt, _, _ in notices.append(receipt) }
+            if ending == "timeout" { #expect(await first.value == .uncertain(hub.handle(of: Self.id("t1")) ?? "")) } else { hub.stop() }
+            host.openGate()
+            await waitFor { host.deliveredWanted.count == 1 }
+            #expect(host.deliveredWanted == [false], "\(ending)")
+            if ending == "timeout" {
+                await waitFor { !notices.isEmpty }
+                #expect(notices == [.notSent(hub.handle(of: Self.id("t1")), reason: .expired)])
+            }
+            first.cancel()
+        }
+    }
+
+    @Test func aHostSendCancelledByItsTakePostsNoLateOutcome() async {
+        let host = FakeHost()
+        host.conversations = [waiting("t1", .idle)]
+        let hub = makeHub(host, receiptTimeout: .seconds(30))
+        await hub.rescan()
+        var notices: [AgentReceipt] = []
+        hub.onNotice = { receipt, _, _ in notices.append(receipt) }
+        host.gated = true
+        let first = Task { await hub.deliver("run the tests", to: Self.id("t1"), request: "q1") }
+        await settled { host.delivered.count == 1 }
+        first.cancel()
+        _ = await first.value
+        host.openGate()
+        await waitFor { host.deliveredWanted.count == 1 }
+        await waitFor(within: .milliseconds(100)) { false }
+        #expect(notices.isEmpty)
+    }
+
+    @Test func aHostThatResumesAfterTheReceiptDeadlineIsNoLongerWantedWhetherOrNotTheHubHasResumed() async {
+        let host = FakeHost()
+        host.conversations = [waiting("t1", .idle)]
+        let hub = makeHub(host, receiptTimeout: .milliseconds(30))
+        await hub.rescan()
+        host.gated = true
+        let first = Task { await hub.deliver("run the tests", to: Self.id("t1"), request: "q1") }
+        await settled { host.delivered.count == 1 }
+        await waitFor(within: .milliseconds(60)) { false }
+        host.openGate()
+        await waitFor { host.deliveredWanted.count == 1 }
+        #expect(host.deliveredWanted == [false])
+        _ = await first.value
+    }
+
+    @Test func aHostThatWithdrawsAtTheReceiptDeadlineBeforeTheHubsTimerFiresIsNotSentAsExpired() async {
+        let host = FakeHost()
+        host.conversations = [waiting("t1", .idle)]
+        let hub = makeHub(host, receiptTimeout: .milliseconds(30))
+        await hub.rescan()
+        hub.sleep = { _ in try await Task.sleep(for: .seconds(30)) }
+        host.gated = true
+        let first = Task { await hub.deliver("run the tests", to: Self.id("t1"), request: "q1") }
+        await settled { host.delivered.count == 1 }
+        await waitFor(within: .milliseconds(60)) { false }
+        host.openGate()
+        #expect(await first.value == .notSent(hub.handle(of: Self.id("t1")), reason: .expired))
+    }
+
+    @Test func aHostSendCarriesAnAuthorityItsTransportCanCommitUntilADisconnectStopOrCancelRevokesIt() async {
+        for ending in ["none", "disconnect", "stop", "cancel"] {
+            let host = FakeHost()
+            host.conversations = [waiting("t1", .idle)]
+            let hub = makeHub(host)
+            await hub.rescan()
+            host.gated = true
+            let first = Task { await hub.deliver("run the tests", to: Self.id("t1"), request: "q1") }
+            await settled { host.delivered.count == 1 }
+            switch ending {
+            case "disconnect":
+                hub.disconnect(Self.id("t1"))
+                hub.reconnect(Self.id("t1"))
+            case "stop": hub.stop()
+            case "cancel": first.cancel()
+            default: break
+            }
+            host.openGate()
+            await waitFor { host.committed.count == 1 }
+            #expect(host.committed == [ending == "none"], "\(ending)")
+            _ = await first.value
+        }
     }
 
     @Test func aDictationTheHostCannotTakeYetOutsideARunningTurnIsTriedAgainAtItsDeadlineWithoutAnotherEvent() async {
@@ -3002,6 +3129,22 @@ struct AgentHostTests {
         #expect(notices.map(\.1) == ["q1"])
     }
 
+    @Test func anUncertainHostDeliveryWhoseConversationIsDisconnectedAndReconnectedIsNeverConfirmedLater() async {
+        let host = FakeHost()
+        host.delivery = .uncertain
+        host.confirmation = true
+        host.conversations = [Self.thread("t1")]
+        let hub = makeHub(host, hostConfirmDelay: .milliseconds(20))
+        await hub.rescan()
+        var notices: [AgentReceipt] = []
+        hub.onNotice = { receipt, _, _ in notices.append(receipt) }
+        #expect(await hub.deliver("run the tests", to: Self.id("t1"), request: "q1") == .uncertain(hub.directory.conversations[0].handle))
+        hub.disconnect(Self.id("t1"))
+        hub.reconnect(Self.id("t1"))
+        await waitFor(within: .milliseconds(150)) { false }
+        #expect(notices.isEmpty)
+    }
+
     @Test func anUncertainHostDeliveryTheHostCannotConfirmStaysUncertain() async {
         let host = FakeHost()
         host.delivery = .uncertain
@@ -3066,7 +3209,7 @@ struct AgentHostTests {
     @Test func anUncertainNewConversationWhoseTurnArrivesIsReportedSent() async {
         let host = FakeHost()
         let transport = FakeTransport()
-        let hub = await startReady(host, transport: transport)
+        let hub = await startReady(host, transport: transport, receiptTimeout: .milliseconds(50))
         var notices: [AgentReceipt] = []
         hub.onNotice = { receipt, _, _ in notices.append(receipt) }
         _ = await startAnswering(hub, transport, answer: nil)
@@ -3746,6 +3889,28 @@ struct AgentHostTests {
         #expect(hub.filing(for: Self.hello("claude:s1")) == Self.id("t1"))
     }
 
+    @Test func aHostedSendInFlightWhenDiscoveryCarriesAnEarlierDisconnectOntoItsConversationIsWithdrawn() async throws {
+        let host = FakeHost()
+        host.conversations = [Self.thread("t1"), Self.thread("t2", cwd: "/src/site")]
+        let claude = FakeDiscovery(kind: .claude)
+        claude.result = .found([])
+        let hub = makeHub(host, claude: claude, environments: [43: ["EXAMPLE_THREAD": "t2"]])
+        hub.exclusions.adopt(["claude:s2"])
+        await hub.rescan(wantingHosts: true)
+        #expect(!hub.isExcluded(Self.id("t2")))
+        host.gated = true
+        let first = Task { await hub.deliver("run the tests", to: Self.id("t2"), request: "q1") }
+        await settled { host.delivered.count == 1 }
+        claude.result = .found([Self.claudeSession("s2", pid: 43)])
+        await hub.rescan(wantingHosts: true)
+        #expect(hub.isExcluded(Self.id("t2")))
+        host.openGate()
+        await waitFor { host.committed.count == 1 }
+        #expect(host.committed == [false])
+        #expect(host.deliveredWanted == [false])
+        _ = await first.value
+    }
+
     @Test func aDisconnectANameAndTheCurrentChoiceFollowTheConversationIntoItsHostAndBack() async throws {
         let host = FakeHost()
         host.conversations = [Self.thread("t1"), Self.thread("t2", cwd: "/src/site")]
@@ -3878,7 +4043,7 @@ struct AgentHostTests {
     @Test func anUncertainJoinIsRecordedAsSentWithTheTypedTextOnceItsOwnTurnStarts() async {
         let host = FakeHost()
         let transport = FakeTransport()
-        let hub = await pluginJoined(host, transport: transport)
+        let hub = await pluginJoined(host, transport: transport, receiptTimeout: .milliseconds(50))
         var notices: [AgentReceipt] = []
         hub.onNotice = { receipt, _, _ in notices.append(receipt) }
         #expect(await deliverAnswering(hub, transport, answer: nil) == .uncertain("docs"))
@@ -4009,7 +4174,7 @@ struct AgentHostTests {
         let host = FakeHost()
         host.conversations = [Self.thread("t1")]
         host.front = .shown(Self.location("t1"), in: AgentHostApp(bundle: "dev.example.app", pid: 50, name: "Example"))
-        let hub = makeHub(host, hostDeadline: .milliseconds(50))
+        let hub = makeHub(host, hostDeadline: .milliseconds(50), receiptTimeout: .milliseconds(50))
         await hub.rescan()
         host.hangs = true
         let waits = RequestedWaits()

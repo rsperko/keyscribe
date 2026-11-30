@@ -389,13 +389,24 @@ final class BBHost: AgentHost {
     }
 
     func deliver(_ text: String, images: [String], request: String, to location: AgentHostLocation) async -> AgentHostDelivery {
+        await deliver(text, images: images, request: request, to: location, stillWanted: { true })
+    }
+
+    func deliver(
+        _ text: String, images: [String], request: String, to location: AgentHostLocation, stillWanted: @escaping @MainActor () -> Bool
+    ) async -> AgentHostDelivery {
         guard let (build, thread) = await target(location) else { return .refused("bb no longer lists this thread.") }
         guard reachable(build) else { return .refused("\(build.name) isn\u{2019}t open.") }
+        guard !Task.isCancelled, stillWanted() else { return .withdrawn }
         let output: HostCLI.Output
         do {
-            output = try await call(
-                build, ["thread", "tell", thread, "--message-file", "-", "--mode", "auto", "--json"] + images.flatMap { ["--image", $0] },
-                subcommand: "thread tell", input: Data(text.utf8))
+            output = try await AgentSendAuthority.$committing.withValue(AgentSendAuthority.current) {
+                try await call(
+                    build, ["thread", "tell", thread, "--message-file", "-", "--mode", "auto", "--json"] + images.flatMap { ["--image", $0] },
+                    subcommand: "thread tell", input: Data(text.utf8))
+            }
+        } catch is HostCLI.Withdrawn {
+            return .withdrawn
         } catch HostCLI.Failure.couldNotStart {
             return .refused("\(build.name) could not start.")
         } catch {

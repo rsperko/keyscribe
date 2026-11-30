@@ -109,6 +109,10 @@ public enum AgentHostDelivery: Equatable, Sendable {
     case unsupported
 }
 
+extension AgentHostDelivery {
+    public static let withdrawn = AgentHostDelivery.refused("Not sent: it was no longer wanted.")
+}
+
 @MainActor
 public protocol AgentHost: AnyObject {
     var isEnabled: Bool { get }
@@ -127,6 +131,9 @@ public protocol AgentHost: AnyObject {
     func copyInFront() -> AgentHostCopy?
     func deliveryRoute(at location: AgentHostLocation) -> AgentHostDeliveryRoute
     func deliver(_ text: String, images: [String], request: String, to location: AgentHostLocation) async -> AgentHostDelivery
+    func deliver(
+        _ text: String, images: [String], request: String, to location: AgentHostLocation, stillWanted: @escaping @MainActor () -> Bool
+    ) async -> AgentHostDelivery
     func rename(_ location: AgentHostLocation, to name: String) async -> Bool
     func observe(_ event: AgentEvent)
     func reportsTurns(at location: AgentHostLocation) -> Bool
@@ -166,6 +173,11 @@ extension AgentHost {
     public func deliveryRoute(at location: AgentHostLocation) -> AgentHostDeliveryRoute { .host }
     public func deliver(_ text: String, images: [String], request: String, to location: AgentHostLocation) async -> AgentHostDelivery {
         .unsupported
+    }
+    public func deliver(
+        _ text: String, images: [String], request: String, to location: AgentHostLocation, stillWanted: @escaping @MainActor () -> Bool
+    ) async -> AgentHostDelivery {
+        await deliver(text, images: images, request: request, to: location)
     }
     public func rename(_ location: AgentHostLocation, to name: String) async -> Bool { false }
     public func observe(_ event: AgentEvent) {}
