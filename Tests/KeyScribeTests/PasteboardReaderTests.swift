@@ -157,7 +157,7 @@ struct PasteboardReaderTests {
         #expect(pb.string(forType: .string) == text)
     }
 
-    @Test func aLargeImageReadInThisProcessIsNotKeptAndSaysSo() async {
+    @Test func aLargeImageReadInThisProcessIsRestoredWhole() async {
         let image = await Self.image(megabytes: 9)
         let pb = pasteboard {
             let item = NSPasteboardItem()
@@ -167,11 +167,15 @@ struct PasteboardReaderTests {
         }
         defer { pb.releaseGlobally() }
 
-        let snapshot = await TextInserter.PasteboardSnapshot.read(
-            from: pb, deadline: .now.advanced(by: .seconds(30)), helper: URL(fileURLWithPath: "/nonexistent/KeyScribe"))
+        let snapshot = await TextInserter.PasteboardSnapshot.$renderBudgetSeconds.withValue(30) {
+            await TextInserter.PasteboardSnapshot.read(
+                from: pb, deadline: .now.advanced(by: .seconds(30)), helper: URL(fileURLWithPath: "/nonexistent/KeyScribe"))
+        }
+        restored(snapshot, to: pb)
 
         #expect(snapshot?.readInChild == false)
-        #expect(snapshot?.loss == .cleared)
+        #expect(snapshot?.loss == nil)
+        #expect(pb.data(forType: .tiff) == image)
     }
 
     @Test(arguments: [nil, "a caption"])

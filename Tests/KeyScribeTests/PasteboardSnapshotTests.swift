@@ -43,8 +43,8 @@ private final class ThreadProbeDataProvider: NSObject, NSPasteboardItemDataProvi
 // EMPTY (a late ⌘V pasted nothing), the fix for that then over-corrected by dropping even a SMALL
 // image/rich clipboard, and the fix for THAT rendered flavors off the main actor — which PAC-trapped in
 // production on a promised/lazy flavor. `capture` now renders every flavor on the main actor,
-// synchronously, under a byte cap and a render budget: small images survive, a 50–100 MB or wedged TIFF
-// falls back to plain text. Runs against an isolated pasteboard (withUniqueName), so no GUI and no
+// synchronously, under a byte cap and a render budget: an image under the cap survives, and a clipboard over
+// the cap or one whose flavors outlast the budget falls back to plain text. Runs against an isolated pasteboard (withUniqueName), so no GUI and no
 // touching the user's real clipboard. The 250ms restore delay is a timing constant tuned to real paste
 // latency — not unit-testable, verified by hand.
 @MainActor
@@ -96,12 +96,13 @@ struct PasteboardSnapshotTests {
         #expect(pb.string(forType: .string) == nil)
     }
 
-    @Test func aClipboardOverTheSizeLimitKeepsOnlyItsPlainTextAndSaysSo() {
+    @Test(arguments: [nil, "plain fallback"])
+    func aClipboardOverTheSizeLimitKeepsOnlyItsPlainTextAndSaysSo(text: String?) {
         let pb = NSPasteboard.withUniqueName()
         defer { pb.releaseGlobally() }
         let binaryType = NSPasteboard.PasteboardType("com.keyscribe.test.large")
         let item = NSPasteboardItem()
-        item.setString("plain fallback", forType: .string)
+        if let text { item.setString(text, forType: .string) }
         item.setData(Data(repeating: 7, count: 4096), forType: binaryType)
         pb.clearContents()
         pb.writeObjects([item])
@@ -113,8 +114,8 @@ struct PasteboardSnapshotTests {
         pb.setString("scratch", forType: .string)
         snapshot.restore(to: pb)
 
-        #expect(snapshot.loss == .textOnly)
-        #expect(pb.string(forType: .string) == "plain fallback")
+        #expect(snapshot.loss == (text == nil ? .cleared : .textOnly))
+        #expect(pb.string(forType: .string) == text)
         #expect(pb.data(forType: binaryType) == nil)
     }
 

@@ -48,11 +48,15 @@ Read before changing text insertion, pasteboard capture or restore, selection ca
   whole render. `PasteboardSnapshot.read` runs `PasteboardReader`: a copy of the app binary started with
   `--read-pasteboard`, which reads the named pasteboard, sends its `changeCount` and plain text first and then
   every flavor, and is killed at the deadline (`readBudgetSeconds`, 1 s: it overlaps transcription for a take;
-  a paste whose prefetch got nothing reads once more, so a declined paste waits at most two budgets). The child's read is bounded by memory
-  (`maxChildSnapshotBytes`), not by `maxSnapshotBytes`, which keeps the in-process read, the fallback for a
-  child that cannot start, from going on to render a further promised flavor after a large one: a 26.6 MB TIFF
-  alone on the clipboard was emptied by a paste while the child kept the in-process cap (downstream, 2026-11-27),
-  and is restored whole now (`aLargeImageIsRestoredWhole`). A read cut short, or one over its cap, keeps the plain
+  a paste whose prefetch got nothing reads once more, so a declined paste waits at most two budgets). Both reads keep the same number of flavor bytes
+  (`maxSnapshotBytes`), so the in-process read, the fallback for a child that cannot start, keeps what the child
+  would: a 26.6 MB TIFF alone on the clipboard was emptied by a paste while the child kept a smaller cap (downstream,
+  2026-11-27), and an image-only clipboard of over 8 MB read in the app was emptied (downstream, 2026-11-30), which the
+  app's smaller cap would do; the cap is no longer a cause of either (`aLargeImageIsRestoredWhole`,
+  `aLargeImageReadInThisProcessIsRestoredWhole`). The accepted cost is on the fallback only: a large eager flavor no
+  longer stops the read, so a promised flavor after it is rendered on the main thread if the render budget is not
+  yet spent, and that render can run past the budget. A read in the app that its budget or its cap cut short logs
+  which one and how many bytes it had (never the content), so a lost clipboard says why. A read cut short, or one over its cap, keeps the plain
   text, and says so (`PasteboardSnapshot.loss`). The clipboard operations report what they did to the take
   through one channel, `TextInserter.clipboardChanged`, bound to the take that started them: a paste or selection
   capture that accepts such a snapshot reports `notKept`, and a copy, or a paste into a mode that syncs the
@@ -60,7 +64,7 @@ Read before changing text insertion, pasteboard capture or restore, selection ca
   `DictationController.finish` adds what is left to the ending's completion or error line, keeping that ending up
   at least five seconds, and to its History entry as a "Clipboard" fact
   (`aPasteThatCouldKeepOnlyTheClipboardsTextSaysSo`, `aPasteThatLeavesItsWordsOnTheClipboardSaysSoAfterTheLoss`,
-  `aLargeImageReadInThisProcessIsNotKeptAndSaysSo`,
+  `aClipboardOverTheSizeLimitKeepsOnlyItsPlainTextAndSaysSo`,
   `aClipboardThatCouldNotBeKeptIsSaidOnEveryEndingThatDoesNotLeaveTheWordsOnIt`). It says what the read could
   keep, not what a later restore did, which is still true when the user copies something newer first. A
   selection capture's restored snapshot, kept for the next paste, holds only what it put back, so that paste

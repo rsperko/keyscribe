@@ -714,12 +714,10 @@ enum TextInserter {
             }
             return PasteboardSnapshot(changeCount: changeCount, storage: restored, readInChild: readInChild)
         }
-        static let maxSnapshotBytes = 8 * 1024 * 1024
-        // The child's read never blocks the app, so it is bounded by memory, not by what main can stand.
-        static let maxChildSnapshotBytes = 256 * 1024 * 1024
+        static let maxSnapshotBytes = 256 * 1024 * 1024
         // Bounds the render ACROSS flavors, checked between them (see capture): eager images render fully, a
         // clipboard whose lazy/promised payloads blow through it falls back to plain text.
-        static let renderBudgetSeconds = 0.25
+        @TaskLocal static var renderBudgetSeconds = 0.25
 
         private enum Storage {
             case full([[NSPasteboard.PasteboardType: Data]])
@@ -742,7 +740,7 @@ enum TextInserter {
         ) async -> PasteboardSnapshot? {
             guard ContinuousClock.now < deadline else { return nil }
             guard let helper else { return capture(from: pb, renderDeadline: min(deadline, renderDeadline())) }
-            switch await PasteboardReader.read(pb.name, maxBytes: maxChildSnapshotBytes, deadline: deadline, helper: helper) {
+            switch await PasteboardReader.read(pb.name, maxBytes: maxSnapshotBytes, deadline: deadline, helper: helper) {
             case .read(let reading):
                 return PasteboardSnapshot(
                     changeCount: reading.changeCount, storage: reading.items.map { .full($0) } ?? .plainText(reading.text),
@@ -779,11 +777,13 @@ enum TextInserter {
                 var byType: [NSPasteboard.PasteboardType: Data] = [:]
                 for type in item.types {
                     guard ContinuousClock.now < renderDeadline else {
+                        Log.insertion.notice("clipboard read in the app outlasted its budget after \(total, privacy: .public) bytes")
                         return PasteboardSnapshot(changeCount: changeCount, storage: .plainText(plainText))
                     }
                     guard let data = item.data(forType: type) else { continue }
                     total += data.count
                     guard total <= maxBytes else {
+                        Log.insertion.notice("clipboard read in the app passed its size cap at \(total, privacy: .public) bytes")
                         return PasteboardSnapshot(changeCount: changeCount, storage: .plainText(plainText))
                     }
                     byType[type] = data
