@@ -26,13 +26,28 @@ struct FrontSession: Equatable, Sendable {
     var app: FrontApp
 }
 
+enum FrontAnswer: Equatable, Sendable {
+    case shown(FrontSession)
+    case nothing
+    case unread
+
+    var session: FrontSession? {
+        if case .shown(let session) = self { session } else { nil }
+    }
+}
+
 protocol AgentFronting: Sendable {
     func focusProblem() async -> String?
     func shown(among agents: [AgentFrontCandidate], asking: @escaping @MainActor @Sendable (String) -> Void) async -> FrontSession?
+    func answer(among agents: [AgentFrontCandidate], asking: @escaping @MainActor @Sendable (String) -> Void) async -> FrontAnswer
 }
 
 extension AgentFronting {
     func focusProblem() async -> String? { nil }
+
+    func answer(among agents: [AgentFrontCandidate], asking: @escaping @MainActor @Sendable (String) -> Void) async -> FrontAnswer {
+        await shown(among: agents, asking: asking).map { .shown($0) } ?? .nothing
+    }
 }
 
 struct AgentFront: AgentFronting, Sendable {
@@ -104,6 +119,12 @@ struct AgentFront: AgentFronting, Sendable {
     func shown(
         among agents: [AgentFrontCandidate], asking: @escaping @MainActor @Sendable (String) -> Void = { _ in }
     ) async -> FrontSession? {
+        await answer(among: agents, asking: asking).session
+    }
+
+    func answer(
+        among agents: [AgentFrontCandidate], asking: @escaping @MainActor @Sendable (String) -> Void = { _ in }
+    ) async -> FrontAnswer {
         let (facts, surfaces) = (facts, surfaces)
         let result = await confirmed(asking: asking, reported: agents.map(\.environment)) { reading in
             await Task.detached {
@@ -114,8 +135,14 @@ struct AgentFront: AgentFronting, Sendable {
                 }.map(\.id)
             }.value
         }
-        guard case .success(let confirmed) = result, confirmed.value.count == 1 else { return nil }
-        return FrontSession(id: confirmed.value[0], app: confirmed.app)
+        switch result {
+        case .success(let confirmed):
+            return confirmed.value.count == 1 ? .shown(FrontSession(id: confirmed.value[0], app: confirmed.app)) : .nothing
+        case .failure(.unreadable(_)), .failure(.processesUnreadable):
+            return .unread
+        case .failure:
+            return .nothing
+        }
     }
 
     private struct Confirmed<Value: Sendable>: Sendable {

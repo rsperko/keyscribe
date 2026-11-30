@@ -25,6 +25,10 @@ test("a connector that is not ready reports uncertainty instead of an empty rost
   await assert.rejects(server.actions.list(), /not ready/)
 })
 
+test("a connector that is not ready declines a front read rather than reporting a missed one", async () => {
+  assert.deepEqual(await server.actions.read(), { read: false, declined: true })
+})
+
 test("a page's ask whose report lookup finishes after a newer ask's never registers or displaces the newer one", async () => {
   const gates = new Map<number, () => void>()
   let bothWaiting: () => void = () => {}

@@ -48,8 +48,23 @@ review keeps finding the same few of them.
   `AgentRecipient.nothingFocusedLine`. The front read lands after the press, so it counts only when no key press or
   click happened between the press and the read (`UserInput`, by each event's own time; an event that
   arrives late clears it through `AgentTake.noteUserInput` when its time falls in that window, and input after the
-  read never does). A host whose page can say what it shows now is asked instead of trusted from its last report
-  (`AgentHost.freshFocusInFront`, Ultimate's `read` action). A page says it answers reads (`reads` in its report), so
+  read never does). A host's report counts by one rule wherever it reaches the take (`AgentTake.reportStands`): it
+  stands while no click or key came after the earlier of the report and the press (`AgentHostFocus.reportedAt`). The
+  host hands its report over as soon as it has verified the page, before it asks the page anything
+  (`AgentHost.freshFocusInFront(reporting:)`), so the HUD shows it at once and a slow page still gets the take; input
+  during the recording drops it, and input after release does not. A host whose page can say what it shows now is
+  also asked (Ultimate's `read` action), and that read only catches a change: a verified fresh answer in the take's
+  window replaces the report. A read has three outcomes (`UltimateHost.PageRead`): answered; declined, when the page
+  cannot read (an older page, or none reporting), which leaves the report as the answer; and silent, when it did not
+  answer in time (`AgentHostFocus.unanswered`, as is a failed terminal read, `FrontAnswer.unread`), which never clears
+  the report. A host that can read is asked again after input during the recording even when its first read was
+  silent (`AgentFrontReader.readable`). The take waits for an answer while the user speaks and through the release
+  cutoff; `AgentTake.frontAnswerLimit` bounds the hub's wait instead of `hostDeadline`, and each transport keeps its own
+  read deadline. When a take, `check on` or rename ends with no front, input that could not be observed speaks first,
+  then a specific problem with the host's copy (not connected, not set up, and the like, `HostCopyNotReady.isSpecific`),
+  then a read still out or silent: "<host or app> didn't answer in time", with the words kept
+  (`AgentFrontReader.read`), and only then the page's own state or nothing focused. Input during the recording while
+  a read is out asks again once that read ends, if the host can read the front. A page says it answers reads (`reads` in its report), so
   an older page is never asked. At the press the take asks the focused page to read its boxes again, through the
   request the page holds or, between two requests, on its next one (asked again if it polls without answering), and
   the answer is built from that page's own report by the same resolver as the `shown` event (`shownOf`), so an
@@ -64,7 +79,8 @@ review keeps finding the same few of them.
   (`AgentTake.rereadFront`, one read at a time, kept per take in `AgentFrontReader`); a read that does not answer
   (another app in front, no answer within `readDeadline`) keeps the target it had, and input after release reads
   nothing. After a read, the page's next request carries what it found (`keepReporting`). History's "Front read"
-  fact says when the front was read and whether input made it read again. Unobservable input confirms nothing, and every path that needs the front (delivery, `check on`, rename) says
+  fact says whether the front came from the host's report before the press (and its age) or from a read (when, and
+  whether input made it read again). Unobservable input confirms nothing, and every path that needs the front (delivery, `check on`, rename) says
   so with the Accessibility action (`AgentTake.unconfirmed`). The HUD, help and delivery
   read the same captured value. A keyDown a Carbon hot key consumes (`CarbonHotKeys.consumes`) never reaches the
   app, so it is not input. There is no remembered recipient: `open`, `check on`, and rename change

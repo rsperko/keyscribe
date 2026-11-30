@@ -217,6 +217,15 @@ struct AgentFrontTests {
         #expect(shown?.id == "claude:s1")
     }
 
+    @Test func aTerminalReadThatFailsIsUnreadNotNothingShown() async {
+        let agents = [AgentFrontCandidate(id: "a", pid: 30), AgentFrontCandidate(id: "b", pid: 40)]
+        #expect(await front(Front(Self.ghosttyApp), reply: .failed).answer(among: agents) == .unread)
+        #expect(await front(Front(Self.ghosttyApp), reply: .notAllowed).answer(among: agents) == .nothing)
+        #expect(await front(Front(Self.ghosttyApp), reply: .value("/dev/ttys009")).answer(among: agents) == .nothing)
+        #expect(await front(Front(Self.safari)).answer(among: agents) == .nothing)
+        #expect(await front(Front(Self.ghosttyApp)).answer(among: agents) == .shown(FrontSession(id: "a", app: Self.ghosttyApp)))
+    }
+
     @Test func aFrontAppWithoutATerminalRouteIsUnknown() async {
         let check = front(Front(Self.safari))
         #expect(await check.check(agent: 30) == .unknown(.unsupported("com.apple.Safari")))

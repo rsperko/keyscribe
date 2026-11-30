@@ -601,10 +601,10 @@ test("reading the front waits for a focused page between requests and asks it on
   assert.equal((await reading)?.conversation, 61)
 })
 
-test("reading the front answers nothing with no focused page, or when the page does not answer in time", async () => {
+test("reading the front declines with no focused page, and answers nothing when the page does not answer in time", async () => {
   const h = harness()
   await h.connect()
-  assert.equal(await h.connector.readFront(), null)
+  assert.equal(await h.connector.readFront(), "declined")
   h.connector.page({ page: "p1", seq: 1, focused: true, conversation: 62, draft: false, reads: true })
   const held = h.connector.nextCompose("p1", { asking: false })
   await h.flush()
@@ -644,7 +644,7 @@ test("a page that has not said it answers reads is not asked, so an older page c
   h.connector.page({ page: "p1", seq: 1, focused: true, conversation: 62, draft: false })
   const held = h.connector.nextCompose("p1", { asking: false })
   await h.flush()
-  assert.equal(await h.connector.readFront(), null)
+  assert.equal(await h.connector.readFront(), "declined")
   h.connector.stop()
   assert.equal(await held, null)
 })

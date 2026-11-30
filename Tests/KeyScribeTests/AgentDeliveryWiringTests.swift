@@ -1615,6 +1615,41 @@ struct AgentDeliveryWiringTests {
         #expect(rig.sent.map(\.1) == ["claude:s1"])
     }
 
+    private final class SilentFront: AgentFronting, @unchecked Sendable {
+        let unread: Bool
+        init(unread: Bool = false) { self.unread = unread }
+        func shown(among agents: [AgentFrontCandidate], asking: @escaping @MainActor @Sendable (String) -> Void) async -> FrontSession? { nil }
+        func answer(among agents: [AgentFrontCandidate], asking: @escaping @MainActor @Sendable (String) -> Void) async -> FrontAnswer {
+            if unread { return .unread }
+            while !Task.isCancelled { try? await Task.sleep(for: .milliseconds(5)) }
+            return .nothing
+        }
+    }
+
+    @Test(arguments: [false, true])
+    func aTerminalThatDoesNotAnswerTheFrontReadSaysSoAndKeepsTheWords(failsToRead: Bool) async {
+        let rig = await inFront(glance: SilentFront(unread: failsToRead), frontGrace: .milliseconds(200))
+        defer { rig.cleanUp() }
+        rig.controller.appName = { $0 == 9 ? "Ghostty" : nil }
+        await take(rig)
+        let errors = rig.hud.states.compactMap { if case .error(let shown, _, _, _) = $0 { shown } else { nil } }
+        #expect(rig.sent.isEmpty)
+        #expect(errors.contains { $0.hasPrefix("Ghostty didn\u{2019}t answer in time. \(AgentOutput.nothingSent)") && $0.hasSuffix(AgentOutput.keptHint) },
+                "\(errors)")
+        let said = await settledEntry(rig)?.facts?.first { $0.label == AgentHistoryFacts.inFrontLabel }?.value
+        #expect(said == "Ghostty didn\u{2019}t answer in time.")
+    }
+
+    @Test(arguments: ["Check on this conversation.", "Rename this conversation to auth."])
+    func aCommandOnTheConversationInFrontSaysTheTerminalDidNotAnswer(said: String) async {
+        let rig = await inFront(said, glance: SilentFront(), frontGrace: .milliseconds(200))
+        defer { rig.cleanUp() }
+        rig.controller.appName = { $0 == 9 ? "Ghostty" : nil }
+        await take(rig)
+        let errors = rig.hud.states.compactMap { if case .error(let shown, _, _, _) = $0 { shown } else { nil } }
+        #expect(errors.contains { $0.hasPrefix("Ghostty didn\u{2019}t answer in time. \(AgentOutput.nothingSent)") }, "\(errors)")
+    }
+
     @Test func switchingPanesBeforeTheFocusReadLandsHoldsTheInstruction() async {
         let slow = SlowFront()
         let rig = await inFront(glance: slow, frontGrace: .seconds(30))
@@ -1856,14 +1891,15 @@ struct AgentDeliveryWiringTests {
         #expect(saidNothingFocused(rig))
     }
 
-    @Test func aFrontReadingThatDoesNotSettleInTimeSendsNothing() async {
+    @Test func aFrontReadingThatDoesNotSettleInTimeSendsNothingAndSaysTheAppDidNotAnswer() async {
         let slow = SlowFront()
         let rig = await inFront(glance: slow, frontGrace: .milliseconds(50))
         defer { rig.cleanUp() }
+        rig.controller.appName = { _ in nil }
         await take(rig)
         slow.release.fire()
         #expect(rig.sent.isEmpty)
-        #expect(saidNothingFocused(rig))
+        #expect(rig.hud.states.contains { if case .error(let shown, _, _, _) = $0 { shown.hasPrefix("The app in front didn\u{2019}t answer in time.") } else { false } })
     }
 
     @Test func aFrontReadingThatLandsAfterReleaseAndGraceWhileTranscribingIsIgnored() async {
@@ -2552,7 +2588,7 @@ struct AgentDeliveryWiringTests {
         let ultimate = UltimateHost(
             home: "/u", enrolled: { [UltimateNamingTests.setup] }, readProjects: { _ in [project] },
             readConversations: { _, _ in .connector([.init(id: "53", handle: "@ultimate", folder: "/w/app"), .init(id: "61", folder: "/w/61")]) },
-            readFront: { _ in nil }, show: { _, _ in .unanswered }, retitle: { _, _, _ in false },
+            readFront: { _ in .declined }, show: { _, _ in .unanswered }, retitle: { _, _, _ in false },
             frontApp: { browser },
             documentURL: { _ in
                 await MainActor.run {
@@ -2636,10 +2672,10 @@ struct AgentDeliveryWiringTests {
             readFront: { _ in
                 await MainActor.run {
                     page.reads += 1
-                    guard page.answers else { return nil }
-                    return UltimateHost.Report(
+                    guard page.answers else { return .declined }
+                    return .answered(UltimateHost.Report(
                         conversation: page.problem == nil ? page.shows : nil, pageConversation: nil, on: page.problem == nil,
-                        newConversation: false, problem: page.problem)
+                        newConversation: false, problem: page.problem))
                 }
             },
             show: { _, _ in .unanswered }, retitle: { _, _, _ in false }, frontApp: { page.front },
@@ -2742,9 +2778,12 @@ struct AgentDeliveryWiringTests {
         let sent = rig.sent.compactMap { if case .submit(_, let session, _, _, _, _, _, _) = $0.0 { session } else { nil } }
         let errors = rig.hud.states.compactMap { if case .error(let shown, _, _, _) = $0 { shown } else { nil } }
         switch change {
-        case .none, .clickedElsewhereWhileSpeaking, .typedWhileSpeaking, .clickedAfterRelease, .clickedBeforePressOnAnOlderConnector,
+        case .none, .clickedElsewhereWhileSpeaking, .typedWhileSpeaking, .clickedAfterRelease,
              .clickedWhileSpeakingOnAnOlderConnector, .clickedAnotherWindowWithADialogWhileSpeaking:
             #expect(sent == [id("62")], "\(errors)")
+        case .clickedBeforePressOnAnOlderConnector:
+            #expect(sent.isEmpty, "\(errors)")
+            #expect(errors.contains { $0.hasPrefix(AgentRecipient.nothingFocused) }, "\(errors)")
         case .clickedBeforePress, .clickedWhileSpeaking, .clickedTwiceWhileSpeaking:
             #expect(sent == [id("61")], "\(errors)")
         case .showsAConversationNotListedYet:
@@ -2760,7 +2799,196 @@ struct AgentDeliveryWiringTests {
         #expect(page.reads >= 1)
         if change == .clickedWhileSpeaking {
             let read = await settledEntry(rig)?.facts?.first { $0.label == AgentHistoryFacts.frontReadLabel }?.value
-            #expect(read?.hasSuffix("read again after your click or key") == true, "\(String(describing: read))")
+            #expect(read?.hasSuffix("again after your click or key") == true, "\(String(describing: read))")
+        }
+    }
+
+    enum SlowRead: String, CaseIterable, Sendable {
+        case answersAnotherBoxAfterTheCutoff, answersAnotherBoxWhileSpeaking, neverAnswers, missesItsDeadline
+        case missesItsDeadlineAfterAClickBeforePress, neverAnswersAfterAClickBeforePress, neverAnswersAfterAClickWhileSpeaking
+        case neverAnswersAfterAClickAfterRelease, neverReportedAndNeverAnswers, answersAnUnlistedBoxInTheSameWindow
+        case clickedWhileSpeakingThenAnswersAnotherBox, declinesWithNoReport, missesItsDeadlineWhileNotConnected
+        case missesItsDeadlineThenAClickReadsAnotherBox, clickedWhileTheFirstReadIsOutThenItMisses
+        case noReportClickedWhileTheFirstReadIsOutThenItMisses, noReportReleasedWhileTheFirstReadIsOutThenItMisses
+        case noReportClickedWhileWaitingForAReport
+    }
+
+    @Test(arguments: SlowRead.allCases)
+    func theReportAtThePressIsTheFrontUntilAFreshReadSaysOtherwise(read: SlowRead) async {
+        let home = "/u/.ultimate/projects/app-1234"
+        let browser = AgentHostApp(bundle: "com.google.Chrome.app.x", pid: 40, name: "Ultimate", window: "cg:400")
+        let project = UltimateHost.Running(home: home, project: .init(root: "/w/app", name: "app"), lock: .init(pid: 9, port: 4747))
+        @MainActor final class Page {
+            var shows = "62"; var answers = false; var misses = false; var declines = false; var reads = 0; var holdsFirst = false; var letGo = false
+            var missesFirst = false
+        }
+        let page = Page()
+        page.misses = [.missesItsDeadline, .missesItsDeadlineAfterAClickBeforePress, .missesItsDeadlineWhileNotConnected,
+                       .missesItsDeadlineThenAClickReadsAnotherBox].contains(read)
+        page.declines = read == .declinesWithNoReport
+        page.missesFirst = read == .noReportClickedWhileWaitingForAReport
+        page.holdsFirst = [.clickedWhileTheFirstReadIsOutThenItMisses, .noReportClickedWhileTheFirstReadIsOutThenItMisses,
+                           .noReportReleasedWhileTheFirstReadIsOutThenItMisses].contains(read)
+        let noReport: [SlowRead] = [.neverReportedAndNeverAnswers, .declinesWithNoReport, .missesItsDeadlineWhileNotConnected,
+                                    .noReportClickedWhileTheFirstReadIsOutThenItMisses, .noReportReleasedWhileTheFirstReadIsOutThenItMisses,
+                                    .noReportClickedWhileWaitingForAReport]
+        let ultimate = UltimateHost(
+            home: "/u", enrolled: { [UltimateNamingTests.setup] }, readProjects: { _ in [project] },
+            readConversations: { _, _ in .connector([.init(id: "61", folder: "/w/61"), .init(id: "62", folder: "/w/62")]) },
+            readFront: { _ in
+                let (declines, misses, held) = await MainActor.run {
+                    page.reads += 1
+                    return (page.declines, page.misses || page.missesFirst && page.reads == 1, page.holdsFirst && page.reads == 1)
+                }
+                if declines { return .declined }
+                if misses { return .silent }
+                if held {
+                    while await MainActor.run(body: { !page.letGo }) {
+                        try? await Task.sleep(for: .milliseconds(5))
+                        if Task.isCancelled { break }
+                    }
+                    return .silent
+                }
+                while await MainActor.run(body: { !page.answers }) {
+                    try? await Task.sleep(for: .milliseconds(5))
+                    if Task.isCancelled { return .silent }
+                }
+                return await MainActor.run {
+                    .answered(UltimateHost.Report(conversation: page.shows, pageConversation: nil, on: true, newConversation: false, problem: nil))
+                }
+            },
+            show: { _, _ in .unanswered }, retitle: { _, _, _ in false }, frontApp: { browser },
+            documentURL: { app in app.bundle == browser.bundle ? URL(string: "http://ultimate.localhost:4747/") : nil }, activate: { _, _ in false })
+        let snapshot = TargetSnapshot(bundleId: browser.bundle, pid: Int32(browser.pid), focusedWindowId: browser.window)
+        let engine = BlockedEngine()
+        let grace: Duration = switch read {
+        case .noReportClickedWhileWaitingForAReport: waitForLimit * 10
+        case .noReportReleasedWhileTheFirstReadIsOutThenItMisses: .seconds(60)
+        default: .milliseconds(300)
+        }
+        let rig = await rig("Ping.", front: FrontWindow(snapshot), engine: engine, frontGrace: grace,
+                            hosts: [AgentHostIntegration(kind: UltimateHost.kind, make: { ultimate })])
+        defer { rig.cleanUp() }
+        func id(_ native: String) -> String {
+            AgentSessionID.make(agent: "ultimate", native: AgentHostLocation(host: "ultimate", instance: home, native: native).conversationKey)
+        }
+        for native in ["61", "62"] where read != .missesItsDeadlineWhileNotConnected {
+            var hello = AgentHostTests.hello(id(native))
+            hello.agent = "ultimate"
+            hello.features = ["shown", "readiness"]
+            hello.instance = "ultimate-\(native)"
+            rig.hub.handle(.hello(hello))
+        }
+        if !noReport.contains(read) {
+            rig.hub.handle(.shown(session: id("62"), on: true))
+        }
+        await rig.hub.refreshHostsForPress()
+        if read == .neverAnswersAfterAClickBeforePress || read == .missesItsDeadlineAfterAClickBeforePress {
+            await waitFor(within: .milliseconds(5)) { false }
+            rig.inputs.clickNow()
+        }
+        rig.controller.setNextModeOverride(id: Mode.agentModeId)
+        rig.controller.handleStart()
+        await rig.controller.captureBringUpTask?.value
+        await waitFor { page.reads > 0 }
+        switch read {
+        case .answersAnotherBoxAfterTheCutoff, .neverAnswers, .neverAnswersAfterAClickWhileSpeaking, .neverAnswersAfterAClickAfterRelease,
+             .answersAnUnlistedBoxInTheSameWindow, .clickedWhileSpeakingThenAnswersAnotherBox, .missesItsDeadlineThenAClickReadsAnotherBox,
+             .clickedWhileTheFirstReadIsOutThenItMisses:
+            await waitFor { rig.controller.agentFocus?.id == id("62") }
+        default:
+            break
+        }
+        switch read {
+        case .answersAnotherBoxWhileSpeaking:
+            page.shows = "61"
+            page.answers = true
+            await waitFor { rig.controller.agentFocus?.id == id("61") }
+        case .neverAnswersAfterAClickWhileSpeaking:
+            rig.inputs.clickNow()
+            #expect(rig.controller.agentFocus == nil)
+        case .clickedWhileSpeakingThenAnswersAnotherBox:
+            rig.inputs.clickNow()
+            page.shows = "61"
+            page.answers = true
+            await waitFor { rig.controller.agentFocus?.id == id("61") }
+        case .answersAnUnlistedBoxInTheSameWindow:
+            page.shows = "99"
+            page.answers = true
+            await waitFor { rig.controller.agentFocus == nil }
+        case .noReportClickedWhileWaitingForAReport:
+            await waitUntilParkedOnHostReport(rig.hub)
+            page.shows = "61"
+            page.answers = true
+            rig.inputs.clickNow()
+            #expect(await waitFor { rig.controller.agentFocus?.id == id("61") })
+        case .noReportClickedWhileTheFirstReadIsOutThenItMisses:
+            rig.inputs.clickNow()
+            page.shows = "61"
+            page.answers = true
+            page.letGo = true
+            await waitFor { rig.controller.agentFocus?.id == id("61") }
+        case .clickedWhileTheFirstReadIsOutThenItMisses:
+            rig.inputs.clickNow()
+            page.shows = "61"
+            page.answers = true
+            page.letGo = true
+            await waitFor { rig.controller.agentFocus?.id == id("61") }
+        case .missesItsDeadlineThenAClickReadsAnotherBox:
+            await rig.controller.agentFrontTask?.value
+            page.misses = false
+            page.shows = "61"
+            page.answers = true
+            rig.inputs.clickNow()
+            await waitFor { rig.controller.agentFocus?.id == id("61") }
+        default:
+            break
+        }
+        if read == .noReportReleasedWhileTheFirstReadIsOutThenItMisses { rig.inputs.clickNow() }
+        rig.controller.handleCommit()
+        if read == .noReportReleasedWhileTheFirstReadIsOutThenItMisses {
+            page.shows = "61"
+            page.answers = true
+            page.letGo = true
+        }
+        if read == .neverAnswersAfterAClickAfterRelease { rig.inputs.clickNow() }
+        if read == .answersAnotherBoxAfterTheCutoff {
+            await waitFor(within: .milliseconds(400)) { false }
+            page.shows = "61"
+            page.answers = true
+            await rig.controller.agentFrontTask?.value
+        }
+        engine.release.fire()
+        await rig.controller.dictationTask?.value
+        let sent = rig.sent.compactMap { if case .submit(_, let session, _, _, _, _, _, _) = $0.0 { session } else { nil } }
+        let errors = rig.hud.states.compactMap { if case .error(let shown, _, _, _) = $0 { shown } else { nil } }
+        let source = { await self.settledEntry(rig)?.facts?.first { $0.label == AgentHistoryFacts.frontReadLabel }?.value }
+        let actions = rig.hud.states.compactMap { if case .error(_, let action?, _, _) = $0 { action } else { nil } }
+        switch read {
+        case .answersAnotherBoxAfterTheCutoff, .neverAnswers, .missesItsDeadline, .neverAnswersAfterAClickAfterRelease:
+            #expect(sent == [id("62")], "\(errors)")
+            let from = await source()
+            #expect(from?.hasPrefix("Report from the page before the press") == true, "\(String(describing: from))")
+        case .answersAnotherBoxWhileSpeaking, .clickedWhileSpeakingThenAnswersAnotherBox, .missesItsDeadlineThenAClickReadsAnotherBox,
+             .clickedWhileTheFirstReadIsOutThenItMisses, .noReportClickedWhileTheFirstReadIsOutThenItMisses,
+             .noReportReleasedWhileTheFirstReadIsOutThenItMisses, .noReportClickedWhileWaitingForAReport:
+            #expect(sent == [id("61")], "\(errors)")
+            let from = await source()
+            #expect(from?.hasPrefix("Read ") == true, "\(String(describing: from))")
+        case .answersAnUnlistedBoxInTheSameWindow:
+            #expect(sent.isEmpty, "\(errors)")
+        case .declinesWithNoReport:
+            #expect(sent.isEmpty)
+            #expect(errors.contains { $0.hasPrefix("Ultimate for app\u{2019}s page isn\u{2019}t reporting") }, "\(errors)")
+        case .missesItsDeadlineWhileNotConnected:
+            #expect(sent.isEmpty)
+            #expect(errors.contains { $0.hasPrefix("Ultimate for app isn\u{2019}t connected.") }, "\(errors)")
+            #expect(actions.contains { if case .openAgents = $0 { true } else { false } })
+        case .missesItsDeadlineAfterAClickBeforePress, .neverAnswersAfterAClickBeforePress, .neverAnswersAfterAClickWhileSpeaking,
+             .neverReportedAndNeverAnswers:
+            #expect(sent.isEmpty)
+            #expect(errors.contains { $0.hasPrefix("Ultimate for app didn\u{2019}t answer in time. \(AgentOutput.nothingSent)") && $0.hasSuffix(AgentOutput.keptHint) },
+                    "\(errors)")
         }
     }
 
@@ -2784,7 +3012,7 @@ struct AgentDeliveryWiringTests {
             readConversations: { _, _ in
                 .connector([.init(id: "53", handle: "@ultimate", folder: "/w/app"), .init(id: "61", folder: "/w/61"), .init(id: "62", folder: "/w/62")])
             },
-            readFront: { _ in nil }, show: { _, _ in .unanswered }, retitle: { _, _, _ in false },
+            readFront: { _ in .declined }, show: { _, _ in .unanswered }, retitle: { _, _, _ in false },
             frontApp: { browser },
             documentURL: { _ in
                 await MainActor.run {
@@ -2970,7 +3198,7 @@ struct AgentDeliveryWiringTests {
         let ultimate = UltimateHost(
             home: "/u", enrolled: { [UltimateNamingTests.setup] }, readProjects: { _ in [project] },
             readConversations: { _, _ in .connector([.init(id: "53", handle: "@ultimate", folder: "/w/app"), .init(id: "61", folder: "/w/61")]) },
-            readFront: { _ in nil }, show: { _, _ in .unanswered }, retitle: { _, _, _ in false },
+            readFront: { _ in .declined }, show: { _, _ in .unanswered }, retitle: { _, _, _ in false },
             frontApp: { browser },
             documentURL: { _ in URL(string: "http://ultimate.localhost:4747/?conversation=61") },
             activate: { _, _ in false })

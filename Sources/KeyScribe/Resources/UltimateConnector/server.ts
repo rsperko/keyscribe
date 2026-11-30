@@ -488,7 +488,8 @@ export const actions = {
     return current.list()
   },
   async read() {
-    const answer = await current?.connector.readFront()
+    const answer = current ? await current.connector.readFront() : "declined"
+    if (answer === "declined") return { read: false, declined: true }
     return answer ? { read: true, ...answer } : { read: false }
   },
   async page(value: unknown) {

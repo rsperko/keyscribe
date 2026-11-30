@@ -1201,9 +1201,9 @@ export function keyscribe(ultimate: Ultimate, host: Host, loadConfig: () => Prom
     return choices.length > 1 && report.problem ? severalComposers(choices.map(id => labelOf(id) ?? `ultimate ${id}`)) : report.problem
   }
 
-  function readFront(): Promise<ReadAnswer | null> {
+  function readFront(): Promise<ReadAnswer | null | "declined"> {
     const front = frontPage()
-    if (stopped || !front || !pages.get(front.page)?.reads) return Promise.resolve(null)
+    if (stopped || !front || !pages.get(front.page)?.reads) return Promise.resolve("declined")
     const id = host.random()
     return new Promise((resolve) => {
       const stop = host.after(readDeadline, () => finish(null))

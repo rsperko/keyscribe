@@ -567,9 +567,13 @@ final class AgentHub {
     }
 
     func terminalSessionInFrontWithoutAsking() async -> FrontSession? {
+        await terminalAnswerInFrontWithoutAsking().session
+    }
+
+    func terminalAnswerInFrontWithoutAsking() async -> FrontAnswer {
         let candidates = frontCandidates
-        guard let glance, !candidates.isEmpty else { return nil }
-        return await glance.shown(among: candidates, asking: { _ in })
+        guard let glance, !candidates.isEmpty else { return .nothing }
+        return await glance.answer(among: candidates, asking: { _ in })
     }
 
     static func newConversation(in host: String) -> String {
@@ -600,6 +604,13 @@ final class AgentHub {
         case unavailable(String)
         case notAnswering(String)
         case cameBackUnconfirmed(String)
+
+        var isSpecific: Bool {
+            switch self {
+            case .nothingShown, .pageSilent: false
+            default: true
+            }
+        }
     }
 
     struct HostRecovery: Equatable {
@@ -625,34 +636,61 @@ final class AgentHub {
         var fresh = false
         var app: FrontApp?
         var pagePort: Int?
+        var reportedAt: UInt64?
+        var copyName: String?
+        var unanswered = false
+        var readsFront = false
     }
 
-    func checkHostFront(fresh: Bool = false) async -> HostFrontCheck {
+    private enum FreshRead: Sendable {
+        case answered(AgentHostFocus?)
+        case timedOut
+    }
+
+    func checkHostFront(
+        fresh: Bool = false, answerWithin: Duration? = nil, reported: (@MainActor (HostFrontCheck) -> Void)? = nil
+    ) async -> HostFrontCheck {
         var fallback = HostFrontCheck()
         var anyFresh = false
         for source in hosts {
             var focus: AgentHostFocus?
+            var timedOut = false
             if !source.isEnabled, source.host.readsFront {
                 focus = Self.unenrolled(source)
             } else if fresh, source.host.readsFront {
-                focus = await within(hostDeadline, otherwise: nil, { await source.host.freshFocusInFront() })
+                let early: @MainActor (AgentHostFocus) -> Void = { [weak self] early in
+                    guard let reported else { return }
+                    Task { @MainActor [weak self] in
+                        guard let self, source.isEnabled else { return }
+                        var check = await self.shownCheck(of: source, focus: early) ?? HostFrontCheck()
+                        check.copyName = early.copy?.name
+                        check.readsFront = true
+                        reported(check)
+                    }
+                }
+                switch await within(answerWithin ?? hostDeadline, otherwise: FreshRead.timedOut, {
+                    .answered(await source.host.freshFocusInFront(reporting: early))
+                }) {
+                case .answered(let answer): focus = answer
+                case .timedOut: timedOut = true
+                }
             } else {
                 focus = await within(hostDeadline, otherwise: nil) { await source.host.focusInFront(requireClaim: false) }
             }
             let read = focus?.fresh == true
             anyFresh = anyFresh || read
+            fallback.unanswered = fallback.unanswered || timedOut || focus?.unanswered == true
+            fallback.readsFront = fallback.readsFront || source.isEnabled && source.host.readsFront && (focus != nil || timedOut)
             let copySlot = focus?.copy.map { Self.slot(source.kind.id, $0.instance) }
             if read, let focus, let copySlot { adopt(fresh: focus, of: source, in: copySlot) }
             if source.isEnabled {
-                if focus != nil || !source.host.readsFront, let shown = await inFront(of: source, focus: focus) {
-                    return HostFrontCheck(shown: shown, copySlot: copySlot, fresh: read, pagePort: focus?.pagePort)
-                }
-                if let focus, focus.allowsNewConversation, let app = focus.app, startCarrier(source, instance: app.instance) != nil {
-                    return HostFrontCheck(
-                        shown: FrontSession(
-                            id: Self.newConversation(in: source.kind.id),
-                            app: FrontApp(bundle: app.bundle, pid: app.pid, name: app.name, window: app.window)),
-                        starts: true, copySlot: copySlot, fresh: read)
+                if fallback.copyName == nil { fallback.copyName = focus?.copy?.name }
+                if focus != nil || !source.host.readsFront, var check = await shownCheck(of: source, focus: focus) {
+                    check.copySlot = copySlot
+                    check.fresh = read
+                    check.copyName = focus?.copy?.name
+                    check.readsFront = source.host.readsFront
+                    return check
                 }
             }
             if let focus, fallback.notReady == nil, let notReady = notReady(in: source, focus: focus) {
@@ -669,11 +707,24 @@ final class AgentHub {
                 }
                 fallback = HostFrontCheck(
                     notReady: notReady, copySlot: focus.copy.map { Self.slot(source.kind.id, $0.instance) }, recovery: recovery, fresh: read,
-                    app: focus.app.map { FrontApp(bundle: $0.bundle, pid: $0.pid, name: $0.name, window: $0.window) })
+                    app: focus.app.map { FrontApp(bundle: $0.bundle, pid: $0.pid, name: $0.name, window: $0.window) },
+                    copyName: focus.copy?.name ?? fallback.copyName, unanswered: fallback.unanswered, readsFront: fallback.readsFront)
             }
         }
         fallback.fresh = fallback.fresh || anyFresh && fallback.notReady == nil
         return fallback
+    }
+
+    private func shownCheck(of source: HostDiscovery, focus: AgentHostFocus?) async -> HostFrontCheck? {
+        let unanswered = focus?.unanswered == true
+        if let shown = await inFront(of: source, focus: focus) {
+            return HostFrontCheck(shown: shown, pagePort: focus?.pagePort, reportedAt: focus?.reportedAt, unanswered: unanswered)
+        }
+        guard let focus, focus.allowsNewConversation, let app = focus.app, startCarrier(source, instance: app.instance) != nil else { return nil }
+        return HostFrontCheck(
+            shown: FrontSession(
+                id: Self.newConversation(in: source.kind.id), app: FrontApp(bundle: app.bundle, pid: app.pid, name: app.name, window: app.window)),
+            starts: true, reportedAt: focus.reportedAt, unanswered: unanswered)
     }
 
     private func adopt(fresh focus: AgentHostFocus, of source: HostDiscovery, in slot: String) {
@@ -736,6 +787,7 @@ final class AgentHub {
 
     private static let hostsListed = ""
     private static let scanRound = "\n"
+    private static let takeInput = "\t"
 
     private var hostListings: Int { hosts.reduce(0) { $0 + $1.listings } }
 
@@ -753,12 +805,14 @@ final class AgentHub {
     }
 
     func nextHostReport(
-        since mark: HostReportMark, watching copySlot: String? = nil, awaitingRefresh: Bool = false, before deadline: ContinuousClock.Instant
+        since mark: HostReportMark, watching copySlot: String? = nil, awaitingRefresh: Bool = false, wakesOnInput: Bool = false,
+        before deadline: ContinuousClock.Instant
     ) async -> Bool {
         let id = nextHostReportWaiter
         nextHostReportWaiter += 1
         var copies: Set<String> = [Self.hostsListed]
         if awaitingRefresh { copies.insert(Self.scanRound) }
+        if wakesOnInput { copies.insert(Self.takeInput) }
         if let copySlot { copies.insert(copySlot) }
         return await withTaskCancellationHandler {
             await withCheckedContinuation { continuation in
@@ -775,6 +829,10 @@ final class AgentHub {
         } onCancel: {
             Task { @MainActor [weak self] in self?.resumeHostReportWaiter(id, false) }
         }
+    }
+
+    func heardTakeInput() {
+        heardHostReport(from: Self.takeInput)
     }
 
     private func heardHostReport(from copy: String) {
@@ -1796,14 +1854,15 @@ final class AgentHub {
         _ deadline: Duration, otherwise late: T, sleep: @escaping @Sendable (Duration) async throws -> Void, _ call: @escaping @MainActor () async -> T
     ) async -> T {
         let answer = Once<T>()
+        let timer = Task {
+            try? await sleep(deadline)
+            answer.giveUp(late)
+        }
+        defer { timer.cancel() }
         return await withTaskCancellationHandler {
             await withCheckedContinuation { (continuation: CheckedContinuation<T, Never>) in
                 answer.wait(continuation)
                 answer.start(Task { @MainActor in answer.resume(await call()) })
-                Task {
-                    try? await sleep(deadline)
-                    answer.giveUp(late)
-                }
             }
         } onCancel: {
             answer.giveUp(late)

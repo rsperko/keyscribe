@@ -40,7 +40,7 @@ struct UltimateHostTests {
         UltimateHost(
             home: "/u", enrolled: { [UltimateNamingTests.setup] }, readProjects: { _ in projects },
             readConversations: { home, _ in listing?(home) ?? conversations(home).map { .connector($0) } ?? .file(nil, connectorFailed: false) },
-            readFront: { _ in nil }, show: { [front] port, id in
+            readFront: { _ in .declined }, show: { [front] port, id in
                 await MainActor.run { front.shown.append((port, id)) }
                 return await MainActor.run { front.showRefusal.map { .refused($0) } ?? (front.showWorks ? .changed : .unanswered) }
             },
@@ -156,6 +156,9 @@ struct UltimateHostTests {
         #expect(read(#"{"result":{"read":true,"focused":true,"conversation":null,"newConversation":true}}"#)?.newConversation == true)
         #expect(read(#"{"result":{"read":false}}"#) == nil)
         #expect(read(#"{"ok":false}"#) == nil)
+        #expect(UltimateHost.freshRead(Data(#"{"result":{"read":false,"declined":true}}"#.utf8)) == .declined)
+        #expect(UltimateHost.freshRead(Data(#"{"result":{"read":false}}"#.utf8)) == .silent)
+        #expect(UltimateHost.freshRead(Data(#"{"ok":false}"#.utf8)) == .silent)
     }
 
     @Test func aRunningProjectListsItsConversationsUnderItsHomeWithStandingHandlesAsTitles() async {
@@ -345,7 +348,7 @@ struct UltimateHostTests {
         let ultimate = UltimateHost(
             home: "/u", enrolled: { [UltimateNamingTests.setup] }, readProjects: { _ in await MainActor.run { server.up ? [project] : [] } },
             readConversations: { _, _ in .connector([.init(id: "61", folder: "/h/wt/61")]) },
-            readFront: { _ in nil }, show: { _, _ in .unanswered }, retitle: { _, _, _ in false },
+            readFront: { _ in .declined }, show: { _, _ in .unanswered }, retitle: { _, _, _ in false },
             frontApp: { Self.browser },
             documentURL: { _ in URL(string: "http://ultimate.localhost:\(port)/?conversation=61") },
             activate: { _, _ in false })
@@ -372,7 +375,7 @@ struct UltimateHostTests {
         let ultimate = UltimateHost(
             home: "/u", enrolled: { [UltimateNamingTests.setup] }, readProjects: { _ in [] },
             readConversations: { _, _ in .connector([]) },
-            readFront: { _ in nil }, show: { _, _ in .unanswered }, retitle: { _, _, _ in false },
+            readFront: { _ in .declined }, show: { _, _ in .unanswered }, retitle: { _, _, _ in false },
             frontApp: { Self.browser },
             documentURL: { _ in URL(string: "http://localhost:3000/") },
             activate: { _, _ in false })
@@ -388,7 +391,7 @@ struct UltimateHostTests {
         let ultimate = UltimateHost(
             home: "/u", enrolled: { [UltimateNamingTests.setup] }, readProjects: { _ in await MainActor.run { server.up ? [project] : [] } },
             readConversations: { _, _ in .connector([.init(id: "61", folder: "/h/wt/61")]) },
-            readFront: { _ in nil }, show: { _, _ in .unanswered }, retitle: { _, _, _ in false },
+            readFront: { _ in .declined }, show: { _, _ in .unanswered }, retitle: { _, _, _ in false },
             frontApp: { Self.browser },
             documentURL: { _ in URL(string: "http://ultimate.localhost:4747/?conversation=61") },
             activate: { _, _ in false })
@@ -412,7 +415,7 @@ struct UltimateHostTests {
         let ultimate = UltimateHost(
             home: "/u", enrolled: { [UltimateNamingTests.setup] }, readProjects: { _ in await MainActor.run { clock.up ? [project] : [] } },
             readConversations: { _, _ in .connector([.init(id: "61", folder: "/h/wt/61")]) },
-            readFront: { _ in nil }, show: { _, _ in .unanswered }, retitle: { _, _, _ in false },
+            readFront: { _ in .declined }, show: { _, _ in .unanswered }, retitle: { _, _, _ in false },
             frontApp: { Self.browser },
             documentURL: { _ in URL(string: "http://ultimate.localhost:4747/?conversation=61") },
             activate: { _, _ in false }, now: { clock.now })

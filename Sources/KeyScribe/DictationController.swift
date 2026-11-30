@@ -1765,6 +1765,9 @@ final class DictationController {
     var frontApp: @MainActor () -> FrontApp? {
         get { agentTake.frontApp } set { agentTake.frontApp = newValue }
     }
+    var appName: @MainActor (Int32) -> String? {
+        get { agentTake.appName } set { agentTake.appName = newValue }
+    }
 
     static func unconnectedLine(_ meant: [AgentHub.Unconnected]) -> String { AgentTake.unconnectedLine(meant) }
 

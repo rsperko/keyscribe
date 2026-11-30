@@ -881,8 +881,13 @@ finished (`UserInput`, timed by each event's own time, not when it arrived). A p
 later but happened in that window drops it at once, from the headline and highlight as well as delivery, which
 all read the same captured conversation; input after the read never does, however long the take. A key
 KeyScribe itself takes as a shortcut, such as the stop press of a chord, never reaches the app and is not
-counted. With nothing focused, an unnamed take is held: “No conversation focused. Nothing sent. Open one, or
-name a conversation in your instruction.” When input cannot be observed at all (no Accessibility), the hold,
+counted. A host that reports what its page shows (Ultimate) gives the take its front at once: the
+conversation its last report named before the press is the headline from the start, unless a click or key came
+after that report or comes during the recording (one after release changes nothing), and the page's own answer to
+the press's read replaces it only when it says something else. With nothing focused, an unnamed take is held: “No conversation focused. Nothing
+sent. Open one, or name a conversation in your instruction.” When the host or terminal had not answered by a
+moment after release, or could not answer, the hold, and “check on this conversation” or a rename of it, say so instead: “Ultimate for app didn’t answer in time. Nothing sent.”, or the
+terminal's name, and the words are kept for Paste last dictation. When input cannot be observed at all (no Accessibility), the hold,
 and “check on this conversation” or a rename of it, say so instead and offer **Accessibility Settings…**. A spoken name or conversation number still
 wins and never waits for the read, and neither does a take that reaches an agent mode only through a spoken
 phrase after the press. When the read lands, only the highlight and the headline change: the list keeps its

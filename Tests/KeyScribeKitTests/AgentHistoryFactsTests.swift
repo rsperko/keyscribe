@@ -17,10 +17,14 @@ private func facts(
 }
 
 struct AgentHistoryFactsTests {
-    @Test func theFrontReadSaysWhenItWasReadAndWhetherInputMadeItReadAgain() {
-        #expect(AgentHistoryFacts.frontRead(afterPress: 0.01, rereadAfterInput: false).value == "At the press")
-        #expect(AgentHistoryFacts.frontRead(afterPress: 0.34, rereadAfterInput: true).value == "0.3 s after the press, read again after your click or key")
+    @Test func theFrontReadSaysWhereTheFrontCameFromAndHowOldItWas() {
+        #expect(AgentHistoryFacts.frontRead(afterPress: 0.01, rereadAfterInput: false).value == "Read at the press")
+        #expect(AgentHistoryFacts.frontRead(afterPress: 0.34, rereadAfterInput: true).value == "Read 0.3 s after the press, again after your click or key")
         #expect(AgentHistoryFacts.frontRead(afterPress: 1, rereadAfterInput: false).label == "Front read")
+        #expect(AgentHistoryFacts.frontReport(age: 0.42).value == "Report from the page before the press, 0.4 s old")
+        #expect(AgentHistoryFacts.frontReport(age: 0.42).label == "Front read")
+        #expect(AgentHistoryFacts.frontUnanswered("Ghostty").value == "Ghostty didn\u{2019}t answer in time.")
+        #expect(AgentHistoryFacts.frontUnanswered("Ghostty").label == "Conversation in front")
     }
 
     @Test func goingBackRecordsTheCommandAndTheConversationInFront() {

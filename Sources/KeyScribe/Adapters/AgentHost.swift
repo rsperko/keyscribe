@@ -69,13 +69,17 @@ public struct AgentHostFocus: Equatable, Sendable {
     public var addressedNumber: String?
     public var pagePort: Int?
     public var fresh: Bool
+    public var reportedAt: UInt64?
+    public var unanswered: Bool
 
     public init(
         app: AgentHostApp? = nil, copy: AgentHostCopy? = nil, problem: String? = nil,
         conversation: AgentHostLocation? = nil, resolvesConversation: Bool = false, allowsNewConversation: Bool = true,
         pageSilent: Bool = false, addressed: AgentHostLocation? = nil, fresh: Bool = false, addressedNumber: String? = nil,
-        pagePort: Int? = nil
+        pagePort: Int? = nil, reportedAt: UInt64? = nil, unanswered: Bool = false
     ) {
+        self.reportedAt = reportedAt
+        self.unanswered = unanswered
         self.pagePort = pagePort
         self.addressedNumber = addressedNumber
         self.fresh = fresh
@@ -125,7 +129,7 @@ public protocol AgentHost: AnyObject {
     func front(among locations: [AgentHostLocation], reported: AgentHostLocation?, in app: AgentHostApp?) async -> AgentHostFront
     func focusInFront(requireClaim: Bool) async -> AgentHostFocus?
     var readsFront: Bool { get }
-    func freshFocusInFront() async -> AgentHostFocus?
+    func freshFocusInFront(reporting: @escaping @MainActor (AgentHostFocus) -> Void) async -> AgentHostFocus?
     func focusedWindow() -> AgentHostApp?
     func focusProblem() -> String?
     func copyInFront() -> AgentHostCopy?
@@ -166,7 +170,8 @@ extension AgentHost {
         return AgentHostFocus(app: app, copy: copy, problem: problem)
     }
     public var readsFront: Bool { false }
-    public func freshFocusInFront() async -> AgentHostFocus? { nil }
+    public func freshFocusInFront(reporting: @escaping @MainActor (AgentHostFocus) -> Void) async -> AgentHostFocus? { nil }
+    public func freshFocusInFront() async -> AgentHostFocus? { await freshFocusInFront(reporting: { _ in }) }
     public func focusedWindow() -> AgentHostApp? { nil }
     public func focusProblem() -> String? { nil }
     public func copyInFront() -> AgentHostCopy? { nil }
