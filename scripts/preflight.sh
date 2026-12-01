@@ -297,7 +297,7 @@ guard a-catalog-contract "$(sig_source)" chk_a_catalog_contract
 chk_a_min_xcode() {
   # The current Xcode accepts code the oldest supported one rejects, and downstream builds with the oldest.
   if ./scripts/check-min-xcode.sh >/tmp/preflight-min-xcode.log 2>&1; then
-    result pass "oldest supported Xcode — package and tests build"
+    result pass "oldest supported Xcode — package and tests build, app library builds in release"
   else
     tail -20 /tmp/preflight-min-xcode.log
     result fail "oldest supported Xcode — build failed or it is not installed; see /tmp/preflight-min-xcode.log"

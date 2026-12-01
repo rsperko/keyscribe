@@ -448,6 +448,32 @@ struct AgentHubTests {
         #expect(!hub.isLeftInPromptBox("r1", in: "claude:s1"))
     }
 
+    @Test func aMessageOverTheLimitIsNotSentAndNamesItsSize() async {
+        let (hub, transport, registry, _) = makeHub()
+        await connected(hub, transport, registry)
+        let sentBefore = transport.sent.count
+        let text = String(repeating: "x", count: AgentHub.messageLimit + 1)
+        #expect(await hub.deliver(text, to: "claude:s1") == .notSent("keyscribe", reason: .tooLarge(bytes: AgentHub.messageBytes(text))))
+        #expect(transport.sent.dropFirst(sentBefore).filter { if case .submit = $0.0 { true } else { false } }.isEmpty)
+    }
+
+    @Test func aMessageAtTheLimitIsSent() async {
+        let (hub, transport, registry, _) = makeHub()
+        await connected(hub, transport, registry)
+        let sentBefore = transport.sent.count
+        let text = String(repeating: "x", count: AgentHub.messageLimit - 2)
+        #expect(AgentHub.messageBytes(text) == AgentHub.messageLimit)
+        async let receipt = hub.deliver(text, to: "claude:s1")
+        await untilSent(transport, sentBefore + 1)
+        hub.handle(.submitted(request: "r1", turn: ""))
+        #expect(await receipt == .sent("keyscribe"))
+    }
+
+    @Test func aMessageIsMeasuredAsItTravelsWithItsEscapes() {
+        #expect(AgentHub.messageBytes("a\nb") == AgentHub.messageBytes("anb") + 1)
+        #expect(AgentHub.messageBytes("\u{1}") == 8)
+    }
+
     @Test func aSendWhoseConversationWasDisconnectedAndReconnectedSinceTheTakeChoseItIsNotSent() async {
         let (hub, transport, registry, _) = makeHub()
         await connected(hub, transport, registry)
@@ -1577,7 +1603,7 @@ struct AgentHubTests {
         async let receipt = hub.deliver("one", to: "claude:s1")
         await untilSent(transport, 1)
         hub.handle(.turnStarted(session: "claude:s1", turn: "t1"))
-        #expect(await receipt == .waiting("keyscribe"))
+        #expect(await receipt == .waiting("keyscribe", busy: true))
         hub.handle(.undelivered(request: "r1", reason: reason, handedOff: false))
         hub.handle(.turnComplete(session: "claude:s1", reason: "answer", answer: "Unrelated.", after: nil, turn: "t1"))
         #expect(!origins.contains("r1"))
@@ -1854,6 +1880,41 @@ struct AgentHubTests {
         #expect(recorded.last?.value.contains("so its reply is followed") == true)
     }
 
+    enum TurnPrompt: CaseIterable, Sendable { case theTake, another, unreported }
+    enum TypedReport: CaseIterable, Sendable { case never, beforeTheTurn, afterTheTurn }
+
+    @Test(arguments: TurnPrompt.allCases, TypedReport.allCases)
+    func anUnconfirmedTakeFollowsOnlyATurnThatCarriesItsWords(prompt: TurnPrompt, typed: TypedReport) async {
+        for turnBeforeDoubt in [false, true] {
+            let (hub, transport, registry, _) = makeHub(receiptTimeout: .milliseconds(20))
+            await connected(hub, transport, registry)
+            var origins: [String?] = []
+            hub.onResult = { _, _, _, _, origin, _ in origins.append(origin) }
+            let digest: String? = switch prompt {
+            case .theTake: AgentPromptDigest.of("run the tests")
+            case .another: AgentPromptDigest.of("why did the last dictation fail?")
+            case .unreported: nil
+            }
+            func turn() {
+                if typed == .beforeTheTurn { hub.handle(.typed(session: "claude:s1")) }
+                hub.handle(.turnStarted(session: "claude:s1", turn: "t1", prompt: digest))
+                if typed == .afterTheTurn { hub.handle(.typed(session: "claude:s1")) }
+            }
+            async let receipt = hub.deliver("run the tests", to: "claude:s1")
+            await untilSent(transport, 1)
+            if turnBeforeDoubt { turn() }
+            #expect(await receipt == .waiting("keyscribe", busy: turnBeforeDoubt))
+            if !turnBeforeDoubt { turn() }
+            hub.handle(.turnComplete(session: "claude:s1", reason: "answer", answer: "Done."))
+            let followed = switch prompt {
+            case .theTake: true
+            case .another: false
+            case .unreported: typed == .never || typed == .afterTheTurn && !turnBeforeDoubt
+            }
+            #expect(origins == (followed ? ["r1"] : []), "prompt \(prompt), typed \(typed), turn before the doubt \(turnBeforeDoubt)")
+        }
+    }
+
     @Test func aTurnThatStartedBeforeTheDoubtIsTheOneFollowed() async {
         let (hub, transport, registry, _) = makeHub(receiptTimeout: .milliseconds(20))
         await connected(hub, transport, registry)
@@ -1862,7 +1923,7 @@ struct AgentHubTests {
         async let receipt = hub.deliver("run the tests", to: "claude:s1")
         await untilSent(transport, 1)
         hub.handle(.turnStarted(session: "claude:s1", turn: "t1"))
-        #expect(await receipt == .waiting("keyscribe"))
+        #expect(await receipt == .waiting("keyscribe", busy: true))
         hub.handle(.turnComplete(session: "claude:s1", reason: "answer", answer: "All green."))
         #expect(origins == ["r1"])
     }
@@ -1894,7 +1955,7 @@ struct AgentHubTests {
         hub.handle(.turnStarted(session: "claude:s1", turn: "t1"))
         await untilChecked(transport)
         hub.handle(.checked(request: "r1", check: "check-r1-1", report: AgentDeliveryReport(state: .handed, miss: "other")))
-        #expect(await receipt == .waiting("keyscribe"))
+        #expect(await receipt == .waiting("keyscribe", busy: true))
         hub.handle(.turnComplete(session: "claude:s1", reason: "answer", answer: "Not this one."))
         hub.handle(.turnStarted(session: "claude:s1", turn: "t2"))
         hub.handle(.turnComplete(session: "claude:s1", reason: "answer", answer: "Nor this."))
@@ -1933,7 +1994,7 @@ struct AgentHubTests {
         await untilSent(transport, 1)
         hub.handle(.typed(session: "claude:s1"))
         if turnStartedFirst { hub.handle(.turnStarted(session: "claude:s1", turn: "t1")) }
-        #expect(await receipt == .waiting("keyscribe"))
+        #expect(await receipt == .waiting("keyscribe", busy: turnStartedFirst))
         if !turnStartedFirst { hub.handle(.turnStarted(session: "claude:s1", turn: "t1")) }
         hub.handle(.turnComplete(session: "claude:s1", reason: "answer", answer: "The typed message's reply."))
         #expect(origins.isEmpty)
@@ -1949,7 +2010,7 @@ struct AgentHubTests {
         async let receipt = hub.deliver("run the tests", to: "claude:s1")
         await untilSent(transport, 1)
         if turnStartedFirst { hub.handle(.turnStarted(session: "claude:s1", turn: "t1")) }
-        #expect(await receipt == .waiting("keyscribe"))
+        #expect(await receipt == .waiting("keyscribe", busy: turnStartedFirst))
         #expect(hub.delivery(of: "r1")?.check == .unanswered)
         hub.handle(.checked(request: "r1", check: "check-r1-1", report: AgentDeliveryReport(state: .handed)))
         if !turnStartedFirst { hub.handle(.turnStarted(session: "claude:s1", turn: "t1")) }
@@ -1968,7 +2029,7 @@ struct AgentHubTests {
         async let receipt = hub.deliver("run the tests", to: "claude:s1")
         await untilSent(transport, 1)
         hub.handle(.turnStarted(session: "claude:s1", turn: "t1"))
-        #expect(await receipt == .waiting("keyscribe"))
+        #expect(await receipt == .waiting("keyscribe", busy: true))
         #expect(hub.delivery(of: "r1")?.followedTurn != nil)
         if throughCheck {
             hub.handle(.checked(request: "r1", check: "check-r1-1", report: AgentDeliveryReport(state: .refused, reason: "sessionChanged")))
@@ -1990,7 +2051,7 @@ struct AgentHubTests {
         async let receipt = hub.deliver("run the tests", to: "claude:s1")
         await untilSent(transport, 1)
         hub.handle(.turnStarted(session: "claude:s1", turn: "t1"))
-        #expect(await receipt == .waiting("keyscribe"))
+        #expect(await receipt == .waiting("keyscribe", busy: true))
         _ = hub.notify(session: "claude:s1", turn: "t1", on: true)
         hub.handle(.checked(request: "r1", check: "check-r1-1", report: AgentDeliveryReport(state: .handed)))
         hub.handle(.turnComplete(session: "claude:s1", reason: "answer", answer: "Asked for."))

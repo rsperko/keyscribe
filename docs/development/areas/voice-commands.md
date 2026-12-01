@@ -986,16 +986,24 @@ every rule above applies to it, with these sharpenings:
   the input that came before it. Before the hub reports a take as uncertain it asks the connector where the
   submission is (`AgentHub.doubt`, the `check` command); a refusal the check finds goes through the same
   `AgentHub.refuse` a direct one does. A take left uncertain follows a turn's reply (`AgentHub.follow`) only
-  when nothing contradicts it: never after the user typed in that conversation since the hand-off, never a
+  when nothing contradicts it: never a turn whose reported prompt digest is not the take's (whatever order that
+  turn and the user's typed report arrive in), never after the user typed in that conversation since the hand-off
+  when the turn reports no digest, never a
   turn that ended before the doubt, and never once a check (even a late one) said the message had not entered
   the conversation. A retried hand-off goes out under its own wire id (`AgentHub.Request.wire`), since a
   connector only acknowledges an id it has seen. Each hand-off keeps an `AgentDelivery` record, written to the take's History
   entry as its Delivery fact and logged at notice level when a receipt is missing or late; it holds times
   and fixed wording, never content.
+- **A bridge answer arrives whole or not at all.** The bridge's sockets are non-blocking and a Unix socket's send
+  buffer is small (8 KB here), so an answer larger than that is finished as the reader drains it, on the bridge's
+  queue without blocking other clients, and closed unfinished after `AgentBridgeServer.replyDeadline`; the client
+  then sees an aborted answer, never a short one. A take larger than `AgentHub.messageLimit` is refused before the
+  hand-off, so a submit always fits the connectors' own answer limits.
 - **A receipt timeout is "unknown", not "failed" or "gone".** A request that may still be delivered
   stays tracked until the connector settles it or it expires. Each hand-off is in one phase (`AgentHub.Request.phase`):
   handing, waiting, or in doubt. Silence is not evidence: a connector that has not answered, has not acknowledged,
-  or holds the message leaves it waiting ("docs is busy; still waiting"); a connector that went away, restarted
+  or holds the message leaves it waiting ("docs hasn’t confirmed it yet; still waiting", and "docs is busy; still
+  waiting" only while the conversation runs a turn); a connector that went away, restarted
   while holding it, or does not know the message puts it in doubt ("May not have reached docs"), from handing or
   from waiting, and History records that last step. It holds later dictation for that
   conversation, so nothing overtakes it, but only for a bounded time (`AgentHub`'s hand-off limit), which is also

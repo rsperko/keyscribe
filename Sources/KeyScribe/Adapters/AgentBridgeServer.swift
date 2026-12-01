@@ -52,6 +52,8 @@ final class AgentBridgeServer: @unchecked Sendable {
     private var wake: Date?
     private var readers: [Int32: DispatchSourceRead] = [:]
     private var buffers: [Int32: Data] = [:]
+    private var writers: [Int32: DispatchSourceWrite] = [:]
+    static let replyDeadline: TimeInterval = 10
     private var parked: [Parked] = [] {
         didSet {
             commands.hold(Set(parked.flatMap { p in p.members.map { AgentCommandQueue.Holder(instance: $0.instance, connection: p.connection) } }), at: Date())
@@ -179,6 +181,11 @@ final class AgentBridgeServer: @unchecked Sendable {
                 close(fd)
             }
             for p in parked where readers[p.fd] == nil { close(p.fd) }
+            for (fd, writer) in writers {
+                writer.cancel()
+                close(fd)
+            }
+            writers = [:]
             for fd in greeting { close(fd) }
             greeting = []
             readers = [:]
@@ -355,6 +362,7 @@ final class AgentBridgeServer: @unchecked Sendable {
     private func readable(_ fd: Int32) {
         var chunk = [UInt8](repeating: 0, count: 16 * 1024)
         let n = read(fd, &chunk, chunk.count)
+        if n < 0, errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR { return }
         guard n > 0 else { return finish(fd) }
         buffers[fd, default: Data()].append(contentsOf: chunk[0..<n])
         switch AgentBridgeHTTP.parse(buffers[fd] ?? Data()) {
@@ -591,15 +599,43 @@ final class AgentBridgeServer: @unchecked Sendable {
 
     private func respond(_ fd: Int32, status: Int, body: Data = Data()) {
         let data = AgentBridgeHTTP.response(status: status, body: body)
-        data.withUnsafeBytes { raw in
-            var offset = 0
-            while offset < raw.count {
-                let n = Darwin.send(fd, raw.baseAddress!.advanced(by: offset), raw.count - offset, MSG_NOSIGNAL)
-                if n <= 0 { break }
-                offset += n
-            }
+        let sent = send(data, from: 0, on: fd)
+        guard sent >= 0, sent < data.count else { return finish(fd) }
+        detach(fd)
+        var offset = sent
+        let writer = DispatchSource.makeWriteSource(fileDescriptor: fd, queue: queue)
+        writer.setEventHandler { [weak self, unowned writer] in
+            guard let self else { return }
+            let n = self.send(data, from: offset, on: fd)
+            if n >= 0 { offset += n }
+            if n < 0 || offset >= data.count { self.endWrite(writer, on: fd) }
         }
-        finish(fd)
+        writers[fd] = writer
+        writer.resume()
+        queue.asyncAfter(deadline: .now() + Self.replyDeadline) { [weak self, weak writer] in
+            if let writer { self?.endWrite(writer, on: fd) }
+        }
+    }
+
+    private func endWrite(_ writer: DispatchSourceWrite, on fd: Int32) {
+        guard writers[fd] === writer else { return }
+        writers[fd] = nil
+        writer.cancel()
+        close(fd)
+    }
+
+    private func send(_ data: Data, from offset: Int, on fd: Int32) -> Int {
+        data.withUnsafeBytes { raw in
+            var sent = 0
+            while offset + sent < raw.count {
+                let n = Darwin.send(fd, raw.baseAddress!.advanced(by: offset + sent), raw.count - offset - sent, MSG_NOSIGNAL)
+                if n > 0 { sent += n; continue }
+                if n < 0, errno == EINTR { continue }
+                if n < 0, errno == EAGAIN || errno == EWOULDBLOCK { break }
+                return -1
+            }
+            return sent
+        }
     }
 
     private func watchForHangUp(_ fd: Int32) {
@@ -638,13 +674,17 @@ final class AgentBridgeServer: @unchecked Sendable {
     }
 
     private func finish(_ fd: Int32) {
+        detach(fd)
+        close(fd)
+    }
+
+    private func detach(_ fd: Int32) {
         readers.removeValue(forKey: fd)?.cancel()
         buffers[fd] = nil
         if parked.contains(where: { $0.fd == fd }) {
             parked.removeAll { $0.fd == fd }
             reschedule()
         }
-        close(fd)
     }
 }
 

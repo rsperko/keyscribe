@@ -91,8 +91,9 @@ actually catches the list above.
   a downstream build replaces the lineup, and the public catalog permits everything, so this is the only
   place a test or a code path that quietly depends on the public providers shows up upstream.
 - **The package and its tests build with the oldest supported Xcode** (`make check-min-xcode`), installed
-  beside the current one. A newer compiler accepts code an older one rejects, no flag makes it behave like
-  the older one, and downstream builds with the oldest — so without this, downstream finds the break first.
+  beside the current one, and so does the app library in release. A newer compiler accepts code an older one
+  rejects, no flag makes it behave like the older one, some of its errors appear only when optimizing, and
+  downstream ships a release build with the oldest — so without this, downstream finds the break first.
 - **The printable cheat sheet renders** (`make test-cheatsheet`) with one page per section on Letter
   and A4; a machine without `uv` skips it loudly. Separately, `swift test` checks every phrase the sheet
   teaches against the real parsers (`CheatSheetPhraseTests`), so the sheet cannot drift from the grammar.

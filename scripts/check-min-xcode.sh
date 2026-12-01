@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# Build the package and its tests with the oldest supported Xcode (BUILD.md), installed beside the current one.
-# A newer compiler accepts code an older one rejects, and no language-mode flag reproduces the older compiler,
-# so the only check is to run it. Downstream builds with that Xcode; without this, it finds the break first.
+# Build the package and its tests with the oldest supported Xcode (BUILD.md), installed beside the current one, and
+# the app library again in release, the configuration downstream ships. A newer compiler accepts code an older one
+# rejects, no language-mode flag reproduces the older compiler, and some of its errors appear only when optimizing,
+# so the only check is to run both. Downstream builds with that Xcode; without this, it finds the break first.
 #
 #   scripts/check-min-xcode.sh
 #
@@ -12,6 +13,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 REQUIRED_XCODE="26.6"
 SCRATCH="${KEYSCRIBE_MIN_XCODE_BUILD_DIR:-$HOME/Library/Caches/keyscribe-min-xcode}"
+RELEASE_SCRATCH="$SCRATCH-release"
 LIMIT="${KEYSCRIBE_MIN_XCODE_TIMEOUT:-2400}"
 
 xcode_version() { DEVELOPER_DIR="$1/Contents/Developer" xcodebuild -version 2>/dev/null | awk 'NR == 1 { print $2 }'; }
@@ -41,3 +43,5 @@ if xcrun swift build --help 2>/dev/null | grep -q -- '--build-system'; then buil
 cd "$ROOT"
 # shellcheck disable=SC2086  # deliberate split: either empty or the two flag tokens
 timeout --foreground "$LIMIT" xcrun swift build --build-tests --scratch-path "$SCRATCH" $build_system
+# shellcheck disable=SC2086
+timeout --foreground "$LIMIT" xcrun swift build -c release --target KeyScribeApp --scratch-path "$RELEASE_SCRATCH" $build_system

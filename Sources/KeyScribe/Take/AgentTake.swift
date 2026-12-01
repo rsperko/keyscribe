@@ -80,7 +80,7 @@ protocol AgentTakeHost: AnyObject {
     var lastHeardReply: (entry: String?, conversation: String)? { get }
     var agentsEnabled: Bool { get }
     var isBusy: Bool { get }
-    var takeIdentity: AnyObject? { get }
+    var takeIdentity: (any AnyObject & Sendable)? { get }
     var takeMode: Mode? { get }
     var eligibleModes: [Mode]? { get }
     var takePlan: ResolvedConfig { get }
@@ -349,7 +349,7 @@ final class AgentTake {
         }
     }
 
-    private func takeReport(_ check: AgentHub.HostFrontCheck, identity: AnyObject, snapshot: AgentSnapshot) {
+    private func takeReport(_ check: AgentHub.HostFrontCheck, identity: any AnyObject & Sendable, snapshot: AgentSnapshot) {
         guard let host, host.takeIdentity === identity, let agents = host.agents, host.agentFrontReader.reading,
               !host.agentFrontReader.fresh, inTime(host)
         else { return }
@@ -426,7 +426,7 @@ final class AgentTake {
         host.redrawRecordingHUD()
     }
 
-    private func readingEnded(_ identity: AnyObject, snapshot: AgentSnapshot) {
+    private func readingEnded(_ identity: any AnyObject & Sendable, snapshot: AgentSnapshot) {
         guard let host, host.takeIdentity === identity else { return }
         host.agentFrontReader.reading = false
         guard !Task.isCancelled, host.agentFrontReader.again, let agents = host.agents else { return }

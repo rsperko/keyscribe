@@ -227,6 +227,7 @@ final class AgentOutput {
             case .hostTakesNoMessages(let host): "\(host) doesn\u{2019}t take messages from \(Branding.appName)"
             case .newConversationNotInFront(let host): "\(host)\u{2019}s page for a new conversation is no longer in front"
             case .couldNotStart(let host): "\(host) couldn\u{2019}t start a new conversation from that page"
+            case .tooLarge(let bytes): "the message is \(Self.kilobytes(bytes)), over the \(Self.kilobytes(AgentHub.messageLimit)) limit"
             }
             return handle.map { "\($0) didn\u{2019}t take that: \(why)" } ?? "Your message wasn\u{2019}t sent: \(why)"
         }
@@ -385,6 +386,8 @@ final class AgentOutput {
         private static func count(_ n: Int, _ noun: String) -> String { "\(n) \(noun)\(n == 1 ? "" : "s")" }
     }
 
+    private static func kilobytes(_ bytes: Int) -> String { "\((bytes + 1023) / 1024) KB" }
+
     static func offersPaste(_ receipt: AgentReceipt) -> Bool {
         if case .notSent = receipt { return true }
         return false
@@ -450,6 +453,8 @@ final class AgentOutput {
             case .hostTakesNoMessages(let host): "\(name) is in \(host), which doesn\u{2019}t take messages from \(Branding.appName). \(nothingSent)"
             case .newConversationNotInFront(let host): "\(host)\u{2019}s page for a new conversation is no longer in front. \(nothingSent)"
             case .couldNotStart(let host): "\(host) couldn\u{2019}t start a new conversation from that page. \(nothingSent)"
+            case .tooLarge(let bytes):
+                "That message is \(Self.kilobytes(bytes)); a message to an agent can be up to \(Self.kilobytes(AgentHub.messageLimit)). \(nothingSent)"
             }
             let action: HUDErrorAction? = switch reason {
             case .connectorNotRunning, .disconnected: settingsMode.map { HUDErrorAction.openAgents($0) }
@@ -458,8 +463,8 @@ final class AgentOutput {
             return .error(message: message, action: action, heard: HeardExcerpt(heard: heard), pastesLast: pastesLast ?? true)
         case .uncertain(let handle):
             return .advisory(message: "May not have reached \(handle): check its terminal")
-        case .waiting(let handle):
-            return .advisory(message: "\(handle) is busy; still waiting")
+        case .waiting(let handle, let busy):
+            return .advisory(message: busy ? "\(handle) is busy; still waiting" : "\(handle) hasn\u{2019}t confirmed it yet; still waiting")
         }
     }
 }

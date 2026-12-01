@@ -25,6 +25,18 @@ struct AgentOutputTests {
         #expect(hides.first == 4)
     }
 
+    @Test func aWaitingTakeIsCalledBusyOnlyWhileItsConversationRuns() {
+        #expect(AgentOutput.receiptSummary(.waiting("docs", busy: true)) == "docs is busy; still waiting")
+        #expect(AgentOutput.receiptSummary(.waiting("docs")) == "docs hasn\u{2019}t confirmed it yet; still waiting")
+    }
+
+    @Test func aMessageOverTheLimitSaysHowLargeItWasAndOffersItsWords() {
+        let receipt = AgentReceipt.notSent("api", reason: .tooLarge(bytes: 300 * 1024))
+        #expect(AgentOutput.receiptSummary(receipt) == "That message is 300 KB; a message to an agent can be up to 256 KB. Nothing sent.")
+        #expect(AgentOutput.offersPaste(receipt))
+        #expect(AgentOutput.spokenRefusal(receipt) == "api didn\u{2019}t take that: the message is 300 KB, over the 256 KB limit")
+    }
+
     @Test func aReceiptThatArrivesBeforeItsEntryIsWrittenUpdatesTheEntryOnceItIs() async throws {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("keyscribe-agent-output-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)

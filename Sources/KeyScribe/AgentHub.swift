@@ -29,6 +29,7 @@ enum AgentReceipt: Equatable {
         case conversationEnded, connectorNotRunning(fix: String? = nil), conversationChanged, stopped, cancelled, expired, disconnected, refused(String), hostRefused(String)
         case hostTakesNoMessages(String)
         case newConversationNotInFront(String), couldNotStart(String)
+        case tooLarge(bytes: Int)
     }
 
     case sent(String)
@@ -37,7 +38,7 @@ enum AgentReceipt: Equatable {
     case kept(String, reason: KeptReason)
     case notSent(String?, reason: NotSentReason)
     case uncertain(String)
-    case waiting(String)
+    case waiting(String, busy: Bool = false)
 }
 
 @MainActor
@@ -64,7 +65,7 @@ final class AgentHub {
     }
 
     private enum TurnDuringHandOff {
-        case started(String)
+        case started(String, prompt: String?)
         case ended
     }
 
@@ -2095,9 +2096,20 @@ final class AgentHub {
         }
     }
 
+    static let messageLimit = 256 * 1024
+
+    static func messageBytes(_ text: String) -> Int {
+        (try? JSONEncoder().encode(text).count) ?? text.utf8.count
+    }
+
     private func handOff(
         _ text: String, to id: String, request: String?, images: [String], inFront: Bool, released: Bool, since: Int?
     ) async -> AgentReceipt {
+        let bytes = Self.messageBytes(text)
+        if bytes > Self.messageLimit {
+            if released, let request { outbox.finish(request) }
+            return .notSent(handle(of: id), reason: .tooLarge(bytes: bytes))
+        }
         if let source = startingHost(id) { return await start(text, through: source, request: request ?? makeId(), inFront: inFront) }
         let since = since ?? disconnections(of: id)
         let stillDelivering: @MainActor () -> Bool = { [weak self] in self?.holds(id, since: since) ?? false }
@@ -2500,10 +2512,7 @@ final class AgentHub {
             if nextTyped[session] != nil, nextTyped[session]?.typedAt == nil { nextTyped[session]?.typedAt = now() } else { nextTyped[session] = nil }
             steersWaiting[session] = nil
             if let count { prompts[session] = count }
-            for (id, entry) in requests where entry.message.conversation == session {
-                requests[id]?.followsNextTurn = false
-                requests[id]?.typedSince = true
-            }
+            for (id, entry) in requests where entry.message.conversation == session { requests[id]?.typedSince = true }
             outbox.noteTyped(conversation: session)
             if handle(of: session) != nil { noteUsed(session) }
         case .turnStarted(let session, let turn, let prompt):
@@ -2523,8 +2532,10 @@ final class AgentHub {
                 if awaitingResult[session] != turn { stopAwaiting(session) }
                 follow(turn, of: session, for: pending.request, stamp: Self.opening)
             }
-            if let pending = handingOff[session], requests[pending] != nil { requests[pending]?.turnDuringHandOff = .started(turn) }
-            if let (request, _) = requests.first(where: { $0.value.message.conversation == session && $0.value.followsNextTurn }) {
+            if let pending = handingOff[session], requests[pending] != nil { requests[pending]?.turnDuringHandOff = .started(turn, prompt: prompt) }
+            if let (request, _) = requests.first(where: {
+                $0.value.message.conversation == session && $0.value.followsNextTurn && Self.carries(prompt, $0.value)
+            }) {
                 requests[request]?.followsNextTurn = false
                 follow(turn, of: session, for: request, stamp: Self.opening)
             }
@@ -3387,8 +3398,11 @@ final class AgentHub {
     }
 
     private func busyAndFree(_ id: String) -> Bool {
-        guard handingOff[id] == nil, let conversation = directory.listed(id: id), conversation.connectorLive
-        else { return false }
+        handingOff[id] == nil && runs(id)
+    }
+
+    private func runs(_ id: String) -> Bool {
+        guard let conversation = directory.listed(id: id), conversation.connectorLive else { return false }
         return conversation.state == .working || (conversation.state == .idle && running[id] != nil)
     }
 
@@ -3556,7 +3570,7 @@ final class AgentHub {
         guard let entry = requests[request], entry.phase == .handing else { return }
         requests[request]?.phase = .waiting
         noteUnconfirmed(request, entry, follows: follows)
-        report(.waiting(entry.handle), for: request, in: entry.message.conversation)
+        report(.waiting(entry.handle, busy: runs(entry.message.conversation)), for: request, in: entry.message.conversation)
     }
 
     private func inDoubt(_ request: String, follows: Bool) {
@@ -3569,12 +3583,17 @@ final class AgentHub {
     private func noteUnconfirmed(_ request: String, _ entry: Request, follows: Bool) {
         trace(request) { $0.doubted = now() }
         if let fact = deliveryFact(of: request) { Log.agents.notice("delivery not confirmed: \(fact.value, privacy: .public)") }
-        let follows = follows && !entry.typedSince
         switch entry.turnDuringHandOff {
-        case .started(let turn)? where follows: follow(turn, of: entry.message.conversation, for: request, stamp: Self.opening)
+        case .started(let turn, let prompt)? where follows && Self.carries(prompt, entry):
+            follow(turn, of: entry.message.conversation, for: request, stamp: Self.opening)
         case nil where follows: requests[request]?.followsNextTurn = true
         default: break
         }
+    }
+
+    private static func carries(_ prompt: String?, _ entry: Request) -> Bool {
+        guard let prompt else { return !entry.typedSince }
+        return prompt == AgentPromptDigest.of(entry.message.text)
     }
 
     private func fail(_ request: String, _ receipt: AgentReceipt) {

@@ -4039,7 +4039,7 @@ struct AgentDeliveryWiringTests {
         rig.transport.confirms = false
         await take(rig)
         let waiting = await lastHistoryEntry(rig)
-        #expect(waiting?.summary == "keyscribe is busy; still waiting")
+        #expect(waiting?.summary == "keyscribe hasn\u{2019}t confirmed it yet; still waiting")
 
         guard case .submit(let request, _, _, _, _, _, _, _) = rig.sent.first?.0 else { Issue.record("nothing handed off"); return }
         rig.hub.handle(.submitted(request: request, turn: ""))
@@ -4051,7 +4051,7 @@ struct AgentDeliveryWiringTests {
         #expect(settled?.summary == "Sent to keyscribe")
         #expect(settled?.outcome == .inserted)
         #expect(settled?.failureReason == nil)
-        #expect(settled?.steps?.map(\.text) == ["keyscribe is busy; still waiting", "Sent to keyscribe"])
+        #expect(settled?.steps?.map(\.text) == ["keyscribe hasn\u{2019}t confirmed it yet; still waiting", "Sent to keyscribe"])
     }
 
     private func gatedTake(_ rig: Rig) async -> AgentHubTests.Sleeps {
@@ -4129,7 +4129,7 @@ struct AgentDeliveryWiringTests {
             return rig.history.entries().first?.summary == "May not have reached keyscribe: check its terminal"
         }
         #expect(rig.history.entries().first?.steps?.map(\.text) == [
-            "keyscribe is busy; still waiting", "May not have reached keyscribe: check its terminal",
+            "keyscribe hasn\u{2019}t confirmed it yet; still waiting", "May not have reached keyscribe: check its terminal",
         ])
     }
 
@@ -4144,7 +4144,7 @@ struct AgentDeliveryWiringTests {
         await waitFor(within: .milliseconds(50)) { false }
         rig.controller.waitForHistoryWrites()
         let entry = rig.history.entries().first
-        #expect(entry?.summary == "keyscribe is busy; still waiting")
+        #expect(entry?.summary == "keyscribe hasn\u{2019}t confirmed it yet; still waiting")
         #expect(entry?.steps == nil)
     }
 

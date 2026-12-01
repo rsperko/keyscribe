@@ -115,7 +115,7 @@ check-deps: ## Detect upstream dependency mutation (moved tags, re-uploaded bina
 check-catalog-contract: ## Run the test suite against a restrictive stand-in AI service catalog (downstream swap contract)
 	./scripts/check-catalog-contract.sh
 
-check-min-xcode: ## Build the package and tests with the oldest supported Xcode, installed beside the current one
+check-min-xcode: ## Build the package, tests, and release app library with the oldest supported Xcode, installed beside the current one
 	./scripts/check-min-xcode.sh
 
 PAPER ?= letter

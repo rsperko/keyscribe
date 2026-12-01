@@ -48,7 +48,7 @@ struct AgentBridgeServerTests {
         }
     }
 
-    private func request(_ dir: URL, path: String, body: String, token: String = "secret") throws -> (Int, String) {
+    private func request(_ dir: URL, path: String, body: String, token: String = "secret", readAfter: TimeInterval = 0) throws -> (Int, String) {
         let fd = socket(AF_UNIX, SOCK_STREAM, 0)
         defer { close(fd) }
         var addr = sockaddr_un()
@@ -65,6 +65,7 @@ struct AgentBridgeServerTests {
         setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &timeout, socklen_t(MemoryLayout<timeval>.size))
         let raw = "POST \(path) HTTP/1.1\r\nHost: ks\r\nAuthorization: Bearer \(token)\r\nContent-Length: \(body.utf8.count)\r\n\r\n\(body)"
         _ = raw.withCString { write(fd, $0, strlen($0)) }
+        if readAfter > 0 { Thread.sleep(forTimeInterval: readAfter) }
         var response = Data()
         var buffer = [UInt8](repeating: 0, count: 4096)
         while true {
@@ -91,8 +92,12 @@ struct AgentBridgeServerTests {
         return try request(dir, path: "/event", body: body).0
     }
 
-    private func poll(_ dir: URL, session: String = "s1", instance: String = "i1", connection: String? = nil) throws -> (Int, String) {
-        try request(dir, path: "/poll", body: #"{"session":"\#(session)","instance":"\#(instance)","connection":"\#(connection ?? instance)"}"#)
+    private func poll(
+        _ dir: URL, session: String = "s1", instance: String = "i1", connection: String? = nil, readAfter: TimeInterval = 0
+    ) throws -> (Int, String) {
+        try request(
+            dir, path: "/poll", body: #"{"session":"\#(session)","instance":"\#(instance)","connection":"\#(connection ?? instance)"}"#,
+            readAfter: readAfter)
     }
 
     @Test func aForgottenSessionMustSayHelloBeforeItsNextPollWhileOthersKeepPolling() async throws {
@@ -576,6 +581,17 @@ struct AgentBridgeServerTests {
         let (status, body) = try poll(dir)
         #expect(status == 200)
         #expect(try AgentBridgeCodec.decodeCommands(Data(body.utf8)) == [.submit(id: "r1", expectedSession: "s1", text: "run the tests", expiresAt: .distantFuture)])
+    }
+
+    @Test func anAnswerLargerThanTheSocketBufferReachesASlowReaderWhole() throws {
+        let (server, _, dir) = try makeServer()
+        defer { server.stop() }
+        try hello(dir)
+        let text = String(repeating: "dictated words that run long; ", count: 3400)
+        server.enqueue(.submit(id: "r1", expectedSession: "claude:s1", text: text, expiresAt: .distantFuture), for: "claude:s1")
+        let (status, body) = try poll(dir, readAfter: 0.3)
+        #expect(status == 200)
+        #expect(try AgentBridgeCodec.decodeCommands(Data(body.utf8)) == [.submit(id: "r1", expectedSession: "s1", text: text, expiresAt: .distantFuture)])
     }
 
     @Test func aParkedPollIsAnsweredWhenACommandArrives() async throws {

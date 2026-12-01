@@ -938,8 +938,11 @@ waits for the turn, and the receipt says what it waits on, how to respond, and w
 reports its kind is named by it: a confirm reads as an approval, a select, input or editor as a question, and
 anything else as a dialog. One rule (`AgentLiveState.named(by:)`) names it the same way in the receipt, the
 spoken notice, the conversation list and a status check, its "last seen" included.
-While the conversation's connector has not answered, the receipt is “docs is busy; still waiting”, and the take
-lands when the connector catches up. “May not have reached docs: check its terminal” appears only with evidence
+While the conversation's connector has not answered, the receipt is “docs hasn’t confirmed it yet; still waiting”,
+or “docs is busy; still waiting” while the conversation is running a turn, and the take lands when the connector
+catches up. A take larger than an agent message may be (`AgentHub.messageLimit`, measured as the text travels,
+escapes included) is not handed off: “That message is 300 KB; a message to an agent can be up to 256 KB. Nothing
+sent.”, with Paste last dictation. “May not have reached docs: check its terminal” appears only with evidence
 that it may be lost: the connector went away or restarted while holding it, or says it does not know it. When the
 answer is that it reached the conversation, the receipt is “Sent to docs”. When a take's time runs out before any
 connector collected it, it is not sent and never sends later on its own: the HUD says “docs didn’t take it in

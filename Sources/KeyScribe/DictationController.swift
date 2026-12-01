@@ -2727,7 +2727,7 @@ extension DictationController: EngineKeeperHost {
 
 extension DictationController: AgentTakeHost {
     var agentsEnabled: Bool { settings.features.isEnabled(.agents) }
-    var takeIdentity: AnyObject? { session?.identity }
+    var takeIdentity: (any AnyObject & Sendable)? { session?.identity }
     var takeMode: Mode? { activeMode }
     var eligibleModes: [Mode]? { session?.eligibleModes }
     var takePlan: ResolvedConfig { plan }
