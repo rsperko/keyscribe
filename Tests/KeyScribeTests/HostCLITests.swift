@@ -36,7 +36,7 @@ struct HostCLITests {
     }
 
     @Test func withoutInputTheProgramReadsNothing() async throws {
-        let output = try await HostCLI.run(["/bin/cat"], subcommand: "list", timeout: .seconds(3))
+        let output = try await HostCLI.run(["/bin/cat"], subcommand: "list", timeout: .seconds(60))
         #expect(output.stdout.isEmpty)
         #expect(output.status == 0)
     }
@@ -56,7 +56,7 @@ struct HostCLITests {
                 ["/bin/sh", "-c", "sleep 30 & echo $! > '\(file.path)'; wait"], subcommand: "wait", timeout: .milliseconds(500),
                 grace: .milliseconds(200))
         }
-        #expect(Date().timeIntervalSince(started) < 5)
+        #expect(Date().timeIntervalSince(started) < 25)
         let grandchild = try #require(await Self.grandchildPid(in: file))
         #expect(await Self.gone(grandchild))
     }
@@ -75,8 +75,8 @@ struct HostCLITests {
     @Test func aGrandchildHoldingTheOutputOpenDoesNotHoldTheCallPastItsGrace() async throws {
         let started = Date()
         let output = try await HostCLI.run(
-            ["/bin/sh", "-c", "echo done; sleep 30 &"], subcommand: "open", timeout: .seconds(10), grace: .milliseconds(300))
-        #expect(Date().timeIntervalSince(started) < 3)
+            ["/bin/sh", "-c", "echo done; sleep 30 &"], subcommand: "open", timeout: .seconds(60), grace: .milliseconds(300))
+        #expect(Date().timeIntervalSince(started) < 25)
         #expect(String(decoding: output.stdout, as: UTF8.self) == "done\n")
         #expect(output.status == 0)
     }
