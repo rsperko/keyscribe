@@ -45,6 +45,7 @@ final class AgentBridgeServer: @unchecked Sendable {
     private let queue = DispatchQueue(label: "com.keyscribe.agent-bridge")
     private let activeWindow: TimeInterval
     private var hangUpObserver: (@Sendable (Set<String>) -> Void)?
+    private var cutObserver: (@Sendable (ReplyCut) -> Void)?
     private var hungUp: [String: Date] = [:]
     private var listenFD: Int32 = -1
     private var acceptSource: DispatchSourceRead?
@@ -52,11 +53,12 @@ final class AgentBridgeServer: @unchecked Sendable {
     private var wake: Date?
     private var readers: [Int32: DispatchSourceRead] = [:]
     private var buffers: [Int32: Data] = [:]
-    private var writers: [Int32: DispatchSourceWrite] = [:]
-    static let replyDeadline: TimeInterval = 10
+    private var replies: [Int32: Reply] = [:]
+    private let replyDeadline: TimeInterval
+    static let defaultReplyDeadline: TimeInterval = 10
     private var parked: [Parked] = [] {
         didSet {
-            commands.hold(Set(parked.flatMap { p in p.members.map { AgentCommandQueue.Holder(instance: $0.instance, connection: p.connection) } }), at: Date())
+            holdLive()
             parkedBySession = [:]
             for (index, p) in parked.enumerated() {
                 for (position, member) in p.members.enumerated() { parkedBySession[member.session, default: [:]][index, default: []].append(position) }
@@ -68,6 +70,7 @@ final class AgentBridgeServer: @unchecked Sendable {
     private var ticked = 0
     var ticks: Int { queue.sync { ticked } }
     var flushedMembers: Int { queue.sync { membersVisited } }
+    var repliesBeingWritten: Int { queue.sync { replies.count } }
     private var greeting: Set<Int32> = []
     private var agentByInstance: [String: String] = [:]
     private var installationByInstance: [String: String] = [:]
@@ -79,7 +82,8 @@ final class AgentBridgeServer: @unchecked Sendable {
     init(
         directory: URL, token: String, admits: @escaping @Sendable (_ agent: String, _ installation: String?) -> Bool,
         excludes: @escaping @Sendable (_ session: String) -> Bool = { _ in false }, pollHold: TimeInterval = AgentBridgeServer.defaultPollHold,
-        activeWindow: TimeInterval = AgentCommandQueue.activeWindow,
+        activeWindow: TimeInterval = AgentCommandQueue.activeWindow, ackTimeout: TimeInterval = AgentCommandQueue.ackTimeout,
+        replyDeadline: TimeInterval = AgentBridgeServer.defaultReplyDeadline,
         onHello: @escaping @Sendable (AgentEvent.Hello, @escaping @Sendable (_ filedUnder: String?) -> Void) -> Void = { $1(nil) },
         onNotify: @escaping @Sendable (AgentEvent, @escaping @Sendable (Bool) -> Void) -> Void = { $1(false) },
         onReport: @escaping @Sendable (_ agent: String, _ installation: String, _ body: Data) -> Report = { _, _, _ in .refused },
@@ -88,7 +92,8 @@ final class AgentBridgeServer: @unchecked Sendable {
         self.onHello = onHello
         self.onNotify = onNotify
         self.onReport = onReport
-        commands = AgentCommandQueue(activeWindow: activeWindow)
+        commands = AgentCommandQueue(activeWindow: activeWindow, ackTimeout: ackTimeout)
+        self.replyDeadline = replyDeadline
         self.activeWindow = activeWindow
         self.directory = directory
         self.token = token
@@ -181,11 +186,7 @@ final class AgentBridgeServer: @unchecked Sendable {
                 close(fd)
             }
             for p in parked where readers[p.fd] == nil { close(p.fd) }
-            for (fd, writer) in writers {
-                writer.cancel()
-                close(fd)
-            }
-            writers = [:]
+            closeReplies(reporting: false) { _ in true }
             for fd in greeting { close(fd) }
             greeting = []
             readers = [:]
@@ -224,6 +225,7 @@ final class AgentBridgeServer: @unchecked Sendable {
             self.installationByInstance = [:]
             self.filedByInstance = [:]
             self.sessionByInstance = [:]
+            self.closeReplies { _ in true }
             self.answerRetired(self.commands.retire(), parked: self.parked)
             self.parked = []
             self.reschedule()
@@ -240,6 +242,7 @@ final class AgentBridgeServer: @unchecked Sendable {
                 self.filedByInstance[instance] = nil
                 self.sessionByInstance[instance] = nil
             }
+            self.closeReplies { reply in reply.holders.contains { instances.contains($0.instance) } }
             let waiting = self.parked.filter { $0.members.contains { instances.contains($0.instance) } }
             if !waiting.isEmpty { self.parked.removeAll { $0.members.contains { instances.contains($0.instance) } } }
             self.answerRetired(self.commands.retire(instances: instances), parked: waiting)
@@ -276,6 +279,7 @@ final class AgentBridgeServer: @unchecked Sendable {
 
     private func sendBack(_ instances: Set<String>) {
         guard !instances.isEmpty else { return }
+        closeReplies { reply in reply.holders.contains { instances.contains($0.instance) } }
         for instance in instances {
             agentByInstance[instance] = nil
             filedByInstance[instance] = nil
@@ -318,6 +322,10 @@ final class AgentBridgeServer: @unchecked Sendable {
 
     func onHangUp(_ observe: @escaping @Sendable (_ agents: Set<String>) -> Void) {
         queue.sync { hangUpObserver = observe }
+    }
+
+    func onReplyCut(_ observe: @escaping @Sendable (ReplyCut) -> Void) {
+        queue.sync { cutObserver = observe }
     }
 
     func isLive(session: String) -> Bool {
@@ -568,6 +576,9 @@ final class AgentBridgeServer: @unchecked Sendable {
         agentByInstance[hello.instance] = hello.agent
         installationByInstance[hello.instance] = hello.installation
         sessionByInstance[hello.instance] = hello.session
+        closeReplies { reply in
+            reply.holders.contains { $0.instance == hello.instance && (hello.resumesAfterGap || $0.connection != (hello.connection ?? "")) }
+        }
         if hello.resumesAfterGap {
             for refusal in commands.connectionGap(session: hello.session, instance: hello.instance) {
                 onEvent(.undelivered(request: refusal.command.id, reason: refusal.reason.rawValue, handedOff: refusal.handedOff))
@@ -589,42 +600,133 @@ final class AgentBridgeServer: @unchecked Sendable {
         }
     }
 
+    private struct Carried {
+        var instance: String
+        var connection: String
+        var ids: [String]
+    }
+
+    private final class Reply {
+        let source: DispatchSourceWrite
+        let carried: [Carried]
+        let holders: Set<AgentCommandQueue.Holder>
+        let data: Data
+        let started: Date
+        var offset: Int
+
+        init(source: DispatchSourceWrite, carried: [Carried], holders: Set<AgentCommandQueue.Holder>, data: Data, started: Date, offset: Int) {
+            self.source = source
+            self.carried = carried
+            self.holders = holders
+            self.data = data
+            self.started = started
+            self.offset = offset
+        }
+    }
+
+    struct ReplyCut: Equatable, Sendable {
+        enum Cause: String, Sendable {
+            case sendError = "a send error", hangUp = "the reader hanging up", deadline = "the write deadline", closed = "the bridge closing it"
+        }
+        var written: Int
+        var total: Int
+        var elapsed: TimeInterval
+        var cause: Cause
+    }
+
+    private func holdLive(touchingReleased: Bool = true) {
+        let polling = parked.flatMap { p in p.members.map { AgentCommandQueue.Holder(instance: $0.instance, connection: p.connection) } }
+        commands.hold(Set(polling).union(replies.values.flatMap(\.holders)), at: Date(), touchingReleased: touchingReleased)
+    }
+
     private func answer(_ p: Parked, with ready: [(Member, [AgentCommand])]) {
+        let carried = ready.map { member, commands in Carried(instance: member.instance, connection: p.connection, ids: commands.map(\.id)) }
+        let holders = Set(p.members.map { AgentCommandQueue.Holder(instance: $0.instance, connection: p.connection) })
         let wire = ready.flatMap { member, commands in commands.map { $0.renamingSession { self.native(of: $0, on: member.instance) } } }
-        let encoded = (try? AgentBridgeCodec.encode(wire)) ?? Data("[]".utf8)
-        guard p.shared else { return respond(p.fd, status: 200, body: encoded) }
+        guard let encoded = try? AgentBridgeCodec.encode(wire) else {
+            settle(carried, whole: false)
+            return respond(p.fd, status: 500)
+        }
+        guard p.shared else { return respond(p.fd, status: 200, body: encoded, carrying: carried, holding: holders) }
         let unknown = (try? JSONSerialization.data(withJSONObject: p.unknown)) ?? Data("[]".utf8)
-        respond(p.fd, status: 200, body: Data(#"{"commands":"#.utf8) + encoded + Data(#","unknown":"#.utf8) + unknown + Data("}".utf8))
+        respond(
+            p.fd, status: 200, body: Data(#"{"commands":"#.utf8) + encoded + Data(#","unknown":"#.utf8) + unknown + Data("}".utf8),
+            carrying: carried, holding: holders)
     }
 
-    private func respond(_ fd: Int32, status: Int, body: Data = Data()) {
+    private func respond(
+        _ fd: Int32, status: Int, body: Data = Data(), carrying carried: [Carried] = [], holding holders: Set<AgentCommandQueue.Holder> = []
+    ) {
         let data = AgentBridgeHTTP.response(status: status, body: body)
-        let sent = send(data, from: 0, on: fd)
-        guard sent >= 0, sent < data.count else { return finish(fd) }
+        let started = Date()
+        let first = send(data, from: 0, on: fd)
+        guard first.cause == nil, first.sent < data.count else {
+            finish(fd)
+            if let cause = first.cause { noteCut(carried, written: first.sent, of: data.count, since: started, cause: cause) }
+            return settle(carried, whole: first.cause == nil)
+        }
+        let source = DispatchSource.makeWriteSource(fileDescriptor: fd, queue: queue)
+        let reply = Reply(source: source, carried: carried, holders: holders, data: data, started: started, offset: first.sent)
+        source.setEventHandler { [weak self, weak reply] in
+            guard let self, let reply, self.replies[fd] === reply else { return }
+            let next = self.send(reply.data, from: reply.offset, on: fd)
+            reply.offset += next.sent
+            if next.cause != nil || reply.offset >= reply.data.count { self.end(fd, cause: next.cause) }
+        }
+        replies[fd] = reply
         detach(fd)
-        var offset = sent
-        let writer = DispatchSource.makeWriteSource(fileDescriptor: fd, queue: queue)
-        writer.setEventHandler { [weak self, unowned writer] in
-            guard let self else { return }
-            let n = self.send(data, from: offset, on: fd)
-            if n >= 0 { offset += n }
-            if n < 0 || offset >= data.count { self.endWrite(writer, on: fd) }
-        }
-        writers[fd] = writer
-        writer.resume()
-        queue.asyncAfter(deadline: .now() + Self.replyDeadline) { [weak self, weak writer] in
-            if let writer { self?.endWrite(writer, on: fd) }
+        holdLive()
+        source.resume()
+        queue.asyncAfter(deadline: .now() + replyDeadline) { [weak self, weak reply] in
+            guard let self, let reply, self.replies[fd] === reply else { return }
+            self.end(fd, cause: .deadline)
         }
     }
 
-    private func endWrite(_ writer: DispatchSourceWrite, on fd: Int32) {
-        guard writers[fd] === writer else { return }
-        writers[fd] = nil
-        writer.cancel()
+    private func end(_ fd: Int32, cause: ReplyCut.Cause?, reporting: Bool = true) {
+        guard let reply = replies.removeValue(forKey: fd) else { return }
+        reply.source.cancel()
         close(fd)
+        holdLive(touchingReleased: cause == nil)
+        if let cause { noteCut(reply.carried, written: reply.offset, of: reply.data.count, since: reply.started, cause: cause) }
+        settle(reply.carried, whole: cause == nil, reporting: reporting)
     }
 
-    private func send(_ data: Data, from offset: Int, on fd: Int32) -> Int {
+    private func closeReplies(reporting: Bool = true, where affected: (Reply) -> Bool) {
+        for (fd, reply) in replies where affected(reply) { end(fd, cause: .closed, reporting: reporting) }
+    }
+
+    private func noteCut(_ carried: [Carried], written: Int, of total: Int, since started: Date, cause: ReplyCut.Cause) {
+        guard !carried.isEmpty else { return }
+        let replyCut = ReplyCut(written: written, total: total, elapsed: Date().timeIntervalSince(started), cause: cause)
+        Log.agents.notice(
+            "bridge reply cut after \(written, privacy: .public) of \(total, privacy: .public) bytes in \(Int(replyCut.elapsed * 1000), privacy: .public) ms by \(cause.rawValue, privacy: .public)")
+        cutObserver?(replyCut)
+    }
+
+    private func settle(_ carried: [Carried], whole: Bool, reporting: Bool = true) {
+        guard !carried.isEmpty else { return }
+        let batch = carried.reduce(into: [AgentCommandQueue.Holder: Set<String>]()) { batch, c in
+            batch[AgentCommandQueue.Holder(instance: c.instance, connection: c.connection), default: []].formUnion(c.ids)
+        }
+        if whole {
+            commands.written(batch, at: Date())
+            return reschedule()
+        }
+        let refusals = commands.cut(batch, at: Date())
+        guard reporting else { return }
+        for refusal in refusals {
+            onEvent(.undelivered(request: refusal.command.id, reason: refusal.reason.rawValue, handedOff: refusal.handedOff))
+        }
+        reschedule()
+        queue.async { [weak self] in
+            guard let self else { return }
+            for session in self.commands.waitingSessions { self.flush(session: session) }
+            self.reschedule()
+        }
+    }
+
+    private func send(_ data: Data, from offset: Int, on fd: Int32) -> (sent: Int, cause: ReplyCut.Cause?) {
         data.withUnsafeBytes { raw in
             var sent = 0
             while offset + sent < raw.count {
@@ -632,9 +734,9 @@ final class AgentBridgeServer: @unchecked Sendable {
                 if n > 0 { sent += n; continue }
                 if n < 0, errno == EINTR { continue }
                 if n < 0, errno == EAGAIN || errno == EWOULDBLOCK { break }
-                return -1
+                return (sent, n < 0 && (errno == EPIPE || errno == ECONNRESET) ? .hangUp : .sendError)
             }
-            return sent
+            return (sent, nil)
         }
     }
 

@@ -7,12 +7,106 @@ struct AgentCommandQueueTests {
     private func at(_ seconds: TimeInterval) -> Date { t0.addingTimeInterval(seconds) }
     private func command(_ id: String) -> AgentCommand { .submit(id: id, expectedSession: "s1", text: "hello \(id)", expiresAt: .distantFuture) }
     private let quiet = AgentCommandQueue.activeWindow + 1
+    private static let i1 = AgentCommandQueue.Holder(instance: "i1", connection: "i1")
+    private static let c1 = AgentCommandQueue.Holder(instance: "i1", connection: "c1")
+
+    @Test func aCommandWhoseReplyIsStillBeingWrittenIsNeverRequeuedAndItsAckClockStartsWhenTheWriteEnds() {
+        var queue = AgentCommandQueue()
+        queue.hello(session: "s1", instance: "i1", connection: "i1", at: t0)
+        queue.enqueue(command("r1"), for: "s1", at: t0)
+        #expect(queue.poll(session: "s1", instance: "i1", connection: "i1", at: at(1)) == [command("r1")])
+        queue.tick(at: at(9))
+        #expect(queue.undeliverable(at: at(9)).isEmpty)
+        #expect(queue.poll(session: "s1", instance: "i1", connection: "i1", at: at(9)) == [])
+        queue.written([Self.i1: ["r1"]], at: at(10))
+        queue.tick(at: at(10 + AgentCommandQueue.ackTimeout - 1))
+        #expect(queue.pollWhole(session: "s1", instance: "i1", connection: "i1", at: at(10 + AgentCommandQueue.ackTimeout - 1)) == [])
+        queue.tick(at: at(10 + AgentCommandQueue.ackTimeout + 1))
+        #expect(queue.pollWhole(session: "s1", instance: "i1", connection: "i1", at: at(10 + AgentCommandQueue.ackTimeout + 1)) == [command("r1")])
+    }
+
+    enum WhileWriting: CaseIterable, Sendable { case written, cut, ack, ackTimeoutPasses, connectionGap, helloOnANewConnection, retire }
+
+    @Test(arguments: WhileWriting.allCases, [false, true])
+    func eachEventWhileAReplyIsBeingWrittenSettlesTheCommandOnce(_ event: WhileWriting, redelivery: Bool) {
+        var queue = AgentCommandQueue(ackTimeout: 5)
+        queue.hello(session: "s1", instance: "i1", connection: "c1", at: t0)
+        queue.enqueue(command("r1"), for: "s1", at: t0)
+        var now = at(1)
+        _ = queue.poll(session: "s1", instance: "i1", connection: "c1", at: now)
+        if redelivery {
+            queue.written([Self.c1: ["r1"]], at: now)
+            now = at(7)
+            queue.tick(at: now)
+            #expect(queue.poll(session: "s1", instance: "i1", connection: "c1", at: now) == [command("r1")])
+        }
+        var refusals: [AgentCommandQueue.Refusal] = []
+        switch event {
+        case .written: queue.written([Self.c1: ["r1"]], at: now)
+        case .cut: refusals = queue.cut([Self.c1: ["r1"]], at: now)
+        case .ack: queue.ack("r1", instance: "i1", connection: "c1")
+        case .ackTimeoutPasses: queue.tick(at: now.addingTimeInterval(60))
+        case .connectionGap: refusals = queue.connectionGap(session: "s1", instance: "i1")
+        case .helloOnANewConnection: refusals = queue.hello(session: "s1", instance: "i1", connection: "c2", at: now)
+        case .retire: refusals = queue.retire()
+        }
+        let expected: [AgentCommandQueue.Refusal] = switch event {
+        case .written, .ack, .ackTimeoutPasses: []
+        case .cut: [.init(command: command("r1"), reason: .cut, handedOff: redelivery)]
+        case .connectionGap, .helloOnANewConnection: [.init(command: command("r1"), reason: .connectionGap, handedOff: true)]
+        case .retire: [.init(command: command("r1"), reason: .retired, handedOff: true)]
+        }
+        #expect(refusals == expected)
+        #expect(queue.isSettled == (event != .written && event != .ackTimeoutPasses))
+        if event == .ackTimeoutPasses {
+            #expect(queue.nextDue(at: now) == nil)
+            #expect(queue.poll(session: "s1", instance: "i1", connection: "c1", at: now.addingTimeInterval(60)) == [])
+        }
+    }
+
+    enum Newer: CaseIterable, Sendable { case afterTheCut, beforeTheCut, deliveredBeforeTheCut }
+
+    @Test(arguments: Newer.allCases)
+    func aCutStateCommandNeverReplaysOverANewerOne(_ newer: Newer) {
+        var queue = AgentCommandQueue(ackTimeout: 5)
+        let quiet = AgentCommand.quiet(id: "q1", expectedSession: "s1")
+        let admit = AgentCommand.admit(id: "a1", expectedSession: "s1")
+        queue.hello(session: "s1", instance: "i1", connection: "c1", at: t0)
+        queue.enqueue(quiet, for: "s1", at: t0)
+        _ = queue.poll(session: "s1", instance: "i1", connection: "c1", at: at(1))
+        if newer != .afterTheCut { queue.enqueue(admit, for: "s1", at: at(1)) }
+        if newer == .deliveredBeforeTheCut {
+            #expect(queue.pollWhole(session: "s1", instance: "i1", connection: "c1", at: at(1)) == [admit])
+            queue.ack("a1", instance: "i1", connection: "c1")
+        }
+        #expect(queue.cut([Self.c1: ["q1"]], at: at(1)).isEmpty)
+        if newer == .afterTheCut { queue.enqueue(admit, for: "s1", at: at(2)) }
+        if newer != .deliveredBeforeTheCut {
+            #expect(queue.pollWhole(session: "s1", instance: "i1", connection: "c1", at: at(2)) == [admit])
+            queue.ack("a1", instance: "i1", connection: "c1")
+        }
+        queue.tick(at: at(8))
+        #expect(queue.pollWhole(session: "s1", instance: "i1", connection: "c1", at: at(8)) == [])
+        #expect(queue.isSettled)
+    }
+
+    @Test func aCutStateCommandIsRetriedLikeOneWhoseAcknowledgmentNeverCameAndNeverStandsAsNotDelivered() {
+        var queue = AgentCommandQueue(ackTimeout: 5)
+        let admit = AgentCommand.admit(id: "a1", expectedSession: "s1")
+        queue.hello(session: "s1", instance: "i1", connection: "c1", at: t0)
+        queue.enqueue(admit, for: "s1", at: t0)
+        _ = queue.poll(session: "s1", instance: "i1", connection: "c1", at: at(1))
+        #expect(queue.cut([Self.c1: ["a1"]], at: at(1)).isEmpty)
+        #expect(queue.pollWhole(session: "s1", instance: "i1", connection: "c1", at: at(2)) == [])
+        queue.tick(at: at(7))
+        #expect(queue.pollWhole(session: "s1", instance: "i1", connection: "c1", at: at(7)) == [admit])
+    }
 
     @Test func aConnectionGapWithdrawsEverythingTheSessionHadOutstanding() {
         var queue = AgentCommandQueue()
         queue.hello(session: "s1", instance: "i1", connection: "i1", at: t0)
         queue.enqueue(command("r1"), for: "s1", at: t0)
-        _ = queue.poll(session: "s1", instance: "i1", connection: "i1", at: at(1))
+        _ = queue.pollWhole(session: "s1", instance: "i1", connection: "i1", at: at(1))
         queue.enqueue(command("r2"), for: "s1", at: at(1))
         queue.enqueue(.submit(id: "r3", expectedSession: "s2", text: "other", expiresAt: .distantFuture), for: "s2", at: at(1))
 
@@ -23,9 +117,9 @@ struct AgentCommandQueueTests {
         #expect(withdrawn.first { $0.command.id == "r2" }?.handedOff == false)
 
         queue.hello(session: "s1", instance: "i2", connection: "i2", at: at(2))
-        #expect(queue.poll(session: "s1", instance: "i2", connection: "i2", at: at(2)) == [])
+        #expect(queue.pollWhole(session: "s1", instance: "i2", connection: "i2", at: at(2)) == [])
         queue.tick(at: at(20))
-        #expect(queue.poll(session: "s1", instance: "i2", connection: "i2", at: at(20)) == [])
+        #expect(queue.pollWhole(session: "s1", instance: "i2", connection: "i2", at: at(20)) == [])
     }
 
     @Test func theQueueIsSettledOnlyWhenNoCommandWaitsToBeCollectedOrAcknowledged() {
@@ -34,7 +128,7 @@ struct AgentCommandQueueTests {
         #expect(queue.isSettled)
         queue.enqueue(command("r1"), for: "s1", at: t0)
         #expect(!queue.isSettled)
-        _ = queue.poll(session: "s1", instance: "i1", connection: "i1", at: at(1))
+        _ = queue.pollWhole(session: "s1", instance: "i1", connection: "i1", at: at(1))
         #expect(!queue.isSettled)
         queue.ack("r1", instance: "i1", connection: "i1")
         #expect(queue.isSettled)
@@ -49,8 +143,8 @@ struct AgentCommandQueueTests {
         queue.hello(session: "s1", instance: "plugin", connection: "plugin", at: t0)
         queue.hello(session: "s1", instance: "agent", connection: "agent", at: at(1))
         queue.enqueue(state, for: "s1", at: at(2))
-        #expect(queue.poll(session: "s1", instance: "plugin", connection: "plugin", at: at(3)) == [state])
-        #expect(queue.poll(session: "s1", instance: "agent", connection: "agent", at: at(3)) == [state])
+        #expect(queue.pollWhole(session: "s1", instance: "plugin", connection: "plugin", at: at(3)) == [state])
+        #expect(queue.pollWhole(session: "s1", instance: "agent", connection: "agent", at: at(3)) == [state])
         queue.ack("c1", instance: "plugin", connection: "plugin")
         queue.ack("c1", instance: "agent", connection: "agent")
         #expect(queue.isSettled)
@@ -62,8 +156,8 @@ struct AgentCommandQueueTests {
         queue.hello(session: "s1", instance: "plugin", connection: "plugin", at: t0)
         queue.hello(session: "s1", instance: "agent", connection: "agent", at: at(1))
         queue.enqueue(command("r1"), for: "s1", at: at(2))
-        #expect(queue.poll(session: "s1", instance: "plugin", connection: "plugin", at: at(3)) == [])
-        #expect(queue.poll(session: "s1", instance: "agent", connection: "agent", at: at(3)) == [])
+        #expect(queue.pollWhole(session: "s1", instance: "plugin", connection: "plugin", at: at(3)) == [])
+        #expect(queue.pollWhole(session: "s1", instance: "agent", connection: "agent", at: at(3)) == [])
     }
 
     @Test func aStateQueuedBeforeAnyConnectorIsActiveGoesToTheFirstOneThatPolls() {
@@ -71,16 +165,16 @@ struct AgentCommandQueueTests {
         let label = AgentCommand.status(id: "c1", expectedSession: "s1", text: "\u{201C}docs\u{201D}")
         queue.enqueue(label, for: "s1", at: t0)
         queue.hello(session: "s1", instance: "plugin", connection: "plugin", at: at(1))
-        #expect(queue.poll(session: "s1", instance: "plugin", connection: "plugin", at: at(1)) == [label])
+        #expect(queue.pollWhole(session: "s1", instance: "plugin", connection: "plugin", at: at(1)) == [label])
     }
 
     @Test func aQueuedCommandIsDeliveredToThePollingInstance() {
         var queue = AgentCommandQueue()
         queue.hello(session: "s1", instance: "i1", connection: "i1", at: t0)
         queue.enqueue(command("r1"), for: "s1", at: t0)
-        let r1 = queue.poll(session: "s1", instance: "i1", connection: "i1", at: at(1))
+        let r1 = queue.pollWhole(session: "s1", instance: "i1", connection: "i1", at: at(1))
         #expect(r1 == [command("r1")])
-        let r2 = queue.poll(session: "s1", instance: "i1", connection: "i1", at: at(2))
+        let r2 = queue.pollWhole(session: "s1", instance: "i1", connection: "i1", at: at(2))
         #expect(r2 == [])
     }
 
@@ -88,10 +182,10 @@ struct AgentCommandQueueTests {
         var queue = AgentCommandQueue()
         queue.hello(session: "s1", instance: "i1", connection: "i1", at: t0)
         queue.enqueue(command("r1"), for: "s1", at: t0)
-        _ = queue.poll(session: "s1", instance: "i1", connection: "i1", at: at(1))
+        _ = queue.pollWhole(session: "s1", instance: "i1", connection: "i1", at: at(1))
         queue.ack("r1", instance: "i1", connection: "i1")
         queue.tick(at: at(2 + AgentCommandQueue.ackTimeout))
-        let r3 = queue.poll(session: "s1", instance: "i1", connection: "i1", at: at(3 + AgentCommandQueue.ackTimeout))
+        let r3 = queue.pollWhole(session: "s1", instance: "i1", connection: "i1", at: at(3 + AgentCommandQueue.ackTimeout))
         #expect(r3 == [])
     }
 
@@ -99,12 +193,12 @@ struct AgentCommandQueueTests {
         var queue = AgentCommandQueue()
         queue.hello(session: "s1", instance: "i1", connection: "i1", at: t0)
         queue.enqueue(command("r1"), for: "s1", at: t0)
-        _ = queue.poll(session: "s1", instance: "i1", connection: "i1", at: at(1))
+        _ = queue.pollWhole(session: "s1", instance: "i1", connection: "i1", at: at(1))
         queue.tick(at: at(1 + AgentCommandQueue.ackTimeout - 0.1))
-        let r4 = queue.poll(session: "s1", instance: "i1", connection: "i1", at: at(1 + AgentCommandQueue.ackTimeout - 0.1))
+        let r4 = queue.pollWhole(session: "s1", instance: "i1", connection: "i1", at: at(1 + AgentCommandQueue.ackTimeout - 0.1))
         #expect(r4 == [])
         queue.tick(at: at(1 + AgentCommandQueue.ackTimeout + 0.1))
-        let r5 = queue.poll(session: "s1", instance: "i1", connection: "i1", at: at(1 + AgentCommandQueue.ackTimeout + 0.2))
+        let r5 = queue.pollWhole(session: "s1", instance: "i1", connection: "i1", at: at(1 + AgentCommandQueue.ackTimeout + 0.2))
         #expect(r5 == [command("r1")])
     }
 
@@ -112,10 +206,10 @@ struct AgentCommandQueueTests {
         var queue = AgentCommandQueue()
         queue.hello(session: "s1", instance: "old", connection: "old", at: t0)
         queue.enqueue(command("r1"), for: "s1", at: t0)
-        _ = queue.poll(session: "s1", instance: "old", connection: "old", at: at(1))
+        _ = queue.pollWhole(session: "s1", instance: "old", connection: "old", at: at(1))
         queue.hello(session: "s1", instance: "new", connection: "new", at: at(2))
         queue.tick(at: at(2 + AgentCommandQueue.ackTimeout))
-        #expect(queue.poll(session: "s1", instance: "new", connection: "new", at: at(1 + quiet)) == [])
+        #expect(queue.pollWhole(session: "s1", instance: "new", connection: "new", at: at(1 + quiet)) == [])
         let later = queue.undeliverable(at: at(1 + quiet))
         #expect(later.map(\.command) == [command("r1")])
         #expect(later.map(\.handedOff) == [true])
@@ -125,7 +219,7 @@ struct AgentCommandQueueTests {
         var queue = AgentCommandQueue()
         queue.hello(session: "s1", instance: "i1", connection: "c1", at: t0)
         queue.enqueue(command("r1"), for: "s1", at: t0)
-        _ = queue.poll(session: "s1", instance: "i1", connection: "c1", at: at(1))
+        _ = queue.pollWhole(session: "s1", instance: "i1", connection: "c1", at: at(1))
         queue.enqueue(command("r2"), for: "s1", instance: "i1", at: at(1))
 
         let withdrawn = queue.hello(session: "s1", instance: "i1", connection: "c2", at: at(2))
@@ -133,7 +227,7 @@ struct AgentCommandQueueTests {
         #expect(withdrawn.map(\.reason) == [.connectionGap])
         #expect(withdrawn.map(\.handedOff) == [true])
         queue.tick(at: at(3 + AgentCommandQueue.ackTimeout))
-        #expect(queue.poll(session: "s1", instance: "i1", connection: "c2", at: at(3 + AgentCommandQueue.ackTimeout)) == [command("r2")])
+        #expect(queue.pollWhole(session: "s1", instance: "i1", connection: "c2", at: at(3 + AgentCommandQueue.ackTimeout)) == [command("r2")])
     }
 
     @Test func aSupersededConnectionIsToldToRegisterAndKeepsNothingAlive() {
@@ -143,7 +237,7 @@ struct AgentCommandQueueTests {
         #expect(queue.isCurrent(instance: "i1", connection: "c2"))
         #expect(!queue.isCurrent(instance: "i1", connection: "c1"))
         #expect(!queue.isCurrent(instance: "i9", connection: "c2"))
-        #expect(queue.poll(session: "s1", instance: "i1", connection: "c1", at: at(2)) == nil)
+        #expect(queue.pollWhole(session: "s1", instance: "i1", connection: "c1", at: at(2)) == nil)
         queue.touch(instance: "i1", connection: "c1", at: at(quiet))
         #expect(!queue.isLive(session: "s1", at: at(1 + quiet)))
     }
@@ -167,8 +261,8 @@ struct AgentCommandQueueTests {
         queue.hello(session: "s1", instance: "plugin", connection: "c1", at: t0)
         queue.hello(session: "s1", instance: "inner", connection: "c2", at: t0)
         queue.enqueue(command("r1"), for: "s1", instance: "plugin", at: t0)
-        #expect(queue.poll(session: "s1", instance: "inner", connection: "c2", at: at(1)) == [])
-        #expect(queue.poll(session: "s1", instance: "plugin", connection: "c1", at: at(1)) == [command("r1")])
+        #expect(queue.pollWhole(session: "s1", instance: "inner", connection: "c2", at: at(1)) == [])
+        #expect(queue.pollWhole(session: "s1", instance: "plugin", connection: "c1", at: at(1)) == [command("r1")])
     }
 
     @Test func aTurnReportNamingMoreMessagesThanTheBoundKeepsTheNewest() throws {
@@ -188,7 +282,7 @@ struct AgentCommandQueueTests {
         #expect(queue.retire(instances: ["i1"]).map(\.command.id) == ["r1"])
         #expect(!queue.isCurrent(instance: "i1", connection: "c1"))
         #expect(queue.isCurrent(instance: "i2", connection: "c2"))
-        #expect(queue.poll(session: "s2", instance: "i2", connection: "c2", at: at(1))?.map(\.id) == ["r2"])
+        #expect(queue.pollWhole(session: "s2", instance: "i2", connection: "c2", at: at(1))?.map(\.id) == ["r2"])
     }
 
     @Test func retiringWithdrawsEveryCommandAndEndsEveryConnection() {
@@ -196,7 +290,7 @@ struct AgentCommandQueueTests {
         queue.hello(session: "s1", instance: "i1", connection: "c1", at: t0)
         queue.hello(session: "s2", instance: "i2", connection: "c2", at: t0)
         queue.enqueue(command("r1"), for: "s1", at: t0)
-        _ = queue.poll(session: "s1", instance: "i1", connection: "c1", at: at(1))
+        _ = queue.pollWhole(session: "s1", instance: "i1", connection: "c1", at: at(1))
         queue.enqueue(command("r2"), for: "s2", at: at(1))
         #expect(queue.retire() == [
             .init(command: command("r1"), reason: .retired, handedOff: true),
@@ -204,7 +298,7 @@ struct AgentCommandQueueTests {
         ])
         #expect(!queue.isCurrent(instance: "i1", connection: "c1"))
         #expect(!queue.isLive(session: "s2", at: at(1)))
-        #expect(queue.poll(session: "s1", instance: "i1", connection: "c1", at: at(2)) == nil)
+        #expect(queue.pollWhole(session: "s1", instance: "i1", connection: "c1", at: at(2)) == nil)
         queue.tick(at: at(2 + AgentCommandQueue.ackTimeout))
         #expect(queue.undeliverable(at: at(3 + AgentCommandQueue.ackTimeout)).isEmpty)
     }
@@ -213,11 +307,11 @@ struct AgentCommandQueueTests {
         var queue = AgentCommandQueue()
         queue.hello(session: "s1", instance: "i1", connection: "c1", at: t0)
         queue.enqueue(command("r1"), for: "s1", at: t0)
-        _ = queue.poll(session: "s1", instance: "i1", connection: "c1", at: at(1))
+        _ = queue.pollWhole(session: "s1", instance: "i1", connection: "c1", at: at(1))
         queue.ack("r1", instance: "i1", connection: "c0")
         queue.ack("r1", instance: "i2", connection: "c1")
         queue.tick(at: at(2 + AgentCommandQueue.ackTimeout))
-        #expect(queue.poll(session: "s1", instance: "i1", connection: "c1", at: at(2 + AgentCommandQueue.ackTimeout)) == [command("r1")])
+        #expect(queue.pollWhole(session: "s1", instance: "i1", connection: "c1", at: at(2 + AgentCommandQueue.ackTimeout)) == [command("r1")])
     }
 
     @Test func untargetedCommandsAreRefusedWhileTwoTerminalsShareTheSession() {
@@ -225,7 +319,7 @@ struct AgentCommandQueueTests {
         queue.hello(session: "s1", instance: "left", connection: "left", at: t0)
         queue.hello(session: "s1", instance: "right", connection: "right", at: t0)
         queue.enqueue(command("r1"), for: "s1", at: at(1))
-        let left = queue.poll(session: "s1", instance: "left", connection: "left", at: at(2))
+        let left = queue.pollWhole(session: "s1", instance: "left", connection: "left", at: at(2))
         #expect(left == [])
         for second in stride(from: 2.0, through: 1 + AgentCommandQueue.ambiguityGrace, by: 1) {
             queue.touch(instance: "left", connection: "left", at: at(second))
@@ -242,9 +336,9 @@ struct AgentCommandQueueTests {
         queue.hello(session: "s1", instance: "left", connection: "left", at: t0)
         queue.hello(session: "s1", instance: "right", connection: "right", at: t0)
         queue.enqueue(command("r1"), for: "s1", instance: "left", at: t0)
-        let r13 = queue.poll(session: "s1", instance: "right", connection: "right", at: at(1))
+        let r13 = queue.pollWhole(session: "s1", instance: "right", connection: "right", at: at(1))
         #expect(r13 == [])
-        let r14 = queue.poll(session: "s1", instance: "left", connection: "left", at: at(1))
+        let r14 = queue.pollWhole(session: "s1", instance: "left", connection: "left", at: at(1))
         #expect(r14 == [command("r1")])
     }
 
@@ -253,7 +347,7 @@ struct AgentCommandQueueTests {
         queue.hello(session: "s1", instance: "old", connection: "old", at: t0)
         queue.enqueue(command("r1"), for: "s1", instance: "old", at: t0)
         queue.hello(session: "s1", instance: "new", connection: "new", at: at(1))
-        let other = queue.poll(session: "s1", instance: "new", connection: "new", at: at(quiet))
+        let other = queue.pollWhole(session: "s1", instance: "new", connection: "new", at: at(quiet))
         #expect(other == [])
         let refused = queue.undeliverable(at: at(quiet))
         #expect(refused.map(\.command) == [command("r1")])
@@ -266,7 +360,7 @@ struct AgentCommandQueueTests {
         var queue = AgentCommandQueue()
         queue.hello(session: "s1", instance: "old", connection: "old", at: t0)
         queue.enqueue(command("r1"), for: "s1", instance: "old", at: t0)
-        _ = queue.poll(session: "s1", instance: "old", connection: "old", at: at(1))
+        _ = queue.pollWhole(session: "s1", instance: "old", connection: "old", at: at(1))
         queue.tick(at: at(2 + quiet))
         let refused = queue.undeliverable(at: at(2 + quiet))
         #expect(refused.map(\.reason) == [.instanceGone])
@@ -278,16 +372,16 @@ struct AgentCommandQueueTests {
         queue.hello(session: "s1", instance: "a", connection: "a", at: t0)
         queue.hello(session: "s2", instance: "b", connection: "b", at: t0)
         queue.enqueue(command("r1"), for: "s1", at: t0)
-        let r9 = queue.poll(session: "s2", instance: "b", connection: "b", at: at(1))
+        let r9 = queue.pollWhole(session: "s2", instance: "b", connection: "b", at: at(1))
         #expect(r9 == [])
     }
 
     @Test func anInstanceTheQueueDoesNotKnowIsToldToRegister() {
         var queue = AgentCommandQueue()
-        #expect(queue.poll(session: "s1", instance: "i1", connection: "i1", at: t0) == nil)
+        #expect(queue.pollWhole(session: "s1", instance: "i1", connection: "i1", at: t0) == nil)
         queue.hello(session: "s1", instance: "i1", connection: "i1", at: t0)
-        #expect(queue.poll(session: "s1", instance: "i1", connection: "i1", at: at(1)) == [])
-        #expect(queue.poll(session: "s2", instance: "i1", connection: "i1", at: at(2)) == nil)
+        #expect(queue.pollWhole(session: "s1", instance: "i1", connection: "i1", at: at(1)) == [])
+        #expect(queue.pollWhole(session: "s2", instance: "i1", connection: "i1", at: at(2)) == nil)
     }
 
     @Test func aSessionIsLiveOnlyWhileAnInstanceKeepsPollingOrWaiting() {
@@ -311,11 +405,11 @@ struct AgentCommandQueueTests {
         var queue = AgentCommandQueue()
         queue.hello(session: "s1", instance: "i1", connection: "i1", at: t0)
         queue.enqueue(command("r1"), for: "s1", at: t0)
-        _ = queue.poll(session: "s1", instance: "i1", connection: "i1", at: at(1))
+        _ = queue.pollWhole(session: "s1", instance: "i1", connection: "i1", at: at(1))
         queue.tick(at: at(2 + AgentCommandQueue.ackTimeout))
         let withdrawn = queue.withdraw("r1")
         #expect(!withdrawn)
-        let redelivered = queue.poll(session: "s1", instance: "i1", connection: "i1", at: at(3 + AgentCommandQueue.ackTimeout))
+        let redelivered = queue.pollWhole(session: "s1", instance: "i1", connection: "i1", at: at(3 + AgentCommandQueue.ackTimeout))
         #expect(redelivered == [command("r1")])
     }
 
@@ -323,7 +417,7 @@ struct AgentCommandQueueTests {
         var queue = AgentCommandQueue()
         queue.enqueue(.focus(id: "f1", expectedSession: "s1", expiresAt: at(3)), for: "s1", at: t0)
         queue.hello(session: "s1", instance: "i1", connection: "i1", at: at(4))
-        #expect(queue.poll(session: "s1", instance: "i1", connection: "i1", at: at(4)) == [])
+        #expect(queue.pollWhole(session: "s1", instance: "i1", connection: "i1", at: at(4)) == [])
     }
 
     @Test func aForgottenSessionIsNotPolledOrLiveUntilItSaysHelloAgain() {
@@ -331,11 +425,11 @@ struct AgentCommandQueueTests {
         queue.hello(session: "s1", instance: "i1", connection: "c1", at: t0)
         queue.hello(session: "s2", instance: "i2", connection: "c2", at: t0)
         queue.forget(session: "s1")
-        #expect(queue.poll(session: "s1", instance: "i1", connection: "c1", at: at(1)) == nil)
+        #expect(queue.pollWhole(session: "s1", instance: "i1", connection: "c1", at: at(1)) == nil)
         #expect(!queue.isLive(session: "s1", at: at(1)))
-        #expect(queue.poll(session: "s2", instance: "i2", connection: "c2", at: at(1)) == [])
+        #expect(queue.pollWhole(session: "s2", instance: "i2", connection: "c2", at: at(1)) == [])
         queue.hello(session: "s1", instance: "i1", connection: "c3", at: at(2))
-        #expect(queue.poll(session: "s1", instance: "i1", connection: "c3", at: at(2)) == [])
+        #expect(queue.pollWhole(session: "s1", instance: "i1", connection: "c3", at: at(2)) == [])
     }
 
     @Test func anExpiredSubmitIsNeverDeliveredAndIsReportedAsExpiredNotHandedOff() {
@@ -343,7 +437,7 @@ struct AgentCommandQueueTests {
         let submit = AgentCommand.submit(id: "r1", expectedSession: "s1", text: "x", expiresAt: at(3))
         queue.enqueue(submit, for: "s1", at: t0)
         queue.hello(session: "s1", instance: "i1", connection: "i1", at: at(4))
-        #expect(queue.poll(session: "s1", instance: "i1", connection: "i1", at: at(4)) == [])
+        #expect(queue.pollWhole(session: "s1", instance: "i1", connection: "i1", at: at(4)) == [])
         #expect(queue.undeliverable(at: at(4)) == [.init(command: submit, reason: .expired, handedOff: false)])
         #expect(queue.undeliverable(at: at(5)).isEmpty)
     }
@@ -353,7 +447,7 @@ struct AgentCommandQueueTests {
         let submit = AgentCommand.submit(id: "r1", expectedSession: "s1", text: "x", expiresAt: at(3))
         queue.hello(session: "s1", instance: "i1", connection: "i1", at: t0)
         queue.enqueue(submit, for: "s1", at: t0)
-        #expect(queue.poll(session: "s1", instance: "i1", connection: "i1", at: at(1)) == [submit])
+        #expect(queue.pollWhole(session: "s1", instance: "i1", connection: "i1", at: at(1)) == [submit])
         queue.tick(at: at(2 + AgentCommandQueue.ackTimeout))
         #expect(queue.undeliverable(at: at(3 + AgentCommandQueue.ackTimeout)).map(\.handedOff) == [true])
     }
@@ -363,9 +457,9 @@ struct AgentCommandQueueTests {
         queue.hello(session: "s1", instance: "i1", connection: "i1", at: t0)
         let focus = AgentCommand.focus(id: "f1", expectedSession: "s1", expiresAt: at(3))
         queue.enqueue(focus, for: "s1", at: t0)
-        #expect(queue.poll(session: "s1", instance: "i1", connection: "i1", at: at(1)) == [focus])
+        #expect(queue.pollWhole(session: "s1", instance: "i1", connection: "i1", at: at(1)) == [focus])
         queue.tick(at: at(2 + AgentCommandQueue.ackTimeout))
-        #expect(queue.poll(session: "s1", instance: "i1", connection: "i1", at: at(3 + AgentCommandQueue.ackTimeout)) == [])
+        #expect(queue.pollWhole(session: "s1", instance: "i1", connection: "i1", at: at(3 + AgentCommandQueue.ackTimeout)) == [])
     }
 
     @Test func withdrawingAQueuedCommandWorksUntilItIsDelivered() {
@@ -374,10 +468,10 @@ struct AgentCommandQueueTests {
         queue.enqueue(command("r1"), for: "s1", at: t0)
         let r10 = queue.withdraw("r1")
         #expect(r10)
-        let r11 = queue.poll(session: "s1", instance: "i1", connection: "i1", at: at(1))
+        let r11 = queue.pollWhole(session: "s1", instance: "i1", connection: "i1", at: at(1))
         #expect(r11 == [])
         queue.enqueue(command("r2"), for: "s1", at: at(1))
-        _ = queue.poll(session: "s1", instance: "i1", connection: "i1", at: at(2))
+        _ = queue.pollWhole(session: "s1", instance: "i1", connection: "i1", at: at(2))
         let r12 = queue.withdraw("r2")
         #expect(!r12)
     }
@@ -420,7 +514,7 @@ struct AgentCommandQueueTests {
         #expect(queue.waitingSessions.isEmpty)
         queue.enqueue(command("r1"), for: "s1", at: t0)
         #expect(queue.waitingSessions == ["s1"])
-        _ = queue.poll(session: "s1", instance: "i1", connection: "c1", at: t0)
+        _ = queue.pollWhole(session: "s1", instance: "i1", connection: "c1", at: t0)
         #expect(queue.waitingSessions.isEmpty)
     }
 
@@ -466,18 +560,18 @@ struct AgentCommandQueueTests {
         case .collected:
             queue.hello(session: "s1", instance: "i1", connection: "c1", at: t0)
             queue.enqueue(command("r1"), for: "s1", at: t0)
-            _ = queue.poll(session: "s1", instance: "i1", connection: "c1", at: at(1))
+            _ = queue.pollWhole(session: "s1", instance: "i1", connection: "c1", at: at(1))
             return (queue, at(1 + AgentCommandQueue.ackTimeout))
         case .collectedThenRequeued:
             queue.hello(session: "s1", instance: "i1", connection: "c1", at: t0)
             queue.enqueue(command("r1"), for: "s1", at: t0)
-            _ = queue.poll(session: "s1", instance: "i1", connection: "c1", at: at(1))
+            _ = queue.pollWhole(session: "s1", instance: "i1", connection: "c1", at: at(1))
             queue.tick(at: at(2 + AgentCommandQueue.ackTimeout))
             return (queue, at(1 + window))
         case .collectedByAHeldPoll:
             queue.hello(session: "s1", instance: "i1", connection: "c1", at: t0)
             queue.enqueue(label, for: "s1", at: t0)
-            _ = queue.poll(session: "s1", instance: "i1", connection: "c1", at: at(1))
+            _ = queue.pollWhole(session: "s1", instance: "i1", connection: "c1", at: at(1))
             queue.hold([AgentCommandQueue.Holder(instance: "i1", connection: "c1")], at: at(1))
             queue.tick(at: at(2 + AgentCommandQueue.ackTimeout))
             return (queue, nil)
@@ -518,8 +612,8 @@ struct AgentCommandQueueTests {
         let due = queue.nextDue(at: at(1))
         #expect(abs((due ?? .distantFuture).timeIntervalSince(at(AgentCommandQueue.activeWindow))) < 0.01)
         var early = queue
-        #expect(early.poll(session: "s1", instance: "i1", connection: "c1", at: (due ?? t0).addingTimeInterval(-0.01)) == [])
-        #expect(queue.poll(session: "s1", instance: "i1", connection: "c1", at: due ?? t0) == [command("r1")])
+        #expect(early.pollWhole(session: "s1", instance: "i1", connection: "c1", at: (due ?? t0).addingTimeInterval(-0.01)) == [])
+        #expect(queue.pollWhole(session: "s1", instance: "i1", connection: "c1", at: due ?? t0) == [command("r1")])
     }
 
     @Test(arguments: [
@@ -533,7 +627,7 @@ struct AgentCommandQueueTests {
         queue.enqueue(.admit(id: "q1", expectedSession: "s1"), for: "s1", at: t0)
         queue.enqueue(later, for: "s1", at: at(1))
         queue.hello(session: "s1", instance: "i1", connection: "c1", at: at(2))
-        let polled = queue.poll(session: "s1", instance: "i1", connection: "c1", at: at(2)) ?? []
+        let polled = queue.pollWhole(session: "s1", instance: "i1", connection: "c1", at: at(2)) ?? []
         #expect(polled.map(\.id).sorted() == collected)
     }
 
@@ -541,10 +635,10 @@ struct AgentCommandQueueTests {
         var queue = AgentCommandQueue()
         queue.hello(session: "s1", instance: "i1", connection: "c1", at: t0)
         queue.enqueue(.status(id: "c1", expectedSession: "s1", text: "old"), for: "s1", at: t0)
-        _ = queue.poll(session: "s1", instance: "i1", connection: "c1", at: t0)
+        _ = queue.pollWhole(session: "s1", instance: "i1", connection: "c1", at: t0)
         queue.tick(at: at(1 + AgentCommandQueue.ackTimeout))
         queue.enqueue(.status(id: "c2", expectedSession: "s1", text: "new"), for: "s1", at: at(6))
-        let polled = queue.poll(session: "s1", instance: "i1", connection: "c1", at: at(6)) ?? []
+        let polled = queue.pollWhole(session: "s1", instance: "i1", connection: "c1", at: at(6)) ?? []
         #expect(polled.map(\.id) == ["c1", "c2"])
     }
 }
@@ -908,5 +1002,13 @@ struct AgentBridgeCodecTests {
         let long = String(repeating: "x", count: AgentBridgeCodec.refusalDetailLimit + 50)
         let event = try AgentBridgeCodec.decodeEvent(Data(#"{"op":"refused","request":"r1","reason":"filled","detail":"\#(long)"}"#.utf8))
         #expect(event == .refused(request: "r1", reason: "filled", detail: String(long.prefix(AgentBridgeCodec.refusalDetailLimit))))
+    }
+}
+
+extension AgentCommandQueue {
+    mutating func pollWhole(session: String, instance: String, connection: String, at now: Date) -> [AgentCommand]? {
+        let found = poll(session: session, instance: instance, connection: connection, at: now)
+        written([Holder(instance: instance, connection: connection): Set(found?.map(\.id) ?? [])], at: now)
+        return found
     }
 }

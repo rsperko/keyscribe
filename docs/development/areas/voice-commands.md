@@ -997,7 +997,18 @@ every rule above applies to it, with these sharpenings:
 - **A bridge answer arrives whole or not at all.** The bridge's sockets are non-blocking and a Unix socket's send
   buffer is small (8 KB here), so an answer larger than that is finished as the reader drains it, on the bridge's
   queue without blocking other clients, and closed unfinished after `AgentBridgeServer.replyDeadline`; the client
-  then sees an aborted answer, never a short one. A take larger than `AgentHub.messageLimit` is refused before the
+  then sees an aborted answer, never a short one. Each answer being written has one owner
+  (`AgentBridgeServer.Reply`), ended in one place. A command counts as handed off only once the answer carrying it
+  is written whole (`AgentCommandQueue.written`): until then it is neither requeued nor on its acknowledgment clock,
+  and every conversation of that poll stays live; an answer that finishes writing whole renews that liveness, one
+  that is cut while writing does not. A cut answer is logged once with its byte counts, time and cause, never its
+  content (`AgentCommandQueue.cut`): a state command it carried is retried like one whose acknowledgment never came,
+  and a newer state replaces one never delivered, even mid-write; an action no earlier answer delivered whole was not sent ("The connection to
+  docs dropped while sending. Nothing sent.", with Paste last dictation), and one an earlier answer did deliver is
+  checked with its connector like a connection gap. The bridge closes an answer itself, as such a cut, when the
+  connector is retired or sent back, or a hello replaces or resumes its connection, before the queue sweeps; what the
+  queue then refuses while still in flight may have arrived. When the bridge stops it closes answers without
+  reporting them. A take larger than `AgentHub.messageLimit` is refused before the
   hand-off, so a submit always fits the connectors' own answer limits.
 - **A receipt timeout is "unknown", not "failed" or "gone".** A request that may still be delivered
   stays tracked until the connector settles it or it expires. Each hand-off is in one phase (`AgentHub.Request.phase`):

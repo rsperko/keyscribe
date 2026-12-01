@@ -459,7 +459,7 @@ public struct AgentCommandQueue: Sendable {
     public static let activeWindow: TimeInterval = 5
     public static var ambiguityGrace: TimeInterval { activeWindow * 2 }
 
-    public enum Undeliverable: String, Sendable { case instanceGone, ambiguous, connectionGap, retired, expired }
+    public enum Undeliverable: String, Sendable { case instanceGone, ambiguous, connectionGap, retired, expired, cut }
 
     public struct Refusal: Equatable, Sendable {
         public var command: AgentCommand
@@ -479,7 +479,7 @@ public struct AgentCommandQueue: Sendable {
 
     private struct InFlight: Sendable {
         var entry: Entry
-        var deadline: Date
+        var deadline: Date?
     }
 
     private struct Registration: Sendable {
@@ -499,13 +499,15 @@ public struct AgentCommandQueue: Sendable {
     }
 
     private let window: TimeInterval
+    private let ackWait: TimeInterval
     private var pending: [Entry] = []
     private var inFlight: [InFlight] = []
     private var registrations: [String: Registration] = [:]
     private var held: Set<Holder> = []
 
-    public init(activeWindow: TimeInterval = Self.activeWindow) {
+    public init(activeWindow: TimeInterval = Self.activeWindow, ackTimeout: TimeInterval = Self.ackTimeout) {
         window = activeWindow
+        ackWait = ackTimeout
     }
 
     @discardableResult
@@ -553,15 +555,21 @@ public struct AgentCommandQueue: Sendable {
 
     public mutating func connectionGap(session: String, instance: String) -> [Refusal] {
         let affected: (Entry) -> Bool = { $0.session == session && ($0.instance == nil || $0.instance == instance) }
-        let issued = inFlight.map(\.entry).filter(affected)
+        let issued = inFlight.map(\.entry).filter(affected).map { entry in
+            var sent = entry
+            sent.handedOff = true
+            return sent
+        }
         let waiting = pending.filter(affected)
         inFlight.removeAll { affected($0.entry) }
         pending.removeAll(where: affected)
         return (issued + waiting).map { Refusal(command: $0.command, reason: .connectionGap, handedOff: $0.handedOff) }
     }
 
-    public mutating func hold(_ holders: Set<Holder>, at now: Date) {
-        for released in held.subtracting(holders) { touch(instance: released.instance, connection: released.connection, at: now) }
+    public mutating func hold(_ holders: Set<Holder>, at now: Date, touchingReleased: Bool = true) {
+        if touchingReleased {
+            for released in held.subtracting(holders) { touch(instance: released.instance, connection: released.connection, at: now) }
+        }
         held = holders
     }
 
@@ -573,10 +581,12 @@ public struct AgentCommandQueue: Sendable {
     public mutating func enqueue(_ command: AgentCommand, for session: String, instance: String? = nil, at now: Date) {
         let everyone = instance == nil && command.isState ? activeInstances(session: session, at: now) : []
         let reaching = instance.map { Set([$0]) } ?? (everyone.count > 1 ? Set(everyone) : nil)
-        pending.removeAll { entry in
+        let stale: (Entry) -> Bool = { entry in
             !entry.handedOff && entry.session == session && Self.replaces(command, entry.command)
                 && (reaching == nil || entry.instance.map { reaching?.contains($0) == true } ?? true)
         }
+        pending.removeAll(where: stale)
+        inFlight.removeAll { stale($0.entry) }
         guard everyone.count > 1 else {
             pending.append(Entry(command: command, session: session, instance: instance, queuedAt: now))
             return
@@ -606,12 +616,35 @@ public struct AgentCommandQueue: Sendable {
         pending.removeAll(where: mine)
         inFlight += ready.map { entry in
             var delivered = entry
-            delivered.handedOff = true
             delivered.holder = instance
             delivered.connection = connection
-            return InFlight(entry: delivered, deadline: now.addingTimeInterval(Self.ackTimeout))
+            return InFlight(entry: delivered, deadline: nil)
         }
         return ready.map(\.command)
+    }
+
+    public mutating func written(_ sent: [Holder: Set<String>], at now: Date) {
+        for index in inFlight.indices where Self.isWriting(inFlight[index], in: sent) {
+            inFlight[index].entry.handedOff = true
+            inFlight[index].deadline = now.addingTimeInterval(ackWait)
+        }
+    }
+
+    public mutating func cut(_ sent: [Holder: Set<String>], at now: Date) -> [Refusal] {
+        let isCut: (InFlight) -> Bool = { Self.isWriting($0, in: sent) }
+        for index in inFlight.indices where isCut(inFlight[index]) && inFlight[index].entry.command.isState {
+            inFlight[index].deadline = now.addingTimeInterval(ackWait)
+        }
+        let cut = inFlight.filter(isCut)
+        inFlight.removeAll(where: isCut)
+        return cut.filter { !$0.entry.command.isState }.map { Refusal(command: $0.entry.command, reason: .cut, handedOff: $0.entry.handedOff) }
+    }
+
+
+
+    private static func isWriting(_ sent: InFlight, in batch: [Holder: Set<String>]) -> Bool {
+        guard sent.deadline == nil, let holder = sent.entry.holder, let connection = sent.entry.connection else { return false }
+        return batch[Holder(instance: holder, connection: connection)]?.contains(sent.entry.command.id) == true
     }
 
     public mutating func ack(_ id: String, instance: String, connection: String) {
@@ -619,7 +652,7 @@ public struct AgentCommandQueue: Sendable {
     }
 
     public mutating func tick(at now: Date) {
-        requeue { $0.deadline <= now }
+        requeue { $0.deadline.map { $0 <= now } == true }
     }
 
     public mutating func undeliverable(at now: Date) -> [Refusal] {
@@ -682,7 +715,7 @@ public struct AgentCommandQueue: Sendable {
             let assessed = assess(entry, at: now)
             return assessed.refusal == nil ? assessed.changesAt : now
         }
-        return (inFlight.map(\.deadline) + waiting).min().map { max($0, now) }
+        return (inFlight.compactMap(\.deadline) + waiting).min().map { max($0, now) }
     }
 
     private static let pastTheEdge: TimeInterval = 0.001

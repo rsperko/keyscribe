@@ -13,6 +13,13 @@ struct AgentBridgeServerTests {
         var all: [AgentEvent] { lock.withLock { items } }
     }
 
+    final class Cuts: @unchecked Sendable {
+        private let lock = NSLock()
+        private var items: [AgentBridgeServer.ReplyCut] = []
+        func append(_ cut: AgentBridgeServer.ReplyCut) { lock.withLock { items.append(cut) } }
+        var all: [AgentBridgeServer.ReplyCut] { lock.withLock { items } }
+    }
+
     final class Installation: @unchecked Sendable {
         private let lock = NSLock()
         private var id: String? = "inst-1"
@@ -23,7 +30,8 @@ struct AgentBridgeServerTests {
     }
 
     private func makeServer(
-        pollHold: TimeInterval = 2, activeWindow: TimeInterval = 0.5, installation: Installation = Installation(),
+        pollHold: TimeInterval = 2, activeWindow: TimeInterval = 0.5, ackTimeout: TimeInterval = AgentCommandQueue.ackTimeout,
+        replyDeadline: TimeInterval = AgentBridgeServer.defaultReplyDeadline, installation: Installation = Installation(),
         installationFor: (@Sendable (String) -> String?)? = nil, excludes: @escaping @Sendable (String) -> Bool = { _ in false },
         onHello: @escaping @Sendable (AgentEvent.Hello, @escaping @Sendable (String?) -> Void) -> Void = { $1(nil) },
         onNotify: @escaping @Sendable (AgentEvent, @escaping @Sendable (Bool) -> Void) -> Void = { $1(false) }
@@ -34,7 +42,7 @@ struct AgentBridgeServerTests {
             directory: dir, token: "secret",
             admits: { agent, offered in offered != nil && offered == (installationFor.map { $0(agent) } ?? installation.current) },
             excludes: excludes, pollHold: pollHold,
-            activeWindow: activeWindow, onHello: onHello, onNotify: onNotify
+            activeWindow: activeWindow, ackTimeout: ackTimeout, replyDeadline: replyDeadline, onHello: onHello, onNotify: onNotify
         ) {
             events.append($0)
         }
@@ -48,7 +56,10 @@ struct AgentBridgeServerTests {
         }
     }
 
-    private func request(_ dir: URL, path: String, body: String, token: String = "secret", readAfter: TimeInterval = 0) throws -> (Int, String) {
+    private func request(
+        _ dir: URL, path: String, body: String, token: String = "secret", readAfter: TimeInterval = 0, hangUpAfter: Int? = nil,
+        gate: DispatchSemaphore? = nil
+    ) throws -> (Int, String) {
         let fd = socket(AF_UNIX, SOCK_STREAM, 0)
         defer { close(fd) }
         var addr = sockaddr_un()
@@ -66,9 +77,10 @@ struct AgentBridgeServerTests {
         let raw = "POST \(path) HTTP/1.1\r\nHost: ks\r\nAuthorization: Bearer \(token)\r\nContent-Length: \(body.utf8.count)\r\n\r\n\(body)"
         _ = raw.withCString { write(fd, $0, strlen($0)) }
         if readAfter > 0 { Thread.sleep(forTimeInterval: readAfter) }
+        gate?.wait()
         var response = Data()
         var buffer = [UInt8](repeating: 0, count: 4096)
-        while true {
+        while hangUpAfter.map({ response.count < $0 }) ?? true {
             let n = read(fd, &buffer, buffer.count)
             if n <= 0 { break }
             response.append(contentsOf: buffer[0..<n])
@@ -93,11 +105,12 @@ struct AgentBridgeServerTests {
     }
 
     private func poll(
-        _ dir: URL, session: String = "s1", instance: String = "i1", connection: String? = nil, readAfter: TimeInterval = 0
+        _ dir: URL, session: String = "s1", instance: String = "i1", connection: String? = nil, readAfter: TimeInterval = 0,
+        hangUpAfter: Int? = nil, gate: DispatchSemaphore? = nil
     ) throws -> (Int, String) {
         try request(
             dir, path: "/poll", body: #"{"session":"\#(session)","instance":"\#(instance)","connection":"\#(connection ?? instance)"}"#,
-            readAfter: readAfter)
+            readAfter: readAfter, hangUpAfter: hangUpAfter, gate: gate)
     }
 
     @Test func aForgottenSessionMustSayHelloBeforeItsNextPollWhileOthersKeepPolling() async throws {
@@ -376,9 +389,11 @@ struct AgentBridgeServerTests {
         #expect(asked.all.isEmpty)
     }
 
-    private func pollAll(_ dir: URL, _ members: [(session: String, instance: String)], connection: String = "c1") throws -> (Int, String) {
+    private func pollAll(
+        _ dir: URL, _ members: [(session: String, instance: String)], connection: String = "c1", gate: DispatchSemaphore? = nil
+    ) throws -> (Int, String) {
         let list = members.map { #"{"session":"\#($0.session)","instance":"\#($0.instance)"}"# }.joined(separator: ",")
-        return try request(dir, path: "/poll", body: #"{"members":[\#(list)],"connection":"\#(connection)"}"#)
+        return try request(dir, path: "/poll", body: #"{"members":[\#(list)],"connection":"\#(connection)"}"#, gate: gate)
     }
 
     private func answer(_ body: String) throws -> (commands: [AgentCommand], unknown: [String]) {
@@ -592,6 +607,143 @@ struct AgentBridgeServerTests {
         let (status, body) = try poll(dir, readAfter: 0.3)
         #expect(status == 200)
         #expect(try AgentBridgeCodec.decodeCommands(Data(body.utf8)) == [.submit(id: "r1", expectedSession: "s1", text: text, expiresAt: .distantFuture)])
+    }
+
+    @Test func aReplyCutByTheReaderHangingUpIsNotHandedOffLeavesOneCutAndIsNotHandedOutAgain() async throws {
+        let (server, events, dir) = try makeServer()
+        defer { server.stop() }
+        let cuts = Cuts()
+        server.onReplyCut { cuts.append($0) }
+        try hello(dir)
+        let text = String(repeating: "dictated words that run long; ", count: 3400)
+        server.enqueue(.submit(id: "r1", expectedSession: "claude:s1", text: text, expiresAt: .distantFuture), for: "claude:s1")
+        _ = try poll(dir, hangUpAfter: 4096)
+        await waitFor { events.all.contains(.undelivered(request: "r1", reason: "cut", handedOff: false)) }
+        #expect(cuts.all.count == 1)
+        #expect(cuts.all.first.map { $0.written < $0.total } == true)
+        #expect(cuts.all.first?.cause == .hangUp)
+        server.enqueue(.status(id: "r2", expectedSession: "claude:s1", text: "Dictating"), for: "claude:s1")
+        let (_, body) = try poll(dir)
+        #expect(try AgentBridgeCodec.decodeCommands(Data(body.utf8)) == [.status(id: "r2", expectedSession: "s1", text: "Dictating")])
+    }
+
+    @Test func aReaderSlowerThanTheAcknowledgmentWindowGetsTheCommandOnceAndNoCut() throws {
+        let (server, events, dir) = try makeServer(pollHold: 0.2, activeWindow: 0.3, ackTimeout: 0.3, replyDeadline: 60)
+        defer { server.stop() }
+        let cuts = Cuts()
+        server.onReplyCut { cuts.append($0) }
+        try hello(dir)
+        let text = String(repeating: "dictated words that run long; ", count: 3400)
+        server.enqueue(.submit(id: "r1", expectedSession: "claude:s1", text: text, expiresAt: .distantFuture), for: "claude:s1")
+        let (_, body) = try poll(dir, readAfter: 1)
+        #expect(try AgentBridgeCodec.decodeCommands(Data(body.utf8)).map(\.id) == ["r1"])
+        let (_, again) = try request(dir, path: "/poll", body: #"{"session":"s1","instance":"i1","connection":"i1","acks":[{"request":"r1","instance":"i1"}]}"#)
+        #expect(again == "[]")
+        #expect(cuts.all.isEmpty)
+        #expect(!events.all.contains { if case .undelivered = $0 { true } else { false } })
+    }
+
+    @Test func aReplyStillUnreadAtItsDeadlineIsCutOnceAndItsTakeWasNotSent() async throws {
+        let (server, events, dir) = try makeServer(replyDeadline: 0.3)
+        defer { server.stop() }
+        let cuts = Cuts()
+        server.onReplyCut { cuts.append($0) }
+        try hello(dir)
+        let text = String(repeating: "dictated words that run long; ", count: 3400)
+        server.enqueue(.submit(id: "r1", expectedSession: "claude:s1", text: text, expiresAt: .distantFuture), for: "claude:s1")
+        _ = try poll(dir, readAfter: 1)
+        await waitFor { events.all.contains(.undelivered(request: "r1", reason: "cut", handedOff: false)) }
+        #expect(cuts.all.count == 1)
+        #expect(cuts.all.first?.cause == .deadline)
+        #expect(cuts.all.first.map { $0.written < $0.total } == true)
+    }
+
+    @Test func aWholeReplyLeavesNoCut() throws {
+        let (server, _, dir) = try makeServer()
+        defer { server.stop() }
+        let cuts = Cuts()
+        server.onReplyCut { cuts.append($0) }
+        try hello(dir)
+        server.enqueue(.submit(id: "r1", expectedSession: "claude:s1", text: "short", expiresAt: .distantFuture), for: "claude:s1")
+        _ = try poll(dir)
+        #expect(cuts.all.isEmpty)
+    }
+
+    private static let longText = String(repeating: "dictated words that run long; ", count: 3400)
+
+    @Test func everyConversationOfASharedPollStaysLiveWhileItsReplyIsWritten() async throws {
+        let (server, _, dir) = try makeServer(activeWindow: 0.2, replyDeadline: 60)
+        defer { server.stop() }
+        try hello(dir, session: "t1", instance: "c1/t1", connection: "c1", agent: "bb")
+        try hello(dir, session: "t2", instance: "c1/t2", connection: "c1", agent: "bb")
+        server.enqueue(.submit(id: "r1", expectedSession: "bb:t1", text: Self.longText, expiresAt: .distantFuture), for: "bb:t1")
+        let gate = DispatchSemaphore(value: 0)
+        async let polled = blocking { try self.pollAll(dir, [("t1", "c1/t1"), ("t2", "c1/t2")], gate: gate) }
+        await waitFor { server.repliesBeingWritten == 1 }
+        await waitFor(within: .milliseconds(600)) { false }
+        #expect(server.isLive(session: "bb:t2"))
+        gate.signal()
+        #expect(try answer(await polled.1).commands.map(\.id) == ["r1"])
+    }
+
+    @Test func aReaderCutAtTheDeadlineIsNoLongerLive() async throws {
+        let (server, events, dir) = try makeServer(activeWindow: 0.2, replyDeadline: 0.5)
+        defer { server.stop() }
+        try hello(dir)
+        server.enqueue(.submit(id: "r1", expectedSession: "claude:s1", text: Self.longText, expiresAt: .distantFuture), for: "claude:s1")
+        let gate = DispatchSemaphore(value: 0)
+        async let polled = blocking { try self.poll(dir, gate: gate) }
+        await waitFor { events.all.contains(.undelivered(request: "r1", reason: "cut", handedOff: false)) }
+        #expect(!server.isLive(session: "claude:s1"))
+        gate.signal()
+        _ = try? await polled
+    }
+
+    @Test func aCutReplyReleasesAWaitingCommandToTheOtherConnectorsParkedPollAtOnce() async throws {
+        let (server, _, dir) = try makeServer(pollHold: 30, activeWindow: 0.5, replyDeadline: 0.7)
+        defer { server.stop() }
+        try hello(dir, session: "s1", instance: "i1")
+        try hello(dir, session: "s1", instance: "i2")
+        server.enqueue(.submit(id: "r1", expectedSession: "claude:s1", text: Self.longText, expiresAt: .distantFuture), for: "claude:s1", instance: "i1")
+        let gate = DispatchSemaphore(value: 0)
+        async let blocked = blocking { try self.poll(dir, session: "s1", instance: "i1", gate: gate) }
+        await waitFor { server.repliesBeingWritten == 1 }
+        async let waiting = blocking { try self.poll(dir, session: "s1", instance: "i2") }
+        server.enqueue(.submit(id: "r2", expectedSession: "claude:s1", text: "run the tests", expiresAt: .distantFuture), for: "claude:s1")
+        let (_, body) = try await waiting
+        #expect(try AgentBridgeCodec.decodeCommands(Data(body.utf8)).map(\.id) == ["r2"])
+        gate.signal()
+        _ = try? await blocked
+    }
+
+    enum Closing: CaseIterable, Sendable { case helloOnANewConnection, helloResuming, retireAll, retireInstallation, silence, stop }
+
+    @Test(arguments: Closing.allCases)
+    func aReplyClosedByTheBridgeIsLoggedOnceAndReportedByWhatClosedIt(_ closing: Closing) async throws {
+        let (server, events, dir) = try makeServer(replyDeadline: 60)
+        defer { server.stop() }
+        let cuts = Cuts()
+        server.onReplyCut { cuts.append($0) }
+        try hello(dir)
+        server.enqueue(.submit(id: "r1", expectedSession: "claude:s1", text: Self.longText, expiresAt: .distantFuture), for: "claude:s1")
+        let gate = DispatchSemaphore(value: 0)
+        async let polled = blocking { try self.poll(dir, gate: gate) }
+        let reported: AgentEvent? = closing == .stop ? nil : .undelivered(request: "r1", reason: "cut", handedOff: false)
+        await waitFor { server.repliesBeingWritten == 1 }
+        switch closing {
+        case .helloOnANewConnection: try hello(dir, connection: "c2")
+        case .helloResuming: _ = try readyHello(dir, gap: true)
+        case .retireAll: server.retire()
+        case .retireInstallation: server.retire(installation: "inst-1")
+        case .silence: server.silence(agents: ["claude"])
+        case .stop: server.stop()
+        }
+        await waitFor { cuts.all.count == 1 }
+        #expect(cuts.all.map(\.cause) == [.closed])
+        if let reported { await waitFor { events.all.contains(reported) } }
+        #expect(events.all.filter { if case .undelivered = $0 { true } else { false } } == (reported.map { [$0] } ?? []))
+        gate.signal()
+        _ = try? await polled
     }
 
     @Test func aParkedPollIsAnsweredWhenACommandArrives() async throws {

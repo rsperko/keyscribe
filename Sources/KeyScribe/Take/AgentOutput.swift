@@ -228,6 +228,7 @@ final class AgentOutput {
             case .newConversationNotInFront(let host): "\(host)\u{2019}s page for a new conversation is no longer in front"
             case .couldNotStart(let host): "\(host) couldn\u{2019}t start a new conversation from that page"
             case .tooLarge(let bytes): "the message is \(Self.kilobytes(bytes)), over the \(Self.kilobytes(AgentHub.messageLimit)) limit"
+            case .connectionDropped: "the connection dropped while sending"
             }
             return handle.map { "\($0) didn\u{2019}t take that: \(why)" } ?? "Your message wasn\u{2019}t sent: \(why)"
         }
@@ -453,6 +454,7 @@ final class AgentOutput {
             case .hostTakesNoMessages(let host): "\(name) is in \(host), which doesn\u{2019}t take messages from \(Branding.appName). \(nothingSent)"
             case .newConversationNotInFront(let host): "\(host)\u{2019}s page for a new conversation is no longer in front. \(nothingSent)"
             case .couldNotStart(let host): "\(host) couldn\u{2019}t start a new conversation from that page. \(nothingSent)"
+            case .connectionDropped: "The connection to \(handle ?? "that conversation") dropped while sending. \(nothingSent)"
             case .tooLarge(let bytes):
                 "That message is \(Self.kilobytes(bytes)); a message to an agent can be up to \(Self.kilobytes(AgentHub.messageLimit)). \(nothingSent)"
             }

@@ -2367,6 +2367,18 @@ struct AgentHostTests {
         #expect(joinCommands(transport).isEmpty)
     }
 
+    @Test(arguments: [false, true])
+    func aNewConversationWhoseReplyWasCutSaysTheConnectionDroppedUnlessAnEarlierReplyArrived(writtenBefore: Bool) async {
+        let host = FakeHost()
+        let transport = FakeTransport()
+        let hub = await startReady(host, transport: transport)
+        let receipt = await startAnswering(hub, transport) {
+            .undelivered(request: $0, reason: AgentCommandQueue.Undeliverable.cut.rawValue, handedOff: writtenBefore)
+        }
+        #expect(receipt == (writtenBefore ? .uncertain("a new Example conversation") : .notSent(nil, reason: .connectionDropped)))
+        #expect(host.delivered.isEmpty)
+    }
+
     @Test(arguments: ["filled", "added"])
     func aNewConversationTheHostWouldNotStartSaysWhatTheHostSaid(refusal: String) async {
         let host = FakeHost()

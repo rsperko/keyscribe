@@ -448,6 +448,40 @@ struct AgentHubTests {
         #expect(!hub.isLeftInPromptBox("r1", in: "claude:s1"))
     }
 
+    @Test func aFirstHandOffWhoseReplyWasCutIsNotSentAndOneWrittenWholeBeforeMayHaveArrived() async {
+        for writtenBefore in [false, true] {
+            let (hub, transport, registry, _) = makeHub()
+            await connected(hub, transport, registry)
+            async let receipt = hub.deliver("run the tests", to: "claude:s1")
+            await untilSent(transport, 1)
+            hub.handle(.undelivered(request: "r1", reason: AgentCommandQueue.Undeliverable.cut.rawValue, handedOff: writtenBefore))
+            #expect(await receipt == (writtenBefore ? .uncertain("keyscribe") : .notSent("keyscribe", reason: .connectionDropped)))
+        }
+    }
+
+    @Test func aCutRedeliveryOfAMessageAnEarlierReplyCarriedWholeAsksTheConnector() async {
+        let (hub, transport, registry, _) = makeHub()
+        await connected(hub, transport, registry)
+        canCheck(hub)
+        async let receipt = hub.deliver("run the tests", to: "claude:s1")
+        await untilSent(transport, 1)
+        hub.handle(.undelivered(request: "r1", reason: AgentCommandQueue.Undeliverable.cut.rawValue, handedOff: true))
+        await untilChecked(transport)
+        canCheck(hub)
+        hub.handle(.submitted(request: "r1", turn: "t1"))
+        #expect(await receipt == .sent("keyscribe"))
+    }
+
+    @Test func aDroppedConnectionWithNoNameSaysThatConversation() {
+        #expect(AgentOutput.receiptSummary(.notSent(nil, reason: .connectionDropped)) == "The connection to that conversation dropped while sending. Nothing sent.")
+    }
+
+    @Test func aDroppedConnectionSaysSoAndOffersTheWords() {
+        let receipt = AgentReceipt.notSent("api", reason: .connectionDropped)
+        #expect(AgentOutput.receiptSummary(receipt) == "The connection to api dropped while sending. Nothing sent.")
+        #expect(AgentOutput.offersPaste(receipt))
+    }
+
     @Test func aMessageOverTheLimitIsNotSentAndNamesItsSize() async {
         let (hub, transport, registry, _) = makeHub()
         await connected(hub, transport, registry)

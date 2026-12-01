@@ -29,7 +29,7 @@ enum AgentReceipt: Equatable {
         case conversationEnded, connectorNotRunning(fix: String? = nil), conversationChanged, stopped, cancelled, expired, disconnected, refused(String), hostRefused(String)
         case hostTakesNoMessages(String)
         case newConversationNotInFront(String), couldNotStart(String)
-        case tooLarge(bytes: Int)
+        case tooLarge(bytes: Int), connectionDropped
     }
 
     case sent(String)
@@ -240,7 +240,7 @@ final class AgentHub {
         didSet { if filledWires.count > Self.keptDeliveries { filledWires.remove(at: filledWires.startIndex) } }
     }
     private enum HostJoin { case sent, empty, kept(AgentReceipt.KeptReason), unknown, withdrawn(AgentReceipt.NotSentReason) }
-    private enum HostStart { case sent(withDraft: Bool), refused(String, detail: String?), unknown, withdrawn }
+    private enum HostStart { case sent(withDraft: Bool), refused(String, detail: String?), unknown, withdrawn, dropped }
     private var startFollows: [String: [HostFollow]] = [:]
     private var newConversationShown: [String: String] = [:]
     private struct HostReportWaiter {
@@ -935,7 +935,8 @@ final class AgentHub {
             switch event {
             case .submitted(_, _, let report): .sent(withDraft: report.withDraft)
             case .refused(_, let reason, let detail): reason == Self.unclearRefusal ? .unknown : .refused(reason, detail: detail)
-            case .undelivered(_, _, let mayHaveArrived): mayHaveArrived ? .unknown : .refused("", detail: nil)
+            case .undelivered(_, let reason, let mayHaveArrived):
+                mayHaveArrived ? .unknown : reason == AgentCommandQueue.Undeliverable.cut.rawValue ? .dropped : .refused("", detail: nil)
             default: nil
             }
         }
@@ -948,6 +949,9 @@ final class AgentHub {
         case .withdrawn:
             startFollows[copy]?.removeAll { $0.request == request }
             return .notSent(nil, reason: .cancelled)
+        case .dropped:
+            startFollows[copy]?.removeAll { $0.request == request }
+            return .notSent(nil, reason: .connectionDropped)
         case .refused(let reason, let detail):
             startFollows[copy]?.removeAll { $0.request == request }
             if let detail { return .kept(name, reason: .declined(by: source.kind.displayName, saying: detail, besideText: reason == "added")) }
@@ -2486,12 +2490,15 @@ final class AgentHub {
             refuse(request, reason: reason)
         case .undelivered(let request, AgentCommandQueue.Undeliverable.instanceGone.rawValue, true):
             doubt(request, askingConnector: false)
-        case .undelivered(let request, AgentCommandQueue.Undeliverable.connectionGap.rawValue, true):
+        case .undelivered(let request, AgentCommandQueue.Undeliverable.connectionGap.rawValue, true),
+             .undelivered(let request, AgentCommandQueue.Undeliverable.cut.rawValue, true):
             doubt(request, lost: true)
         case .undelivered(let request, _, true):
             inDoubt(request, follows: true)
         case .undelivered(let request, "expired", false):
             fail(request, .notSent(requests[request]?.handle, reason: .expired))
+        case .undelivered(let request, AgentCommandQueue.Undeliverable.cut.rawValue, false):
+            fail(request, .notSent(requests[request]?.handle, reason: .connectionDropped))
         case .undelivered(let request, "connectionGap", false):
             fail(request, .kept(requests[request]?.handle ?? "", reason: .connectionGap))
         case .undelivered(let request, _, false):
