@@ -104,6 +104,10 @@ review keeps finding the same few of them.
 The agent bridge (the agent hub, the bridge, the outbox, the terminal routes, the agent adapters and their
 connectors) delivers dictated text to another program, so every rule above applies to it, with these sharpenings:
 
+- **Measure the host before designing against it.** Before writing code that calls into a host, try the call
+  against the real host: what it does while a turn is running, while a dialog is open, when it is cancelled, and
+  whether it can be withdrawn. Write the dated result into this guide, then design. Host behaviour found after the
+  code is written is what drives most review rounds here.
 - **An Agent take sends; it never leaves words for the user to send.** The whole act is: press the Agent
   key, speak, release. The user does not see the text and does not press Return, and they rely on that.
   Whether the conversation is in front or behind, has a draft in its box, is mid-turn, or has no thread
