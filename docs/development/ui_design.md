@@ -244,7 +244,7 @@ becomes a second destination for configuration.
 
 ### Moving the HUD
 
-The HUD sits at one of the anchors in `HUDAnchor`: the corners and the middle of each screen edge, never
+The HUD sits at one of a set of anchors: the corners and the middle of each screen edge, never
 the middle of the screen. One anchor is saved and applied on whichever display the HUD appears, so the
 position is not per-display. The spoken-reply panel uses the same anchor. Both appear on the display holding
 the frontmost app's window: the HUD when each take starts, including one started while the last take's result
@@ -259,7 +259,7 @@ and both write the same anchor:
 **The picker.** The display the next HUD would use dims lightly and shows one marker at every anchor. That
 display is the one holding the frontmost app's window, decided before the picker appears and fixed while it
 is open; no other display dims or shows markers. A marker is a compact rounded button
-(`HUDPositionPickerLayout.markerSize`) named for its position (“Top left”, “Bottom center”). It marks a
+named for its position (“Top left”, “Bottom center”). It marks a
 choice, not the HUD's size, and it reads as a button before the pointer reaches it: a material fill, a
 visible border, and a primary-colored label. Hover strengthens the fill and border, a press fills it with
 the accent color, and keyboard focus adds an accent ring outside the border. The saved position carries a
@@ -287,7 +287,7 @@ while a voice-command question is waiting, and while a reply is being read aloud
 work: pressing a dictation trigger, or anything else that shows the HUD or the spoken-reply panel, closes
 it without saving first. Opening it records nothing, plays no cue, and changes neither the frontmost app
 nor the next dictation's mode or conversation. **Reset HUD Position** (Settings ▸ Advanced) returns the
-anchor to `HUDAnchor.default`.
+anchor to the default.
 
 **Timing contract: the HUD never appears until speech spoken immediately after its appearance will
 be recorded.** The HUD is the visual half of the start cue (start/end sounds are optional and must
@@ -333,7 +333,7 @@ spoken reply's text) is the same two surfaces, so a list looks and behaves the s
   name and wraps, so one list never mixes the two layouts and a detail that tells rows apart is never cut. The
   highlighted row has an accent fill; a clickable row fills on hover. VoiceOver reaches the plate before the
   drawer at every anchor.
-- **One scroll rule.** A list as tall as its rows until the shared cap (`HUDAnchor.listCap`; the Agent session
+- **One scroll rule.** A list as tall as its rows until a shared cap (the Agent session
   list also stops at five rows), then it scrolls inside the drawer with the scroll bar in the drawer's
   trailing margin. Nothing scrolls on its own except the Agent session list's move to the conversation in front.
 - **One footer.** Every drawer ends the same way, outside the scrolling rows: at most one short line saying what
@@ -342,7 +342,7 @@ spoken reply's text) is the same two surfaces, so a list looks and behaves the s
   out does: **Cancel recording** while a take records (the Agent session list, or answering a choice,
   which keeps the question), **Cancel** while a choice waits or its answer is being processed, **Close** for
   “What you can say”. The spoken reply keeps its own controls on the plate. Repair buttons name where they go in
-  a few words (`HUDErrorAction.buttonTitle`, “Microphone Settings…”). A plate alone has no footer: an ordinary
+  a few words (“Microphone Settings…”). A plate alone has no footer: an ordinary
   recording stays as compact as it is (a hold-to-talk hand is on the key, not the pointer), and Escape still
   cancels it, the same key every list uses.
 - Lists keep the HUD's usual width. A state with no list (an ordinary recording, the outcomes and their actions)
@@ -351,7 +351,7 @@ spoken reply's text) is the same two surfaces, so a list looks and behaves the s
 ### HUD states
 
 Every HUD state, and the speaking panel, shares one header: an indicator in a 30 pt column, a title
-(`HUDState.titleFont`) and a status line (`HUDState.statusFont`). The title says what the take is: the mode
+and a status line. The title says what the take is: the mode
 while an ordinary take runs and the outcome when it ends. Where the target is not on screen it is the
 title instead: in the Agent mode, the conversation the take goes to, from recording through sending and the
 receipt; in the speaking panel, the conversation being read. The HUD never names the app an ordinary take
@@ -370,7 +370,7 @@ that offers a button stays eight seconds, so the button can be reached.
 | Recording (Agent mode, experimental) | The conversation in front's name (“[name], disconnected” when it is a disconnected conversation in front), or “No conversation focused”, + the level circle; VoiceOver reads “Recording to [name]”. After release the title stays that conversation until a name said in the take resolves to another, which then takes the title before anything is sent (“docs” over “Sending…”), and the receipt keeps it (“docs” over “Sent”) | “Listening” as above, then the open sessions as numbered rows (a small agent or host mark before its name only when the list mixes them, over the project, live state at the trailing edge, the conversation in front highlighted), then one short addressing example when another conversation can be named | As Recording; rows are not clickable while recording |
 | Recording, near the limit | Same, plus an orange ring around the level circle that drains to empty | “Stops in 0:SS”, counting down | As Recording |
 | Transcribing | Mode name (the conversation in the Agent mode) | “Transcribing” | Cancel when safe |
-| Waiting for Check Audio (a dictation committed while a check the user started in History holds the speech model) | Mode name | “Waiting for Check Audio to finish… Esc discards this dictation.” After 10 seconds (`DictationController.checkStallSeconds`) it turns to the error triangle and says Check Audio is taking longer than expected, the recording is held until the check ends, and quitting the app discards it (quitting cancels the take) | **Discard Dictation**; Escape does the same from any app (claimed without taking key focus, so typing elsewhere is not swallowed). Transcription resumes on its own when the check ends |
+| Waiting for Check Audio (a dictation committed while a check the user started in History holds the speech model) | Mode name | “Waiting for Check Audio to finish… Esc discards this dictation.” After 10 seconds it turns to the error triangle and says Check Audio is taking longer than expected, the recording is held until the check ends, and quitting the app discards it (quitting cancels the take) | **Discard Dictation**; Escape does the same from any app (claimed without taking key focus, so typing elsewhere is not swallowed). Transcription resumes on its own when the check ends |
 | Voice command opening an app | Mode name | “Opening [app]…” only while “open” starts an app, then “Looking in [app]…” while its tabs or sidebar fill; “switch to” never starts one, so never shows it | None; shown only once the command is acting, so it is not cancellable and does not take key focus away from the app being opened |
 | Rewriting | Mode name | “Rewriting with [connection name]”. Boundary badges: `Cloud rewrite`, then `Best-effort redaction` or the exact shared context categories | Insert without rewriting after timeout (the shortcut does the same once it is shown) |
 | Answering (a `speak` mode) | Mode name | “Answering with [connection name]” and the same badges as Rewriting | Escape cancels; nothing is inserted |
@@ -382,8 +382,8 @@ that offers a button stays eight seconds, so the button can be reached.
 | Rewrite skipped | “Inserted without rewriting” — or “Copied without rewriting”; “Dictation failed” when the local text then could not be inserted | “You skipped the rewrite after 17.5 seconds.”, timed from when the rewrite started. The user chose this, so a delivered skip has its own neutral indicator, never success or failure styling; a failed delivery shows the failure styling first and keeps this line as context. When copied, the focus-change or Accessibility explanation comes first. Stays five seconds | No AI Service Settings… action. Paste last dictation remains available when copied and Accessibility permits it |
 | Reasoning setting not applied | The completed state’s own title (“Inserted”, or “Copied instead of inserted”) | “Reasoning setting not applied.” followed by a plain explanation naming the service and model — e.g. “[service] didn't accept a reasoning setting for [model], so the model uses its own. Rewrites may be slower.” Stays five seconds | None. Carried by the completion itself — never a second, delayed HUD that a following dictation could cancel unseen — once per connection and model each time the app runs. Shown when a requested reasoning setting had to be dropped and the service did not confirm the model used no reasoning, when no lower level was accepted, or when the model reasoned with reasoning off. Also shown when an OpenRouter route could only be found without guaranteeing the setting. Never after a fallback, whose reason already says what happened. On a copied completion it follows the explanation of where the text went, which is read first |
 | Clipboard not kept whole | The ending’s own title | “Your clipboard was too large or too slow to read in time, so only its text could be kept.”, or “… so it could not be kept.” when it held no text. On a completion it follows any reasoning notice and the completion stays five seconds; on an error it follows the error’s message, and the error stays at least five seconds | None. Recorded in History as a “Clipboard” fact on every ending that writes History. Shown when a paste or selection capture of the take read a clipboard over the size limit or slower than the read allows. Not shown when the take leaves its own words on the clipboard (a copied ending, or a paste into a mode that syncs the clipboard), and only in History on endings with no completion or error line (a rewrite fallback, a skipped rewrite, the length limit, an answer read aloud) |
-| What you can say (any mode) | The mode's name with a neutral `info.circle` in the recording icon's place (no green, no pulse), and “What you can say” beneath it; an agent mode adds “Unnamed instructions go to name” or “No conversation focused. Open one, or name a conversation in your instruction.” | The phrases for that mode (`SpokenHelp`), each with what it does, in ordered groups, each under a small heading that VoiceOver reads as a header; an empty group is not shown, and the status line sits above every group. **Commands** come first, ordered by task as the cheat sheet orders them. In an agent mode: send (“tell” and a name with an instruction, an instruction with no name, “ask” and a name with a question, and “tell conversation one …”, which says it uses the numbers shown while recording, since the help appears after the take), then “open”, “check on” a conversation and all conversations, “rename this conversation to …”, “repeat that” and “that sounded wrong” while Read Agent Replies Aloud is on, and “go back” and “cancel” last. In Voice Commands: “open” and “switch to” with apps that are running, “open” and a running app followed by “…” while **Find items in apps by voice** is on (a running app whose tabs the command reads, from the same `VoiceCommandSystem.tabBrowsers` it uses, when one is running, worded “Finds the open tab or window in … that best matches what you say”, otherwise the first running app, worded “Finds a window or sidebar item you name in …”), the two reply commands while replies are read aloud, and “go back” and “cancel” last. **Saved commands** (Voice Commands only) lists every saved place and saved action with its verb and sample input, alphabetically. **Spoken edits**, when the mode has spoken edits on (in an agent mode too, worded for the message being sent), in a fixed order: new line, new paragraph, tab, “scratch that”, “insert clipboard contents”, “insert clipboard as code”, “begin verbatim … end verbatim”. **Replacements**: the mode's replacement rules as verified examples (`RuleExample`: a pattern rule shows the phrases its own pattern matches completely, an open-ended capture as “…”; a pattern outside the supported forms is left out), alphabetically, each kept only when running it through the mode's own text stages, up to and including its rules, gives that output, so a rule a spoken edit or help itself would beat is not shown, while later polishing (numbers, the dictionary) never hides a rule that works; a rule never appears under Commands. **End your dictation with**: other modes’ spoken suffixes, alphabetically, each shown as “… ” and the configured phrase exactly as written, one per mode, and only a phrase that routes there from this mode; a pattern phrase is left out. Each command has one row and one phrase: other wordings stay on the cheat sheet's “Other ways to say it” page, and every command on a mode's main cheat-sheet page has a row (`SpokenHelpCoverageTests`). No row shows a bracket placeholder or an invented app or conversation name: agent rows use the name of the conversation in front, or another conversation's when none is, and leave out the name-led and numbered rows when there is no conversation; free text shows as “…”. A row that cannot work right now keeps its place and says why: “repeat that” notes “There’s nothing to repeat yet”, and with no conversation in front the unnamed instruction and the rename note “Open a conversation first”. A mode with nothing to show says so (“No spoken commands in this mode. Turn on spoken edits in its settings to add some.”) instead of an empty list. An edit-selection mode shows no rows, only how to give an instruction (“Select text first, then say how to change it …”), since its words are an instruction, not text the stages change. The list is a HUD list (§5 HUD lists): the phrase is the row's name and what it does is its detail, and the plate never scrolls. There is no “Show more”. Invisible output reads “New line”, “New paragraph”, “Tab”, “then presses Return”; a whole-take rule notes “Say alone”. | **Close** in the footer; closes after about 15 seconds, stretched for a longer list (the base time for every ten rows, up to three times it, `HelpPresenter.duration`), held while the pointer is over it and not timed at all while VoiceOver runs; Escape closes it from any app while it shows (the Escape claim is released when it closes); the next recording replaces it. Never takes key focus, never read aloud, nothing sent, run, inserted or recorded in History. Shown for a whole take of “what can I say” or “show commands” (optional “please”, `VoiceCommandGrammar.help`), checked before any rule runs; a longer take is ordinary text. While a voice command choice waits, the request is that choice's answer: the choice stays and its note says how to answer |
-| Voice command ran (Voice Commands mode, experimental) | Where it went — the app, the place and its browser (“Gmail · Google Chrome”), or the window and its app (“Budget — Numbers · Numbers”) — or the script or shortcut it ran (“Deploy”); a script that reported a result shows that message instead (“Switched to Inbox”) | “Voice command”, or “Started, still running” when the action has not finished; under a reported result, the script's name. A script's informational result (“Nothing waiting”) shows as an Advisory instead, with no failure styling. A window that closed, moved to another desktop, or could not be confirmed in front, and a search where some app did not list its windows, show an Error saying so (Accessibility off adds **Accessibility Settings…**). A browser that refused control, and a script whose error output carries the Apple Events not-permitted code (`-1743`) on an error line, show an Error with **Automation Settings…** (“Manager couldn’t control another app. Check Automation access for KeyScribe.”, followed by the script's denial line, which names the app that refused, even when later error lines follow); the button only opens that pane, never retries or asks again; if an action later fails, an Error naming the failure follows unless a dictation is in progress or a voice command choice is on screen, in which case History alone records it | None; dismiss automatically |
+| What you can say (any mode) | The mode's name with a neutral `info.circle` in the recording icon's place (no green, no pulse), and “What you can say” beneath it; an agent mode adds “Unnamed instructions go to name” or “No conversation focused. Open one, or name a conversation in your instruction.” | The phrases for that mode, each with what it does, in ordered groups, each under a small heading that VoiceOver reads as a header; an empty group is not shown, and the status line sits above every group. **Commands** come first, ordered by task as the cheat sheet orders them. In an agent mode: send (“tell” and a name with an instruction, an instruction with no name, “ask” and a name with a question, and “tell conversation one …”, which says it uses the numbers shown while recording, since the help appears after the take), then “open”, “check on” a conversation and all conversations, “rename this conversation to …”, “repeat that” and “that sounded wrong” while Read Agent Replies Aloud is on, and “go back” and “cancel” last. In Voice Commands: “open” and “switch to” with apps that are running, “open” and a running app followed by “…” while **Find items in apps by voice** is on (a running app whose tabs the command reads, from the same set of apps it reads, when one is running, worded “Finds the open tab or window in … that best matches what you say”, otherwise the first running app, worded “Finds a window or sidebar item you name in …”), the two reply commands while replies are read aloud, and “go back” and “cancel” last. **Saved commands** (Voice Commands only) lists every saved place and saved action with its verb and sample input, alphabetically. **Spoken edits**, when the mode has spoken edits on (in an agent mode too, worded for the message being sent), in a fixed order: new line, new paragraph, tab, “scratch that”, “insert clipboard contents”, “insert clipboard as code”, “begin verbatim … end verbatim”. **Replacements**: the mode's replacement rules as verified examples (a pattern rule shows the phrases its own pattern matches completely, an open-ended capture as “…”; a pattern outside the supported forms is left out), alphabetically, each kept only when running it through the mode's own text stages, up to and including its rules, gives that output, so a rule a spoken edit or help itself would beat is not shown, while later polishing (numbers, the dictionary) never hides a rule that works; a rule never appears under Commands. **End your dictation with**: other modes’ spoken suffixes, alphabetically, each shown as “… ” and the configured phrase exactly as written, one per mode, and only a phrase that routes there from this mode; a pattern phrase is left out. Each command has one row and one phrase: other wordings stay on the cheat sheet's “Other ways to say it” page, and every command on a mode's main cheat-sheet page has a row. No row shows a bracket placeholder or an invented app or conversation name: agent rows use the name of the conversation in front, or another conversation's when none is, and leave out the name-led and numbered rows when there is no conversation; free text shows as “…”. A row that cannot work right now keeps its place and says why: “repeat that” notes “There’s nothing to repeat yet”, and with no conversation in front the unnamed instruction and the rename note “Open a conversation first”. A mode with nothing to show says so (“No spoken commands in this mode. Turn on spoken edits in its settings to add some.”) instead of an empty list. An edit-selection mode shows no rows, only how to give an instruction (“Select text first, then say how to change it …”), since its words are an instruction, not text the stages change. The list is a HUD list (§5 HUD lists): the phrase is the row's name and what it does is its detail, and the plate never scrolls. There is no “Show more”. Invisible output reads “New line”, “New paragraph”, “Tab”, “then presses Return”; a whole-take rule notes “Say alone”. | **Close** in the footer; closes after about 15 seconds, stretched for a longer list (the base time for every ten rows, up to three times it), held while the pointer is over it and not timed at all while VoiceOver runs; Escape closes it from any app while it shows; the next recording replaces it. Never takes key focus, never read aloud, nothing sent, run, inserted or recorded in History. Shown for a whole take of “what can I say” or “show commands” (optional “please”), checked before any rule runs; a longer take is ordinary text. While a voice command choice waits, the request is that choice's answer: the choice stays and its note says how to answer |
+| Voice command ran (Voice Commands mode, experimental) | Where it went — the app, the place and its browser (“Gmail · Google Chrome”), or the window and its app (“Budget — Numbers · Numbers”) — or the script or shortcut it ran (“Deploy”); a script that reported a result shows that message instead (“Switched to Inbox”) | “Voice command”, or “Started, still running” when the action has not finished; under a reported result, the script's name. A script's informational result (“Nothing waiting”) shows as an Advisory instead, with no failure styling. A window that closed, moved to another desktop, or could not be confirmed in front, and a search where some app did not list its windows, show an Error saying so (Accessibility off adds **Accessibility Settings…**). A browser that refused control, and a script whose error output carries the Apple Events not-permitted code (`-1743`) on an error line, show an Error with **Automation Settings…** (“Manager couldn’t control another app. Check Automation access for [app].”, followed by the script's denial line, which names the app that refused, even when later error lines follow); the button only opens that pane, never retries or asks again; if an action later fails, an Error naming the failure follows unless a dictation is in progress or a voice command choice is on screen, in which case History alone records it | None; dismiss automatically |
 | Voice command needs a choice (Voice Commands mode) | “Which one?” for apps, places, and a script's own options, “Which action?” for `run` | A HUD list (§5 HUD lists) of numbered rows, each a name with a detail that tells it apart (app, browser and host, app identity where names repeat, a window's app plus its document or site when two titles are the same, Script/Shortcut, or the name of the script that offered the option), then the footer: how to answer right now (waiting: “Press [shortcut] and say “two”, or click a row.” with the real Voice Commands shortcut as keycaps; while answering: “Say a number, such as “two”.”; while the answer is processed, no line, since the plate says so) and Cancel, led by one line when window rows still read the same (“Same name; the lower number is further forward.” within one app instance, else “Same name; these windows can’t be told apart.”) | Click a row; Cancel. Stays until answered, dismissed, or idle for the timeout |
 | Voice command not recognized (Voice Commands mode) | “Command not recognized” | What the speech model heard, before any replacement: “Heard “stitch to Mail”” — omitted when the target was a password field or could not be confirmed | None; dismiss automatically |
 | Voice command matched nothing (Voice Commands mode) | What found nothing: “No script or shortcut is called “sorb legs”.”, “No matching app, place, or window found for “kiwi”.”, or “No open tab matches …” | The heard excerpt, under the same rules as above | None; dismiss automatically |
@@ -412,8 +412,7 @@ announces the countdown once when it begins, not every second. A take the limit 
 without the AI rewrite, and the completion state says so, so the user never mistakes a raw fragment
 for a rewritten result. An edit-in-place take stopped by the limit leaves the selection unchanged and
 says so as an Error. It adds that what was said is in History only once that entry has been
-confirmed saved — this one write waits for the disk rather than being queued like every other
-History write, so a failed save never sends the user looking for an entry that does not exist. A take
+confirmed saved, so a failed save never sends the user looking for an entry that does not exist. A take
 stopped by the limit never presses the mode's Return, including a take that is only a spoken Return
 command; the latter reports “Stopped at the [limit] limit — Return not pressed”. An agent take stopped
 by the limit is never sent, since sending submits it: an Error says so and points to Paste last dictation for
@@ -470,8 +469,7 @@ qualified by the agent again and takes a distinguishing word. A host's project (
 workspace that tells conversations apart, but never names a conversation or answers to its name on its own.
 A name already given in one of these forms keeps it. When a live conversation's name changes (the agent
 reports a new title, its place is renamed or first read, or the user renames it), the name just before still
-reaches it while no other conversation answers to that name, as its name or as a place label it shares
-(`AgentDirectory.formerNames`), so a take said with the
+reaches it while no other conversation answers to that name, as its name or as a place label it shares, so a take said with the
 name the user last saw never falls back to a shorter name that is only its first words. A rename also keeps
 the name a change the user did not make had replaced, such as a folder name a tmux session took over, and Use
 Default Name keeps the name the user had chosen. A
@@ -527,13 +525,13 @@ restart, a conversation keeps its remembered name until its place has been check
 the pane's name once the old one has closed, and nothing else of the old conversation: its held messages,
 spoken replies and disconnection stay with the old one.
 Automatically generated titles never rename a conversation. For Claude Code, custom names are kept
-separate from generated titles, and a fresh registry rename can supersede the last connector report. For
+separate from generated titles. For
 Pi, the name is the session name its user set (`/name`), as the connector reports it; for omp, the name its
 user set (`/rename`), never the title omp generates, read by the connector at each run boundary because omp
 announces no rename.
 A recording HUD row carries one small mark before its name, and only when it tells the rows apart: when the
-list mixes agents, each row's agent mark (`AgentRoster.Mark`): the symbol the agent's own definition gives
-(`AgentKind.symbol`, vector artwork for a built-in integration, otherwise its supplied glyph), else the
+list mixes agents, each row's agent mark: the symbol the agent's own definition gives
+(vector artwork for a built-in integration, otherwise its supplied glyph), else the
 shortest start of the agent's name that no other agent in the list shares (“Cl” beside “Co”) on a color taken
 from its id, so a new agent needs no artwork; otherwise, when the
 list mixes host apps, the app's icon. A list of one agent in one host shows no marks. An unknown host does not
@@ -545,7 +543,7 @@ terminal on screen can be matched to its row; the label is display only and neve
 conversation. While the session runs a connector older than the one the app ships, the label adds the step that
 loads the new one (“docs” · Update: /reload-plugins, or `/reload` in Pi, or a restart where the agent has no reload
 command), and a long name is cut short with an
-ellipsis so the step still shows (`AgentHub.footerLabel`). A bb thread shows the same name on its row in bb's sidebar when its bb title differs, only while the app that
+ellipsis so the step still shows. A bb thread shows the same name on its row in bb's sidebar when its bb title differs, only while the app that
 named it is running: a plugin that finds that app quit or relaunched, or is retired, stops showing the names it
 was given, since nothing could correct them, and shows them again once the app sends them. A brief loss of the
 connection to the same launch keeps them.
@@ -567,12 +565,12 @@ named two is held with “No conversation named “two””. A name with other 
 longest first, so with conversations named two and two bugs, “two bugs, run tests” addresses two bugs. That
 has a deliberate cost: “Two bugs are left in the parser” is also an address to two bugs, with “are left in
 the parser” as its message, just as “Backend is failing” addresses backend. No guess is made about whether
-the name was meant; the session list shows the names, and renaming one avoids the clash. Names match the way Voice Commands targets do (`SpokenNameMatch`): the
+the name was meant; the session list shows the names, and renaming one avoids the clash. Names match the way Voice Commands targets do: the
 whole name, a run of its words, or its words in any order, so “tell jk boots …” and “tell boots jk …” both
 reach `foo-jk-boots-manager-1234`. The longest leading run of words that fits a name is the address, and a
 comma or colon ends it. Each of the name's words counts once, so “tell build build the project” sends “build the
-project”. After “tell” or “ask”, a word said in the singular or the plural matches either form in the name
-(`AgentHandles.singular`), so “ask review manager …” reaches `reviews_manager_queue`; two names that differ
+project”. After “tell” or “ask”, a word said in the singular or the plural matches either form in the name,
+so “ask review manager …” reaches `reviews_manager_queue`; two names that differ
 only that way count as the same name. Without “tell”, only the whole name addresses, matched as written: part of
 a name is reached only after “tell”, “ask” or a bring-forward word (where it needs at least two of its words),
 because the start of a sentence is usually just prose, and a name taken from a title reads like one (“Reply with
@@ -587,7 +585,7 @@ like any other. Otherwise the HUD says which name it sounded like.
 When the name matches no conversation at all (“No conversation named “architect””), the HUD adds one retry
 it would accept: “Try “tell keyscribe, …”” for a message, “Try “open keyscribe”” after a bring-forward word.
 It names the one qualifying conversation whose name resembles what was said: one that begins with those words,
-that those words begin with, or whose first words are each a near miss of them (`AgentAddress.resembling`). When
+that those words begin with, or whose first words are each a near miss of them. When
 no name resembles them, or several resemble them equally, there is no retry, since naming an unrelated conversation
 reads as a guess at what was meant. A
 message retry offers only a conversation that can take a message now (its connector is live); an open retry
@@ -616,7 +614,7 @@ holds (“open first” with no conversation named first). Anything else after �
 instruction for the conversation in front, so “ask clarifying questions first” and “ask me before you push”
 are messages, not addresses. After “tell” or “ask”, one “the” may come before the name (“ask the docs what
 changed”) when the name is followed by a break: the end of the take, a comma or colon, or a word that starts
-what is said to it (`AgentAddress` lists them, such as “to”, “that”, “whether” and “what”). Without a break
+what is said to it (such as “to”, “that”, “whether” and “what”). Without a break
 (“tell the docs run the tests”, “tell the session two run the tests”, “tell the backend team the API
 changed”) it is unclear whether the name was meant, so the take is held and never sent to another
 conversation: “Did you mean “docs”? Nothing sent. Say “tell docs,” with a pause, or “tell docs to …”.”. When that
@@ -641,20 +639,20 @@ A take that is only an address, with nothing to send (“docs”, “tell docs�
 nothing and the HUD says “Only a name was heard: “docs”. Nothing sent. Say your instruction after “docs”, or
 “open docs” to bring it forward.” Nothing a take says is remembered for later takes: “select” and “choose” are
 ordinary words, so “select docs” is a message for the conversation in front.
-A take that is only “cancel” or “never mind” (`VoiceCommandGrammar.cancel`) cancels it locally and the HUD
+A take that is only “cancel” or “never mind” cancels it locally and the HUD
 says “Cancelled. Nothing sent.”; inside a longer take (“tell docs cancel”, “tell docs cancel the deployment”) it
 is message text, which is how to send the word to an agent that asked for it.
 An optional “please” before or after a recognized command (“please open docs”, “repeat that, please”,
 “please rename this conversation to docs”) changes nothing, and an address followed only by “please”
 (“docs, please”) is held like an address alone.
 A take that is only a bring-forward word and an address opens that conversation: the words Voice Commands
-uses to bring something forward (`VoiceCommandGrammar.focusVerbs`, such as “open”, “switch to”, “go to”), an
+uses to bring something forward (such as “open”, “switch to”, “go to”), an
 optional “the”, then a conversation number, a whole name, or part of a name of at least two of its words (“open
 docs”, “switch to conversation two”, “open jk boots”). It sends nothing, brings its terminal forward, and remembers nothing:
-a later take without a name goes to it only while it is the conversation in front when that take starts. A bring-forward word followed by a few words (at most `AgentAddress.navigationWords`) is navigation
+a later take without a name goes to it only while it is the conversation in front when that take starts. A bring-forward word followed by a few words is navigation
 even when those words name nothing: the take is held with the reason and never sent, so a misheard name
 cannot become a message. The held line names the closest conversation when one sounds like what was heard,
-or the equally close ones, without opening any (`AgentAddress.closest`; the narrow sound-alike that
+or the equally close ones, without opening any (the narrow sound-alike that
 addresses is a separate rule and the only one that may open). “session” after a bring-forward word is
 always a name, however long, so “open session zebra” is held, and so is “go to session backend review” when
 only “backend” is a conversation: words left over after a name never turn the take back into a message. More words after the verb than that limit
@@ -662,9 +660,7 @@ make the take a message, as does a pronoun (“open it”), and the limit is fix
 running never changes whether a sentence is navigation. An Open that moved focus remembers where the user was
 as the one return destination Voice Commands keeps, so “go back” on either trigger returns there and toggles
 as it does after a voice command. Where the user was is the conversation shown in the terminal the take was
-pressed in, when the terminal can say which one (the same front reading that confirms an Open arrived,
-`AgentFront`), otherwise the app and window. The reading names the app, process and window it was taken in,
-and the conversation is attached only when those are the ones the take was pressed in, so a user who switched
+pressed in, when the terminal can say which one, otherwise the app and window. A user who switched
 apps, or windows of the same terminal, while speaking is remembered by the window alone, never by a
 conversation seen somewhere else. A destination is recorded
 only on evidence of movement: the window changed, or the conversation was selected exactly and differs from the
@@ -672,8 +668,7 @@ one left; an Open that brought nothing forward, selected nothing in the same win
 front of that conversation, or was cancelled or superseded before it could tell, leaves the earlier destination
 in place. Every switch that moves focus remembers the conversation it left the same way, whichever trigger
 moved it, and a script run by voice reads nothing. Going back to a conversation opens it the
-way Open does, through the same routes, under the take's own stop check (a stop also closes a terminal script
-already queued or running, before its next Apple event), and the destination becomes the conversation the user just left, so two conversations in one window
+way Open does, and the destination becomes the conversation the user just left, so two conversations in one window
 toggle. A return the user stopped, or that the feature or a system sleep stopped, ends like a stopped voice
 command and leaves the destination for another try. A conversation that has ended
 or that nothing could show returns to its app and window instead; a terminal that came forward without
@@ -681,16 +676,15 @@ selecting the conversation reports that and keeps the destination for another tr
 back” in the Agent mode is that return, never a message: it moves focus and nothing else, sends no pending
 dictation, and reports what Voice Commands would (“Nothing to go back
 to.” when there is no destination). “Go back” inside a longer take, or after “tell” and a name, is ordinary
-message text. A take that is only “repeat that” or “say that again” (`VoiceCommandGrammar.repeatSummary`) is
+message text. A take that is only “repeat that” or “say that again” is
 the same kind of local command on either trigger: it replays the last spoken reply that started playing,
-exactly as it was heard, ahead of any still waiting, and sends nothing. The replay waits in its own place
-rather than the queue, so a newer result for the same conversation does not replace it and an unavailable
+exactly as it was heard, ahead of any still waiting, and sends nothing. A newer result for the same conversation does not replace the replay, and an unavailable
 notice is never merged again with notices still waiting. It does not repeat the front check, since the user asked for it.
 The HUD names the conversation (“docs”), or says “There’s nothing to repeat yet.” or “Read Agent Replies Aloud is off.”;
 History records the command and adds no second copy of the line. A take that is only “read the whole reply” or “read the
-full reply” (`VoiceCommandGrammar.readReply`) is the same kind of command and answers the same way, but reads the last
+full reply” is the same kind of command and answers the same way, but reads the last
 reply in full instead of its summary, even when no summary could be made, in the spoken form a short reply is read in
-with each table row read as its cells (`SpokenResult.whole`): every sentence kept, a code block named as one, a link
+with each table row read as its cells: every sentence kept, a code block named as one, a link
 said as “a link”, a path as its file name, a number written with “#” left out, and a secret the redaction recognizes
 said as “a hidden value”. It reads the last reply, never a notice that came after it, and “repeat that” afterwards
 still gives what was heard before it. Nothing is sent to a service for it,
@@ -698,11 +692,11 @@ it is never recorded as heard, and Stop, Escape or a new dictation stops it like
 command only while Read Agent Replies Aloud is on and a reply has been heard; otherwise it is sent to the agent. Inside a longer take or after “tell” and a name it is
 message text. A take that is only “rename this conversation to” or “rename this session to” a new name (“name this
 conversation …” and “call this session …” work too) renames the conversation in front when the take started,
-with the same check Settings' Rename uses (`AgentRename.parse`, then `AgentHub.rename`), and sends nothing; it
+with the same check Settings' Rename uses, and sends nothing; it
 changes nothing about where later takes go. The feature is rechecked right before the name is saved. Only the
 conversation in front can be renamed by voice, because
 long, changing generated names are hard to say right for one in the background: switch to it first. The
-name may run to `AgentRename.nameWords` words and is stored as it will be said (“auth 2” becomes “auth
+name has a word limit and is stored as it will be said (“auth 2” becomes “auth
 two”). Once a take starts with “rename this conversation” (or session), it is never sent: no name, a longer one, or more words
 after the name's clause ends (“rename this conversation to docs. Run the tests.”) is held with the reason,
 so an instruction never becomes part of a name. “Rename conversation to” and “rename the conversation to” rename
@@ -711,7 +705,7 @@ message. Without “this”, “session” is not enough (“rename session to t
 code that is often a variable. Any other take without “this conversation” or “this session” (“rename this to
 parseConfig”, “rename this function to parseConfig”) is a message for the agent, and the command is recognized from the words as heard, so replacements never
 change it. The mode's local text stages (spoken edits, replacements, numbers), without the AI rewrite, then
-run on the words after it before the name is read (`AgentRename.request`, then `AgentRename.name`): “rename this
+run on the words after it before the name is read: “rename this
 conversation to docs, scratch that, notes” names it notes. The HUD shows “Renamed keyscribe to auth refactor” long enough to read, so a misheard name is caught
 and fixed by saying it again. A name another conversation holds, or a row name such as “conversation three” or “session three”,
 is refused with the reason and nothing changes; with no conversation in front it says “Switch to a
@@ -721,7 +715,7 @@ name it is message text.
 A status check is an explicit command, never a question: questions are what people say to agents, so a
 question such as “what are you waiting for?”, “do you need anything from me?” or “what does docs need from
 me?” is a message to the conversation in front like any other dictation. Only a whole take that starts with “check on”
-is answered by KeyScribe, and it sends nothing (`AgentStatusQuery`): “check on docs” (a conversation's name,
+is answered by KeyScribe, and it sends nothing: “check on docs” (a conversation's name,
 including a name reached only after a verb), “check on conversation two” or “session two”, “check on this
 conversation” for the conversation in front when the take started, and “check on all conversations” (or “sessions”). “Who needs me?” is
 the one other phrase, the same as checking on all conversations. Capitals, closing punctuation, an opening “please”, “hey”,
@@ -772,36 +766,29 @@ docs, run the tests” addresses docs.
 
 With the Agent feature off, a remembered conversation is only its app and window. While
 it looks, the HUD says so (“Opening docs…”). It follows the agent's processes outward and
-selects each layer it passes through: the multiplexer pane showing the agent (herdr or tmux, for example — the
-`PaneRoute`s in `AgentSurfaces`), then the terminal tab and split holding that pane (or holding the agent directly),
-then the terminal app. Each multiplexer is one `PaneRoute` and each terminal app one `TerminalRoute`, listed
-in `AgentSurfaces` and resolved once at launch (`ResolvedSurfaces.routes`). Every route answers the same questions inside its own file, so nothing shared
-names a particular terminal or multiplexer: what Open does for an agent it holds, and which of its views is
-in front. Open's answer is ordered actions, so a terminal that must come forward before it can select a tab
-says so itself. A
+selects each layer it passes through: the multiplexer pane showing the agent (herdr or tmux, for example), then the terminal tab and split holding that pane (or holding the agent directly),
+then the terminal app. A
 terminal that names each surface with an id its processes carry (cmux) is selected by that id, so it works
-for every agent. A terminal with its own command line (WezTerm) is selected through that command, against the
-instance that owns the agent's pane, and counts only once the terminal reports that pane focused: WezTerm cannot
+for every agent. A terminal with its own command line (WezTerm) is selected through that command, and counts only once the terminal reports that pane focused: WezTerm cannot
 raise another of its windows, so a pane in a window behind the front one reads “Brought WezTerm forward.
 Couldn’t find docs’s pane”. kitty is selected the same way, and also raises the window, but only once the
 user has turned on its remote control (`allow_remote_control` and `listen_on`, which the FAQ explains);
 until then it only comes forward (“Select docs’s terminal yourself”), and KeyScribe never edits its
-configuration. Rex is a multiplexer whose server runs apart from its app: Open focuses the agent's block through
-the Rex command line, against the server the agent's block reports and only when that is the server the
+configuration. Rex is a multiplexer whose server runs apart from its app: Open focuses the agent's block, against the server the agent's block reports and only when that is the server the
 process tree reaches, which also makes the block's tab the session's active one. The one Rex app attached to that
-session is then always asked through its scripting dictionary to show the session, like any scripted terminal
-(Automation, “session” as its noun), because the app may be showing a session on another host that the local
+session is then always asked to show the session, like any scripted terminal
+(Automation), because the app may be showing a session on another host that the local
 server does not list. When no
 app is attached to the session, or the block cannot be addressed, the one connected Rex app still comes
 forward; with several, none is guessed. Rex hides a block's environment from other processes, so the block is
 known only from the agent's connector report; without one the Rex pane is unresolved and Rex only comes
 forward. In front, the app reports the local session it shows, and the agent counts as shown only when its
 block is the focused block of that session's active tab. A place's description leaves out a multiplexer the app's
-name already starts with (“Rex Beta”, not “Rex Beta · Rex”; `TerminalRoutes.describe`). When no process shows the agent's surface id, the agent's connector is asked instead:
+name already starts with (“Rex Beta”, not “Rex Beta · Rex”). When no process shows the agent's surface id, the agent's connector is asked instead:
 KeyScribe asks it to run the terminal's own focus command for its surface, and only a connector that announced it can is asked. An older
 connector says how to get there: “Brought cmux forward. Update the Claude Code connector in Settings, then run
 /reload-plugins in docs to open its tab”. Every layer is found by something stable — a pane id, a tty, or the terminal's own
-session link — never by matching a title, so Open never guesses a pane (`TerminalRoutes`). A terminal with
+session link — never by matching a title, so Open never guesses a pane. A terminal with
 no route for its tabs, or one Open had nothing to look for (no session link, no tty), only comes forward and
 says so (“Select docs’s terminal yourself”). The first Open into a scripted terminal asks for Automation
 permission for that terminal, so a user who never says Open never sees the prompt; while macOS asks, the HUD
@@ -834,9 +821,7 @@ one, or name a conversation in your instruction.” An unknown or unavailable na
 conversation in front. Naming, opening, checking or renaming a conversation never sets where a later take
 goes.
 
-When recording starts, KeyScribe reads which conversation the front terminal shows, through the
-same terminal and multiplexer routes that “open” and “go back” use, reading twice and checking that the app
-stayed in front. Exactly one listed conversation must be confirmed there, in the app and window that had
+When recording starts, KeyScribe reads which conversation the front terminal shows. Exactly one listed conversation must be confirmed there, in the app and window that had
 focus at the press, for it to be this take's conversation in front. The read never asks for Automation access, so a
 terminal not yet allowed reads as unknown. A bb thread is in front when bb is the app in front with the
 same window focused as at the press, and bb's plugin last said the window you used most recently shows that
@@ -877,9 +862,9 @@ starts, since the take may name a conversation or be a command that needs none. 
 recording, and a reading that lands more than a moment after release is ignored, however long transcription
 takes; focus that moves during the recording never redirects it. The read only sees the pane in front when
 it lands, so it is trusted only when no key press or click happened between the press and the moment the read
-finished (`UserInput`, timed by each event's own time, not when it arrived). A press or click that arrives
-later but happened in that window drops it at once, from the headline and highlight as well as delivery, which
-all read the same captured conversation; input after the read never does, however long the take. A key
+finished. A press or click that arrives
+later but happened in that window drops it at once, from the headline and highlight as well as delivery;
+input after the read never does, however long the take. A key
 KeyScribe itself takes as a shortcut, such as the stop press of a chord, never reaches the app and is not
 counted. A host that reports what its page shows (Ultimate) gives the take its front at once: the
 conversation its last report named before the press is the headline from the start, unless a click or key came
@@ -896,7 +881,7 @@ order and numbers, a list that scrolls brings the conversation into view, and Vo
 The list opens with the sessions waiting for input (approval, an answer,
 or an open dialog), then the other sessions; within each group the most recent comes first, where a
 session's recency is the later of its last use and its start, so a session just started leads until
-another is used after it; sessions with neither follow alphabetically (`AgentRoster.recordingOrder`). A session is used
+another is used after it; sessions with neither follow alphabetically. A session is used
 when a take is sent to it, when it is opened by voice, or when the user submits a prompt in it;
 a prompt sent from another device through Claude Code's Remote
 Control counts the same way. Slash commands and `!` shell commands never reach the connector, so they are not
@@ -936,11 +921,11 @@ When the conversation is waiting on the user instead (an approval, a question, o
 waits for the turn, and the receipt says what it waits on, how to respond, and what happens to the message
 (“Waiting for approval. Say “open docs” to respond; this message stays queued”). An open dialog whose prompt
 reports its kind is named by it: a confirm reads as an approval, a select, input or editor as a question, and
-anything else as a dialog. One rule (`AgentLiveState.named(by:)`) names it the same way in the receipt, the
+anything else as a dialog. It is named the same way in the receipt, the
 spoken notice, the conversation list and a status check, its "last seen" included.
 While the conversation's connector has not answered, the receipt is “docs hasn’t confirmed it yet; still waiting”,
 or “docs is busy; still waiting” while the conversation is running a turn, and the take lands when the connector
-catches up. A take larger than an agent message may be (`AgentHub.messageLimit`, measured as the text travels,
+catches up. A take larger than an agent message may be (measured as the text travels,
 escapes included) is not handed off: “That message is 300 KB; a message to an agent can be up to 256 KB. Nothing
 sent.”, with Paste last dictation. “May not have reached docs: check its terminal” appears only with evidence
 that it may be lost: the connector went away or restarted while holding it, or says it does not know it. When the
@@ -1070,12 +1055,12 @@ what was heard in place of its subtitle (“Heard “tube””), without repeat
 rows; a number outside the list keeps the list and says which numbers are valid. The next answer
 recording replaces that line, and nothing restores it afterwards. Silence, a failed transcription, or cancelling the answer recording also keep it; a failure that offers a repair (such as **Microphone Settings…**) keeps the list and shows its message as the subtitle with the repair button beside **Cancel**. The question is
 neither success nor failure, so it plays no cue. It is dismissed by an answer, spoken or clicked
-**Cancel** or Escape (claimed from any app while the question waits and released when it goes, without taking
-key focus), a new command, the idle timeout (`VoiceCommandRunner.choiceIdleSeconds`, restarted each
+**Cancel** or Escape (from any app while the question waits, without taking
+key focus), a new command, the idle timeout (restarted each
 time the list is shown again), starting another mode, switching to an app other than the one the
 command was given in (any app, when it was given in KeyScribe's own window), locking the screen,
 sleep, turning Voice Commands off, or editing its saved commands. More matches than
-`VoiceCommandChoice.displayLimit` offer no list: the Error asks the user to say more of the name.
+the list can show offer no list: the Error asks the user to say more of the name.
 A clicked row runs only if no new dictation starts while its destination is being looked up, and its
 result appears once any interrupted answer recording has finished unwinding.
 **Focus:** the waiting question never takes key focus, including when a row is clicked, so typing
@@ -1091,14 +1076,14 @@ or tab matched nothing, and an answer to a choice that was not understood, show 
 never the text after vocabulary replacements, and the HUD does not claim it is what the command
 reader received: Preview a command (§7) shows how a typed phrase reads after replacements. Besides a name in the Agent session list, it is the one HUD text
 that truncates. Whitespace is folded to single spaces, the phrase is cut to
-`HeardExcerpt.characterBudget` characters, and it shows at most two lines; a shortened excerpt keeps
+a fixed character budget, and it shows at most two lines; a shortened excerpt keeps
 its start and ends in a single ellipsis. Titles, list details, hints, and actions keep wrapping. The
 excerpt is not shown, read by VoiceOver, or kept in a note when the take's target was a password
 field or could not be confirmed, the same rule that keeps such a take out of History; History being
 off or the mode being excluded from it does not hide it. VoiceOver reads the title, then the excerpt,
 once; a retained list announces only the changed line. Timing is unchanged: the standalone Error
 dismisses after three seconds and a new recording replaces it. The two no-speech outcomes both
-record `.noSpeech` in history; they differ only in the render — the microphone repair action appears
+record the same no-speech outcome in History; they differ only in the render — the microphone repair action appears
 only when the take's audio peak never cleared the digital-silence floor.
 
 The local-only states — Recording, Transcribing, Complete, Target changed, Stopped at the limit, and
@@ -1113,11 +1098,11 @@ governs it (KeyScribe does not currently distinguish a "polishing on this Mac" s
 ### The speaking panel
 
 A spoken reply (§7 Agent) has its own small panel, separate from the dictation HUD and drawn with the
-same card, appearance and anchor, at the dictation HUD's normal width (`SpeakingHUDLayout.width`) whether or
+same card, appearance and anchor, at the dictation HUD's normal width whether or
 not the summary is shown. Its header shows a stop button, the exact name of the conversation being read with
 "Speaking · Esc stops playback" beneath it, and a small trailing chevron; a long name wraps within that width. The
 stop button is a steady 16-point rounded square on a 26-point rounded-square halo, the same filled-halo
-language as the listening indicator; while audio plays the halo's opacity gently rises and falls on a timer,
+language as the listening indicator; while audio plays the halo's opacity gently rises and falls,
 never its size, and under Reduce Motion it is static. The button's 30-point hit target never changes, and its
 accessible label is "Stop speaking". The chevron's tooltip and accessible label are "Show spoken text" or "Hide
 spoken text", and VoiceOver hears whether it is collapsed or expanded. The halo does not follow the audio level or
@@ -1137,7 +1122,7 @@ side anchor unless only above fits. The chevron points toward the text: down whe
 opens above, right when collapsed. The panel always stays within the screen. On a screen too short for the
 whole text, the header keeps its place and the text area is capped to the space left and scrolls, so the
 complete summary and the stop button both stay reachable; nothing scrolls on its own. A long text also stops
-growing at the same height cap as the dictation HUD's lists (`HUDAnchor.listCap`) and scrolls from there.
+growing at the same height cap as the dictation HUD's lists and scrolls from there.
 
 The choice is remembered across launches and carries to the next summary, whose text replaces the previous
 one. Showing or hiding the text never restarts, pauses or changes playback, never clears the queue and never
@@ -1169,7 +1154,7 @@ briefly becomes a checkmark, as a copyable value's does.
 
 When the voice finishes, or stop or Escape silences it, the panel stays with the answer for a reading pause
 and then closes itself: the status reads "Finished speaking · Esc closes", and the stop button becomes a
-close button. The pause grows with the answer's length within fixed bounds (`SpeakingHUDLayout.readingTime`).
+close button. The pause grows with the answer's length within fixed bounds.
 Hovering the panel holds it open, and the pause starts again when the pointer leaves; while VoiceOver is
 running it does not close by itself, as with the help panel. Escape stays claimed while the panel shows, so
 the first press stops the voice and the next closes the panel; it reaches the app in front again once the
@@ -1394,17 +1379,16 @@ glance and can show simultaneously:
   Permissions · Speech Models (model) · AI Services (connection) · Modes — and the offending connection's row (orange = incomplete, red = test failed)
   and any mode wired to a failed connection (its row, red ⚠) are flagged in-pane. A mode whose shortcut
   can never fire is flagged the same way, in its Modes-list row (**Shortcut never fires**) as well as in
-  its trigger row — the editor alone would hide it behind a selection. The sidebar polls
-  while open and clears the flag the moment it's fixed. The menu-bar dot and the `Settings…` dot are
-  driven by the sidebar's flags, never by a check of their own, so every refresh — including that poll —
-  moves all three together and they cannot disagree. A config **advisory** — a key a config file
+  its trigger row — the editor alone would hide it behind a selection. While open, the
+  sidebar clears the flag the moment it's fixed. The menu-bar dot and the `Settings…` dot follow the
+  sidebar's flags, so all three move together and they cannot disagree. A config **advisory** — a key a config file
   carries that nothing reads, usually a typo — puts an **amber** dot on the Advanced sidebar row
   instead, and nothing on the menu bar: it means "an edit did nothing", not "something is broken". Red
   outranks amber on the same row. **A missing key is not always an error** —
   it is legitimate when an OpenAI-compatible endpoint is set to No Auth, but hosted providers and
   API Key auth require a saved Keychain key before testing or fetching models. **KeyScribe never
   passively probes the provider** (privacy invariant); the only live AI signal is the
-  **user-initiated** Test Connection. (Drawn as a separate colored layer so it survives both the
+  **user-initiated** Test Connection. (It survives both the
   template glyph's appearance adaptation and the red recording tint.)
 - **Update badge — small amber dot, top-right.** Shows when an app update is available. The
   update menu item carries a matching amber indicator so opening the menu reveals the same
@@ -1478,8 +1462,7 @@ Show the few choices a new user is most likely to need:
   selected volume when released — releasing the slider is the only preview, deliberately: hearing the
   level is a consequence of setting it, not a separate button to press. The quiet endpoint reads as a
   crossed-out speaker at zero, where sounds are on but silent; at zero the start cue is skipped outright,
-  so recording begins as immediately as it does with sounds switched off (the cue hold exists to fence an
-  audible cue out of the take, and there is nothing to fence).
+  so recording begins as immediately as it does with sounds switched off.
 - **HUD** holds the HUD appearance picker (Match System, Opposite of System, Light, Dark). Its footer
   says that every window, Settings included, still follows the Mac.
 - **During dictation** groups keeping the Mac awake and muting other audio. Its footer makes clear that
@@ -1880,11 +1863,11 @@ immediately, in an honest `No key set` state, selects it, and drops into that ed
 pasted and the connection is Tested. The service is never presented as usable until it passes a Test,
 and a failed Test surfaces in the editor rather than removing the row.
 
-Onboarding keeps the stricter **test-then-save** flow (`AIServiceConnector`): its **Connect** button
+Onboarding keeps the stricter **test-then-save** flow: its **Connect** button
 tests the endpoint with the key as typed and only then stores the key and the service, so a failed or
 cancelled test leaves the Keychain untouched — that surface has one shot to produce a working service. The Settings pane deliberately relaxes this so
 `Add Service` behaves like `Download`/`Add Mode`. The status vocabulary and error strings are shared
-across both surfaces via one helper.
+across both surfaces.
 
 The editor answers the ready path first: its header shows the service name, provider, and latest status;
 **Connection** holds credentials, then **Model** leads directly to **Test Connection** and its result.
@@ -2001,7 +1984,7 @@ sections:
    Enter Bundle ID…, and **Website…**. Window-title regexes and raw URL patterns live under
    **More precise matching**. Availability is separate from the ways a user starts or selects a mode.
 4. **What it does** — live edits (a caption naming two of the phrases, with **What can I say?** opening the
-   full list from `SpokenHelp.dictation`), spoken symbols, numbers (inverse text normalization), and an
+   full list), spoken symbols, numbers (inverse text normalization), and an
    always-visible **Recognition and replacements** summary. Whether the mode dictates, replaces the
    selected text, or answers about it is fixed by its template and shown read-only on the summary's
    **Does** line, never as a control here. Its
@@ -2067,7 +2050,7 @@ adding a command, so this notice does not wait for **Add Command…**. If the fe
 the config, assigning a shortcut shows the same notice before applying the shortcut. That acknowledgment
 is remembered for this configuration across launches; resetting onboarding or configuration clears it.
 
-Each command sheet carries guidance written for what that kind of entry can do (`VoiceCommandNotices.Kind`),
+Each command sheet carries guidance written for what that kind of entry can do,
 weighted by what it risks. An app, link, or tab search opens apps and links or switches windows and tabs, so its sheet ends
 with a brief, neutral **If a name is misheard** help link (the wrong app, link, tab, channel, or mailbox
 can open, which can bring the wrong content into view while sharing the screen) and never opens with a warning. A script runs
@@ -2092,8 +2075,8 @@ Its sections are, in order:
    also uses this shortcut, so it does not start Voice Commands”) with **Move Shortcut to Voice
    Commands…**, and marks the list row and the menu-bar badge as never firing.
 2. **What you can say** — one line (“Open apps by name, with nothing to configure. Commands you save below
-   add places, scripts, and shortcuts.”) and **What can I say?**, a help dialog built from the same `SpokenHelp` rows the recording HUD shows
-   (`VoiceCommandsEditorView.phrasesHelp`): **Commands** with two fixed example apps, Safari (as the browser) and Notes, named once in its
+   add places, scripts, and shortcuts.”) and **What can I say?**, a help dialog built from the same rows the recording HUD shows:
+   **Commands** with two fixed example apps, Safari (as the browser) and Notes, named once in its
    opening line (the recording HUD is where the user's own running apps show), in the HUD's order, including “open Safari …”
    while **Find items in apps by voice** is on and the reply commands while Read Agent Replies Aloud is on; the one
    distinction a user must know (“Open” can start an app. Use “switch to” to stay with what’s already running.);
@@ -2102,7 +2085,7 @@ Its sections are, in order:
    say” while recording shows the list with the user's running apps. There is no expanded phrase guide here. Spoken input is explained beside the script and
    shortcut input controls; choosing a match is explained in the choice panel when it appears. The cheat sheet
    carries the fuller phrase reference, with the other ways to say each phrase. Alternative verbs
-   and their common mishearings (`VoiceCommandGrammar.focusVerbs`) still work in live commands and Preview
+   and their common mishearings still work in live commands and Preview
    a command without changing the original heard text or action input. A saved name never acts on its own:
    a place, link, or tab search follows “open” or “switch to”, and a script or shortcut follows “run”, so a
    name that starts with a verb or matches a built-in phrase cannot take it over. A saved name said alone
@@ -2157,17 +2140,17 @@ Its sections are, in order:
    is no setting for whether a name works on its own: none does, since every saved name follows its verb
    (“open” for a place, “run” for a script or shortcut, which the field captions say). Any phrase can be a name,
    including one that starts with a command word (“go home”, “open notes”). Below the fields, orange
-   advisories (`VoiceCommandConfig.conflicts`) name concrete outcomes among commands reached by the same
+   advisories name concrete outcomes among commands reached by the same
    verb: a phrase another command already answers to (saying it will ask which one), a longer saved name that
    takes over some of what this command would receive (“run slack joe” reaches Slack Joe instead), and a
    longer name that takes words away from an existing command that takes them (adding Note work beside Note).
    **Preview** is an example card, “You say” → “What happens”, for a sample utterance (“buy milk” for words,
    “inbox” for a tab search), read through the mode's replacements and checked against the other saved
-   commands exactly as a live command would be (`VoiceCommandExample`). When a replacement or another
+   commands exactly as a live command would be. When a replacement or another
    command would send the sample elsewhere, or it would ask which one, the card is replaced by an orange
    advisory saying so, quoting what the replacements read it as. It shows only once the draft is
    valid. The same check runs on each **other name** the replacements rewrite, and a lost one is listed
-   with the advisories below the fields (`VoiceCommandExample.namesLostToReplacements`). A sheet's title names the starting point when adding (**Open an App**, **Open a Link**,
+   with the advisories below the fields. A sheet's title names the starting point when adding (**Open an App**, **Open a Link**,
    **Run a Shortcut**, **Run a Script**, **Find a Browser Tab**) and reads **Edit Command** when editing; its buttons
    are **Add Command**, and **Delete Command** in red at the trailing edge, with a confirmation.
 
@@ -2246,8 +2229,7 @@ Its sections are, in order:
    a compact preview of what the person would say and what would happen, and **Run Once** in that order.
    The sample starts as “buy milk” and updates the preview as it is edited; the preview still checks spoken-name
    conflicts and replacements. Long command text is limited to two lines, with the full text available on hover
-   and the program path still editable above. The preview itself never runs anything. **Run Once** runs the draft through the same resolver and
-   runner a spoken run uses — the same program, arguments, environment, working folder, report window,
+   and the program path still editable above. The preview itself never runs anything. **Run Once** runs the draft as a spoken run would — the same program, arguments, environment, working folder, report window,
    choice handling, and choice limit — with the same **Sample words** standing in for the spoken part
    (required, and the button stays disabled without them, when the arguments use `{text}`). Its caption says
    plainly that the program really runs and that closing the sheet does not stop a script still running.
@@ -2267,7 +2249,7 @@ Its sections are, in order:
    as `nice` around one, cannot take `{text}` in its arguments; the issue names the interpreter and points
    to choosing an executable script file instead. Saving an edit to a command that was
    deleted elsewhere is refused with a message, and the sheet keeps the draft; a rename elsewhere does not
-   refuse it, because a command is edited by its stable id, never its name. A program that is not installed yet remains an advisory. An existing script's sheet holds the
+   refuse it. A program that is not installed yet remains an advisory. An existing script's sheet holds the
    red **Delete Command** action at its trailing edge, with a confirmation.
 5. **Recognition and replacements** — the same vocabulary summary and help as other modes, with
    **Edit Vocabulary…** opening Vocabulary on Voice Commands. Its caption says replacements apply
@@ -2283,16 +2265,16 @@ master/detail conversation list. Its everyday view is, in order:
 1. **How to start Agent** — the shortcut and press style, as in other modes.
 2. **Where instructions go** — guidance only, with no destination control: one line (“Instructions go to the
    conversation focused when you start speaking. Say a conversation’s name or number to send that instruction
-   there instead. Without either, nothing is sent.”, `AgentsSettingsModel.routingNote`) with **What can I
+   there instead. Without either, nothing is sent.”) with **What can I
    say?** under it, then the data boundary in one line (“Instructions go to the agent and its AI provider
    without {appName}’s best-effort redaction.”) with **What the agent receives** under it. That dialog says the
    agent sends each instruction to its own AI provider under its own settings, that a rewrite before sending
    goes to the chosen rewrite service (redacted when that is on) while the agent still receives the rewritten
    text in full, and what Read Agent Replies Aloud sends to a summary service. It never says “On this Mac”.
 3. **Connections** — one grouped section with one compact `DisclosureSection` per supported integration, drawn from
-   the build's integration inventory (`AgentsSettingsModel.integrationIDs`), separated by the form's native
+   the build's integration inventory, separated by the form's native
    separators; no card or section per integration. Each row has the integration's name and, under it, a
-   short status line (`ConnectionSummary`): what is available (N conversations available; when none is, how many
+   short status line: what is available (N conversations available; when none is, how many
    are open (“2 open, none connected”), or No conversations open when none is). A failing status or a lifecycle step in progress always leads; Not set up or the agent's own turned-off
    wording leads only when no conversation can receive ( a healthy installed connector or a host
    that is on says nothing about setup, since its folders already show it), then, only when more than one
@@ -2307,7 +2289,7 @@ master/detail conversation list. Its everyday view is, in order:
    dot and the failure's `IssueText` visible under the row. A problem finding its conversations stays visible as an advisory `IssueText`. Updates,
    reload advice, folders, repair, uninstall and a **How {agent} connects** help link live in the expanded content, so optional
    maintenance never reads as a failure. The expanded content is the agent's configuration folder list (below). The section ends with a **Conversations** row: how many can receive
-   (`AgentsSettingsModel.conversationsSummary`; conversations that can't are explained by the agents'
+   (conversations that can't are explained by the agents'
    warnings and the list itself, not counted here) and **Manage…**, the one permanent entry to the
    conversation list (below), then any problem with saved conversation names or disconnections.
 4. **Replies** — **Read Agent Replies Aloud**, then its everyday settings while on, with **Customize replies** collapsed (below).
@@ -2317,10 +2299,9 @@ master/detail conversation list. Its everyday view is, in order:
    only while a rewrite is set), and **History** (**Do not save this mode in history**). It opens by itself
    when the rewrite's service is missing.
 
-Until any integration is set up (no connector setup enrolled and no host turned on,
-`AgentsSettingsModel.hasAnyConnection`), **Connections** comes before **Where instructions go**, since setting
-one up is the first step; after that the daily control leads. The order follows enrollment, which is read from
-saved choices rather than a live check, so it does not move while Settings is open. When `connectors.json`
+Until any integration is set up (no connector setup enrolled and no host turned on),
+**Connections** comes before **Where instructions go**, since setting
+one up is the first step; after that the daily control leads. The order does not move while Settings is open. When `connectors.json`
 cannot be read or the build's integrations conflict, those problem sections (below) appear just above both.
 
 Nothing in Settings chooses where instructions go: each recording goes to the conversation it names, else
@@ -2336,7 +2317,7 @@ that ends when the sheet closes; any saved-names problem
 with **Try Again** and **Details**, and a search field over a list. The list starts with conversations that can
 receive, without repeating the sheet title as a section heading, then a collapsed **Not available (N)** group (`DisclosureSection` header, open while searching)
 holding conversations found without a working connector and the ones the user disconnected. Rows are ordered
-by name, so a status change never moves a row; they are keyed by process and start time, so a found
+by name, so a status change never moves a row; a found
 conversation that later identifies itself keeps its row, and live updates never move focus, the search, the
 open group, or the scroll position. Each row is two lines: the name (truncated in the middle, never crowded
 by status), then agent · project · live state (orange semibold only when it waits on the user); when the
@@ -2357,20 +2338,20 @@ and the rule for future conversations live under **About this name**; validation
 visible.
 
 **Details…** is a sheet with the conversation's name, agent and state, **Show Conversation**, the one thing it
-needs or an example under **Say** taken from `SpokenHelp.agentPhrases`, **Location and details** (the folder
+needs or an example under **Say**, **Location and details** (the folder
 as a `CopyableValue`, where it runs, its title, other names it answers to, start-time context for otherwise
 identical rows, where its name comes from, and a note when it runs the previous connector), and **Disconnect**
 or **Reconnect** alone at the trailing edge, with **Done**.
 
-**What can I say?** opens a help dialog built from the same `SpokenHelp.agentPhrases` the recording HUD uses,
-with one fixed example name, “Backend” (`AgentPhrasesReference.exampleName`), introduced once (“These examples
+**What can I say?** opens a help dialog built from the same phrases the recording HUD uses,
+with one fixed example name, “Backend”, introduced once (“These examples
 use a conversation named “Backend.””), never a real conversation's name: the recording HUD is where real names
 help. Then **Commands**, in the HUD's order, each with what it does, renaming included (“rename this conversation
 to …”); **Where instructions go**: an instruction without a name goes
 to the conversation focused when the user starts speaking and nothing is sent with none focused, the fixed
 example (“tell Backend run the unit tests” sends only that instruction to Backend), leaving numbers to the
 “tell conversation one …” row; and **While recording**: “what can I say” shows the list with the user's own conversations and
-vocabulary. Every example is one the take's own parsers read as described, checked by test.
+vocabulary. Every example is one a take reads as described.
 Conversation titles remain available to the recording HUD: the title is the one the user gave the
 conversation, reported by the connector, else the title Claude Code generated, read best effort from the end
 of the session's own transcript (only the title is kept, and it is never logged); a brand-new conversation has
@@ -2403,7 +2384,7 @@ the user's dictation started finishes, or a turn the user asked from inside the 
 needs attention (below). Replies waiting together are read in the order the turns were asked for, not the
 order their summaries finish. A turn that ends with an error is announced as "Ended with an error.", one the agent declines
 as "Couldn’t complete the request.", and one that ends without a reply, or ends while its connector is away, as
-"Replied. Open the conversation for the result." (`SpokenResult.ending`); a turn the user interrupts is not announced.
+"Replied. Open the conversation for the result."; a turn the user interrupts is not announced.
 
 A request to read a reply aloud comes from the agent's connector: a tool the model calls when the user explicitly asks
 for it, or the connector's own command (`/keyscribe`, `/keyscribe cancel`, named for the connector). bb gives a plugin no
@@ -2415,9 +2396,9 @@ read is announced as "Finished without a written reply. Open the conversation fo
 whose wait was skipped because the conversation was in front announces that wait then; one already queued or heard
 is not repeated. The app answers whether Read Agent Replies Aloud is on, so
 the agent never claims a request that was not accepted; with the switch off nothing is armed for later. The request
-lives in the hub's memory only; a reconnect that reports the same running turn keeps it, as it keeps a dictated
+is kept in memory only; a reconnect that reports the same running turn keeps it, as it keeps a dictated
 turn's, and turning the switch off, disconnecting, or quitting drops it. A reconnect from a new connector instance
-never carries a request over: turn ids are unique to the instance that reported them. While a request stands, and until
+never carries a request over. While a request stands, and until
 its reply is given, the conversation's Details sheet shows "Reply will be reported." ("Next reply will
 be reported." while it waits for the next turn) with a **Cancel** link; cancelling there or with the command drops any
 summary being made, waiting, or handed to the voice but not yet audible, but not audio already playing. A requested
@@ -2431,9 +2412,9 @@ of the section shows only while it is on.
 A spoken result that names its conversation says the name first, then a short pause before the rest, so the
 name stands apart from what follows; an answer
 about a conversation names it inside its own sentence instead. A notice is a fixed sentence after the conversation's name, in the session list's own words: "Waiting for
-approval." and "Waiting for an answer." when the agent's own state says so (`AgentLiveState`), and
+approval." and "Waiting for an answer." when the agent's own state says so, and
 "Disconnected before it finished." when the connector, or the conversation itself, stays gone for
-`AgentHub.defaultDisconnectGrace`, so a reload does not announce itself; a conversation that vanished is still
+a grace period, so a reload does not announce itself; a conversation that vanished is still
 named, and its earlier notice is withdrawn at once since nothing is left to answer it. A notice needs no AI
 service and sends nothing anywhere, except a Pi prompt's: Pi says only that an extension prompt is open, not
 whether it asks for approval or an answer, so the connector reports what it can see: the prompt's kind and title, the
@@ -2442,18 +2423,17 @@ last words before it asked. Pi runs each tool's approval gate in start order bef
 gate's prompt belongs to that latest tool; a question tool's own arguments are the only place its question and
 options exist. Attribution is best effort: a dialog opened by a shortcut while a tool runs, or by a question tool
 running beside another tool, can be reported with the wrong tool, and the instruction tells the model the tool
-call may be unrelated and that the title wins. With a service chosen that context, redacted, becomes one spoken line saying what it asks
-(`SpokenResult.waitingPrompt`), under a budget shorter than a summary's so a slow service does not hold the
+call may be unrelated and that the title wins. With a service chosen that context, redacted, becomes one spoken line saying what it asks,
+under a budget shorter than a summary's so a slow service does not hold the
 notice; without a service, or when that fails or runs out of time, it follows the prompt's kind: "Waiting for
-approval." for a confirm, "Waiting for an answer." for a select, input or editor, and "Waiting for you." otherwise. The hub forgets a
-prompt's context once its session is no longer live. A bb thread's prompt comes from bb's plugin, which reports
+approval." for a confirm, "Waiting for an answer." for a select, input or editor, and "Waiting for you." otherwise. A
+prompt's context is forgotten once its session is no longer live. A bb thread's prompt comes from bb's plugin, which reports
 what bb records for it (`waitingFor`): an approval as a confirm, with its reason or a fixed title and the command,
 tool, plan or folder it asks about; a question as a select naming its options, or an input; anything else as custom
 with its title. bb names the exact request, so no attribution guess is involved, and no last words are sent. The
-plugin asks bb whether the prompt is still open only while it is, every few seconds for the first minute and
-then less often, and clears it when it is answered or the turn ends; until bb's own list is read again, the
-thread then reads as working. A list read after the prompt opened that shows the thread idle ends it too, so a clear
-that was lost never outlives the turn; the plugin also resends a prompt report that did not land. A Codex
+plugin clears it when it is answered or the turn ends, and the
+thread then reads as working; a clear
+that was lost never outlives the turn. A Codex
 conversation's prompt comes from the plugin's hooks: a permission request as a confirm naming its tool and command,
 and the plan-mode question tool as a select titled with its first question; no last words are sent. A Pi prompt, and a
 bb thread's, shows in the session list as a dialog. Each is spoken once when the state begins; a notice whose state ends (the
@@ -2471,8 +2451,8 @@ says so. A chosen service that no longer exists is an `IssueText`, and a longer 
 is then spoken as unavailable. With no saved services, an advisory saying summaries need one and what plays without it,
 and **Open AI Services**, take its place. While a service is chosen, the row's caption
 states the data boundary in one line, naming the service ("Long replies, the dictation they answer, and waiting
-prompts go to {name} after best-effort redaction."); **About reading replies aloud** adds that short replies are read without any service and that the app, named with
-`Branding.appName`, saves what was read aloud in History only while History is on, with no claim about what the provider keeps.
+prompts go to {name} after best-effort redaction."); **About reading replies aloud** adds that short replies are read without any service and that the app
+saves what was read aloud in History only while History is on, with no claim about what the provider keeps.
 
 **Voice** is one row, with **Preview Voice** beside its control, wrapping below it only when the pane is too
 narrow. Its picker's first choice is **Off — text only**, which shows answers, replies and notices on the panel (§5, The
@@ -2486,7 +2466,7 @@ interrupts a summary rather than overlapping one. Before the voice is installed,
 "Using the macOS voice. Download the natural voice for better speech." and its prominent button names the
 language and download size; enabling the switch never downloads anything. While installing, the row's status
 reads "Downloading N%" and then "Testing…" with the phase beside a spinner. After **Off — text only**, the
-picker lists `SpokenVoices.all` by name and accent with the recommended speaker first and
+picker lists the voice's speakers by name and accent with the recommended speaker first and
 marked "(Recommended)"; only English speakers the voice's authors grade C+ or better are offered, every one
 downloaded with the voice. A voice that makes no sound, whose files went missing (found at launch or when a
 result fails to speak), or whose delete removed only some files reads "Needs attention" with an `IssueText`
@@ -2500,8 +2480,8 @@ unusable (invalid samples, none, or no audible level): it never plays, and the r
 never that garbled speech was detected. A reply or a preview that arrives while
 earlier audio is still being made, for example just after a stop, waits up to two seconds for it before the macOS
 voice reads it instead. A macOS voice that is cancelled, or
-never finishes, ends playback; one that never reports finishing is ended after `NaturalSpeech.fallbackLimit`,
-which grows with the text, so the speaking panel and its Escape are never held. An installed voice still
+never finishes, ends playback; one that never reports finishing is ended after a limit
+that grows with the text, so the speaking panel and its Escape are never held. An installed voice still
 preparing its audio after that same limit hands the text to the macOS voice, and new speech skips the natural voice
 while stalled preparations are still running. Progress, failures and that
 advisory always sit at the Voice row, never with the voice files below it.
@@ -2532,7 +2512,7 @@ prompt:", "{name}, answering someone else:"), even for a short reply read as it 
 message the reply answers, it names neither: a cue that names the wrong request is worse than none. It gives no example: a
 small model copies an example's facts into the summary. The instruction alone sets the length: there is one request
 and its summary is read as written. Only a runaway summary, over
-`SpokenResult.runawayWordLimit` words, is cut, at the last sentence end that keeps at least half of that, or at the limit
+a word limit, is cut, at the last sentence end that keeps at least half of that limit, or at the limit
 with a trailing ellipsis, and History keeps the full text (§8). A summary that cannot be made (the service fails,
 times out, returns nothing or cannot be used) is spoken as "{name}: No summary of the long reply. Open the conversation
 for the result.", never a guess, and History says why. Unavailable summaries waiting together are read as one notice
@@ -2549,19 +2529,17 @@ not. A conversation that is in front when its turn finishes is neither summarize
 at the reply. Leaving it afterwards does not bring the reply back. When History keeps the dictation that started the
 turn, its “What happened” steps say so (“Not read aloud: docs was in front when it finished”), so a reply the user
 expected to hear can be explained. Every other reply dropped before it was heard says why the same way, such as
-“Not read aloud: something newer from docs replaced it” or “Not read aloud: a dictation started before it played”
-(`SpokenResultOutput.Unread` holds the reasons), so no reply the user waited for disappears without a trace. A reply replaced by a newer one for the same dictation is not reported, since that dictation is still answered aloud. A turn the user asked to hear is the exception, with its notices: the user asked, and may have stepped
-away with the terminal still in front. The check uses the same front reading as voice commands, but reads once: voice commands read twice
-and act only on an unchanged view because they act on another app, while a wrong skip costs one summary, so the
-second read and the window lookup it compares are left out. When what is in front cannot
+“Not read aloud: something newer from docs replaced it” or “Not read aloud: a dictation started before it played”,
+so no reply the user waited for disappears without a trace. A reply replaced by a newer one for the same dictation is not reported, since that dictation is still answered aloud. A turn the user asked to hear is the exception, with its notices: the user asked, and may have stepped
+away with the terminal still in front. When what is in front cannot
 be confirmed, the summary plays. This check never asks for Automation access: a terminal whose permission is undecided or
-unknown counts as unconfirmed, and the scripted read sends its events without prompting for consent. Its reads
-run on their own queue, so agents finishing never delay a voice command's terminal read. The row's help says the
+unknown counts as unconfirmed. Agents
+finishing never delay a voice command's terminal read. The row's help says the
 summary plays when the front cannot be confirmed. A value
 redaction hid from the service is spoken as "a hidden value", never read aloud.
 
-Each agent host (`AgentIntegrations.hosts`) has a row in Connections, named by the host. A host
-whose integration brings its own connector (`AgentHostIntegration.connector`, bb's plugin) has no switch: its
+Each agent host has a row in Connections, named by the host. A host
+whose integration brings its own connector (bb's plugin) has no switch: its
 expanded content is that connector's configuration folder list: for bb, one row per bb build
 found on the Mac (each build's data folder, found from the command and runtime record bb writes there, from a
 running app's launch environment, or from `BB_DATA_DIR` in the user's login shell), named by its app's file name
@@ -2570,7 +2548,7 @@ as Finder shows it, beside its folder, so two copies of one app read apart. **Ad
 thread storage, and is otherwise refused as not a bb data folder. The folder a build that is
 open uses is the default, which **Connect…** offers; otherwise the usual folder. For Codex, one row per Codex home: `~/.codex`
 and any folder `CODEX_HOME` names in the login shell, with **Add Folder…** for others. Its consent sheet says the
-install adds the `thread-id` item to the home's terminal title (the connector copy's `installNote`). Its row reads
+install adds the `thread-id` item to the home's terminal title. Its row reads
 **Not working**, with the reason, while Codex has not trusted the plugin's hooks: the reason says how to trust them in
 `/hooks`, and the action is **Check Again**, never Repair, since only the user can grant that trust and reinstalling
 does not; startup upkeep leaves such a row alone. It reads broken, with the reason, while the title
@@ -2579,7 +2557,7 @@ read; Codex's app server not running reads as that, never as no conversations. T
 its setups is enrolled; its id in `agents.hosts` is ignored. **Install…** shows the connector consent sheet in its host form (**Connect {host}?**, what the host
 integration does, that it installs the plugin and keeps it up to date, and that uninstalling stops all of it);
 **Connect {host}** turns the host on and installs, and Cancel leaves it off. While the host is off, a caption under
-the expanded row says what the plugin gets you (the connector copy's `purpose`). **Uninstall Plugin…**, after its
+the expanded row says what the plugin gets you. **Uninstall Plugin…**, after its
 confirmation, removes the plugin and turns the host off. A failed install, or a plugin the host itself lost,
 leaves the host on and reads **Not installed** with **Reinstall**, which installs again without the consent sheet;
 Uninstall stays offered for any enrolled setup. A plugin the host reports as
@@ -2594,11 +2572,10 @@ whether or not other conversations are listed. A host with several copies names 
 copy is a problem only while no copy lists. A host's conversations count under that host whichever agent runs inside them.
 
 An integration's expanded row holds its setup and repair in place; ordinary management opens no sheet.
-Each integration is drawn from that agent's own adapter. Its expanded content is a **Configuration folders**
+Its expanded content is a **Configuration folders**
 list (singular when there is one): the folders the agent loads its configuration from (Pi's agent folder,
 Claude Code's config folder). The folders shown are the default one, as an ordinary row, the ones a connector
-is installed in, the ones open conversations were found using, read from each conversation's own process or,
-for a connected conversation, from the setup its connector was installed in, so a Finder launch and a terminal
+is installed in, the ones open conversations were found using, so a Finder launch and a terminal
 launch show the same folders, the one the user's login shell names (`CLAUDE_CONFIG_DIR`, `PI_CODING_AGENT_DIR`),
 and any the user added this session; finding a folder never installs into it. Each folder is one compact row: the shortened path (full path on hover), its
 status word, at most one lifecycle action, and a **⋯** menu with **Show in Finder**, **Copy Path**, **Copy
@@ -2610,10 +2587,8 @@ The agent's command is looked for, per folder, in a fixed order: a command the u
 nowhere else, so a chosen command that has gone missing reads as not found rather than quietly replaced), the
 command a running conversation using that folder runs, the `PATH` the user's login shell sets, the app's own
 `PATH`, then the usual install folders (including mise and asdf shims, and the agent's own extras). The login
-shell is read only while the Agent feature is on: once after the feature has been on for a while and no take is in
-progress, when Settings refreshes its agents, and after a miss, all throttled, never at launch, and never while anything waits for it:
-the rows show what the last answer gives and update when a new answer changes it. It runs off the main thread in
-its own process group with no input, a timeout and an output cap, keeps only `PATH` and each integration's folder variable, and a failed read keeps the last good
+shell is read only while the Agent feature is on, never at launch, and never while anything waits for it:
+the rows show what the last answer gives and update when a new answer changes it. It keeps only `PATH` and each integration's folder variable, and a failed read keeps the last good
 answer. The command found must answer `--version` with a version in time; no minimum
 version is imposed beyond the agent's own floor. A folder whose command is missing reads **{agent} not found**
 with advice that names the places looked and that the command can be chosen; one whose command fails reads
@@ -2698,8 +2673,7 @@ do not create errors. Lifecycle and help buttons retain their own action names i
 disconnect at once, new ones will not connect, work already sent may still finish, each open conversation
 unloads the connector with its agent's reload command (`/reload-plugins` in Claude Code, `/reload` in Pi) or
 a restart, and that the folder itself, its conversations, and the app's names and disconnected conversations are
-kept; nothing is deleted but the connector. The setup stops admitting its
-connectors before anything is removed. For Claude Code, the uninstall is done only once Claude Code no longer
+kept; nothing is deleted but the connector. For Claude Code, the uninstall is done only once Claude Code no longer
 lists the plugin or its marketplace in that setup; a step that reports something already gone is not a
 failure. A setup that is not installed but still has a connected conversation warns that the conversation
 keeps receiving instructions until it reloads, which happens when the connector was removed outside the app.
@@ -2713,7 +2687,7 @@ the connector as Unavailable, with guidance to reinstall the app; nothing else i
 The Pi connector is files only: Install writes an extension folder into the setup's `extensions/` folder,
 which every Pi using that setup loads on its own, and Uninstall deletes that folder; Pi is never asked to run
 a command. Because Pi is only consulted for its version, a Pi older than the oldest version the connector
-supports (`PiCLI.minimumVersion`) shows **Pi too old** with that version and advice to update, and offers
+supports shows **Pi too old** with that version and advice to update, and offers
 no Install; when the folder is in place it still offers Uninstall Connector…, since removal needs nothing
 from Pi. A `settings.json` whose `extensions` setting is not a list shows **Something went wrong** with the file named
 and **Try Again**, never Ready, because whether Pi turned the connector off is then unknown; a file Pi cannot read
@@ -2726,7 +2700,7 @@ Conversations row offers `omp --resume` to copy, and the label's update step rea
 the connector off is asked of omp (`omp config get disabledExtensions`), never read from its files, and shows
 **Turned off in omp**; when omp cannot answer, the folder shows **Something went wrong** with omp's own reason
 and **Try Again**, which asks omp again, never Ready and never Repair, since reinstalling cannot fix omp's
-configuration. An omp below the oldest version the connector supports (`OmpCLI.minimumVersion`) shows
+configuration. An omp below the oldest version the connector supports shows
 **omp too old**, with the version it needs, why that is the floor (no older omp has been checked with the
 connector), and advice to run `omp update`. Its **Configuration folders** help says that a conversation
 started with `--profile` uses that profile's folder, learned once it connects, and that when another agent reads
@@ -2734,8 +2708,7 @@ the same folder each agent's connector works only in that agent.
 
 **Conversation rows and their connection.** Besides the conversations whose connectors connected, the list
 shows agent processes found without one, described honestly ("Pi in atlas", Not connected) with no Rename
-until the agent identifies the conversation; when it does, the same row is updated in place, matched by
-process and start time, and focus and position stay put. Otherwise identical process-only rows add their
+until the agent identifies the conversation; when it does, the same row is updated in place, and focus and position stay put. Otherwise identical process-only rows add their
 start date and time for recognition, including in the consent list; this context never becomes a spoken
 name. A row whose setup has no connector offers
 **Connect…**. A row whose setup has a connector but which has not connected says "Connector installed. Run
@@ -2767,7 +2740,7 @@ when some conversations could not be checked it says so instead; neither claims 
 **Rename…** opens a compact sheet, focused on the existing name, with a live spoken example. When fewer of
 the name's leading words already reach only this conversation after “tell”, the example offers them as well (“Say “fix
 authentication retries, run the unit tests.” “tell fix authentication, …” also works.”): the shorter form is
-checked against the same matcher a take uses, is never offered when another conversation shares it, and never
+checked the way a take is matched, is never offered when another conversation shares it, and never
 ends on a connecting word such as “the”. The available
 conversation title and abbreviated directory provide recognition context above the field, with their full
 text available on hover and selectable for copying. Empty,
@@ -2864,8 +2837,7 @@ separate **About & Notices** window, not here.)
 - **Copy Diagnostics** puts a redaction-safe summary of the install on the clipboard for a bug
   report: version and revision, granted permissions, speech model, each mode's delivery settings,
   and the most recent dictation outcomes. It carries **no transcript text, clipboard contents, or
-  API keys** — the projection from history drops every content field by construction, not by
-  filtering. The same report is available headless as `KeyScribe --diagnose` (see
+  API keys**. The same report is available headless as `KeyScribe --diagnose` (see
   `docs/troubleshooting.md`). A transient caption confirms the copy; there is no separate window.
 - **Experimental features** lists one toggle per flag. A flag that builds on another sits indented under
   it and is disabled while that one is off. **Find items in apps by voice** sits under **Voice Commands**;
@@ -2873,19 +2845,13 @@ separate **About & Notices** window, not here.)
   read. This pane
   only enables experiments: there is no setup button here.
 - **Updates** follows Experimental features and holds the beta switch, shown only when the build's updater
-  offers one (`AppUpdater.betaOption`), which also supplies the switch's label and caption; a build whose
+  offers one, which also supplies the switch's label and caption; a build whose
   updater offers none shows no section. The public build's switch is **Get beta updates**, and its caption
   says betas may have rough edges, that every release still arrives, and that turning it off keeps the
   installed beta until a release replaces it, because an update never moves to an older version. It sits
   here, beside the experiments, because both opt in to unfinished work; the destructive reset stays last.
 - *(Parked, not v1:)* a dedicated diagnostics/migration-error surface and a separate `models/`
   weights-folder reveal (the folder is reachable via Reveal Config today); plus an optional
-- **Updates** follows Experimental features and holds the beta switch, shown only when the build's updater
-  offers one (`AppUpdater.betaOption`), which also supplies the switch's label and caption; a build whose
-  updater offers none shows no section. The public build's switch is **Get beta updates**, and its caption
-  says betas may have rough edges, that every release still arrives, and that turning it off keeps the
-  installed beta until a release replaces it, because an update never moves to an older version. It sits
-  here, beside the experiments, because both opt in to unfinished work; the destructive reset stays last.
   `KEYSCRIBE_CONFIG_DIR` override for users who keep config in a dotfiles directory — added only if
   asked for (`design.md` keeps Application Support the default; YAGNI).
 
@@ -2902,8 +2868,7 @@ the entry detail. The section uses the shared uppercase **History** header, foll
 on this Mac** (its caption: transcripts and final text stay on this Mac, recordings of the user's voice are never
 saved; **What History keeps** opens the rest) and the subordinate **Keep for** menu. These controls live only here — General has no
 History section. **"Navigated away" equals "closed"**: leaving the pane (or closing Settings)
-releases all parsed transcripts and the search cache, and re-entering reloads (signature-gated,
-so it is free when nothing changed). History offers copying for reuse; it does not paste into other apps.
+releases all parsed transcripts and the search cache, and re-entering reloads. History offers copying for reuse; it does not paste into other apps.
 **Paste Last Dictation** remains available from the menu, shortcut, and HUD.
 
 History uses the standard immediate-apply Settings model. Retention is a menu of readable periods from
@@ -2920,7 +2885,7 @@ or until `settings.toml` can be read. Once either happens, the next save or relo
 ### List view
 
 The list is grouped by day and supports search over locally stored text. Without a search it shows the newest
-dictations up to the list's load limit (`HistoryPaneModel.loadLimit`) and, when it reaches it, says so beneath the stats
+dictations up to the list's load limit and, when it reaches it, says so beneath the stats
 line and that search finds older ones, since search reads everything stored. While a search is active the footer shows
 the number of matches in place of the stats, a clear button (**Clear Search**) sits at the end of the search field,
 and the export menu reads **Export Matches…** (off
@@ -2951,7 +2916,7 @@ It shows the mode, insertion outcome, correction actions, and a `Result` view wi
 its own heading when the stage picker already names it. A failed dictation or voice command does not show a
 comparison: its Result view leads with why it failed, in large red type (the recorded reason, or the outcome when none
 was recorded), then what was heard, and the result only when there is one.
-section. Details reveal the exact connection/model when used, where its reasoning setting landed
+Details reveal the exact connection/model when used, where its reasoning setting landed
 (**Reasoning**, the same words as the connection test), and, when any field the entry recorded shows an AI service was
 used (a connection, cloud involvement, redaction, or context sent — older entries may lack the connection), whether
 best-effort redaction was enabled and which context categories were sent; an entry with none of these says **AI
@@ -2971,7 +2936,7 @@ hints apply to the Request panel only. **Answered** means an answer was produced
 the end.
 
 The detail's action buttons wrap onto another row when the pane is narrow rather than truncating their
-names (`WrapLayout`).
+names.
 
 A **voice command** entry reuses the same detail: the comparison reads **Heard → Command**, where
 Command is what ran — a script's exact command line, quoted the way a shell would so it can be copied
@@ -3072,13 +3037,13 @@ check runs keeps its recording and waits for the check (the HUD's "Waiting for C
 on its own; Discard Dictation or Escape discards the take. The message
 appears only if the same entry is still selected, and closing History cancels the check without a message. A check of
 the reply is kept with the entry and, for a kept reply, in its report; a check of a render goes into that render's
-report. A mismatch from a calibrated checker (`SpokenReplyCheck.calibratedCheckers`) shows in the reply section: the
+report. A mismatch from a calibrated checker shows in the reply section: the
 advisory `IssueText` "The generated audio may not match the reply." and what was heard, with the share heard. A
 pass, or a mismatch from a checker not yet calibrated, shows only in Playback details as **Check**, naming the
 speech model. A check keeps nothing by itself.
 
 Playback details also offers **Render Again** while the natural voice is installed. It renders the same sentences with
-the same voice, taken from the entry's recorded `rendering` (written when the reply was kept) once the held audio is
+the same voice, taken from what the entry recorded when the reply was kept, once the held audio is
 gone. An entry without one is rendered whole with the current voice, and the status line and report say so. Each
 sentence has a deadline. The new audio and its report are saved beside the original as "Render 2", "Render 3" and so
 on, unless the entry was deleted meanwhile, and the new audio plays. The status line says "Saved Render N." Render
@@ -3093,7 +3058,7 @@ mishearing of a dictionary word that applied to it and that no rule or near matc
 **“Cryden” may be “Kryten”**, with **Review Mishearings…**, which opens the **Mishearings of “Kryten”**
 sheet in the scope the word lives in (Global, or the mode whose own dictionary holds it). One line per
 word, its likeliest spelling. It uses the History finder's scoring on that one dictation but, because nobody asked
-for it, only a close match is named (`MishearingHint.minimumScore`, stricter than the finder's own threshold): as
+for it, only a close match is named (stricter than the finder's own threshold): as
 measured on 2026-11-12 over 224 dictations and a 29-word dictionary, real mishearings scored 0.9 and up while the
 highest-scoring ordinary word ("be able" for "Fable") scored 0.82. The Mishearings sheet keeps the finder's broader
 discovery. The user judges a hint, and nothing is changed or sent anywhere.
