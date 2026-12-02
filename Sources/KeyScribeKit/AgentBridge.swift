@@ -490,17 +490,19 @@ public struct AgentCommandQueue: Sendable {
     }
 
     private struct Registrations: Sendable {
-        private(set) var byInstance: [String: Registration] = [:]
+        private var byInstance: [String: Registration] = [:]
         private var bySession: [String: Set<String>] = [:]
 
         subscript(instance: String) -> Registration? {
             get { byInstance[instance] }
             set {
-                if let old = byInstance[instance], old.session != newValue?.session {
+                let old = byInstance[instance]
+                byInstance[instance] = newValue
+                guard old?.session != newValue?.session else { return }
+                if let old {
                     bySession[old.session]?.remove(instance)
                     if bySession[old.session]?.isEmpty == true { bySession[old.session] = nil }
                 }
-                byInstance[instance] = newValue
                 if let newValue { bySession[newValue.session, default: []].insert(instance) }
             }
         }
@@ -570,8 +572,11 @@ public struct AgentCommandQueue: Sendable {
         return refusals
     }
 
-    public mutating func forget(session: String) {
-        for (instance, _) in registrations.of(session: session) { registrations[instance] = nil }
+    @discardableResult
+    public mutating func forget(session: String) -> Bool {
+        let forgotten = registrations.of(session: session)
+        for (instance, _) in forgotten { registrations[instance] = nil }
+        return !forgotten.isEmpty
     }
 
     public func isCurrent(instance: String, connection: String) -> Bool {
@@ -627,25 +632,35 @@ public struct AgentCommandQueue: Sendable {
     }
 
     public mutating func poll(session: String, instance: String, connection: String, at now: Date) -> [AgentCommand]? {
-        guard registrations[instance]?.session == session, isCurrent(instance: instance, connection: connection) else { return nil }
-        touch(instance: instance, connection: connection, at: now)
-        guard pending.contains(where: { $0.session == session }) else { return [] }
-        let active = activeInstances(session: session, at: now)
-        let sole = active == [instance]
-        let mine: (Entry) -> Bool = { entry in
-            guard entry.session == session, !Self.expired(entry, at: now) else { return false }
-            if let pinned = entry.connection { return entry.holder == instance && pinned == connection }
-            return entry.instance == instance || (entry.instance == nil && sole)
+        poll([(session, instance)], connection: connection, at: now)[0]
+    }
+
+    public mutating func poll(_ members: [(session: String, instance: String)], connection: String, at now: Date) -> [[AgentCommand]?] {
+        var waiting: [String: [Int]] = [:]
+        for (index, entry) in pending.enumerated() { waiting[entry.session, default: []].append(index) }
+        var taken: Set<Int> = []
+        let found = members.map { session, instance -> [AgentCommand]? in
+            guard registrations[instance]?.session == session, isCurrent(instance: instance, connection: connection) else { return nil }
+            touch(instance: instance, connection: connection, at: now)
+            guard let candidates = waiting[session] else { return [] }
+            let sole = activeInstances(session: session, at: now) == [instance]
+            let ready = candidates.filter { index in
+                let entry = pending[index]
+                guard !taken.contains(index), !Self.expired(entry, at: now) else { return false }
+                if let pinned = entry.connection { return entry.holder == instance && pinned == connection }
+                return entry.instance == instance || (entry.instance == nil && sole)
+            }
+            taken.formUnion(ready)
+            inFlight += ready.map { index in
+                var delivered = pending[index]
+                delivered.holder = instance
+                delivered.connection = connection
+                return InFlight(entry: delivered, deadline: nil)
+            }
+            return ready.map { pending[$0].command }
         }
-        let ready = pending.filter(mine)
-        pending.removeAll(where: mine)
-        inFlight += ready.map { entry in
-            var delivered = entry
-            delivered.holder = instance
-            delivered.connection = connection
-            return InFlight(entry: delivered, deadline: nil)
-        }
-        return ready.map(\.command)
+        if !taken.isEmpty { pending = pending.indices.filter { !taken.contains($0) }.map { pending[$0] } }
+        return found
     }
 
     public mutating func written(_ sent: [Holder: Set<String>], at now: Date) {
@@ -673,7 +688,15 @@ public struct AgentCommandQueue: Sendable {
     }
 
     public mutating func ack(_ id: String, instance: String, connection: String) {
-        inFlight.removeAll { $0.entry.command.id == id && $0.entry.holder == instance && $0.entry.connection == connection }
+        ack([Holder(instance: instance, connection: connection): [id]])
+    }
+
+    public mutating func ack(_ acks: [Holder: Set<String>]) {
+        guard !acks.isEmpty else { return }
+        inFlight.removeAll { sent in
+            guard let holder = sent.entry.holder, let connection = sent.entry.connection else { return false }
+            return acks[Holder(instance: holder, connection: connection)]?.contains(sent.entry.command.id) == true
+        }
     }
 
     public mutating func tick(at now: Date) {
@@ -764,10 +787,6 @@ public struct AgentCommandQueue: Sendable {
 
     public func isLive(instance: String, at now: Date) -> Bool {
         registrations[instance].map { live(instance, $0, at: now) } ?? false
-    }
-
-    public func liveSessions(at now: Date) -> Set<String> {
-        Set(registrations.byInstance.filter { live($0.key, $0.value, at: now) }.map(\.value.session))
     }
 
     private func live(_ instance: String, _ registration: Registration, at now: Date) -> Bool {

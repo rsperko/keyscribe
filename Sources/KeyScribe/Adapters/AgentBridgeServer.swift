@@ -68,7 +68,9 @@ final class AgentBridgeServer: @unchecked Sendable {
     private var parkedBySession: [String: [Int: [Int]]] = [:]
     private var membersVisited = 0
     private var ticked = 0
+    private var rescheduled = 0
     var ticks: Int { queue.sync { ticked } }
+    var reschedules: Int { queue.sync { rescheduled } }
     var flushedMembers: Int { queue.sync { membersVisited } }
     var repliesBeingWritten: Int { queue.sync { replies.count } }
     private var greeting: Set<Int32> = []
@@ -315,8 +317,7 @@ final class AgentBridgeServer: @unchecked Sendable {
 
     func forget(session: String) {
         queue.async {
-            self.commands.forget(session: session)
-            self.reschedule()
+            if self.commands.forget(session: session) { self.reschedule() }
         }
     }
 
@@ -340,7 +341,7 @@ final class AgentBridgeServer: @unchecked Sendable {
         queue.sync {
             let now = Date()
             return AgentLiveness(
-                sessions: sessions.isEmpty ? [] : sessions.intersection(commands.liveSessions(at: now)),
+                sessions: sessions.filter { commands.isLive(session: $0, at: now) },
                 instances: instances.filter { commands.isLive(instance: $0, at: now) })
         }
     }
@@ -348,6 +349,7 @@ final class AgentBridgeServer: @unchecked Sendable {
     var nextWake: Date? { queue.sync { wake } }
 
     private func reschedule() {
+        rescheduled += 1
         guard let timer else { return }
         let next = [commands.nextDue(at: Date()), parked.map(\.deadline).min()].compactMap { $0 }.min()
         guard next != wake else { return }
@@ -361,7 +363,7 @@ final class AgentBridgeServer: @unchecked Sendable {
         timer.schedule(wallDeadline: .now() + max(0, due.timeIntervalSinceNow))
     }
 
-        private func acceptAll() {
+    private func acceptAll() {
         while true {
             let client = Darwin.accept(listenFD, nil, nil)
             guard client >= 0 else { return }
@@ -441,23 +443,26 @@ final class AgentBridgeServer: @unchecked Sendable {
             guard let native = json["session"] as? String, let instance = json["instance"] as? String else { return respond(fd, status: 400) }
             asked = [(native, instance)]
         }
+        var acks: [AgentCommandQueue.Holder: Set<String>] = [:]
         for ack in json["acks"] as? [[String: Any]] ?? [] {
             if let request = ack["request"] as? String, let instance = ack["instance"] as? String {
-                commands.ack(request, instance: instance, connection: connection)
+                acks[AgentCommandQueue.Holder(instance: instance, connection: connection), default: []].insert(request)
             }
         }
+        commands.ack(acks)
         let now = Date()
+        let named = asked.map { native, instance -> Member? in
+            guard let agent = agentByInstance[instance], filedByInstance[instance].map({ $0.native == native }) ?? true else { return nil }
+            return Member(session: self.session(native: native, instance: instance, agent: agent), instance: instance)
+        }
+        let known = named.compactMap { $0 }
+        var polled = commands.poll(known.map { ($0.session, $0.instance) }, connection: connection, at: now).makeIterator()
         var members: [Member] = []
         var unknown: [String] = []
         var ready: [(Member, [AgentCommand])] = []
-        for (native, instance) in asked {
-            guard let agent = agentByInstance[instance], filedByInstance[instance].map({ $0.native == native }) ?? true else {
-                unknown.append(instance)
-                continue
-            }
-            let member = Member(session: self.session(native: native, instance: instance, agent: agent), instance: instance)
-            guard let found = commands.poll(session: member.session, instance: instance, connection: connection, at: now) else {
-                unknown.append(instance)
+        for (index, member) in named.enumerated() {
+            guard let member, let found = polled.next() ?? nil else {
+                unknown.append(asked[index].instance)
                 continue
             }
             members.append(member)
@@ -593,9 +598,11 @@ final class AgentBridgeServer: @unchecked Sendable {
         for refusal in commands.hello(session: hello.session, instance: hello.instance, connection: hello.connection ?? "", at: Date()) {
             onEvent(.undelivered(request: refusal.command.id, reason: refusal.reason.rawValue, handedOff: refusal.handedOff))
         }
-        let earlier = parked.filter { $0.members.contains { $0.session == hello.session } }
-        if !earlier.isEmpty { parked.removeAll { $0.members.contains { $0.session == hello.session } } }
-        for p in earlier { answer(p, with: []) }
+        if let holding = parkedBySession[hello.session] {
+            let earlier = holding.keys.sorted().map { parked[$0] }
+            parked = parked.indices.filter { holding[$0] == nil }.map { parked[$0] }
+            for p in earlier { answer(p, with: []) }
+        }
         reschedule()
         if quiets(hello.session) {
             onEvent(.hello(hello.withoutContent))

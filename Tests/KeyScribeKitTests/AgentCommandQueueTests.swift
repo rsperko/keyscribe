@@ -496,15 +496,20 @@ struct AgentCommandQueueTests {
         #expect(!queue.isLive(session: "s1", at: at(1 + quiet)))
     }
 
-    @Test func theLiveSessionsAreReadInOneCallAndAgreeWithEachSessionsOwnAnswer() {
+    @Test func aSessionIsLiveThroughItsOwnInstancesEvenAfterAnInstanceMovesToAnotherSession() {
         var queue = AgentCommandQueue()
         queue.hello(session: "s1", instance: "i1", connection: "c1", at: t0)
         queue.hello(session: "s2", instance: "i2", connection: "c2", at: t0)
         queue.hello(session: "s3", instance: "i3", connection: "c3", at: at(30))
         queue.hold([AgentCommandQueue.Holder(instance: "i2", connection: "c2")], at: t0)
         let now = at(31)
-        #expect(queue.liveSessions(at: now) == ["s2", "s3"])
         #expect(["s1", "s2", "s3"].filter { queue.isLive(session: $0, at: now) } == ["s2", "s3"])
+        queue.hello(session: "s1", instance: "i3", connection: "c3", at: now)
+        #expect(["s1", "s2", "s3"].filter { queue.isLive(session: $0, at: now) } == ["s1", "s2"])
+        #expect(queue.activeInstances(session: "s3", at: now).isEmpty)
+        queue.forget(session: "s1")
+        #expect(!queue.isLive(session: "s1", at: now))
+        #expect(queue.activeInstances(session: "s1", at: now).isEmpty)
     }
 
     @Test func onlySessionsWithACommandWaitingToBeCollectedAreWaiting() {
@@ -655,12 +660,103 @@ struct AgentCommandQueueTests {
         let started = Self.threadSeconds()
         var wake: Date?
         for n in 0..<count {
-            queue.enqueue(.status(id: "r\(n)", expectedSession: "s\(n)", text: "label"), for: "s\(n)", at: at(1))
+            queue.enqueue(.status(id: "r\(n)", expectedSession: "s\(n)", text: "label"), for: "s\(n)", instance: "i\(n)", at: at(1))
             wake = [wake, queue.nextDue(of: "r\(n)", at: at(1))].compactMap { $0 }.min()
         }
         let full = queue.nextDue(at: at(1))
         #expect(Self.threadSeconds() - started < 1)
+        #expect(wake != nil)
         #expect(wake == full)
+    }
+
+    private struct Seeded: RandomNumberGenerator {
+        var state: UInt64
+        mutating func next() -> UInt64 {
+            state = state &* 6364136223846793005 &+ 1442695040888963407
+            return state
+        }
+    }
+
+    private func randomQueue(_ generator: inout Seeded) -> (AgentCommandQueue, [(session: String, instance: String)]) {
+        var queue = AgentCommandQueue()
+        let sessions = (0..<5).map { "s\($0)" }
+        var pairs: [(session: String, instance: String)] = []
+        for (n, session) in sessions.enumerated() {
+            for k in 0..<Int.random(in: 1...2, using: &generator) {
+                let instance = "i\(n)-\(k)"
+                queue.hello(session: session, instance: instance, connection: "c1", at: at(Double.random(in: 0...40, using: &generator)))
+                pairs.append((session, instance))
+            }
+        }
+        for n in 0..<Int.random(in: 0...12, using: &generator) {
+            let session = sessions.randomElement(using: &generator)!
+            let instance = Bool.random(using: &generator) ? pairs.filter { $0.session == session }.randomElement(using: &generator)?.instance : nil
+            let expires = Bool.random(using: &generator) ? at(30) : .distantFuture
+            let command: AgentCommand = Bool.random(using: &generator)
+                ? .status(id: "r\(n)", expectedSession: session, text: "label")
+                : .submit(id: "r\(n)", expectedSession: session, text: "x", expiresAt: expires)
+            queue.enqueue(command, for: session, instance: instance, at: at(Double(n)))
+        }
+        if Bool.random(using: &generator), let pair = pairs.randomElement(using: &generator) {
+            _ = queue.poll(session: pair.session, instance: pair.instance, connection: "c1", at: at(41))
+            queue.tick(at: at(41 + AgentCommandQueue.ackTimeout + 1))
+        }
+        var asked = pairs.shuffled(using: &generator)
+        if let repeated = asked.first { asked.append(repeated) }
+        asked.append(("s9", "nobody"))
+        asked.append(("s0", pairs.last!.instance))
+        return (queue, asked)
+    }
+
+    @Test(arguments: 0..<200)
+    func oneSharedPollDeliversWhatPollingEachMemberInTurnWould(seed: Int) {
+        var generator = Seeded(state: UInt64(seed) &+ 1)
+        let (queue, asked) = randomQueue(&generator)
+        let now = at(Double.random(in: 30...60, using: &generator))
+        var shared = queue
+        var oneByOne = queue
+        let together = shared.poll(asked, connection: "c1", at: now)
+        let inTurn = asked.map { oneByOne.poll(session: $0.session, instance: $0.instance, connection: "c1", at: now) }
+        #expect(together == inTurn)
+        let acks = Dictionary(grouping: asked.indices.flatMap { index in (together[index] ?? []).map { (asked[index].instance, $0.id) } }, by: \.0)
+            .reduce(into: [AgentCommandQueue.Holder: Set<String>]()) { $0[AgentCommandQueue.Holder(instance: $1.key, connection: "c1")] = Set($1.value.map(\.1)) }
+        shared.ack(acks)
+        for (holder, ids) in acks { for id in ids { oneByOne.ack(id, instance: holder.instance, connection: holder.connection) } }
+        let later = now.addingTimeInterval(AgentCommandQueue.ackTimeout + 5)
+        shared.tick(at: later)
+        oneByOne.tick(at: later)
+        #expect(shared.nextDue(at: later) == oneByOne.nextDue(at: later))
+        #expect(shared.undeliverable(at: later).map(\.command.id) == oneByOne.undeliverable(at: later).map(\.command.id))
+        #expect(shared.poll(asked, connection: "c1", at: later) == asked.map { oneByOne.poll(session: $0.session, instance: $0.instance, connection: "c1", at: later) })
+    }
+
+    @Test func oneSharedPollAndItsAcksAcrossThreeThousandConversationsCostLittle() {
+        let count = 3000
+        var queue = AgentCommandQueue()
+        let members = (0..<count).map { (session: "s\($0)", instance: "i\($0)") }
+        for member in members { queue.hello(session: member.session, instance: member.instance, connection: "c1", at: t0) }
+        for (n, member) in members.enumerated() {
+            queue.enqueue(.status(id: "r\(n)", expectedSession: member.session, text: "label"), for: member.session, instance: member.instance, at: t0)
+        }
+        let started = Self.threadSeconds()
+        let found = queue.poll(members, connection: "c1", at: at(1))
+        let acks = Dictionary(uniqueKeysWithValues: members.indices.map { (AgentCommandQueue.Holder(instance: members[$0].instance, connection: "c1"), Set(["r\($0)"])) })
+        queue.ack(acks)
+        #expect(Self.threadSeconds() - started < 1)
+        #expect(found.compactMap { $0 }.joined().count == count)
+        #expect(queue.isSettled)
+    }
+
+    @Test func rereadingWhenEveryWaitingCommandComesDueLooksOnlyAtEachCommandsOwnConversation() {
+        let count = 1000
+        var queue = AgentCommandQueue()
+        for n in 0..<count {
+            queue.hello(session: "s\(n)", instance: "i\(n)", connection: "c\(n)", at: t0)
+            queue.enqueue(.status(id: "r\(n)", expectedSession: "s\(n)", text: "label"), for: "s\(n)", instance: "i\(n)", at: t0)
+        }
+        let started = Self.threadSeconds()
+        for _ in 0..<100 { _ = queue.nextDue(at: at(1)) }
+        #expect(Self.threadSeconds() - started < 1)
     }
 
     enum DueCase: CaseIterable, Sendable { case nobodyListening, oneInstance, pinnedInstance, twoInstances, alreadyExpired, inactiveInstance }

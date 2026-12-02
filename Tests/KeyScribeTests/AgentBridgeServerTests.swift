@@ -402,6 +402,31 @@ struct AgentBridgeServerTests {
         return (commands, json["unknown"] as? [String] ?? [])
     }
 
+    @Test func aCommandDueSoonerThanTheArmedWakeIsRefusedOnTime() async throws {
+        let (server, events, dir) = try makeServer(activeWindow: 600)
+        defer { server.stop() }
+        _ = try hello(dir, session: "s1", instance: "i1")
+        _ = try hello(dir, session: "s2", instance: "i2")
+        server.enqueue(.status(id: "r0", expectedSession: "claude:s1", text: "label"), for: "claude:s1", instance: "i1")
+        let armed = try #require(server.nextWake)
+        #expect(armed.timeIntervalSinceNow > 60)
+        server.enqueue(.submit(id: "r1", expectedSession: "claude:s2", text: "x", expiresAt: Date().addingTimeInterval(0.3)), for: "claude:s2")
+        let refused = await waitFor {
+            events.all.contains { if case .undelivered("r1", "expired", false) = $0 { true } else { false } }
+        }
+        #expect(refused)
+    }
+
+    @Test func aBurstOfCommandsSchedulesEachOneWithoutReassessingTheQueue() throws {
+        let (server, _, dir) = try makeServer(activeWindow: 600)
+        defer { server.stop() }
+        for n in 0..<50 { _ = try hello(dir, session: "s\(n)", instance: "i\(n)") }
+        let before = server.reschedules
+        for n in 0..<50 { server.enqueue(.status(id: "r\(n)", expectedSession: "claude:s\(n)", text: "label"), for: "claude:s\(n)", instance: "i\(n)") }
+        #expect(server.nextWake != nil)
+        #expect(server.reschedules == before)
+    }
+
     @Test func aHelloIsToldThatAcknowledgmentsMayRideOnTheNextPoll() throws {
         let (server, _, dir) = try makeServer()
         defer { server.stop() }
