@@ -641,6 +641,54 @@ struct AgentCommandQueueTests {
         let polled = queue.pollWhole(session: "s1", instance: "i1", connection: "c1", at: at(6)) ?? []
         #expect(polled.map(\.id) == ["c1", "c2"])
     }
+
+    private static func threadSeconds() -> Double {
+        var spec = timespec()
+        clock_gettime(CLOCK_THREAD_CPUTIME_ID, &spec)
+        return Double(spec.tv_sec) + Double(spec.tv_nsec) / 1e9
+    }
+
+    @Test func aBurstOfEnqueuesAcrossAThousandConversationsCostsLittleWorkEachAndWhenTheyComeDue() {
+        let count = 1000
+        var queue = AgentCommandQueue()
+        for n in 0..<count { queue.hello(session: "s\(n)", instance: "i\(n)", connection: "c\(n)", at: t0) }
+        let started = Self.threadSeconds()
+        var wake: Date?
+        for n in 0..<count {
+            queue.enqueue(.status(id: "r\(n)", expectedSession: "s\(n)", text: "label"), for: "s\(n)", at: at(1))
+            wake = [wake, queue.nextDue(of: "r\(n)", at: at(1))].compactMap { $0 }.min()
+        }
+        let full = queue.nextDue(at: at(1))
+        #expect(Self.threadSeconds() - started < 1)
+        #expect(wake == full)
+    }
+
+    enum DueCase: CaseIterable, Sendable { case nobodyListening, oneInstance, pinnedInstance, twoInstances, alreadyExpired, inactiveInstance }
+
+    @Test(arguments: DueCase.allCases)
+    func aCommandsOwnDueTimeIsTheOneTheWholeQueueWouldFindForIt(_ dueCase: DueCase) {
+        var queue = AgentCommandQueue()
+        var command = self.command("r1")
+        var instance: String?
+        switch dueCase {
+        case .nobodyListening: command = .submit(id: "r1", expectedSession: "s1", text: "x", expiresAt: at(30))
+        case .oneInstance: queue.hello(session: "s1", instance: "i1", connection: "i1", at: t0)
+        case .pinnedInstance:
+            queue.hello(session: "s1", instance: "i1", connection: "i1", at: t0)
+            instance = "i1"
+        case .twoInstances:
+            queue.hello(session: "s1", instance: "i1", connection: "i1", at: t0)
+            queue.hello(session: "s1", instance: "i2", connection: "i2", at: at(0.5))
+        case .alreadyExpired: command = .submit(id: "r1", expectedSession: "s1", text: "x", expiresAt: t0)
+        case .inactiveInstance:
+            queue.hello(session: "s1", instance: "i1", connection: "i1", at: t0)
+            instance = "i2"
+        }
+        let now = at(1)
+        queue.enqueue(command, for: "s1", instance: instance, at: now)
+        #expect(queue.nextDue(of: "r1", at: now) == queue.nextDue(at: now))
+    }
+
 }
 
 struct AgentBridgeCodecTests {
@@ -1003,6 +1051,7 @@ struct AgentBridgeCodecTests {
         let event = try AgentBridgeCodec.decodeEvent(Data(#"{"op":"refused","request":"r1","reason":"filled","detail":"\#(long)"}"#.utf8))
         #expect(event == .refused(request: "r1", reason: "filled", detail: String(long.prefix(AgentBridgeCodec.refusalDetailLimit))))
     }
+
 }
 
 extension AgentCommandQueue {

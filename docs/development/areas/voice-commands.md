@@ -108,6 +108,12 @@ connectors) delivers dictated text to another program, so every rule above appli
   against the real host: what it does while a turn is running, while a dialog is open, when it is cancelled, and
   whether it can be withdrawn. Write the dated result into this guide, then design. Host behaviour found after the
   code is written is what drives most review rounds here.
+- **The main thread waits on the bridge, so the bridge's work per event stays small.** The hub reads liveness
+  from the bridge synchronously, so anything the bridge does per command or per request must cost in proportion to
+  that conversation, never to every remembered conversation. A Mac remembering about 1,060 conversations froze for
+  about 90 s at every launch when each enqueue reassessed every waiting command against every registration
+  (downstream, 2026-12-01); 1,000 enqueues across 1,000 conversations went from 23 s to under 0.1 s in a debug
+  test build (`AgentCommandQueueTests`, 2026-12-01).
 - **An Agent take sends; it never leaves words for the user to send.** The whole act is: press the Agent
   key, speak, release. The user does not see the text and does not press Return, and they rely on that.
   Whether the conversation is in front or behind, has a draft in its box, is mid-turn, or has no thread

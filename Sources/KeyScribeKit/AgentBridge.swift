@@ -489,6 +489,31 @@ public struct AgentCommandQueue: Sendable {
         var lastSeen: Date
     }
 
+    private struct Registrations: Sendable {
+        private(set) var byInstance: [String: Registration] = [:]
+        private var bySession: [String: Set<String>] = [:]
+
+        subscript(instance: String) -> Registration? {
+            get { byInstance[instance] }
+            set {
+                if let old = byInstance[instance], old.session != newValue?.session {
+                    bySession[old.session]?.remove(instance)
+                    if bySession[old.session]?.isEmpty == true { bySession[old.session] = nil }
+                }
+                byInstance[instance] = newValue
+                if let newValue { bySession[newValue.session, default: []].insert(instance) }
+            }
+        }
+
+        func of(session: String) -> [(instance: String, registration: Registration)] {
+            (bySession[session] ?? []).compactMap { instance in byInstance[instance].map { (instance, $0) } }
+        }
+
+        mutating func removeAll(where removing: (String, Registration) -> Bool) {
+            for (instance, registration) in byInstance where removing(instance, registration) { self[instance] = nil }
+        }
+    }
+
     public struct Holder: Hashable, Sendable {
         public var instance: String
         public var connection: String
@@ -502,7 +527,7 @@ public struct AgentCommandQueue: Sendable {
     private let ackWait: TimeInterval
     private var pending: [Entry] = []
     private var inFlight: [InFlight] = []
-    private var registrations: [String: Registration] = [:]
+    private var registrations = Registrations()
     private var held: Set<Holder> = []
 
     public init(activeWindow: TimeInterval = Self.activeWindow, ackTimeout: TimeInterval = Self.ackTimeout) {
@@ -525,7 +550,7 @@ public struct AgentCommandQueue: Sendable {
             + pending.map { Refusal(command: $0.command, reason: .retired, handedOff: $0.handedOff) }
         inFlight = []
         pending = []
-        registrations = [:]
+        registrations = Registrations()
         return refusals
     }
 
@@ -534,19 +559,19 @@ public struct AgentCommandQueue: Sendable {
             + pending.filter { retiring($0.session) }.map { Refusal(command: $0.command, reason: .retired, handedOff: $0.handedOff) }
         inFlight.removeAll { retiring($0.entry.session) }
         pending.removeAll { retiring($0.session) }
-        registrations = registrations.filter { !retiring($0.value.session) }
+        registrations.removeAll { retiring($1.session) }
         return refusals
     }
 
     public mutating func retire(instances: Set<String>) -> [Refusal] {
-        let sessions = Set(registrations.filter { instances.contains($0.key) }.map(\.value.session))
+        let sessions = Set(instances.compactMap { registrations[$0]?.session })
         let refusals = retire(where: sessions.contains)
-        registrations = registrations.filter { !instances.contains($0.key) }
+        for instance in instances { registrations[instance] = nil }
         return refusals
     }
 
     public mutating func forget(session: String) {
-        registrations = registrations.filter { $0.value.session != session }
+        for (instance, _) in registrations.of(session: session) { registrations[instance] = nil }
     }
 
     public func isCurrent(instance: String, connection: String) -> Bool {
@@ -702,20 +727,25 @@ public struct AgentCommandQueue: Sendable {
     }
 
     public func activeInstances(session: String, at now: Date) -> [String] {
-        registrations
-            .filter { $0.value.session == session && live($0.key, $0.value, at: now) }
-            .sorted { $0.value.since > $1.value.since }
-            .map(\.key)
+        registrations.of(session: session)
+            .filter { live($0.instance, $0.registration, at: now) }
+            .sorted { $0.registration.since > $1.registration.since }
+            .map(\.instance)
     }
 
     public var isSettled: Bool { pending.isEmpty && inFlight.isEmpty }
 
     public func nextDue(at now: Date) -> Date? {
-        let waiting = pending.compactMap { entry -> Date? in
-            let assessed = assess(entry, at: now)
-            return assessed.refusal == nil ? assessed.changesAt : now
-        }
-        return (inFlight.compactMap(\.deadline) + waiting).min().map { max($0, now) }
+        (inFlight.compactMap(\.deadline) + pending.compactMap { due($0, at: now) }).min().map { max($0, now) }
+    }
+
+    public func nextDue(of id: String, at now: Date) -> Date? {
+        pending.filter { $0.command.id == id }.compactMap { due($0, at: now) }.min().map { max($0, now) }
+    }
+
+    private func due(_ entry: Entry, at now: Date) -> Date? {
+        let assessed = assess(entry, at: now)
+        return assessed.refusal == nil ? assessed.changesAt : now
     }
 
     private static let pastTheEdge: TimeInterval = 0.001
@@ -729,7 +759,7 @@ public struct AgentCommandQueue: Sendable {
     public var waitingSessions: Set<String> { Set(pending.map(\.session)) }
 
     public func isLive(session: String, at now: Date) -> Bool {
-        registrations.contains { $0.value.session == session && live($0.key, $0.value, at: now) }
+        registrations.of(session: session).contains { live($0.instance, $0.registration, at: now) }
     }
 
     public func isLive(instance: String, at now: Date) -> Bool {
@@ -737,7 +767,7 @@ public struct AgentCommandQueue: Sendable {
     }
 
     public func liveSessions(at now: Date) -> Set<String> {
-        Set(registrations.filter { live($0.key, $0.value, at: now) }.map(\.value.session))
+        Set(registrations.byInstance.filter { live($0.key, $0.value, at: now) }.map(\.value.session))
     }
 
     private func live(_ instance: String, _ registration: Registration, at now: Date) -> Bool {

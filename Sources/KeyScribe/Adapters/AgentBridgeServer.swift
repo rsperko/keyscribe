@@ -215,7 +215,7 @@ final class AgentBridgeServer: @unchecked Sendable {
         queue.async {
             self.commands.enqueue(command, for: session, instance: instance, at: Date())
             self.flush(session: session)
-            self.reschedule()
+            self.wake(by: self.commands.nextDue(of: command.id, at: Date()))
         }
     }
 
@@ -355,7 +355,13 @@ final class AgentBridgeServer: @unchecked Sendable {
         timer.schedule(wallDeadline: next.map { .now() + max(0, $0.timeIntervalSinceNow) } ?? .distantFuture)
     }
 
-    private func acceptAll() {
+    private func wake(by due: Date?) {
+        guard let timer, let due, wake.map({ due < $0 }) ?? true else { return }
+        wake = due
+        timer.schedule(wallDeadline: .now() + max(0, due.timeIntervalSinceNow))
+    }
+
+        private func acceptAll() {
         while true {
             let client = Darwin.accept(listenFD, nil, nil)
             guard client >= 0 else { return }
