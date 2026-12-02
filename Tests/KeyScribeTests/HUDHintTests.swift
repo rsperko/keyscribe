@@ -4,6 +4,14 @@ import Testing
 
 @MainActor
 struct HUDHintTests {
+    @Test func theCornerHintTakesNoWidthFromTheTitle() {
+        let title = "No conversation focused in the front window"
+        let width: CGFloat = 220
+        let bare = HUDHeaderText(primary: title, secondary: nil)
+        let hinted = HUDHeaderText(primary: title, secondary: nil, hint: .corner("Esc to cancel"))
+        #expect(HUDHeaderText.height(of: hinted, width: width) == HUDHeaderText.height(of: bare, width: width))
+    }
+
     @Test func modeGuidanceYieldsToAShortcutAndNeverSurvivesTheNextPresentation() {
         let hud = HUDController(escape: FakeChordRegistrar())
         defer { hud.render(.hidden) }

@@ -370,10 +370,11 @@ to that presentation, survives recording-level updates, and clears when the next
 A pending voice-command choice never inherits guidance from a different state it replaces.
 
 The corner keeps quiet 10 pt text near the upper-right border with about an 8 pt inset, no keycap,
-border, fill, or pointer interaction. Its supporting gray becomes the primary foreground under Increase
-Contrast. Longer instructions use readable secondary text below the status, wrapping without truncation;
-the plate grows above the drawer rather than letting the text overlap it. A reserved shortcut slot
-prevents focus changes from moving the title.
+border, fill, or pointer interaction. It sits in the card's top margin, just above the title, and takes no
+width from it: a title wraps only when it would without the hint. Its supporting gray becomes the primary
+foreground under Increase Contrast. Longer instructions use readable secondary text below the status,
+wrapping without truncation; the plate grows above the drawer rather than letting the text overlap it.
+Focus changes never move the title.
 
 While the visible HUD has an available Cancel, Discard, or Close action, it claims Escape from any app
 and shows **Esc to cancel**, **Esc to discard**, or **Esc to close**. Clicking another app does not stop

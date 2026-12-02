@@ -365,7 +365,6 @@ struct HUDHeaderText: View, Hashable {
     let primary: String
     let secondary: String?
     var heardExcerpt = false
-    var cornerHint: String? = nil
     var hint: HUDHint? = nil
     var reservedDetail: String? = nil
 
@@ -387,17 +386,9 @@ struct HUDHeaderText: View, Hashable {
 
     var body: some View {
         VStack(alignment: .leading, spacing: HUDState.headerLineSpacing) {
-            HStack(alignment: .top, spacing: 8) {
-                Text(primary).font(Font(HUDState.titleFont))
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                if let cornerHint {
-                    HUDHintLabel(text: hint?.cornerText ?? cornerHint)
-                        .offset(x: 6, y: -6)
-                        .opacity(hint?.cornerText != nil ? 1 : 0)
-                        .accessibilityHidden(hint?.cornerText == nil)
-                }
-            }
+            Text(primary).font(Font(HUDState.titleFont))
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
             if let secondary {
                 Text(secondary).font(Font(HUDState.statusFont)).foregroundStyle(HUDContentForeground.secondary)
                     .lineLimit(heardExcerpt ? 2 : nil)
@@ -412,6 +403,11 @@ struct HUDHeaderText: View, Hashable {
                     .padding(.top, 4)
                     .opacity(hint?.detailText != nil ? 1 : 0)
                     .accessibilityHidden(hint?.detailText == nil)
+            }
+        }
+        .overlay(alignment: .topTrailing) {
+            if let text = hint?.cornerText {
+                HUDHintLabel(text: text).offset(x: 6, y: -9)
             }
         }
     }

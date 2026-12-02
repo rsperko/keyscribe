@@ -24,7 +24,7 @@ final class HUDModel: ObservableObject {
     var offeredHint: HUDHint?
     @Published var hint: HUDHint?
     @Published var reservedDetail: String?
-    var hints: HUDHintLayout { HUDHintLayout(shown: hint, offered: offeredHint, reservedDetail: reservedDetail) }
+    var hints: HUDHintLayout { HUDHintLayout(shown: hint, reservedDetail: reservedDetail) }
 }
 
 // Kept separate from HUDModel so only `LevelIndicator` rebuilds on each per-buffer level tick, not
@@ -589,7 +589,7 @@ private struct HUDView: View {
             icon.frame(width: HUDState.indicatorWidth)
             VStack(alignment: .leading, spacing: HUDState.headerLineSpacing) {
                 HUDHeaderText(primary: primary, secondary: secondary, heardExcerpt: model.shown.secondaryIsHeardExcerpt,
-                              cornerHint: model.shown.cornerHint(offeredHint: model.offeredHint), hint: model.hint,
+                              hint: model.hint,
                               reservedDetail: model.reservedDetail)
                 if !model.shown.dataBoundaryBadges.isEmpty {
                     // Wrap to as many rows as needed so badges never clip; each is `.fixedSize()` so a

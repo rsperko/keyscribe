@@ -100,7 +100,6 @@ enum HUDHint: Equatable, Hashable {
 
 struct HUDHintLayout: Equatable {
     var shown: HUDHint?
-    var offered: HUDHint?
     var reservedDetail: String?
 }
 
@@ -526,13 +525,9 @@ extension HUDState {
     @MainActor func listHeaderSlot(hints: HUDHintLayout) -> CGFloat {
         guard hasList else { return Self.listHeaderHeight }
         let text = HUDHeaderText(primary: primaryText ?? "", secondary: secondaryText, heardExcerpt: secondaryIsHeardExcerpt,
-                                 cornerHint: cornerHint(offeredHint: hints.offered), hint: hints.shown,
+                                 hint: hints.shown,
                                  reservedDetail: hints.reservedDetail)
         return max(Self.listHeaderHeight, HUDHeaderText.height(of: text, width: headerTextWidth))
-    }
-
-    func cornerHint(offeredHint: HUDHint? = nil) -> String? {
-        escapeAction.map { "Esc to \($0.lowercased())" } ?? offeredHint?.cornerText
     }
 
     static let plateVerticalPadding: CGFloat = 10

@@ -184,7 +184,7 @@ struct HUDStateTests {
             let conversations = [AgentConversation(id: "a", agent: AgentKind.claude.id, pid: 1, cwd: "/p", handle: title, state: .idle, connectorLive: true)]
             let state = HUDState.recording(mode: "Agent", level: 0, latchedTrigger: nil, agents: AgentRoster(
                 frozen: conversations, live: conversations, focused: "a"))
-            let text = NSHostingView(rootView: HUDHeaderText(primary: state.primaryText ?? "", secondary: state.secondaryText, cornerHint: state.cornerHint())
+            let text = NSHostingView(rootView: HUDHeaderText(primary: state.primaryText ?? "", secondary: state.secondaryText)
                 .frame(width: state.headerTextWidth))
             #expect(max(HUDState.listHeaderHeight, text.fittingSize.height) == state.listHeaderSlot, "\(title) drawn \(text.fittingSize.height) measured \(state.listHeaderSlot)")
         }
@@ -416,7 +416,7 @@ struct HUDStateTests {
         let unfocused = HUDState.recording(mode: "Agent", level: 0, latchedTrigger: nil, agents: AgentRoster(
             frozen: conversations, live: conversations, focused: nil))
         #expect(unfocused.primaryText == AgentRecipient.nothingFocused)
-        #expect(unfocused.listHeaderSlot > HUDState.listHeaderHeight)
+        #expect(unfocused.listHeaderSlot == HUDState.listHeaderHeight)
         let focused = HUDState.recording(mode: "Agent", level: 0, latchedTrigger: nil, agents: AgentRoster(
             frozen: conversations, live: conversations, focused: "b"))
         #expect(focused.primaryText == conversations[1].handle)
