@@ -1829,6 +1829,20 @@ struct AgentDeliveryWiringTests {
         #expect(rig.sent.map(\.1) == ["claude:s1"])
     }
 
+    @Test(arguments: ["Run the tests.", "Rename this conversation to docs", "Check on this conversation."])
+    func aTakeStartedInOurOwnWindowNamesItAndActsOnNothingBehindIt(_ transcript: String) async {
+        let rig = await inFront(transcript, press: TargetSnapshot(bundleId: "dev.example.own", pid: getpid(), focusedWindowId: "cg:5"),
+                                glance: Front("claude:s1"))
+        defer { rig.cleanUp() }
+        let name = rig.hub.directory.conversation(id: "claude:s1")?.handle
+        await take(rig, readingTheFront: true)
+        #expect(rig.texts.isEmpty)
+        #expect(rig.hub.directory.conversation(id: "claude:s1")?.handle == name)
+        #expect(rig.hud.states.contains {
+            if case .error(let shown, _, _, _) = $0 { shown.contains("\(Branding.appName)\u{2019}s own window is in front.") } else { false }
+        })
+    }
+
     @Test func aConversationInFrontThatWasDisconnectedSendsNothing() async {
         let rig = await inFront(glance: Front("claude:s1"))
         defer { rig.cleanUp() }

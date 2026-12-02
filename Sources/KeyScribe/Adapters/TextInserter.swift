@@ -576,7 +576,7 @@ enum TextInserter {
     // element becomes the default for every AX call in the process.
     private static func focusedElement(timeout: Float) -> AXUIElement? {
         guard let pid = NSWorkspace.shared.frontmostApplication?.processIdentifier else { return nil }
-        let app = AXUIElementCreateApplication(pid)
+        let app = AXApplication.onMain(pid)
         AXUIElementSetMessagingTimeout(app, 0.1)
         var ref: CFTypeRef?
         guard AXUIElementCopyAttributeValue(app, kAXFocusedUIElementAttribute as CFString, &ref) == .success,

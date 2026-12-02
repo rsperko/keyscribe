@@ -559,7 +559,7 @@ final class UltimateHost: AgentHost {
 
     static func frontApp() -> AgentHostApp? {
         guard let app = NSWorkspace.shared.frontmostApplication, let bundle = app.bundleIdentifier else { return nil }
-        let process = AXUIElementCreateApplication(app.processIdentifier)
+        let process = AXApplication.onMain(app.processIdentifier)
         AXUIElementSetMessagingTimeout(process, 0.05)
         var focused: CFTypeRef?
         let window = AXUIElementCopyAttributeValue(process, kAXFocusedWindowAttribute as CFString, &focused) == .success
@@ -574,7 +574,7 @@ final class UltimateHost: AgentHost {
 
     nonisolated static func documentURL(_ app: AgentHostApp) async -> URL? {
         await Task.detached {
-            let process = AXUIElementCreateApplication(pid_t(app.pid))
+            guard let process = AXApplication.element(pid_t(app.pid)) else { return nil }
             AXUIElementSetMessagingTimeout(process, 0.05)
             var focused: CFTypeRef?
             guard AXUIElementCopyAttributeValue(process, kAXFocusedWindowAttribute as CFString, &focused) == .success,

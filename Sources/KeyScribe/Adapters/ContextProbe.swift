@@ -20,7 +20,7 @@ enum ContextProbe {
     // Pid-scoped secure-field check (focused element's subrole), no window walk — for the synchronous press
     // path where only the secure flag is needed and latency matters.
     nonisolated static func focusedIsSecure(pid: pid_t) -> Bool {
-        let app = AXUIElementCreateApplication(pid)
+        guard let app = AXApplication.element(pid) else { return false }
         AXUIElementSetMessagingTimeout(app, 0.1)
         guard let focused = axChild(app, attribute: kAXFocusedUIElementAttribute) else { return false }
         return subrole(of: focused) == (kAXSecureTextFieldSubrole as String)
@@ -48,12 +48,12 @@ enum ContextProbe {
         let front = NSWorkspace.shared.frontmostApplication
         let bundleId = front?.bundleIdentifier
         let pid = front?.processIdentifier
-        let snapshot: TargetSnapshot = await Task.detached {
-            guard let pid else { return TargetSnapshot(bundleId: bundleId, pid: nil) }
+        guard let pid else { return TargetSnapshot(bundleId: bundleId, pid: nil) }
+        let snapshot = await AXApplication.read(pid) {
             let state = focusedState(pid: pid, excluding: excluded, readsText: true)
             return TargetSnapshot(bundleId: bundleId, pid: pid,
                                   focusedWindowId: state.windowId, isSecureField: state.isSecure, takesNoText: state.takesNoText)
-        }.value
+        }
         // Focus can move during the (potentially stalling) detached AX walk. If the frontmost process is no
         // longer the one we walked, the window/secure fields describe a stale target — report the CURRENT
         // identity instead, so snapshot adoption bails conservatively and insertion diverts (KS-01).
@@ -71,7 +71,7 @@ enum ContextProbe {
     nonisolated static func focusedState(
         pid: pid_t, excluding excluded: CGWindowID? = nil, readsText: Bool = false
     ) -> (windowId: String?, isSecure: Bool, takesNoText: Bool) {
-        let app = AXUIElementCreateApplication(pid)
+        guard let app = AXApplication.element(pid) else { return (nil, false, false) }
         AXUIElementSetMessagingTimeout(app, 0.1)
         guard let focused = axChild(app, attribute: kAXFocusedUIElementAttribute) else {
             return (appFocusedWindowId(app: app, excluding: excluded), false, false)
@@ -177,7 +177,7 @@ enum ContextProbe {
     // captured id that no longer matches routes on no title) — a same-app window switch can't route on the
     // wrong window's title. A nil captured id means none was established (best-effort, as before).
     static func focusedWindowTitle(pid: pid_t, expectedWindowId: String? = nil) -> String? {
-        let app = AXUIElementCreateApplication(pid)
+        let app = AXApplication.onMain(pid)
         AXUIElementSetMessagingTimeout(app, 0.1)
         guard let window = axChild(app, attribute: kAXFocusedWindowAttribute) else { return nil }
         if let expectedWindowId, expectedWindowId.hasPrefix("cg:") {
@@ -197,12 +197,11 @@ enum ContextProbe {
         // Read only while the exact captured process is still frontmost — context is optional, so an
         // identity mismatch discards it silently rather than reading another process's field.
         guard NSWorkspace.shared.frontmostApplication?.processIdentifier == pid else { return nil }
-        return await Task.detached { precedingTextSync(pid: pid, windowId: windowId, maxChars: maxChars) }.value
+        return await AXApplication.read(pid) { precedingTextSync(pid: pid, windowId: windowId, maxChars: maxChars) }
     }
 
-    // Synchronous AX walk; caller runs it off the main actor.
     nonisolated private static func precedingTextSync(pid: pid_t, windowId expected: String?, maxChars: Int) -> String? {
-        let app = AXUIElementCreateApplication(pid)
+        guard let app = AXApplication.element(pid) else { return nil }
         AXUIElementSetMessagingTimeout(app, 0.3)
         guard let element = axFocusedElement(app) else { return nil }
         AXUIElementSetMessagingTimeout(element, 0.3)

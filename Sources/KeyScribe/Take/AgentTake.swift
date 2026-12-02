@@ -222,6 +222,10 @@ final class AgentTake {
 
     private func captureFocus(snapshot: AgentSnapshot, through agents: AgentHub, refresh: AgentHub.HostRefresh?) {
         guard let host, let identity = host.takeIdentity else { return }
+        if host.captureOrigin?.pid == getpid() {
+            host.agentPaneProblem = "\(Branding.appName)\u{2019}s own window is in front."
+            return
+        }
         let pressDeadline = ContinuousClock.now + frontReadingGrace
         host.agentFrontReader = AgentFrontReader(reading: true, read: .out, named: host.captureOrigin?.pid.flatMap(appName))
         host.agentFrontTask?.cancel()

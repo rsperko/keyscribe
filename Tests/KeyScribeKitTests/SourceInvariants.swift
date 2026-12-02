@@ -24,6 +24,20 @@ struct SourceRule: Sendable {
 enum SourceInvariants {
     static let rules = [
         SourceRule(
+            pattern: #"\bTask\.detached\b"#,
+            allowed: [:],
+            reason: "The focus probe reads the app in front, which can be our own window; its off-main reads go through "
+                + "AXApplication.read, which keeps a read of our own process on the main thread "
+                + "(docs/development/areas/voice-commands.md).",
+            exempt: { $0 != "Sources/KeyScribe/Adapters/ContextProbe.swift" }),
+        SourceRule(
+            pattern: #"\bAXUIElementCreate(Application|SystemWide)\(|\bAXUIElementCopyElementAtPosition\("#,
+            allowed: ["Sources/KeyScribe/Adapters/AXApplication.swift": 2],
+            reason: "An accessibility request to the app's own process is answered in this process, on the thread that "
+                + "asked, and SwiftUI traps off the main thread. Every application element comes from AXApplication, which "
+                + "refuses our own process off the main thread; the system-wide element and a lookup by screen position can "
+                + "land in our own window, so neither is used (docs/development/areas/voice-commands.md)."),
+        SourceRule(
             pattern: #"tapEnable\([^)]*enable:\s*false"#,
             allowed: [:],
             reason: "No event tap is ever turned off: macOS reports a disable the app makes itself as one by user input, and "

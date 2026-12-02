@@ -6,7 +6,7 @@ enum AppActivation {
     static func bringForward(pid: Int32) -> Bool {
         guard let app = NSRunningApplication(processIdentifier: pid), !app.isTerminated else { return false }
         if app.isHidden { app.unhide() }
-        let element = AXUIElementCreateApplication(pid)
+        let element = AXApplication.onMain(pid)
         AXUIElementSetMessagingTimeout(element, AppWindows.messagingTimeout)
         if AXUIElementSetAttributeValue(element, kAXFrontmostAttribute as CFString, kCFBooleanTrue) == .success { return true }
         return app.activate()

@@ -110,7 +110,7 @@ enum AppWindows {
     }
 
     nonisolated static func read(pid: Int32, isCurrent: () -> Bool) -> AppWindowsReply {
-        let app = AXUIElementCreateApplication(pid)
+        guard let app = AXApplication.element(pid) else { return .noResponse }
         AXUIElementSetMessagingTimeout(app, messagingTimeout)
         var ref: CFTypeRef?
         let error = AXUIElementCopyAttributeValue(app, kAXWindowsAttribute as CFString, &ref)
@@ -154,7 +154,7 @@ enum AppWindows {
     }
 
     nonisolated static func locate(_ target: VoiceCommandCatalog.Window, isCurrent: () -> Bool) -> WindowLocation {
-        let app = AXUIElementCreateApplication(target.pid)
+        guard let app = AXApplication.element(target.pid) else { return .noResponse }
         AXUIElementSetMessagingTimeout(app, messagingTimeout)
         var ref: CFTypeRef?
         let error = AXUIElementCopyAttributeValue(app, kAXWindowsAttribute as CFString, &ref)

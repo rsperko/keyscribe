@@ -24,6 +24,13 @@ review keeps finding the same few of them.
   unconfirmed action is not a success. Collapsing them turns a transient failure into a wrong action
   or a destructive write.
 
+- **Never ask the app's own process for accessibility off the main thread.** macOS answers a request to our own
+  process inside this process, on the thread that asked, and SwiftUI traps there. Every application element comes
+  from `AXApplication`, which refuses our own process off the main thread; a read that must see our own window
+  (the press snapshot, the text before the caret) runs on the main actor instead. A take pressed while our own
+  window is in front reads no conversation in front, from the press-time app rather than whatever is in front
+  later, and names our own window as the reason.
+
 ## Targets
 
 - **Address a target by a stable identity captured when the decision is made, and recheck it right

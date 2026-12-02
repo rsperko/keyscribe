@@ -713,7 +713,7 @@ when it is the one in front, with no step added and nothing sent to it; the rece
 disconnected, so only [app name]’s name changed”, because its app's own title is left alone. When no conversation
 can be found in front, the reason is the one sending gives, in the same order (input that could not be watched,
 the app not answering in time, a specific problem with the app's copy such as not connected or not set up, with
-its action, a pane problem), each saying “Nothing was renamed.”; History records the same reason. Only a front with none
+its action, a pane problem, or the app's own window being in front), each saying “Nothing was renamed.”; History records the same reason. Only a front with none
 of these says “Switch to a conversation, then say the rename command again” with **Agent Settings…**. It never
 renames a conversation that was in front earlier, a parent, or the only connected one. History records Rename, the conversation, the new name and how it was chosen. After “tell” and a
 name it is message text.

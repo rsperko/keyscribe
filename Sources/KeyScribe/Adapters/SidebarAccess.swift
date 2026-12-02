@@ -38,7 +38,7 @@ enum SidebarAccess {
 
     nonisolated static func read(pid: Int32, bundleId: String, electron: Bool, isCurrent: () -> Bool) -> SidebarRead {
         guard AXIsProcessTrusted() else { return .unreadable(.needsAccessibility) }
-        let app = application(pid)
+        guard let app = application(pid) else { return .unreadable(.noResponse) }
         var located = locate(in: frontWindow(app), isCurrent: isCurrent)
         if electron, case .problem(.noSidebar) = located, isCurrent(), exposeElectronTree(app) {
             let until = Date().addingTimeInterval(electronWarmUp)
@@ -67,7 +67,8 @@ enum SidebarAccess {
 
     nonisolated static func open(_ item: VoiceCommandCatalog.SidebarItem, isCurrent: () -> Bool) -> SidebarOpenResult {
         guard let number = item.window else { return .gone }
-        guard let window = window(numbered: number, in: application(item.pid)) else { return .gone }
+        guard let app = application(item.pid) else { return .noResponse }
+        guard let window = window(numbered: number, in: app) else { return .gone }
         guard case .outline(let outline, _) = locate(in: window, isCurrent: isCurrent) else {
             return isCurrent() ? .gone : .noResponse
         }
@@ -109,8 +110,8 @@ enum SidebarAccess {
         return .unconfirmed
     }
 
-    nonisolated private static func application(_ pid: Int32) -> AXUIElement {
-        let app = AXUIElementCreateApplication(pid)
+    nonisolated private static func application(_ pid: Int32) -> AXUIElement? {
+        guard let app = AXApplication.element(pid) else { return nil }
         AXUIElementSetMessagingTimeout(app, AppWindows.messagingTimeout)
         return app
     }
