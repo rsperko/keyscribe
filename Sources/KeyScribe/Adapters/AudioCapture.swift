@@ -478,9 +478,9 @@ final class AudioCapture: AudioCapturing, @unchecked Sendable {
         }
         record.stage("configure")
         publishBoundInputName(for: boundDeviceID)
-        if let native = lock.withLock({ unit?.clientFormat?.channelCount }), Int(native) > Self.ringMaxChannels {
-            Log.audio.error(
-                "input has \(native, privacy: .public) channels; only the first \(Self.ringMaxChannels, privacy: .public) are captured")
+        if let native = lock.withLock({ unit?.clientFormat?.channelCount }), Int(native) > Self.recordedInputChannels {
+            Log.audio.info(
+                "input has \(native, privacy: .public) channels; recording inputs 1-\(Self.recordedInputChannels, privacy: .public)")
         }
 
         // Quiescent window for resetting/replacing the shared ring before the IOProc starts.
@@ -595,8 +595,11 @@ final class AudioCapture: AudioCapturing, @unchecked Sendable {
         target: CaptureTarget, record: CaptureStartRecord, generation: Int
     ) throws -> AudioDeviceID {
         guard let deviceID = target.deviceID else { throw AudioCaptureError.formatUnavailable }
+        let recordFailure: (HALInputUnit.UnitError) -> Void = { [self] failure in
+            if isGeneration(generation) { record.event(Self.configureFailureEvent(failure)) }
+        }
         do {
-            try configureUnit(deviceID: deviceID, generation: generation)
+            try configureUnit(deviceID: deviceID, generation: generation, onFailure: recordFailure)
             return deviceID
         } catch {
             // A superseded configure must not retry or touch shared state.
@@ -614,7 +617,7 @@ final class AudioCapture: AudioCapturing, @unchecked Sendable {
             // Before configureUnit, not after: on a Bluetooth default that is what blocks.
             selectRoute(retryID, label: "retry-rebind")
             do {
-                try configureUnit(deviceID: retryID, generation: generation)
+                try configureUnit(deviceID: retryID, generation: generation, onFailure: recordFailure)
                 return retryID
             } catch {
                 disposeUnitInline(generation: generation)
@@ -624,13 +627,15 @@ final class AudioCapture: AudioCapturing, @unchecked Sendable {
     }
 
     // Control queue only. Configure a fresh unit unless the resident one already matches.
-    private func configureUnit(deviceID: AudioDeviceID, generation: Int) throws {
+    private func configureUnit(
+        deviceID: AudioDeviceID, generation: Int, onFailure: (HALInputUnit.UnitError) -> Void
+    ) throws {
         guard isGeneration(generation) else { throw AudioCaptureError.bringUpTimedOut }
         if lock.withLock({ self.generation == generation && unit != nil && configuredDeviceID == deviceID }) {
             return
         }
         let fresh = makeUnit(generation: generation)
-        try fresh.configure(deviceID: deviceID)
+        try fresh.configure(deviceID: deviceID, onFailure: onFailure)
         let outgoing = lock.withLock { () -> (stored: Bool, dispose: HALInputUnit?) in
             guard self.generation == generation else { return (false, nil) }
             let old = unit
@@ -889,7 +894,7 @@ final class AudioCapture: AudioCapturing, @unchecked Sendable {
     // lock-free, allocation-free, and syscall-free; resampling and file I/O happen on the writer thread.
     private func handle(_ buffer: AVAudioPCMBuffer, hostTime: UInt64?, ring: AudioSampleRing, sourceID: AudioDeviceID) {
         guard let channels = buffer.floatChannelData else { return }
-        let channelCount = Int(buffer.format.channelCount)
+        let channelCount = min(Int(buffer.format.channelCount), Self.recordedInputChannels)
         let frameCount = Int(buffer.frameLength)
         ring.write(
             channelCount: channelCount, frameCount: frameCount,
@@ -991,16 +996,18 @@ final class AudioCapture: AudioCapturing, @unchecked Sendable {
 
     // Target headroom (6× the writer's 5 ms poll) so poll jitter plus a slow write can't overrun the ring. The
     // 64-slot cap can hold an extreme tiny-buffer device below this target but never below the poll tick (see
-    // AudioSampleRing.geometry); 64 slots caps the worst-case allocation at ~16.7 MiB.
+    // AudioSampleRing.geometry); 64 slots hold up to 4 MiB of samples at the baseline frame capacity.
     private static let ringMinHeadroom = 0.03
     private static let ringMinSlots = 8
     private static let ringMaxSlots = 64
     private static let ringMaxFramesPerSlot = 8192
-    private static let ringMaxChannels = 8
+    // Interfaces put the feed meant for ordinary apps on inputs 1-2 (call apps record no more) and loopback of the
+    // Mac's own playback above them, so recording further inputs would let the channel selector pick playback.
+    static let recordedInputChannels = 2
 
     private static func baselineRingGeometry() -> AudioSampleRing.RingGeometry {
         AudioSampleRing.RingGeometry(
-            slotCount: ringMinSlots, maxFramesPerSlot: ringMaxFramesPerSlot, maxChannels: ringMaxChannels)
+            slotCount: ringMinSlots, maxFramesPerSlot: ringMaxFramesPerSlot, maxChannels: recordedInputChannels)
     }
 
     // Geometry for `deviceID` (the device the imminent bring-up will bind). Reads its IO period + native rate
@@ -1013,7 +1020,7 @@ final class AudioCapture: AudioCapturing, @unchecked Sendable {
             deviceBufferFrames: deviceFrames,
             deviceSampleRate: deviceNativeSampleRate(deviceID),
             minHeadroom: ringMinHeadroom, minSlots: ringMinSlots, maxSlots: ringMaxSlots,
-            maxFramesPerSlot: ringSlotFrameCeiling(deviceBufferFrames: deviceFrames), maxChannels: ringMaxChannels)
+            maxFramesPerSlot: ringSlotFrameCeiling(deviceBufferFrames: deviceFrames), maxChannels: recordedInputChannels)
     }
 
     // Honor a device IO period above the 8192 ceiling (as scratch does): else AudioSampleRing.write rejects the
@@ -1091,13 +1098,24 @@ final class AudioCapture: AudioCapturing, @unchecked Sendable {
         return .unavailable
     }
 
+    static func configureFailureEvent(_ failure: HALInputUnit.UnitError) -> String {
+        "configure-failed:\(failure.stage):\(failure.status)"
+    }
+
     // Client stream format for AUHAL after binding the device: Float32, non-interleaved, at the device's
     // native rate and channel count.
     static func clientStreamFormat(nativeSampleRate: Double, nativeChannels: UInt32) -> AVAudioFormat? {
         guard nativeSampleRate > 0, nativeChannels > 0 else { return nil }
+        guard nativeChannels > 2 else {
+            return AVAudioFormat(
+                commonFormat: .pcmFormatFloat32, sampleRate: nativeSampleRate,
+                channels: AVAudioChannelCount(nativeChannels), interleaved: false)
+        }
+        // AVAudioFormat refuses more than two channels without a layout.
+        guard let layout = AVAudioChannelLayout(
+            layoutTag: kAudioChannelLayoutTag_DiscreteInOrder | AudioChannelLayoutTag(nativeChannels)) else { return nil }
         return AVAudioFormat(
-            commonFormat: .pcmFormatFloat32, sampleRate: nativeSampleRate,
-            channels: AVAudioChannelCount(nativeChannels), interleaved: false)
+            commonFormat: .pcmFormatFloat32, sampleRate: nativeSampleRate, interleaved: false, channelLayout: layout)
     }
 
     // AUHAL reports 0 ch / 0 Hz for an output-only/mid-churn device; converting or writing that aborts.

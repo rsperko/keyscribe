@@ -171,6 +171,32 @@ struct CaptureRingLifecycleTests {
         }
     }
 
+    @Test(arguments: [4, 10])
+    func onlyInputsOneAndTwoReachTheTakeHoweverManyTheDeviceHas(channels: Int) throws {
+        let capture = AudioCapture()
+        let url = tempURL()
+        defer { try? FileManager.default.removeItem(at: url) }
+        let unit = try capture.armForTesting(
+            url: url,
+            geometry: AudioSampleRing.RingGeometry(slotCount: 16, maxFramesPerSlot: 1024, maxChannels: 8))
+
+        let format = try #require(
+            AudioCapture.clientStreamFormat(nativeSampleRate: 16_000, nativeChannels: UInt32(channels)))
+        let frames = 500
+        let buffer = try #require(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(frames)))
+        buffer.frameLength = AVAudioFrameCount(frames)
+        let levels: [Float] = (0..<channels).map { $0 == 1 ? 0.2 : $0 < 2 ? 0.05 : 0.9 }
+        for c in 0..<channels {
+            for i in 0..<frames { buffer.floatChannelData![c][i] = levels[c] }
+        }
+        for i in 0..<4 { unit.invokeHandlerForTesting(buffer, hostTime: UInt64(1_000 + i)) }
+        capture.finalizeForTesting()
+
+        let drained = try #require(capture.takeDrainedSamples())
+        #expect(drained.count == 4 * frames)
+        #expect(drained.allSatisfy { abs($0 - 0.2) < 0.001 })
+    }
+
     @Test func eachArmGetsItsOwnRingInstanceEvenWhenTheGeometryIsIdentical() throws {
         let capture = AudioCapture()
         let urlA = tempURL()

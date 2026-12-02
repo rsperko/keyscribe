@@ -163,6 +163,14 @@ error dot. Give that mode a different shortcut, or write both the same way. Two 
 shortcut (`hyper` and `control+option+shift+command`) are fine — they are recognized as one shortcut,
 and normal mode routing decides which mode gets the press.
 
+## An audio interface records nothing, or the wrong input
+
+KeyScribe records inputs 1 and 2 of an audio interface and uses whichever of them is louder, the same inputs a
+call app such as Zoom or Google Meet uses by default. Inputs 3 and higher are never recorded. Most interfaces put
+their microphone inputs on 1 and 2, or a mix meant for calls, and keep the Mac's own playback (loopback) on higher
+inputs. If your microphone is plugged into input 3 or higher, move it to input 1 or 2, or use the interface's own
+software to route it into a mix that the interface sends on inputs 1 and 2 and that leaves out the Mac's playback.
+
 ## The speech model will not load
 
 The `Model load failures` section of the `--diagnose` output lists recent failures with the model and

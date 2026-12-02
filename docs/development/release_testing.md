@@ -176,7 +176,9 @@ without that smoke coverage.
 
 Then **spot-checks you run only for the subsystem you changed** (Enter past the rest): the trigger
 matrix (modifier / chord / mouse) if you touched hotkey code, Qwen loading + the `--raw` silence guard
-if you touched STT, edit-in-place if you touched insertion, and the agents if you touched agent
+if you touched STT, edit-in-place if you touched insertion, a device with more than two inputs if you touched capture
+(make an Aggregate of the built-in mic and BlackHole 2ch, choose it as the microphone in Settings, and confirm a
+dictation starts and lands), and the agents if you touched agent
 delivery, a connector, or a host's plugin. The agent check gives each agent you ship a long-running
 task and dictates to it mid-turn. It confirms that Claude Code in front takes the dictation as your own
 queued prompt, that Pi, omp and bb take it while not in front, and that a dictation never answers an open

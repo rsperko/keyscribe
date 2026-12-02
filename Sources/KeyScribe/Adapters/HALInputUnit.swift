@@ -52,8 +52,24 @@ final class HALInputUnit {
 
     var isConfigured: Bool { unit != nil }
 
-    // Configure and initialize the unit without starting the IOProc.
-    func configure(deviceID: AudioDeviceID) throws {
+    // Configure and initialize the unit without starting the IOProc. A failure is reported before the half-built unit
+    // is disposed, since disposal can block on a wedged device past the bring-up deadline.
+    func configure(deviceID: AudioDeviceID, onFailure: (UnitError) -> Void = { _ in }) throws {
+        let au: AudioUnit
+        do { au = try makeInstance() } catch let error as UnitError { onFailure(error); throw error }
+
+        // Dispose the half-built unit on failure so it cannot keep holding the device.
+        do {
+            try bind(au, deviceID: deviceID)
+        } catch {
+            if let error = error as? UnitError { onFailure(error) }
+            AudioComponentInstanceDispose(au)
+            context.unit = nil
+            throw error
+        }
+    }
+
+    private func makeInstance() throws -> AudioUnit {
         var desc = AudioComponentDescription(
             componentType: kAudioUnitType_Output,
             componentSubType: kAudioUnitSubType_HALOutput,
@@ -65,68 +81,64 @@ final class HALInputUnit {
         var au: AudioUnit?
         try check(AudioComponentInstanceNew(component, &au), "instanceNew")
         guard let au else { throw UnitError(status: -1, stage: "instanceNew.nil") }
+        return au
+    }
 
-        // Dispose the half-built unit on failure so it cannot keep holding the device.
-        do {
-            var enableInput: UInt32 = 1
-            try check(AudioUnitSetProperty(
-                au, kAudioOutputUnitProperty_EnableIO, kAudioUnitScope_Input, 1,
-                &enableInput, UInt32(MemoryLayout<UInt32>.size)), "enableInput")
-            var disableOutput: UInt32 = 0
-            try check(AudioUnitSetProperty(
-                au, kAudioOutputUnitProperty_EnableIO, kAudioUnitScope_Output, 0,
-                &disableOutput, UInt32(MemoryLayout<UInt32>.size)), "disableOutput")
+    private func bind(_ au: AudioUnit, deviceID: AudioDeviceID) throws {
+        var enableInput: UInt32 = 1
+        try check(AudioUnitSetProperty(
+            au, kAudioOutputUnitProperty_EnableIO, kAudioUnitScope_Input, 1,
+            &enableInput, UInt32(MemoryLayout<UInt32>.size)), "enableInput")
+        var disableOutput: UInt32 = 0
+        try check(AudioUnitSetProperty(
+            au, kAudioOutputUnitProperty_EnableIO, kAudioUnitScope_Output, 0,
+            &disableOutput, UInt32(MemoryLayout<UInt32>.size)), "disableOutput")
 
-            var device = deviceID
-            try check(AudioUnitSetProperty(
-                au, kAudioOutputUnitProperty_CurrentDevice, kAudioUnitScope_Global, 0,
-                &device, UInt32(MemoryLayout<AudioDeviceID>.size)), "setCurrentDevice")
+        var device = deviceID
+        try check(AudioUnitSetProperty(
+            au, kAudioOutputUnitProperty_CurrentDevice, kAudioUnitScope_Global, 0,
+            &device, UInt32(MemoryLayout<AudioDeviceID>.size)), "setCurrentDevice")
 
-            // Read the native format after binding and match the client format to it exactly — this is what
-            // avoids -10868 (kAudioUnitErr_FormatNotSupported), which plagued the old AVAudioEngine.inputNode
-            // path. Never dodge that by flipping the system default input device instead (a confirmed
-            // antipattern: it hijacks the user's mic system-wide for every dictation).
-            var native = AudioStreamBasicDescription()
-            var nativeSize = UInt32(MemoryLayout<AudioStreamBasicDescription>.size)
-            try check(AudioUnitGetProperty(
-                au, kAudioUnitProperty_StreamFormat, kAudioUnitScope_Input, 1,
-                &native, &nativeSize), "getNativeFormat")
-            guard let client = AudioCapture.clientStreamFormat(
-                nativeSampleRate: native.mSampleRate, nativeChannels: native.mChannelsPerFrame) else {
-                throw UnitError(status: -1, stage: "clientFormat")
-            }
-            var clientASBD = client.streamDescription.pointee
-            try check(AudioUnitSetProperty(
-                au, kAudioUnitProperty_StreamFormat, kAudioUnitScope_Output, 1,
-                &clientASBD, UInt32(MemoryLayout<AudioStreamBasicDescription>.size)), "setClientFormat")
-
-            // Render into our own preallocated scratch buffer instead.
-            var shouldAllocate: UInt32 = 0
-            _ = AudioUnitSetProperty(
-                au, kAudioUnitProperty_ShouldAllocateBuffer, kAudioUnitScope_Output, 1,
-                &shouldAllocate, UInt32(MemoryLayout<UInt32>.size))
-
-            // Published before start, like the ring, so the realtime handler only ever reads a settled value.
-            ringSlot.deviceID = deviceID
-            context.unit = au
-            context.scratch = AVAudioPCMBuffer(
-                pcmFormat: client,
-                frameCapacity: Self.scratchFrameCapacity(deviceBufferFrameSize: Self.deviceBufferFrameSize(deviceID)))
-            var callback = AURenderCallbackStruct(
-                inputProc: halInputRenderCallback,
-                inputProcRefCon: Unmanaged.passUnretained(context).toOpaque())
-            try check(AudioUnitSetProperty(
-                au, kAudioOutputUnitProperty_SetInputCallback, kAudioUnitScope_Global, 0,
-                &callback, UInt32(MemoryLayout<AURenderCallbackStruct>.size)), "setInputCallback")
-
-            try check(AudioUnitInitialize(au), "initialize")
-            unit = au
-            clientFormat = client
-        } catch {
-            AudioComponentInstanceDispose(au)
-            context.unit = nil
-            throw error
+        // Read the native format after binding and match the client format to it exactly — this is what
+        // avoids -10868 (kAudioUnitErr_FormatNotSupported), which plagued the old AVAudioEngine.inputNode
+        // path. Never dodge that by flipping the system default input device instead (a confirmed
+        // antipattern: it hijacks the user's mic system-wide for every dictation).
+        var native = AudioStreamBasicDescription()
+        var nativeSize = UInt32(MemoryLayout<AudioStreamBasicDescription>.size)
+        try check(AudioUnitGetProperty(
+            au, kAudioUnitProperty_StreamFormat, kAudioUnitScope_Input, 1,
+            &native, &nativeSize), "getNativeFormat")
+        guard let client = AudioCapture.clientStreamFormat(
+            nativeSampleRate: native.mSampleRate, nativeChannels: native.mChannelsPerFrame) else {
+            throw UnitError(status: -1, stage: "clientFormat")
         }
+        var clientASBD = client.streamDescription.pointee
+        try check(AudioUnitSetProperty(
+            au, kAudioUnitProperty_StreamFormat, kAudioUnitScope_Output, 1,
+            &clientASBD, UInt32(MemoryLayout<AudioStreamBasicDescription>.size)), "setClientFormat")
+
+        // Render into our own preallocated scratch buffer instead.
+        var shouldAllocate: UInt32 = 0
+        _ = AudioUnitSetProperty(
+            au, kAudioUnitProperty_ShouldAllocateBuffer, kAudioUnitScope_Output, 1,
+            &shouldAllocate, UInt32(MemoryLayout<UInt32>.size))
+
+        // Published before start, like the ring, so the realtime handler only ever reads a settled value.
+        ringSlot.deviceID = deviceID
+        context.unit = au
+        context.scratch = AVAudioPCMBuffer(
+            pcmFormat: client,
+            frameCapacity: Self.scratchFrameCapacity(deviceBufferFrameSize: Self.deviceBufferFrameSize(deviceID)))
+        var callback = AURenderCallbackStruct(
+            inputProc: halInputRenderCallback,
+            inputProcRefCon: Unmanaged.passUnretained(context).toOpaque())
+        try check(AudioUnitSetProperty(
+            au, kAudioOutputUnitProperty_SetInputCallback, kAudioUnitScope_Global, 0,
+            &callback, UInt32(MemoryLayout<AURenderCallbackStruct>.size)), "setInputCallback")
+
+        try check(AudioUnitInitialize(au), "initialize")
+        unit = au
+        clientFormat = client
     }
 
     func start() throws {

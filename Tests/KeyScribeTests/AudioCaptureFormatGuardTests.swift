@@ -1,4 +1,5 @@
 import AVFoundation
+import CoreAudio
 import Foundation
 import Testing
 @testable import KeyScribeApp
@@ -224,6 +225,33 @@ struct ClientStreamFormatTests {
         let format = try #require(AudioCapture.clientStreamFormat(nativeSampleRate: 16_000, nativeChannels: 1))
         #expect(format.sampleRate == 16_000)
         #expect(format.channelCount == 1)
+    }
+
+    @Test(arguments: [3, 4, 8, 10, 18])
+    func interfacesWithMoreThanTwoInputsGetAFormat(channels: Int) throws {
+        let format = try #require(
+            AudioCapture.clientStreamFormat(nativeSampleRate: 48_000, nativeChannels: UInt32(channels)))
+        #expect(format.sampleRate == 48_000)
+        #expect(Int(format.channelCount) == channels)
+        #expect(format.commonFormat == .pcmFormatFloat32)
+        #expect(!format.isInterleaved)
+        #expect(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 512) != nil)
+    }
+
+    @Test func aFailedConfigureNamesTheHALStageAndStatus() {
+        #expect(AudioCapture.configureFailureEvent(HALInputUnit.UnitError(status: -10868, stage: "setClientFormat"))
+            == "configure-failed:setClientFormat:-10868")
+    }
+
+    @Test func aFailedConfigureReportsItsStageBeforeItReturns() {
+        var reported: [HALInputUnit.UnitError] = []
+        let unit = HALInputUnit(ringSlot: CaptureRingSlot()) { _, _ in }
+        let thrown = #expect(throws: HALInputUnit.UnitError.self) {
+            try unit.configure(deviceID: AudioObjectID(kAudioObjectUnknown)) { reported.append($0) }
+        }
+        #expect(reported.map(\.stage) == [thrown?.stage])
+        #expect(reported.map(\.status) == [thrown?.status])
+        #expect(!unit.isConfigured)
     }
 
     @Test func degenerateNativeFormatIsRejected() {

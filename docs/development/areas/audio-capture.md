@@ -7,7 +7,8 @@ Read before changing microphone capture: the AUHAL unit, the realtime IO callbac
 **Capture pins the chosen device on a raw AUHAL unit — it NEVER changes the macOS system default
 input.** Device-pinned capture goes through `HALInputUnit` (`kAudioUnitSubType_HALOutput`): set the
 unit's `CurrentDevice`, read the device's **native** `StreamFormat`, then set the client format to
-match it (Float32 non-interleaved at the device's own rate/channels) — matching the client format to
+match it (Float32 non-interleaved at the device's own rate/channels; above two channels `AVAudioFormat` needs a
+`DiscreteInOrder` channel layout or it returns nil and the device never starts) — matching the client format to
 the device is exactly how the **-10868 (`kAudioUnitErr_FormatNotSupported`)** that plagued the old
 `AVAudioEngine.inputNode` path is avoided, so there is no reason to touch the global default. The prior
 implementation temporarily flipped `kAudioHardwarePropertyDefaultInputDevice` to dodge -10868; that is
@@ -50,6 +51,13 @@ thread (`CaptureWriter`) that polls the ring off-RT (5 ms tick, no wakeup is EVE
 thread). The HUD meter is **pulled** at ~30 Hz (`DictationController` polls `AudioCapture.currentLevel`), not
 pushed per buffer — there is no per-buffer main-actor hop.
 
+**Only inputs 1 and 2 of a device are recorded** (`AudioCapture.recordedInputChannels`). Call
+apps record no more than that, so audio interfaces put the feed meant for them there and route loopback (the
+Mac's own playback, at full digital level) above them: a Scarlett Solo 4th Gen has its two inputs on 1–2 and
+loopback on 3–4; a Vocaster One has its Video Call mix, which leaves the computer's playback out, on 1–2 and its
+loopbacks on 7–10. Offering more channels to the loudest-channel selector below would record that playback. A mic
+wired to input 3 or above is not heard, as in a call app.
+
 **Multichannel input is collapsed to ONE channel on the writer thread, before resampling** (`ChannelSelector`,
 KeyScribeKit). A default `AVAudioConverter` keeps channel 0 only, which silenced a mic on any other input;
 averaging attenuates a lone mic and summing clips duplicates. A challenger must beat the recorded channel's held
@@ -68,7 +76,7 @@ capture in the quiescent arm window — never reset in place and never reachable
 gate and can then resume arbitrarily late, so reading a shared mutable `ring` let a stale generation's buffer
 land in the successor's recording (KS-05); and since a matching geometry used to be reset in place, the
 abandoned generation's ring WAS the successor's object, so per-unit binding without per-arm allocation would
-have changed nothing. Allocating per arm costs one bounded control-queue malloc (~2 MiB baseline) and makes a
+have changed nothing. Allocating per arm costs one bounded control-queue malloc (512 KiB baseline) and makes a
 stray write land in a ring nothing will ever read. `armSync`
 sizes `slotCount` to target ~30 ms of headroom for the device's actual period (`AudioSampleRing.geometry`,
 clamped to ≤64 slots but always above one writer poll tick), so a small pro-interface buffer can't starve the
