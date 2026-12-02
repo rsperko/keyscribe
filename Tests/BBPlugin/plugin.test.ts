@@ -903,11 +903,14 @@ test("a disconnected thread is never reported as shown, and is once it is reconn
   await h.settle()
   h.plugin.window({ window: "w1", focused: true, thread: "thr_a" })
   await h.settle()
-  assert.deepEqual(shownEvents(h), [[session("thr_b"), false]])
+  await answerShown(h)
+  assert.deepEqual(shownEvents(h), [[session("thr_b"), false], [session("thr_b"), false]])
+  assert.equal(h.sent("shown").at(-1).disconnected, session("thr_a"))
   await answerShown(h)
   h.open("poll")[0].answer(200, JSON.stringify({ commands: [{ op: "admit", id: "c2", expectedSession: session("thr_a") }] }))
   await h.settle()
-  assert.deepEqual(shownEvents(h).slice(1), [[session("thr_a"), true]])
+  assert.deepEqual(shownEvents(h).slice(2), [[session("thr_a"), true]])
+  assert.equal(h.sent("shown").at(-1).disconnected, undefined)
 })
 
 test("a thread bb had not listed is reported as shown once it arrives", async () => {

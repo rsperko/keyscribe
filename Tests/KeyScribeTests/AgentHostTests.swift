@@ -105,11 +105,14 @@ struct AgentHostTests {
 
         func unwatch() { unwatched += 1 }
 
+        var frontNeedsReport = false
         func front(among locations: [AgentHostLocation], reported: AgentHostLocation?, in app: AgentHostApp?) async -> AgentHostFront {
             asked.append(locations)
             self.reported.append(reported)
             await stall()
-            return front
+            guard frontNeedsReport else { return front }
+            guard let reported, locations.contains(reported), case .shown(_, let app) = front else { return .unknown }
+            return .shown(reported, in: app)
         }
 
         let renameGate = Gate()

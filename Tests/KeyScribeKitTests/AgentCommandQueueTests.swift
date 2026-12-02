@@ -840,6 +840,14 @@ struct AgentBridgeCodecTests {
                 == .shown(session: "ultimate:61@/u/project", on: false, problem: "A dialog covers the composer.", pageConversation: "48"))
     }
 
+    @Test func aReportNamingADisconnectedConversationInFrontKeepsItThroughDecodingAndHostRenaming() throws {
+        let wire = Data(#"{"op":"shown","session":"61@/u/project","on":false,"disconnected":"53@/u/project"}"#.utf8)
+        let event = try AgentBridgeCodec.decodeEvent(wire)
+        #expect(event == .shown(session: "61@/u/project", on: false, disconnected: "53@/u/project"))
+        #expect(event.renamingSession { "ultimate:" + $0 }
+                == .shown(session: "ultimate:61@/u/project", on: false, disconnected: "ultimate:53@/u/project"))
+    }
+
     @Test func aWindowShowingNoThreadSaysWhetherItShowsABoxThatStartsAConversation() throws {
         let starts = #"{"op":"shown","session":"t1","on":false,"newConversation":true}"#
         #expect(try AgentBridgeCodec.decodeEvent(Data(starts.utf8)) == .shown(session: "t1", on: false, newConversation: true))

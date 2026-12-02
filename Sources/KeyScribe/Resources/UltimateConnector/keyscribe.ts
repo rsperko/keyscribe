@@ -37,7 +37,9 @@ export type PageReport = {
   read?: string
   reads?: boolean
 }
-export type ReadAnswer = { focused: boolean; conversation: number | null; newConversation?: boolean; pageConversation?: string; problem?: string }
+export type ReadAnswer = {
+  focused: boolean; conversation: number | null; newConversation?: boolean; pageConversation?: string; problem?: string; disconnected?: number
+}
 export type ComposeAsk = { id: string; kind?: "start" | "read"; conversation: number; text: string }
 export type Watch = { asking?: boolean; labelsOf?: unknown; labels?: unknown }
 type Waiter = { answer: (ask: ComposeAsk | null) => void; asking: boolean; ids: number[]; known: string }
@@ -293,6 +295,7 @@ export function keyscribe(ultimate: Ultimate, host: Host, loadConfig: () => Prom
   let toldNew = false
   let toldPage: string | undefined
   let toldProblem: string | undefined
+  let toldDisconnected: number | null = null
   let toldVisible = ""
   let wantedChoices: number[] = []
   const reads = new Map<string, { page: string; answer: (answer: ReadAnswer | null) => void }>()
@@ -925,7 +928,7 @@ export function keyscribe(ultimate: Ultimate, host: Host, loadConfig: () => Prom
 
   function shownOf(front: {
     conversation: number | null; draft: boolean; newConversation: boolean; pageConversation?: string; problem?: string; choices: number[]
-  } | null): { target: number | null; draft: boolean; newConversation: boolean; pageConversation?: string; problem?: string } {
+  } | null): { target: number | null; draft: boolean; newConversation: boolean; pageConversation?: string; problem?: string; disconnected: number | null } {
     const wanted = front?.conversation ?? null
     const wantedNew = front?.newConversation ?? false
     const wantedProblem = front?.problem
@@ -936,19 +939,20 @@ export function keyscribe(ultimate: Ultimate, host: Host, loadConfig: () => Prom
       ? unavailableLine(wanted)
       : wantedProblem ? problemOf({ problem: wantedProblem, choices: front?.choices ?? [] }) : wantedProblem
     const pageConversation = target !== null || newConversation || problem ? front?.pageConversation : undefined
-    return { target, draft, newConversation, pageConversation, problem }
+    const disconnected = !wantedProblem && !wantedNew && wanted !== null && members.get(wanted)?.quiet === true ? wanted : null
+    return { target, draft, newConversation, pageConversation, problem, disconnected }
   }
 
   function tell() {
     if (!connected || stopped || telling || !config) return
-    const { target, draft, newConversation, pageConversation, problem } = shownOf({
+    const { target, draft, newConversation, pageConversation, problem, disconnected } = shownOf({
       conversation: wanted, draft: wantedDraft, newConversation: wantedNew, pageConversation: wantedPage, problem: wantedProblem,
       choices: wantedChoices,
     })
     const shownNow = visible()
     const seen = JSON.stringify(shownNow)
     if (told !== undefined && told === target && toldDraft === draft && toldNew === newConversation
-      && toldPage === pageConversation && toldProblem === problem && toldVisible === seen) return
+      && toldPage === pageConversation && toldProblem === problem && toldDisconnected === disconnected && toldVisible === seen) return
     const via = target ?? (reachable(told) ? told : [...members.keys()].find(reachable))
     if (via === undefined || via === null) {
       told = target
@@ -956,6 +960,7 @@ export function keyscribe(ultimate: Ultimate, host: Host, loadConfig: () => Prom
       toldNew = newConversation
       toldPage = pageConversation
       toldProblem = problem
+      toldDisconnected = disconnected
       toldVisible = seen
       return
     }
@@ -967,6 +972,7 @@ export function keyscribe(ultimate: Ultimate, host: Host, loadConfig: () => Prom
       ...(problem ? { problem } : {}),
       ...(newConversation ? { newConversation: true } : {}),
       ...(pageConversation ? { pageConversation } : {}),
+      ...(disconnected !== null ? { disconnected: sessionOf(disconnected) } : {}),
       session: sessionOf(via), on: target !== null, draft, instance: instanceOf(via), connection,
       visible: shownNow.map(sessionOf),
     }
@@ -978,6 +984,7 @@ export function keyscribe(ultimate: Ultimate, host: Host, loadConfig: () => Prom
         toldNew = newConversation
         toldPage = pageConversation
         toldProblem = problem
+        toldDisconnected = disconnected
         toldVisible = seen
         return tell()
       }
@@ -1074,7 +1081,8 @@ export function keyscribe(ultimate: Ultimate, host: Host, loadConfig: () => Prom
     if (asked?.page === report.page) {
       const shown = shownOf(focused ? { conversation, draft, newConversation, pageConversation, problem: report.problem, choices: shownIds(report.choices) } : null)
       asked.answer({ focused, conversation: shown.target, ...(shown.newConversation ? { newConversation: true } : {}),
-        ...(shown.pageConversation ? { pageConversation: shown.pageConversation } : {}), ...(shown.problem ? { problem: shown.problem } : {}) })
+        ...(shown.pageConversation ? { pageConversation: shown.pageConversation } : {}), ...(shown.problem ? { problem: shown.problem } : {}),
+        ...(shown.disconnected !== null ? { disconnected: shown.disconnected } : {}) })
     }
     return true
   }

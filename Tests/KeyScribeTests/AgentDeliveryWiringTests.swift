@@ -1647,7 +1647,12 @@ struct AgentDeliveryWiringTests {
         rig.controller.appName = { $0 == 9 ? "Ghostty" : nil }
         await take(rig)
         let errors = rig.hud.states.compactMap { if case .error(let shown, _, _, _) = $0 { shown } else { nil } }
-        #expect(errors.contains { $0.hasPrefix("Ghostty didn\u{2019}t answer in time. \(AgentOutput.nothingSent)") }, "\(errors)")
+        let outcome = said.hasPrefix("Rename") ? AgentOutput.nothingRenamed : AgentOutput.nothingSent
+        #expect(errors.contains { $0.hasPrefix("Ghostty didn\u{2019}t answer in time. \(outcome)") }, "\(errors)")
+        if said.hasPrefix("Rename") {
+            let recorded = await settledEntry(rig)?.facts?.first { $0.label == AgentHistoryFacts.inFrontLabel }?.value
+            #expect(recorded == "Ghostty didn\u{2019}t answer in time.")
+        }
     }
 
     @Test func switchingPanesBeforeTheFocusReadLandsHoldsTheInstruction() async {
@@ -3542,6 +3547,205 @@ struct AgentDeliveryWiringTests {
         #expect(rig.hud.states.contains(.error(
             message: "Switch to a conversation, then say the rename command again", action: .openAgents(Mode.agentModeId),
             heard: HeardExcerpt(heard: "Rename this session to docs"))))
+    }
+
+    @Test func aDisconnectedConversationInFrontIsRenamedWithoutReconnectingIt() async {
+        let rig = await inFront("Rename this session to docs", glance: Front("claude:s1"))
+        defer { rig.cleanUp() }
+        rig.hub.disconnect("claude:s1")
+        await take(rig, readingTheFront: true)
+        let entry = await lastHistoryEntry(rig)
+        #expect(rig.sent.allSatisfy { if case .quiet = $0.0 { true } else { false } })
+        #expect(rig.hub.directory.conversation(id: "claude:s1")?.handle == "docs")
+        #expect(rig.hub.isExcluded("claude:s1"))
+        #expect(rig.hud.states.contains(.commandDone(
+            summary: "Renamed keyscribe to docs", detail: "keyscribe is disconnected, so only \(Branding.appName)\u{2019}s name changed")))
+        #expect(entry?.outcome == .inserted)
+        #expect(fact(entry, "New name") == "docs")
+        #expect(fact(entry, "Conversation")?.hasPrefix("keyscribe") == true)
+        #expect(fact(entry, "App title") == "keyscribe is disconnected, so only \(Branding.appName)\u{2019}s name changed")
+    }
+
+    @MainActor final class Retitles { var made: [String] = [] }
+
+    enum DisconnectedPage: String, CaseIterable, Sendable { case reported, read, sideChatReported, sideChatRead }
+
+    private func ultimatePageShowingADisconnectedConversation(
+        _ said: String, _ page: DisconnectedPage = .reported
+    ) async -> (Rig, id: String, other: String, old: String, retitles: Retitles) {
+        let home = "/u/.ultimate/projects/app-1234"
+        let browser = AgentHostApp(bundle: "com.google.Chrome.app.x", pid: 40, name: "Ultimate", window: "cg:400")
+        let project = UltimateHost.Running(home: home, project: .init(root: "/w/app", name: "app"), lock: .init(pid: 9, port: 4747))
+        let id53 = AgentSessionID.make(agent: "ultimate", native: AgentHostLocation(host: "ultimate", instance: home, native: "53").conversationKey)
+        let id61 = AgentSessionID.make(agent: "ultimate", native: AgentHostLocation(host: "ultimate", instance: home, native: "61").conversationKey)
+        let sideChat = page == .sideChatReported || page == .sideChatRead
+        let pageConversation = sideChat ? "61" : "53"
+        let problem = "@ultimate is disconnected from \(Branding.appName). Reconnect it in \(Branding.appName)\u{2019}s Agent settings."
+        let reads = page == .read || page == .sideChatRead
+        let retitles = Retitles()
+        let ultimate = UltimateHost(
+            home: "/u", enrolled: { [UltimateNamingTests.setup] }, readProjects: { _ in [project] },
+            readConversations: { _, _ in .connector([.init(id: "53", handle: "@ultimate", folder: "/w/app"), .init(id: "61", folder: "/w/61")]) },
+            readFront: { _ in
+                reads ? .answered(.init(conversation: nil, pageConversation: pageConversation, on: false, newConversation: false,
+                                        problem: problem, disconnected: "53")) : .declined
+            },
+            show: { _, _ in .unanswered },
+            retitle: { _, _, name in await MainActor.run { retitles.made.append(name) }; return true },
+            frontApp: { browser },
+            documentURL: { _ in URL(string: "http://ultimate.localhost:4747/?conversation=\(pageConversation)") },
+            activate: { _, _ in false })
+        let snapshot = TargetSnapshot(bundleId: browser.bundle, pid: Int32(browser.pid), focusedWindowId: browser.window)
+        let rig = await rig(said, front: FrontWindow(snapshot), frontGrace: .seconds(5),
+                            hosts: [AgentHostIntegration(kind: UltimateHost.kind, make: { ultimate })])
+        for id in [id53, id61] {
+            var hello = AgentHostTests.hello(id)
+            hello.agent = "ultimate"
+            hello.instance = "plugin/" + hello.session
+            hello.features = ["shown", "readiness"]
+            rig.hub.handle(.hello(hello))
+        }
+        await waitFor { rig.hub.directory.conversation(id: id53) != nil }
+        let old = rig.hub.directory.conversation(id: id53)?.handle ?? ""
+        rig.hub.disconnect(id53)
+        rig.hub.handle(.shown(session: id61, on: false, problem: problem, pageConversation: pageConversation, disconnected: id53))
+        return (rig, id53, id61, old, retitles)
+    }
+
+    @Test(arguments: DisconnectedPage.allCases)
+    func aDisconnectedConversationAnUltimatePageShowsIsRenamedAndItsTitleIsLeftAlone(page: DisconnectedPage) async {
+        let (rig, id, other, old, retitles) = await ultimatePageShowingADisconnectedConversation("Rename this conversation to reviewer", page)
+        defer { rig.cleanUp() }
+        let otherName = rig.hub.directory.conversation(id: other)?.handle
+        await take(rig, readingTheFront: true)
+        let entry = await lastHistoryEntry(rig)
+        #expect(rig.sent.allSatisfy { if case .quiet = $0.0 { true } else { false } })
+        #expect(rig.hub.directory.conversation(id: id)?.handle == "reviewer")
+        #expect(rig.hub.directory.conversation(id: other)?.handle == otherName)
+        #expect(retitles.made.isEmpty)
+        #expect(rig.hud.states.contains(.commandDone(
+            summary: "Renamed \(old) to reviewer", detail: "\(old) is disconnected, so only \(Branding.appName)\u{2019}s name changed")))
+        #expect(fact(entry, "Conversation")?.hasPrefix(old) == true)
+    }
+
+    @Test func anUltimateReportOfADisconnectedConversationLapsesOnceNoConnectedConversationCanCorrectIt() async {
+        let (rig, id, other, old, _) = await ultimatePageShowingADisconnectedConversation("Rename this conversation to reviewer", .sideChatReported)
+        defer { rig.cleanUp() }
+        let otherName = rig.hub.directory.conversation(id: other)?.handle
+        rig.hub.disconnect(other)
+        await take(rig, readingTheFront: true)
+        #expect(rig.hub.directory.conversation(id: id)?.handle == old)
+        #expect(rig.hub.directory.conversation(id: other)?.handle == otherName)
+        #expect(!rig.hud.states.contains { if case .commandDone = $0 { true } else { false } })
+    }
+
+    @Test func dictationToADisconnectedConversationAnUltimatePageShowsSaysItIsDisconnected() async {
+        let (rig, _, _, _, _) = await ultimatePageShowingADisconnectedConversation("Plan the release.")
+        defer { rig.cleanUp() }
+        await take(rig, readingTheFront: true)
+        #expect(rig.sent.allSatisfy { if case .quiet = $0.0 { true } else { false } })
+        #expect(rig.hud.states.contains { if case .error(let shown, .openAgents?, _, _) = $0 { shown.hasPrefix("The conversation in front is disconnected.") } else { false } })
+    }
+
+    enum DisconnectedFrontOrdering: String, CaseIterable, Sendable {
+        case reportedThenAsked, reportedBeforeTheDisconnectLands, reporterDisconnectedSince, reporterPluginLostSince,
+             reporterSaidHelloAgainSince, conversationReconnectedSince, frontMovedToAConnectedThreadSince, frontMovedToAPageWithNoThreadSince
+    }
+
+    @Test(arguments: DisconnectedFrontOrdering.allCases)
+    func aDisconnectedThreadAHostShowsIsTheFrontOnlyWhileAConnectedThreadStillReportsIt(ordering: DisconnectedFrontOrdering) async {
+        let host = AgentHostTests.FakeHost()
+        host.frontNeedsReport = true
+        let app = AgentHostApp(bundle: "dev.example.app", pid: 50, name: "Example", window: "cg:7", instance: AgentHostTests.instance)
+        host.window = app
+        host.copy = AgentHostCopy(name: "Example", instance: AgentHostTests.instance, enrolled: true)
+        host.conversations = [AgentHostTests.thread("t1"), AgentHostTests.thread("t2")]
+        let rig = await rig("Rename this conversation to reviewer", front: FrontWindow(Self.hostApp),
+                            hosts: [AgentHostIntegration(kind: AgentHostTests.kind, make: { host })])
+        defer { rig.cleanUp() }
+        let (t1, t2) = (AgentHostTests.id("t1"), AgentHostTests.id("t2"))
+        for thread in [t1, t2] {
+            rig.hub.handle(.hello(.init(protocolVersion: 3, agent: "example", agentVersion: "", instance: "i9", session: thread, pid: 0, features: ["shown"])))
+        }
+        await waitFor { rig.hub.directory.conversation(id: t1) != nil && rig.hub.directory.conversation(id: t2) != nil }
+        let (one, two) = (rig.hub.directory.conversation(id: t1)?.handle ?? "", rig.hub.directory.conversation(id: t2)?.handle ?? "")
+        host.front = .shown(AgentHostTests.location("t1"), in: app)
+        let report = AgentEvent.shown(session: t2, on: false, disconnected: t1)
+        if ordering == .reportedBeforeTheDisconnectLands {
+            rig.hub.handle(report)
+            rig.hub.disconnect(t1)
+        } else {
+            rig.hub.disconnect(t1)
+            rig.hub.handle(report)
+        }
+        switch ordering {
+        case .reporterDisconnectedSince: rig.hub.disconnect(t2)
+        case .reporterPluginLostSince: rig.transport.live = false
+        case .conversationReconnectedSince: rig.hub.reconnect(t1)
+        case .reporterSaidHelloAgainSince:
+            host.front = .shown(AgentHostTests.location("t2"), in: app)
+            rig.hub.handle(.hello(.init(protocolVersion: 3, agent: "example", agentVersion: "", instance: "i10", session: t2, pid: 0, features: ["shown"])))
+        case .frontMovedToAConnectedThreadSince:
+            host.front = .shown(AgentHostTests.location("t2"), in: app)
+            rig.hub.handle(.shown(session: t2, on: true))
+        case .frontMovedToAPageWithNoThreadSince:
+            host.front = .unknown
+            rig.hub.handle(.shown(session: t2, on: false))
+        case .reportedThenAsked, .reportedBeforeTheDisconnectLands: break
+        }
+        await take(rig, readingTheFront: true)
+        let names = (rig.hub.directory.conversation(id: t1)?.handle, rig.hub.directory.conversation(id: t2)?.handle)
+        #expect(host.delivered.isEmpty)
+        #expect(host.retitled.isEmpty || ordering == .frontMovedToAConnectedThreadSince)
+        switch ordering {
+        case .reportedThenAsked, .reportedBeforeTheDisconnectLands:
+            #expect(names == ("reviewer", two))
+            #expect(rig.hud.states.contains(.commandDone(
+                summary: "Renamed \(one) to reviewer", detail: "\(one) is disconnected, so only \(Branding.appName)\u{2019}s name changed")))
+        case .frontMovedToAConnectedThreadSince:
+            #expect(names == (one, "reviewer"))
+        case .reporterDisconnectedSince, .reporterPluginLostSince, .reporterSaidHelloAgainSince, .conversationReconnectedSince,
+             .frontMovedToAPageWithNoThreadSince:
+            #expect(names == (one, two))
+            #expect(rig.hud.states.contains { if case .error = $0 { true } else { false } })
+        }
+    }
+
+    @Test func dictationToADisconnectedThreadAHostShowsSaysItIsDisconnected() async {
+        let host = AgentHostTests.FakeHost()
+        host.frontNeedsReport = true
+        let app = AgentHostApp(bundle: "dev.example.app", pid: 50, name: "Example", window: "cg:7", instance: AgentHostTests.instance)
+        host.window = app
+        host.copy = AgentHostCopy(name: "Example", instance: AgentHostTests.instance, enrolled: true)
+        host.conversations = [AgentHostTests.thread("t1"), AgentHostTests.thread("t2")]
+        let rig = await rig("Plan the release.", front: FrontWindow(Self.hostApp), hosts: [AgentHostIntegration(kind: AgentHostTests.kind, make: { host })])
+        defer { rig.cleanUp() }
+        for thread in ["t1", "t2"] {
+            rig.hub.handle(.hello(.init(protocolVersion: 3, agent: "example", agentVersion: "", instance: "i9",
+                                       session: AgentHostTests.id(thread), pid: 0, features: ["shown"])))
+        }
+        await waitFor { rig.hub.directory.conversation(id: AgentHostTests.id("t1")) != nil }
+        rig.hub.disconnect(AgentHostTests.id("t1"))
+        host.front = .shown(AgentHostTests.location("t1"), in: app)
+        rig.hub.handle(.shown(session: AgentHostTests.id("t2"), on: false, disconnected: AgentHostTests.id("t1")))
+        await take(rig, readingTheFront: true)
+        #expect(host.delivered.isEmpty)
+        #expect(rig.hud.states.contains { if case .error(let shown, .openAgents?, _, _) = $0 { shown.hasPrefix("The conversation in front is disconnected.") } else { false } })
+    }
+
+    @Test func aRenameWithACopyInFrontThatCannotBeHeardNamesItAndRenamesNothing() async {
+        let host = AgentHostTests.FakeHost()
+        host.copy = AgentHostCopy(name: "Example Work", instance: "/Users/a/.work", enrolled: true)
+        let rig = await rig("Rename this session to docs", front: FrontWindow(Self.hostApp), hosts: [AgentHostIntegration(kind: AgentHostTests.kind, make: { host })])
+        defer { rig.cleanUp() }
+        await take(rig, readingTheFront: true)
+        let entry = await lastHistoryEntry(rig)
+        let line = "Example Work isn\u{2019}t connected. Nothing was renamed. Agent settings shows its status."
+        #expect(rig.sent.isEmpty)
+        #expect(rig.hub.handle(of: "claude:s1") == "keyscribe")
+        #expect(rig.hud.states.contains(.error(message: line, action: .openAgents(Mode.agentModeId), heard: HeardExcerpt(heard: "Rename this session to docs"))))
+        #expect(entry?.outcome == .failed)
+        #expect(fact(entry, "Conversation in front") == line)
     }
 
     @Test(arguments: [

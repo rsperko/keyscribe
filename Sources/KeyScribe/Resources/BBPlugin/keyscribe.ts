@@ -427,6 +427,7 @@ export function keyscribe(bb: Bb, host: Host, configPaths: string[]): {
   let told: string | null | undefined
   let toldDraft = false
   let toldStart = false
+  let toldDisconnected: string | null = null
   let telling = false
   let retelling: (() => void) | null = null
   let sweeping: (() => void) | null = null
@@ -809,24 +810,30 @@ export function keyscribe(bb: Bb, host: Host, configPaths: string[]): {
     const target = reachable(wanted) ? wanted : null
     const draft = target !== null && wantedDraft
     const starts = wanted === null && wantedStart
-    if (told !== undefined && told === target && toldDraft === draft && toldStart === starts) return
+    const disconnected = wanted && members.get(wanted)?.quiet === true ? wanted : null
+    if (told !== undefined && told === target && toldDraft === draft && toldStart === starts && toldDisconnected === disconnected) return
     const via = target ?? (reachable(told) ? told : [...members.keys()].find(reachable))
     if (!via) {
       told = target
       toldDraft = draft
       toldStart = starts
+      toldDisconnected = disconnected
       return
     }
     telling = true
     retelling?.()
     retelling = null
-    const body = { op: "shown", session: sessionOf(via), on: target !== null, draft, ...(starts ? { newConversation: true } : {}), instance: instanceOf(via), connection }
+    const body = {
+      op: "shown", session: sessionOf(via), on: target !== null, draft, ...(starts ? { newConversation: true } : {}),
+      ...(disconnected ? { disconnected: sessionOf(disconnected) } : {}), instance: instanceOf(via), connection,
+    }
     void post("/event", body, eventDeadline).then((response) => {
       telling = false
       if (response?.ok) {
         told = target
         toldDraft = draft
         toldStart = starts
+        toldDisconnected = disconnected
         return tell()
       }
       if (response?.status === 409 && members.get(via)) {

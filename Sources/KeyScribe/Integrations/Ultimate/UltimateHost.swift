@@ -28,8 +28,9 @@ final class UltimateHost: AgentHost {
         var on: Bool
         var newConversation: Bool
         var problem: String?
+        var disconnected: String?
 
-        var claimsFocus: Bool { on || newConversation || problem != nil }
+        var claimsFocus: Bool { on || newConversation || problem != nil || disconnected != nil }
     }
 
     enum Listing: Equatable, Sendable {
@@ -197,7 +198,7 @@ final class UltimateHost: AgentHost {
     }
 
     func observe(_ event: AgentEvent) {
-        guard case .shown(let session, let on, _, let newConversation, let problem, let pageConversation, _) = event else { return }
+        guard case .shown(let session, let on, _, let newConversation, let problem, let pageConversation, _, let disconnected) = event else { return }
         guard let location = Self.location(of: session) else {
             Log.agents.info("\(Self.kind.displayName, privacy: .public) page report was not recorded: invalid conversation identity")
             return
@@ -205,7 +206,8 @@ final class UltimateHost: AgentHost {
         let wasClaiming = reports[location.instance]?.claimsFocus == true
         let report = Report(
             conversation: on ? location.native : nil, pageConversation: pageConversation,
-            on: on, newConversation: newConversation, problem: problem)
+            on: on, newConversation: newConversation, problem: problem,
+            disconnected: on ? nil : disconnected.flatMap(Self.location(of:)).flatMap { $0.instance == location.instance ? $0.native : nil })
         reports[location.instance] = report.claimsFocus ? report : nil
         reportedAt[location.instance] = report.claimsFocus ? DispatchTime.now().uptimeNanoseconds : nil
         if report.claimsFocus {
@@ -242,7 +244,7 @@ final class UltimateHost: AgentHost {
     private static func matches(_ report: Report, urlConversation: String?) -> Bool {
         guard report.claimsFocus else { return false }
         guard let urlConversation else { return report.pageConversation == nil }
-        return (report.pageConversation ?? report.conversation) == urlConversation
+        return (report.pageConversation ?? report.conversation ?? report.disconnected) == urlConversation
     }
 
     private var restarting: [Running] {
@@ -322,7 +324,8 @@ final class UltimateHost: AgentHost {
         return AgentHostFocus(
             app: page.app, copy: copy, problem: report.problem,
             conversation: report.on ? report.conversation.map { location(instance, $0) } : nil,
-            resolvesConversation: true, allowsNewConversation: report.newConversation, fresh: true, pagePort: page.project.lock.port)
+            resolvesConversation: true, allowsNewConversation: report.newConversation, fresh: true, pagePort: page.project.lock.port,
+            disconnected: report.disconnected.map { location(instance, $0) })
     }
 
     nonisolated static func readFront(port: Int) async -> PageRead {
@@ -341,6 +344,7 @@ final class UltimateHost: AgentHost {
                 var newConversation: Bool?
                 var pageConversation: String?
                 var problem: String?
+                var disconnected: Int?
             }
             var result: Result
         }
@@ -350,7 +354,8 @@ final class UltimateHost: AgentHost {
         return .answered(Report(
             conversation: result.conversation.map(String.init), pageConversation: result.pageConversation.map { String($0.prefix(64)) },
             on: focused && result.conversation != nil, newConversation: focused && result.newConversation == true,
-            problem: focused ? result.problem.map { String($0.prefix(300)) } : nil))
+            problem: focused ? result.problem.map { String($0.prefix(300)) } : nil,
+            disconnected: focused && result.conversation == nil ? result.disconnected.map(String.init) : nil))
     }
 
     nonisolated static func freshReport(_ answer: Data) -> Report? {
@@ -384,7 +389,7 @@ final class UltimateHost: AgentHost {
             app: page.app, copy: copy, problem: report.problem,
             conversation: report.on ? report.conversation.map { location(page.project.home, $0) } : nil,
             resolvesConversation: true, allowsNewConversation: report.newConversation, pagePort: page.project.lock.port,
-            reportedAt: reportedAt[page.project.home])
+            reportedAt: reportedAt[page.project.home], disconnected: report.disconnected.map { location(page.project.home, $0) })
     }
 
     func front(among locations: [AgentHostLocation], reported: AgentHostLocation?, in app: AgentHostApp?) async -> AgentHostFront {

@@ -264,6 +264,8 @@ final class AgentHub {
     private let recencyStore: AgentRecencyStore?
     private var recency: AgentRecency
     private var shownByHost: [String: String] = [:]
+    private struct DisconnectedFront { let reporter: String; let conversation: String }
+    private var disconnectedShownByHost: [String: DisconnectedFront] = [:]
     private var shownWithDraft: [String: String] = [:]
 
     init(
@@ -993,6 +995,11 @@ final class AgentHub {
         let locations = mine.compactMap(\.host)
         let focus = if let focus { focus } else { await within(hostDeadline, otherwise: nil) { await source.host.focusInFront(requireClaim: true) } }
         if let focus, focus.resolvesConversation {
+            if let location = focus.disconnected, let app = focus.app,
+               let shown = mine.first(where: { $0.host == location }), userDisconnected(shown.id),
+               focus.fresh && !focus.unanswered || disconnectedFront(of: source, instance: app.instance) == shown.id {
+                return FrontSession(id: shown.id, app: FrontApp(bundle: app.bundle, pid: app.pid, name: app.name, window: app.window))
+            }
             guard let location = focus.conversation, let app = focus.app else { return nil }
             let reported = shown(in: shownByHost, by: source, instance: app.instance)
                 .flatMap { id in pluginHolds(id) ? mine.first { $0.id == id }?.host : nil }
@@ -1000,8 +1007,10 @@ final class AgentHub {
             return FrontSession(id: shown.id, app: FrontApp(bundle: app.bundle, pid: app.pid, name: app.name, window: app.window))
         }
         let app = focus?.app
-        let reported = shown(in: shownByHost, by: source, instance: app?.instance)
+        let connected = shown(in: shownByHost, by: source, instance: app?.instance)
             .flatMap { id in pluginHolds(id) ? mine.first { $0.id == id }?.host : nil }
+        let quiet = disconnectedFront(of: source, instance: app?.instance).flatMap { id in mine.first { $0.id == id }?.host }
+        let reported = [connected, quiet].compactMap { $0 }.first { app?.instance == nil || $0.instance == app?.instance } ?? connected ?? quiet
         guard case .shown(let location, let app) = await within(
             hostDeadline, otherwise: AgentHostFront.unknown, { await source.host.front(among: locations, reported: reported, in: app) }),
               let shown = mine.first(where: { $0.host == location })
@@ -1055,7 +1064,7 @@ final class AgentHub {
 
     func rename(_ id: String, to name: String) throws {
         guard namesProblem == nil else { throw NamesUnavailable() }
-        guard handle(of: id) != nil else { return }
+        guard directory.conversation(id: id) != nil else { return }
         var renamed = directory
         try renamed.rename(id, to: name)
         try nameStore?.save(renamed.chosenNames, remembered: renamed.remembered, excluded: exclusions.excluded)
@@ -1080,6 +1089,16 @@ final class AgentHub {
     }
 
     func isExcluded(_ id: String) -> Bool { exclusions.excludes(id) }
+
+    private func userDisconnected(_ id: String) -> Bool { exclusions.isKnown && exclusions.excludes(id) }
+
+    private func disconnectedFront(of source: HostDiscovery, instance: String?) -> String? {
+        let reports = disconnectedShownByHost.filter { $0.key.hasPrefix(Self.slot(source.kind.id, nil)) }
+        guard let report = instance.flatMap({ reports[Self.slot(source.kind.id, $0)] }) ?? (reports.count == 1 ? reports.first?.value : nil),
+              pluginHolds(report.reporter), !exclusions.excludes(report.reporter), userDisconnected(report.conversation)
+        else { return nil }
+        return report.conversation
+    }
 
     var openPrompts: [String: AgentPrompt] { waitingPrompts }
 
@@ -2422,6 +2441,7 @@ final class AgentHub {
             for (request, entry) in requests where entry.message.conversation == hello.session {
                 trace(request) { $0.reconnects += 1 }
             }
+            disconnectedShownByHost = disconnectedShownByHost.filter { $0.value.reporter != hello.session }
             resume(hello)
             register(hello)
             installations[hello.session] = hello.installation
@@ -2453,7 +2473,7 @@ final class AgentHub {
             if changed, directory.revision == revision { onChange?() }
         case .notify(let session, let turn, let on):
             _ = notify(session: session, turn: turn, on: on)
-        case .shown(let session, let on, let draft, let newConversation, _, _, let visible):
+        case .shown(let session, let on, let draft, let newConversation, _, _, let visible, let disconnected):
             guard let host = AgentSessionID.split(session)?.agent, hosts.contains(where: { $0.kind.id == host }) else { break }
             let slot = Self.slot(host, Self.instance(of: session))
             if let visible, visibleByHost[slot] != Set(visible) {
@@ -2464,6 +2484,10 @@ final class AgentHub {
             Log.agents.debug(
                 "\(host, privacy: .public) shows \(on ? self.handle(of: session) ?? "a conversation not listed yet" : "no conversation", privacy: .private)\(on && draft ? " with text in its box" : "", privacy: .public)")
             shownByHost[slot] = on ? session : nil
+            disconnectedShownByHost[slot] = on ? nil : disconnected.flatMap { id in
+                AgentSessionID.agent(of: id) == host && Self.instance(of: id) == Self.instance(of: session)
+                    ? DisconnectedFront(reporter: session, conversation: id) : nil
+            }
             shownWithDraft[slot] = on && draft ? session : nil
             newConversationShown[slot] = !on && newConversation ? session : nil
         case .focused:

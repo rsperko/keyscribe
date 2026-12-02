@@ -351,6 +351,13 @@ connectors) delivers dictated text to another program, so every rule above appli
   conversations exactly as Disconnect does.
 - **A disconnected conversation keeps its name.** The directory names connected and disconnected
   conversations together, so disconnecting never renames a conversation and no other conversation takes its name.
+- **A disconnected conversation in front is still the front.** Its own connector is silenced, so the host's
+  connector names it through a conversation that is still connected, or the page names it when asked directly. A
+  report of it stands only while a connected conversation of that copy is still live to correct it; once none is,
+  the copy answers as not connected. It names the composer in front, never the page's conversation, so a side chat
+  is never mistaken for its parent. Nothing is ever delivered to it: a take or `check on` says it is disconnected,
+  and a rename changes the name the user says while leaving the host's own title alone. Never answer "no
+  conversation" for it, and never fall to another conversation.
 - **A tie goes to the closest conversation.** The parse is unchanged: the longest match wins, and a whole name wins
   over a part of one. Only when several names fit the same words does closeness decide, by one rule that sends,
   `open` and `check on` share: the conversation in front first, then one a page shows, then a standing agent, one

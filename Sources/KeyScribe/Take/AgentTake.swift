@@ -385,7 +385,7 @@ final class AgentTake {
     private func admits(_ shown: FrontSession, starts: Bool, snapshot: AgentSnapshot, through agents: AgentHub) -> Bool {
         guard let host else { return false }
         return (starts || snapshot.rows.contains(shown.id) || snapshot.disconnected.values.contains(shown.id)
-            || agents.directory.conversations.contains(where: { $0.id == shown.id && $0.host != nil }))
+            || agents.directory.conversation(id: shown.id)?.host != nil)
             && host.captureOrigin?.leaving(shown).session == shown.id
     }
 
@@ -623,7 +623,7 @@ final class AgentTake {
             resolution = .deliver(id: fresh.id, body: body, source: .front)
         }
         var facts = AgentHistoryFacts.facts(
-            address: address, resolution: resolution, focused: inFront, conversations: snapshot.conversations)
+            address: address, resolution: resolution, focused: inFront, conversations: snapshot.conversations + agents.disconnected)
         if case .deliver(let id, _, .front) = resolution, let read = host.agentFocus ?? host.agentNewConversation, read.id == id,
            let pressed = host.takePressedAt?.uptimeNanoseconds {
             switch read.source {
@@ -761,7 +761,7 @@ final class AgentTake {
     }
 
     static var unconfirmedRenameLine: String {
-        "\(unconfirmed) Check that Accessibility is on for \(Branding.appName), then say the rename command again."
+        "\(unconfirmed) \(AgentOutput.nothingRenamed) Check that Accessibility is on for \(Branding.appName), then say the rename command again."
     }
 
     private static func target(of resolution: AgentRecipient.Resolution) -> (id: String, front: Bool, body: String)? {
@@ -807,10 +807,11 @@ final class AgentTake {
         if Task.isCancelled { return }
         let name = AgentHandles.normalize(spoken)
         let target = focused()
-        let facts = AgentHistoryFacts.rename(focused: target, to: name, conversations: snapshot.conversations)
-        func fail(_ message: String, action: HUDErrorAction? = nil) {
+        let facts = AgentHistoryFacts.rename(focused: target, to: name, conversations: snapshot.conversations + agents.disconnected)
+        func fail(_ message: String, action: HUDErrorAction? = nil, inFront: String? = nil) {
             finishAgent(state: .error(message: message, action: action, heard: HeardExcerpt(heard: heard)),
-                        outcome: .failed, heard: heard, body: "", transformed: nil, rewrite: nil, transitioned: true, facts: facts)
+                        outcome: .failed, heard: heard, body: "", transformed: nil, rewrite: nil, transitioned: true,
+                        facts: facts + [inFront.map { .init(label: AgentHistoryFacts.inFrontLabel, value: $0) }].compactMap { $0 })
         }
         let lease = host.lease(for: .agents, stopsAtPress: nil)
         guard lease.keepActing() else {
@@ -819,10 +820,18 @@ final class AgentTake {
         }
         guard let id = target else {
             if host.agentFocusUnconfirmed { return fail(Self.unconfirmedRenameLine, action: .openAccessibilitySettings) }
-            if let unanswered = unansweredLine(host) { return fail("\(unanswered) \(AgentOutput.nothingSent)") }
+            if let unanswered = unansweredLine(host) { return fail("\(unanswered) \(AgentOutput.nothingRenamed)", inFront: unanswered) }
+            if let notReady = host.agentHostCopyNotReady {
+                let line = AgentOutput.notReadyLine(notReady, outcome: AgentOutput.nothingRenamed)
+                return fail(line, action: Self.action(for: notReady, mode: mode.id), inFront: line)
+            }
+            if let pane = host.agentPaneProblem {
+                return fail("\(AgentRecipient.nothingFocused). \(pane) \(AgentOutput.nothingRenamed)", inFront: pane)
+            }
             return fail("Switch to a conversation, then say the rename command again", action: .openAgents(mode.id))
         }
-        guard let old = agents.handle(of: id) else { return fail("That conversation has ended") }
+        let disconnected = agents.isExcluded(id)
+        guard let old = agents.directory.conversation(id: id)?.handle else { return fail("That conversation has ended") }
         do {
             try agents.rename(id, to: name)
         } catch let error as AgentHandles.RenameError {
@@ -831,8 +840,10 @@ final class AgentTake {
             return fail("Couldn\u{2019}t save the new name. \(old) is unchanged", action: .openAgents(mode.id))
         }
         agents.noteUsed(id)
-        finishAgent(state: .commandDone(summary: "Renamed \(old) to \(name)", detail: mode.name), outcome: .inserted, heard: heard,
-                    body: "", transformed: nil, rewrite: nil, transitioned: true, hideAfter: 4, facts: facts, actedOn: id)
+        let onlyHere = "\(old) is disconnected, so only \(Branding.appName)\u{2019}s name changed"
+        finishAgent(state: .commandDone(summary: "Renamed \(old) to \(name)", detail: disconnected ? onlyHere : mode.name), outcome: .inserted,
+                    heard: heard, body: "", transformed: nil, rewrite: nil, transitioned: true, hideAfter: 4,
+                    facts: facts + (disconnected ? [.init(label: "App title", value: onlyHere)] : []), actedOn: id)
     }
 
     private func answerStatus(
@@ -888,7 +899,7 @@ final class AgentTake {
             inFront = focused()
             resolution = inFront.map { .deliver(id: $0, body: "", source: .front) } ?? .ask(body: "", reason: .nothingFocused)
         }
-        let facts = AgentHistoryFacts.status(address: address, resolution: resolution, focused: inFront, conversations: snapshot.conversations)
+        let facts = AgentHistoryFacts.status(address: address, resolution: resolution, focused: inFront, conversations: snapshot.conversations + agents.disconnected)
         func fail(_ message: String, action: HUDErrorAction? = nil, keepingWords: Bool = false) {
             let body = keepingWords ? heard : ""
             if keepingWords { host.rememberResult(heard) }

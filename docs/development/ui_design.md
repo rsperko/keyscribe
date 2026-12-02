@@ -708,8 +708,14 @@ change it. The mode's local text stages (spoken edits, replacements, numbers), w
 run on the words after it before the name is read: “rename this
 conversation to docs, scratch that, notes” names it notes. The HUD shows “Renamed keyscribe to auth refactor” long enough to read, so a misheard name is caught
 and fixed by saying it again. A name another conversation holds, or a row name such as “conversation three” or “session three”,
-is refused with the reason and nothing changes; with no conversation in front it says “Switch to a
-conversation, then say the rename command again” with **Agent Settings…**. History records Rename, the conversation, the new name and how it was chosen. After “tell” and a
+is refused with the reason and nothing changes. A conversation the user disconnected is renamed like any other
+when it is the one in front, with no step added and nothing sent to it; the receipt adds “[old name] is
+disconnected, so only [app name]’s name changed”, because its app's own title is left alone. When no conversation
+can be found in front, the reason is the one sending gives, in the same order (input that could not be watched,
+the app not answering in time, a specific problem with the app's copy such as not connected or not set up, with
+its action, a pane problem), each saying “Nothing was renamed.”; History records the same reason. Only a front with none
+of these says “Switch to a conversation, then say the rename command again” with **Agent Settings…**. It never
+renames a conversation that was in front earlier, a parent, or the only connected one. History records Rename, the conversation, the new name and how it was chosen. After “tell” and a
 name it is message text.
 
 A status check is an explicit command, never a question: questions are what people say to agents, so a

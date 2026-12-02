@@ -622,8 +622,34 @@ test("a disconnected conversation in front is named with how to reconnect it, ne
     h.connector.page({ page: "p1", focused: true, conversation: id, draft: false })
     await h.flush()
     assert.equal(h.events("shown").at(-1).problem, `${name} is disconnected from KeyScribe. Reconnect it in KeyScribe\u2019s Agent settings.`)
+    assert.equal(h.events("shown").at(-1).disconnected, session(id))
+    assert.equal(h.events("shown").at(-1).on, false)
     assert.deepEqual(h.submitted, [])
   }
+})
+
+test("a read names the disconnected conversation in front by itself, never its parent page", async () => {
+  const h = harness()
+  await h.connect()
+  await h.command({ op: "quiet", id: "q", expectedSession: session(53) })
+  h.connector.page({ page: "p1", seq: 1, focused: true, conversation: 53, pageConversation: 61, draft: false, reads: true })
+  const held = h.connector.nextCompose("p1", { asking: false })
+  await h.flush()
+  const reading = h.connector.readFront()
+  const ask = await held
+  h.connector.page({ page: "p1", seq: 2, focused: true, conversation: 53, pageConversation: 61, draft: false, read: ask!.id, reads: true })
+  const answer = await reading
+  assert.equal(answer?.conversation, null)
+  assert.equal(answer?.disconnected, 53)
+  assert.match(answer?.problem ?? "", /is disconnected/)
+})
+
+test("a connected conversation in front names no disconnected one", async () => {
+  const h = harness()
+  await h.connect()
+  h.connector.page({ page: "p1", focused: true, conversation: 61, draft: false })
+  await h.flush()
+  assert.equal(h.events("shown").at(-1).disconnected, undefined)
 })
 
 test("a read answers what the app would be told: a conversation that is not listed is a problem, not a recipient", async () => {

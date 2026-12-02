@@ -303,33 +303,34 @@ final class AgentOutput {
     }
 
     static let nothingSent = "Nothing sent."
+    static let nothingRenamed = "Nothing was renamed."
 
-    static func notReadyLine(_ notReady: AgentHub.HostCopyNotReady) -> String {
+    static func notReadyLine(_ notReady: AgentHub.HostCopyNotReady, outcome: String = nothingSent) -> String {
         switch notReady {
         case .unavailable(let reason):
-            "\(reason) \(nothingSent)"
+            "\(reason) \(outcome)"
         case .missing(let name):
-            "\(name) doesn\u{2019}t have the \(Branding.appName) plugin. \(nothingSent) Agent settings shows how to install it."
+            "\(name) doesn\u{2019}t have the \(Branding.appName) plugin. \(outcome) Agent settings shows how to install it."
         case .notConnected(let name):
-            "\(name) isn\u{2019}t connected. \(nothingSent) Agent settings shows its status."
+            "\(name) isn\u{2019}t connected. \(outcome) Agent settings shows its status."
         case .notSetUp(let name):
-            "\(name)\u{2019}s data folder isn\u{2019}t set up yet. \(nothingSent) Reopen \(name) to set it up."
+            "\(name)\u{2019}s data folder isn\u{2019}t set up yet. \(outcome) Reopen \(name) to set it up."
         case .windowUnknown(let name):
-            "\(Branding.appName) can\u{2019}t read which \(name) window is in front. \(nothingSent) Click in \(name)\u{2019}s window, then try again."
+            "\(Branding.appName) can\u{2019}t read which \(name) window is in front. \(outcome) Click in \(name)\u{2019}s window, then try again."
         case .needsAccessibility(let name):
-            "Accessibility is off \u{2014} \(Branding.appName) can\u{2019}t read which \(name) window is in front. \(nothingSent)"
+            "Accessibility is off \u{2014} \(Branding.appName) can\u{2019}t read which \(name) window is in front. \(outcome)"
         case .nothingShown(let name):
-            "\(name) hasn\u{2019}t shown \(Branding.appName) a conversation. \(nothingSent) Open or click in one in \(name), then try again."
+            "\(name) hasn\u{2019}t shown \(Branding.appName) a conversation. \(outcome) Open or click in one in \(name), then try again."
         case .pageSilent(let name):
-            "\(name)\u{2019}s page isn\u{2019}t reporting to \(Branding.appName). \(nothingSent) Reload the page; if that doesn\u{2019}t help, \(name)\u{2019}s status line names the extension problem."
+            "\(name)\u{2019}s page isn\u{2019}t reporting to \(Branding.appName). \(outcome) Reload the page; if that doesn\u{2019}t help, \(name)\u{2019}s status line names the extension problem."
         case .notListed(let name):
-            "\(name)\u{2019}s conversation in front isn\u{2019}t in its list yet. \(nothingSent) Try again in a moment."
+            "\(name)\u{2019}s conversation in front isn\u{2019}t in its list yet. \(outcome) Try again in a moment."
         case .notAnswering(let name):
-            "\(name) isn\u{2019}t answering. \(nothingSent)"
+            "\(name) isn\u{2019}t answering. \(outcome)"
         case .cameBackUnconfirmed(let name):
-            "\(name) restarted while you spoke, and \(Branding.appName) couldn\u{2019}t confirm the conversation in front. \(nothingSent)"
+            "\(name) restarted while you spoke, and \(Branding.appName) couldn\u{2019}t confirm the conversation in front. \(outcome)"
         case .cannotStart(let name):
-            "\(name)\u{2019}s plugin can\u{2019}t start conversations. \(nothingSent) Agent settings can update it."
+            "\(name)\u{2019}s plugin can\u{2019}t start conversations. \(outcome) Agent settings can update it."
         }
     }
     static let keptHint = "Your words are kept for Paste last dictation."

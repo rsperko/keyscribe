@@ -795,8 +795,10 @@ name, such as “rename this conversation to auth refactor”, as the whole dict
 talking to is renamed; the panel shows the new name, and you say that name from then on. The name can be up
 to four words, and it can't be one another conversation already has. Say the name on its own: if anything
 follows it, nothing is renamed or sent, and the panel says why. You can also choose **Manage…** beside
-**Conversations** in **Settings ▸ Modes ▸ Agent**, then **Rename…** from a conversation's **⋯** menu. Renaming only changes the name you say to KeyScribe;
-the agent's own title for the conversation stays as it was. **Use Default Name** in the same sheet goes back
+**Conversations** in **Settings ▸ Modes ▸ Agent**, then **Rename…** from a conversation's **⋯** menu. Renaming changes the name you say to KeyScribe,
+and where the app lets KeyScribe set its title, the app's title follows; otherwise the agent's own title stays as it
+was. A conversation you disconnected can be renamed too, but only the name
+you say changes; the panel says so. **Use Default Name** in the same sheet goes back
 to the name KeyScribe would choose on its own; the name you gave it still reaches it.
 
 If it runs in herdr, a conversation is called by the name herdr shows on its pane, else the name you gave
