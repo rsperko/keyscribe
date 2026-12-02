@@ -116,23 +116,34 @@ struct GeneralSettingsView: View {
             Section {
                 Toggle("Keep your Mac awake", isOn: $model.keepDisplayAwake)
                     .accessibilityIdentifier(AccessibilityID.Settings.General.keepDisplayAwake)
-                Picker("Other audio", selection: $model.otherAudio) {
-                    Text("Mute").tag(OtherAudio.mute)
-                    Text("Quiet").tag(OtherAudio.quiet)
-                    Text("Unchanged").tag(OtherAudio.unchanged)
-                }
-                .accessibilityIdentifier(AccessibilityID.Settings.General.otherAudio)
-                if model.otherAudio != .unchanged, let output = model.currentOutput {
-                    Picker("While dictating on \(output.name)", selection: $model.currentOutputLeftUnchanged) {
-                        Text("Use Other audio").tag(false)
-                        Text("Leave unchanged").tag(true)
+                SettingRow(
+                    title: "Other audio",
+                    help: "Quiet turns playback down; Mute silences it. This also applies while replies and answers are read aloud.",
+                    combinesAccessibilityChildren: false
+                ) {
+                    Picker("Other audio", selection: $model.otherAudio) {
+                        Text("Quiet").tag(OtherAudio.quiet)
+                        Text("Mute").tag(OtherAudio.mute)
+                        Text("Unchanged").tag(OtherAudio.unchanged)
                     }
-                    .accessibilityIdentifier(AccessibilityID.Settings.General.currentOutputAudio)
+                    .labelsHidden()
+                    .fixedSize()
+                    .accessibilityIdentifier(AccessibilityID.Settings.General.otherAudio)
+                }
+                if model.otherAudio != .unchanged, let output = model.currentOutput {
+                    SettingRow(
+                        title: "Keep other audio unchanged",
+                        result: "On this output: \(output.name)",
+                        help: "Turn on only for headphones. Remembered for this output; replies and answers read aloud still lower audio."
+                    ) {
+                        Toggle("Keep other audio unchanged", isOn: model.leavesUnchanged(output))
+                            .labelsHidden()
+                            .toggleStyle(.switch)
+                            .accessibilityIdentifier(AccessibilityID.Settings.General.currentOutputAudio)
+                    }
                 }
             } header: {
                 Text("During dictation")
-            } footer: {
-                Text("These settings apply while you dictate. Quiet turns other audio down instead of silencing it, so you can still hear a call or a video. Other audio also applies while \(Branding.appName) reads agent replies aloud; its own voice stays at full level. Leave unchanged suits headphones, where other audio cannot reach the microphone; it is remembered for this output, and replies read aloud still lower other audio.")
             }
             .onAppear { model.watchCurrentOutput() }
 

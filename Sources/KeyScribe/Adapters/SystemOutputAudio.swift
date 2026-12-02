@@ -42,7 +42,8 @@ enum SystemOutputAudio {
 
     static func routeKey(_ device: AudioDeviceID) -> String? {
         guard let uid = AudioInputDevices.uid(of: device) else { return nil }
-        return OutputRoute.key(uid: uid, dataSource: selectedSource(device))
+        return OutputRoute.markableKey(
+            uid: uid, transport: AudioInputDevices.transportType(of: device), dataSource: selectedSource(device))
     }
 
     static func selectedSourceName(_ device: AudioDeviceID) -> String? {

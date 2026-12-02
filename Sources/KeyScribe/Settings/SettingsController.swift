@@ -748,12 +748,15 @@ final class SettingsModel: ObservableObject {
         let name: String
     }
 
-    var currentOutputLeftUnchanged: Bool {
-        get { currentOutput.map { outputsLeftUnchanged.contains($0.route) } ?? false }
-        set {
-            guard let route = currentOutput?.route, newValue != currentOutputLeftUnchanged else { return }
-            if newValue { outputsLeftUnchanged.append(route) } else { outputsLeftUnchanged.removeAll { $0 == route } }
-        }
+    func leavesUnchanged(_ output: CurrentOutput) -> Binding<Bool> {
+        Binding(
+            get: { self.outputsLeftUnchanged.contains(output.route) },
+            set: { on in
+                guard on != self.outputsLeftUnchanged.contains(output.route) else { return }
+                if on { self.outputsLeftUnchanged.append(output.route) } else {
+                    self.outputsLeftUnchanged.removeAll { $0 == output.route }
+                }
+            })
     }
 
     func refreshCurrentOutput() {
@@ -927,7 +930,7 @@ final class SettingsModel: ObservableObject {
     nonisolated static func systemCurrentOutput() -> CurrentOutput? {
         guard let device = SystemOutputAudio.defaultOutputDeviceID(),
               let route = SystemOutputAudio.routeKey(device) else { return nil }
-        let name = SystemOutputAudio.selectedSourceName(device) ?? AudioInputDevices.name(forDeviceID: device) ?? route
+        let name = SystemOutputAudio.selectedSourceName(device) ?? AudioInputDevices.name(forDeviceID: device) ?? "Unnamed output"
         return CurrentOutput(route: route, name: name)
     }
 

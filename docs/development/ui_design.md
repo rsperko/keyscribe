@@ -236,8 +236,11 @@ the only signal.
   voice stays at full level. Dictation and reading aloud each hold the duck, and the output comes back up
   only once neither does; a dictation pressed over a reply carries the reply's duck until recording starts or
   the take ends, so on an output that is lowered the audio does not rise and fall in between.
-- **While dictating on** names the current output and lets the user leave it unchanged during dictation
-  (headphones, where other audio cannot reach the microphone). No output is left unchanged by default: macOS
+- **Keep other audio unchanged** is a switch for the current output, named under its title ("On this output:
+  AirPods Pro"), for headphones, where other audio usually does not reach the microphone. No output is left
+  unchanged by default, and the Mac's own speakers (built-in transport with the speaker source) are never
+  offered and a stored mark for them is ignored, since that is the choice that puts other audio into the
+  transcript. macOS
   says nothing reliable about whether an output reaches the microphone (a Bluetooth speaker reports as
   Bluetooth, and a headphone jack names the jack, not what is plugged in), and a wrong guess puts other audio
   into the transcript. The choice is remembered per output and follows the output mid-take: switching to an
@@ -1507,11 +1510,12 @@ Show the few choices a new user is most likely to need:
   so recording begins as immediately as it does with sounds switched off.
 - **HUD** holds the HUD appearance picker (Match System, Opposite of System, Light, Dark). Its footer
   says that every window, Settings included, still follows the Mac.
-- **During dictation** groups keeping the Mac awake and muting other audio, and, while Other audio lowers
-  anything, a **While dictating on <current output>** choice: **Use Other audio** or **Leave unchanged**. Its
-  footer makes clear that these apply while the user dictates, that other audio also applies while agent replies
-  and answers are read aloud, and that Leave unchanged is remembered for that output and does not stop replies
-  from lowering it.
+- **During dictation** groups keeping the Mac awake, **Other audio** (Quiet, Mute, Unchanged), and, while
+  Other audio lowers anything and the current output is not the Mac's own speakers, **Keep other audio
+  unchanged** for that output. Both are `SettingRow`s whose help stays visible: Other audio says Quiet turns
+  playback down, Mute silences it, and that it also applies while replies and answers are read aloud; the
+  switch says to turn it on only for headphones that it is remembered for this output, and that replies and
+  answers read aloud still lower audio. The section has no footer.
 - Microphone choice, with a short explanation of following the Mac’s current input
 - Open at login
 - (History enable and retention live in the **History** pane, not here.)

@@ -22,7 +22,7 @@ struct SettingsModelTests {
         #expect(saved == [.mute, .unchanged])
     }
 
-    @Test func leavingTheCurrentOutputUnchangedRemembersItAndKeepsOtherOutputs() {
+    @Test func leavingTheCurrentOutputUnchangedRemembersItAndKeepsOtherOutputs() throws {
         var saved: [[String]] = []
         var settings = Settings.defaults
         settings.duringDictation.outputsLeftUnchanged = ["desk"]
@@ -34,13 +34,33 @@ struct SettingsModelTests {
 
         #expect(model.currentOutput == nil)
         model.watchCurrentOutput()
-        #expect(model.currentOutput?.name == "AirPods Pro")
-        #expect(!model.currentOutputLeftUnchanged)
-        model.currentOutputLeftUnchanged = true
-        #expect(model.currentOutputLeftUnchanged)
-        model.currentOutputLeftUnchanged = false
+        let shown = try #require(model.currentOutput)
+        #expect(shown.name == "AirPods Pro")
+        let leaves = model.leavesUnchanged(shown)
+        #expect(!leaves.wrappedValue)
+        leaves.wrappedValue = true
+        #expect(leaves.wrappedValue)
+        leaves.wrappedValue = false
 
         #expect(saved == [["desk", "airpods"], ["desk"]])
+    }
+
+    @Test func theSwitchMarksTheOutputItShowedEvenIfTheMacMovedOnBeforeTheClick() throws {
+        var saved: [[String]] = []
+        var output = SettingsModel.CurrentOutput(route: "airpods", name: "AirPods Pro")
+        var changed: (@MainActor () -> Void)?
+        let model = SettingsModel(
+            settings: .defaults, onChange: { saved.append($0.duringDictation.outputsLeftUnchanged) },
+            onReload: {}, onResetHUDPosition: {},
+            currentOutput: { output }, watchOutput: { changed = $0 })
+        model.watchCurrentOutput()
+        let leaves = model.leavesUnchanged(try #require(model.currentOutput))
+
+        output = SettingsModel.CurrentOutput(route: "desk-speakers", name: "Desk Speakers")
+        changed?()
+        leaves.wrappedValue = true
+
+        #expect(saved == [["airpods"]])
     }
 
     @Test func theCurrentOutputIsReadAgainWhenTheMacChangesItAndWatchedOnlyOnce() {

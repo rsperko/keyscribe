@@ -1750,11 +1750,12 @@ other_audio = "quiet"           # what happens to other audio while you dictate 
 #  the next write. true maps to "quiet" — deliberately NOT "mute": mute was the shipped default, so
 #  upgrading users adopt the new default rather than keeping full silence. Pick "mute" to keep it.
 #  false maps to "unchanged".)
-outputs_left_unchanged = []     # outputs a dictation does not lower, set by Settings ▸ General ▸ While dictating on.
+outputs_left_unchanged = []     # outputs a dictation does not lower, set by Settings ▸ General ▸ Keep other audio unchanged.
                                 #   Each entry is the output's Core Audio device UID, followed by "#" and its selected
-                                #   output source when the device reports one (BuiltInSpeakerDevice#ispk). A
+                                #   output source when the device reports one (BuiltInHeadphoneOutputDevice#hdpn). A
                                 #   Bluetooth device's UID contains its hardware address. Replies and answers read
-                                #   aloud still lower every output; an output not listed follows other_audio.
+                                #   aloud still lower every output; an output not listed follows other_audio. An entry
+                                #   for the Mac's own speakers is ignored.
 keep_display_awake = true
 sounds = true                   # start/end sounds
 sound_volume = 100             # relative dictation-sound level; 100 = full cue level, 0 = silent (0 also

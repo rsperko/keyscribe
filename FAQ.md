@@ -1064,18 +1064,17 @@ report includes what you said, so check it before sending.
 
 **Settings ▸ General ▸ Other audio** decides what happens to other playback while you dictate:
 **Quiet** (the default) turns it down, **Mute** silences it, and **Unchanged** leaves it alone. The same
-choice applies while **Read Agent Replies Aloud** speaks (replies, notices, answers, and "repeat that"); the
-voice itself stays at full level. If
-start/end sounds are also on, the change begins *after* the start sound so the cue isn't swallowed —
-turn the start sound off if you want it to take effect instantly.
+choice applies while replies, notices, and answers are read aloud (including "repeat that"); the voice
+itself stays at full level. If **Play dictation sounds** is on, the change begins *after* the start sound so
+the cue isn't swallowed. Turn dictation sounds off if you want it to take effect instantly.
 
-With headphones on, other audio can't reach the microphone, so lowering it only interrupts you. Under
-**Other audio**, **While dictating on** names the output you are using now: pick **Leave unchanged** and
-dictation leaves other audio alone whenever that output is playing, while speakers and every other output
-are still lowered. Nothing is left unchanged until you choose it, and replies read aloud still lower other
-audio there, since the voice and your music share your ears. The choice belongs to the output, not to what
-is plugged into it: if you leave a headphone jack unchanged and later plug speakers into it, set it back to
-**Use Other audio**.
+With headphones, other audio usually doesn't reach your microphone, so lowering it only interrupts you. When
+**Other audio** is **Quiet** or **Mute**, **Keep other audio unchanged** appears below it and names the output
+you are using now. Turn it on only for headphones: dictation then leaves other audio alone on that output,
+while every other output is still lowered. It doesn't appear on your Mac's own speakers. Replies and answers
+read aloud still lower other audio there, since the voice and your music share your ears. The choice belongs
+to the output, not to what is plugged into it: if you turn it on for a headphone jack and later plug speakers
+into that jack, turn it off.
 
 ### macOS re-prompts for permissions on every rebuild (building from source).
 

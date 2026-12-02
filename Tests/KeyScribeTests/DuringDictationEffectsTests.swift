@@ -509,6 +509,21 @@ struct DuringDictationEffectsTests {
         effects.end(headphonesLeftAlone)
     }
 
+    @Test func aStoredMarkIsIgnoredOnAnOutputThatCannotBeLeftUnchanged() {
+        var writes: [Float32] = []
+        let effects = DuringDictationEffects(
+            defaultOutputDeviceID: { 42 },
+            setDuck: { value, _ in writes.append(value); return true },
+            routeKey: { _ in nil }, reapplyDelays: [], duckFollowInterval: 100)
+        let marked = Settings.DuringDictation(
+            otherAudio: .quiet, keepDisplayAwake: false, sounds: false, outputsLeftUnchanged: ["BuiltInSpeakerDevice#ispk"])
+
+        effects.begin(marked)
+        effects.activateDuck()
+        #expect(writes == [0.25])
+        effects.end(marked)
+    }
+
     @Test func configuredVolumeIsAppliedToEveryDictationSound() {
         var volumes: [Float] = []
         let effects = DuringDictationEffects(

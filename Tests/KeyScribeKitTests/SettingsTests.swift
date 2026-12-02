@@ -149,6 +149,23 @@ struct SettingsTests {
         #expect(OutputRoute.key(uid: uid, dataSource: source) == key)
     }
 
+    private static let builtIn: UInt32 = 0x626C_746E
+    private static let bluetooth: UInt32 = 0x626C_7565
+    private static let usb: UInt32 = 0x7573_6220
+    private static let speakerSource: UInt32 = 0x6973_706B
+    private static let headphoneSource: UInt32 = 0x6864_706E
+
+    @Test(arguments: [
+        (builtIn, UInt32?.some(speakerSource), String?.none),
+        (builtIn, headphoneSource, "Out#hdpn"),
+        (builtIn, nil, "Out"),
+        (bluetooth, nil, "Out"),
+        (usb, speakerSource, "Out#ispk"),
+    ])
+    func onlyTheMacsOwnSpeakersCannotBeLeftUnchanged(transport: UInt32, source: UInt32?, key: String?) {
+        #expect(OutputRoute.markableKey(uid: "Out", transport: transport, dataSource: source) == key)
+    }
+
     @Test func otherAudioDefaultsToQuietWhenAbsent() throws {
         let s = try SettingsStore.decode(from: "schema_version = 1")
         #expect(s.duringDictation.otherAudio == .quiet)
