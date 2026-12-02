@@ -474,9 +474,9 @@ final class DictationController {
 
     func updateSettings(_ settings: Settings) {
         let previousEviction = self.settings.stt.eviction
-        let previousOtherAudio = self.settings.duringDictation.otherAudio
+        let previousDuringDictation = self.settings.duringDictation
         self.settings = settings
-        if settings.duringDictation.otherAudio != previousOtherAudio { effects.otherAudioChanged(settings.duringDictation.otherAudio) }
+        if settings.duringDictation != previousDuringDictation { effects.duringDictationChanged(settings.duringDictation) }
         if !settings.features.isEnabled(.voiceCommands) { stopVoiceCommandChoice() }
         if !settings.features.isEnabled(.agents) { StopGate.closeAll() }
         audio.setPreferredInputUID(settings.audio.inputDeviceUID)

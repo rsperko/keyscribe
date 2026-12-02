@@ -122,11 +122,19 @@ struct GeneralSettingsView: View {
                     Text("Unchanged").tag(OtherAudio.unchanged)
                 }
                 .accessibilityIdentifier(AccessibilityID.Settings.General.otherAudio)
+                if model.otherAudio != .unchanged, let output = model.currentOutput {
+                    Picker("While dictating on \(output.name)", selection: $model.currentOutputLeftUnchanged) {
+                        Text("Use Other audio").tag(false)
+                        Text("Leave unchanged").tag(true)
+                    }
+                    .accessibilityIdentifier(AccessibilityID.Settings.General.currentOutputAudio)
+                }
             } header: {
                 Text("During dictation")
             } footer: {
-                Text("These settings apply while you dictate. Quiet turns other audio down instead of silencing it, so you can still hear a call or a video. Other audio also applies while \(Branding.appName) reads agent replies aloud; its own voice stays at full level.")
+                Text("These settings apply while you dictate. Quiet turns other audio down instead of silencing it, so you can still hear a call or a video. Other audio also applies while \(Branding.appName) reads agent replies aloud; its own voice stays at full level. Leave unchanged suits headphones, where other audio cannot reach the microphone; it is remembered for this output, and replies read aloud still lower other audio.")
             }
+            .onAppear { model.watchCurrentOutput() }
 
             Section {
                 Picker("Appearance", selection: $model.hudAppearance) {

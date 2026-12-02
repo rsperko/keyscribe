@@ -34,6 +34,7 @@ enum AccessibilityID {
             static let soundVolume = "settings.general.soundVolume"
             static let keepDisplayAwake = "settings.general.keepDisplayAwake"
             static let otherAudio = "settings.general.otherAudio"
+            static let currentOutputAudio = "settings.general.currentOutputAudio"
             static let hudAppearance = "settings.general.hudAppearance"
             static let inputDevice = "settings.general.inputDevice"
             static let loadOnLogin = "settings.general.loadOnLogin"
@@ -658,7 +659,8 @@ enum AccessibilityID {
         Settings.Sidebar.aiServices, Settings.Sidebar.modes, Settings.Sidebar.history, Settings.Sidebar.permissions,
         Settings.Sidebar.advanced,
         Settings.General.sounds, Settings.General.soundVolume,
-        Settings.General.keepDisplayAwake, Settings.General.otherAudio, Settings.General.hudAppearance,
+        Settings.General.keepDisplayAwake, Settings.General.otherAudio, Settings.General.currentOutputAudio,
+        Settings.General.hudAppearance,
         Settings.General.inputDevice, Settings.General.loadOnLogin, Settings.General.addVocabularyShortcut,
         Settings.General.pasteLastShortcut, Settings.General.historyEnabled, Settings.General.retentionDays,
         Settings.General.editPlainDictation,

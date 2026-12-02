@@ -229,11 +229,22 @@ the only signal.
 - The same "Other audio" choice applies to everything Read Agent Replies Aloud and Ask answers speak (replies, notices, answers,
   "repeat that"; not the voice sample in Settings): the duck lands when the voice becomes audible and lifts
   a short grace after it stops, so a next reply that speaks within the grace does not pump the audio, while
-  one still being prepared past it gets the audio back until it speaks. Stop gives the audio back at once.
+  one still being prepared past it gets the audio back until it speaks. Stop gives the audio back at once, and so
+  does a dictation that cuts a reply off or starts in the grace after one: its press keeps the audio down until recording starts, then the
+  dictation's own choice applies.
   Changing the choice while a reply plays applies at once. The duck spares KeyScribe's own process, so the
   voice stays at full level. Dictation and reading aloud each hold the duck, and the output comes back up
-  only once neither does; a dictation pressed over a reply carries the reply's duck until its own lands or
-  the take ends, so the audio does not rise and fall in between.
+  only once neither does; a dictation pressed over a reply carries the reply's duck until recording starts or
+  the take ends, so on an output that is lowered the audio does not rise and fall in between.
+- **While dictating on** names the current output and lets the user leave it unchanged during dictation
+  (headphones, where other audio cannot reach the microphone). No output is left unchanged by default: macOS
+  says nothing reliable about whether an output reaches the microphone (a Bluetooth speaker reports as
+  Bluetooth, and a headphone jack names the jack, not what is plugged in), and a wrong guess puts other audio
+  into the transcript. The choice is remembered per output and follows the output mid-take: switching to an
+  output left unchanged lifts the duck there, switching away lowers the new output within one route check, and
+  changing the choice mid-take applies at once. Settings names the output by its selected source when the
+  device has several (speakers or headphones on one device), and follows both a new output and a new source.
+  Replies and answers read aloud still lower an output left unchanged.
 
 ---
 
@@ -1496,8 +1507,11 @@ Show the few choices a new user is most likely to need:
   so recording begins as immediately as it does with sounds switched off.
 - **HUD** holds the HUD appearance picker (Match System, Opposite of System, Light, Dark). Its footer
   says that every window, Settings included, still follows the Mac.
-- **During dictation** groups keeping the Mac awake and muting other audio. Its footer makes clear that
-  both apply while the user dictates, and that other audio also applies while agent replies and answers are read aloud.
+- **During dictation** groups keeping the Mac awake and muting other audio, and, while Other audio lowers
+  anything, a **While dictating on <current output>** choice: **Use Other audio** or **Leave unchanged**. Its
+  footer makes clear that these apply while the user dictates, that other audio also applies while agent replies
+  and answers are read aloud, and that Leave unchanged is remembered for that output and does not stop replies
+  from lowering it.
 - Microphone choice, with a short explanation of following the Mac’s current input
 - Open at login
 - (History enable and retention live in the **History** pane, not here.)

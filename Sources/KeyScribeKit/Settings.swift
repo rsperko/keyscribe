@@ -177,23 +177,26 @@ public struct Settings: Codable, Equatable, Sendable {
         public var keepDisplayAwake: Bool
         public var sounds: Bool
         public var soundVolumePercent: Int
+        public var outputsLeftUnchanged: [String]
 
         enum CodingKeys: String, CodingKey {
             case otherAudio = "other_audio"
             case keepDisplayAwake = "keep_display_awake"
             case sounds
             case soundVolumePercent = "sound_volume"
+            case outputsLeftUnchanged = "outputs_left_unchanged"
             case muteSystemAudio = "mute_system_audio"
         }
 
         public init(
             otherAudio: OtherAudio, keepDisplayAwake: Bool, sounds: Bool,
-            soundVolumePercent: Int = 100
+            soundVolumePercent: Int = 100, outputsLeftUnchanged: [String] = []
         ) {
             self.otherAudio = otherAudio
             self.keepDisplayAwake = keepDisplayAwake
             self.sounds = sounds
             self.soundVolumePercent = soundVolumePercent
+            self.outputsLeftUnchanged = outputsLeftUnchanged
         }
 
         public init(from decoder: Decoder) throws {
@@ -204,6 +207,8 @@ public struct Settings: Codable, Equatable, Sendable {
             sounds = try c.decodeIfPresent(Bool.self, forKey: .sounds) ?? d.sounds
             soundVolumePercent = try c.decodeIfPresent(Int.self, forKey: .soundVolumePercent)
                 ?? d.soundVolumePercent
+            outputsLeftUnchanged = try c.decodeIfPresent([String].self, forKey: .outputsLeftUnchanged)
+                ?? d.outputsLeftUnchanged
         }
 
         public func encode(to encoder: Encoder) throws {
@@ -212,6 +217,7 @@ public struct Settings: Codable, Equatable, Sendable {
             try c.encode(keepDisplayAwake, forKey: .keepDisplayAwake)
             try c.encode(sounds, forKey: .sounds)
             try c.encode(soundVolumePercent, forKey: .soundVolumePercent)
+            try c.encode(outputsLeftUnchanged, forKey: .outputsLeftUnchanged)
         }
 
         private static func decodeOtherAudio(from container: KeyedDecodingContainer<CodingKeys>) throws -> OtherAudio? {

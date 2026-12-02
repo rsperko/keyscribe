@@ -130,6 +130,25 @@ struct SettingsTests {
         #expect(try SettingsStore.decode(from: SettingsStore.encode(s)).duringDictation.otherAudio == behavior)
     }
 
+    @Test func outputsLeftUnchangedDefaultToNoneAndRoundTrip() throws {
+        #expect(try SettingsStore.decode(from: "schema_version = 1").duringDictation.outputsLeftUnchanged.isEmpty)
+        var s = Settings.defaults
+        s.duringDictation.outputsLeftUnchanged = ["AirPodsUID", "BuiltInSpeakerDevice#hdpn"]
+        let encoded = try SettingsStore.encode(s)
+        #expect(SettingsStore.unknownKeys(in: encoded).isEmpty)
+        #expect(try SettingsStore.decode(from: encoded).duringDictation.outputsLeftUnchanged
+            == ["AirPodsUID", "BuiltInSpeakerDevice#hdpn"])
+    }
+
+    @Test(arguments: [
+        ("BuiltInSpeakerDevice", UInt32?.none, "BuiltInSpeakerDevice"),
+        ("BuiltInSpeakerDevice", 0x6864_706E, "BuiltInSpeakerDevice#hdpn"),
+        ("USB DAC", 7, "USB DAC#7"),
+    ])
+    func anOutputRouteIsItsDeviceAndItsSelectedSource(uid: String, source: UInt32?, key: String) {
+        #expect(OutputRoute.key(uid: uid, dataSource: source) == key)
+    }
+
     @Test func otherAudioDefaultsToQuietWhenAbsent() throws {
         let s = try SettingsStore.decode(from: "schema_version = 1")
         #expect(s.duringDictation.otherAudio == .quiet)

@@ -1242,16 +1242,23 @@ struct SpokenResultOutputTests {
         #expect(ducks == [true, false])
     }
 
-    @Test func aRecordingThatCutsAReplyOffLeavesOtherAudioToTheGrace() async {
+    enum DuckedReply: CaseIterable { case audible, inGrace }
+    enum Dictation: CaseIterable { case recordingStarts, hudShows }
+
+    @Test(arguments: DuckedReply.allCases, Dictation.allCases)
+    func aDictationOverAReplysDuckGivesItBackAtOnce(_ reply: DuckedReply, _ dictation: Dictation) async {
         let silencer = SpeechSilencer()
         var ducks: [Bool] = []
-        let (output, speech, _) = make(silencer: silencer, duck: { ducks.append($0) }, duckGrace: .milliseconds(20))
+        let (output, speech, _) = make(silencer: silencer, duck: { ducks.append($0) })
         output.finished(conversation: "pi:s1", handle: "api", answer: "Done.")
         await settled()
         speech.start()
-        silencer.recordingStarted()
+        if reply == .inGrace { speech.finish() }
         #expect(ducks == [true])
-        await waitFor { ducks.count == 2 }
+        switch dictation {
+        case .recordingStarts: silencer.recordingStarted()
+        case .hudShows: silencer.dictationHUD(visible: true)
+        }
         #expect(ducks == [true, false])
     }
 

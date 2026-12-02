@@ -737,6 +737,35 @@ final class SettingsModel: ObservableObject {
     @Published var soundVolume: Double { didSet { if !draggingSoundVolume { persist() } } }
     @Published var keepDisplayAwake: Bool { didSet { persist() } }
     @Published var otherAudio: OtherAudio { didSet { persist() } }
+    @Published var outputsLeftUnchanged: [String] { didSet { persist() } }
+    @Published private(set) var currentOutput: CurrentOutput?
+    private let readCurrentOutput: () -> CurrentOutput?
+    private let watchOutput: @MainActor (@escaping @MainActor () -> Void) -> Void
+    private var watchingOutput = false
+
+    struct CurrentOutput: Equatable, Sendable {
+        let route: String
+        let name: String
+    }
+
+    var currentOutputLeftUnchanged: Bool {
+        get { currentOutput.map { outputsLeftUnchanged.contains($0.route) } ?? false }
+        set {
+            guard let route = currentOutput?.route, newValue != currentOutputLeftUnchanged else { return }
+            if newValue { outputsLeftUnchanged.append(route) } else { outputsLeftUnchanged.removeAll { $0 == route } }
+        }
+    }
+
+    func refreshCurrentOutput() {
+        currentOutput = readCurrentOutput()
+    }
+
+    func watchCurrentOutput() {
+        refreshCurrentOutput()
+        guard !watchingOutput else { return }
+        watchingOutput = true
+        watchOutput { [weak self] in self?.refreshCurrentOutput() }
+    }
     @Published var hudAppearance: HUDAppearance { didSet { persist() } }
     @Published var loadOnLogin: Bool { didSet { persist() } }
     @Published var betaUpdates: Bool { didSet { persist() } }
@@ -863,9 +892,13 @@ final class SettingsModel: ObservableObject {
         onPreviewSound: @escaping (Int) -> Void = { _ in },
         onEraseAllData: @escaping () -> Void = {},
         voiceCommandNotices: VoiceCommandNotices? = nil,
-        agentNames: [String] = []
+        agentNames: [String] = [],
+        currentOutput: @escaping () -> CurrentOutput? = SettingsModel.systemCurrentOutput,
+        watchOutput: @escaping @MainActor (@escaping @MainActor () -> Void) -> Void = SystemOutputAudio.watchCurrentRoute
     ) {
         self.settings = settings
+        self.readCurrentOutput = currentOutput
+        self.watchOutput = watchOutput
         self.agentNames = agentNames
         self.voiceCommandNotices = voiceCommandNotices ?? VoiceCommandNotices(supportDir: KeyScribePaths.supportDir)
         self.onChange = onChange
@@ -877,6 +910,7 @@ final class SettingsModel: ObservableObject {
         soundVolume = Double(settings.duringDictation.soundVolumePercent) / 100
         keepDisplayAwake = settings.duringDictation.keepDisplayAwake
         otherAudio = settings.duringDictation.otherAudio
+        outputsLeftUnchanged = settings.duringDictation.outputsLeftUnchanged
         hudAppearance = settings.hud.appearance
         loadOnLogin = settings.loadOnLogin
         betaUpdates = settings.updates.beta
@@ -888,6 +922,13 @@ final class SettingsModel: ObservableObject {
         inputDeviceUID = settings.audio.inputDeviceUID ?? ""
         storedInputDeviceName = settings.audio.inputDeviceName
         featureStates = Self.featureStates(from: settings.features)
+    }
+
+    nonisolated static func systemCurrentOutput() -> CurrentOutput? {
+        guard let device = SystemOutputAudio.defaultOutputDeviceID(),
+              let route = SystemOutputAudio.routeKey(device) else { return nil }
+        let name = SystemOutputAudio.selectedSourceName(device) ?? AudioInputDevices.name(forDeviceID: device) ?? route
+        return CurrentOutput(route: route, name: name)
     }
 
     static func featureStates(from features: Settings.Features) -> [String: Bool] {
@@ -921,6 +962,7 @@ final class SettingsModel: ObservableObject {
         soundVolume = Double(settings.duringDictation.soundVolumePercent) / 100
         keepDisplayAwake = settings.duringDictation.keepDisplayAwake
         otherAudio = settings.duringDictation.otherAudio
+        outputsLeftUnchanged = settings.duringDictation.outputsLeftUnchanged
         hudAppearance = settings.hud.appearance
         loadOnLogin = settings.loadOnLogin
         betaUpdates = settings.updates.beta
@@ -997,7 +1039,7 @@ final class SettingsModel: ObservableObject {
         guard !loading else { return }
         settings.duringDictation = .init(
             otherAudio: otherAudio, keepDisplayAwake: keepDisplayAwake,
-            sounds: sounds, soundVolumePercent: soundVolumePercent)
+            sounds: sounds, soundVolumePercent: soundVolumePercent, outputsLeftUnchanged: outputsLeftUnchanged)
         settings.hud.appearance = hudAppearance
         settings.loadOnLogin = loadOnLogin
         settings.updates.beta = betaUpdates

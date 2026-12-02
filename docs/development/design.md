@@ -804,7 +804,8 @@ Silence-based auto-stop is a non-goal (§1) and stays one: the limit is the only
   (Fork/pin details in `docs/development/areas/dependencies.md`.)
 - **Audio:** a device-pinned AUHAL input unit (`HALInputUnit`) for capture — it never changes the
   macOS default input; other audio is ducked while dictating and while agent replies or answers are read aloud
-  (`other_audio` = quiet / mute / unchanged, quiet by default) via Core Audio.
+  (`other_audio` = quiet / mute / unchanged, quiet by default) via Core Audio; outputs the user marked in
+  `outputs_left_unchanged` are not lowered by a dictation.
 - **Global hotkeys / insertion:** CGEvent (`kTCCServicePostEvent`) for paste keystroke; Accessibility
   (`kTCCServiceAccessibility`) for context reading and optional AX insert; `RegisterEventHotKey`
   (Carbon) for chord triggers.

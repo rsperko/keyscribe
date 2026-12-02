@@ -1069,6 +1069,14 @@ voice itself stays at full level. If
 start/end sounds are also on, the change begins *after* the start sound so the cue isn't swallowed —
 turn the start sound off if you want it to take effect instantly.
 
+With headphones on, other audio can't reach the microphone, so lowering it only interrupts you. Under
+**Other audio**, **While dictating on** names the output you are using now: pick **Leave unchanged** and
+dictation leaves other audio alone whenever that output is playing, while speakers and every other output
+are still lowered. Nothing is left unchanged until you choose it, and replies read aloud still lower other
+audio there, since the voice and your music share your ears. The choice belongs to the output, not to what
+is plugged into it: if you leave a headphone jack unchanged and later plug speakers into it, set it back to
+**Use Other audio**.
+
 ### macOS re-prompts for permissions on every rebuild (building from source).
 
 Ad-hoc signatures change each build, so macOS treats every rebuild as a new app. Create the

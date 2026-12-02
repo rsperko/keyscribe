@@ -194,11 +194,11 @@ struct DuringDictationEffectsTests {
 
         effects.speechStarted(.mute)
         #expect(level == 0)
-        effects.otherAudioChanged(.quiet)
+        effects.duringDictationChanged(quietConfig)
         #expect(level == 0.25)
-        effects.otherAudioChanged(.unchanged)
+        effects.duringDictationChanged(unchangedConfig)
         #expect(level == 1)
-        effects.otherAudioChanged(.mute)
+        effects.duringDictationChanged(duckConfig)
         #expect(level == 0)
         effects.speechEnded()
         #expect(level == 1)
@@ -213,11 +213,11 @@ struct DuringDictationEffectsTests {
 
         effects.speechStarted(.unchanged)
         #expect(writes.isEmpty)
-        effects.otherAudioChanged(.quiet)
+        effects.duringDictationChanged(quietConfig)
         #expect(writes == [0.25])
         effects.speechEnded()
         #expect(writes == [0.25, 1])
-        effects.otherAudioChanged(.mute)
+        effects.duringDictationChanged(duckConfig)
         #expect(writes == [0.25, 1])
     }
 
@@ -315,6 +315,180 @@ struct DuringDictationEffectsTests {
         try? await Task.sleep(for: .seconds(0.12))
 
         #expect(level == 0)
+    }
+
+    private static let headphones: AudioDeviceID = 7
+    private static let speakers: AudioDeviceID = 1
+    private let headphonesLeftAlone = Settings.DuringDictation(
+        otherAudio: .quiet, keepDisplayAwake: false, sounds: false, outputsLeftUnchanged: ["airpods"])
+    private static func route(_ device: AudioDeviceID) -> String? {
+        device == headphones ? "airpods" : "speakers"
+    }
+
+    @Test func aDictationLeavesAnOutputMarkedUnchangedAloneWhileAReplyReadAloudStillLowersIt() {
+        var writes: [Float32] = []
+        let effects = DuringDictationEffects(
+            defaultOutputDeviceID: { Self.headphones },
+            setDuck: { value, _ in writes.append(value); return true },
+            routeKey: Self.route, reapplyDelays: [], duckFollowInterval: 100)
+
+        effects.begin(headphonesLeftAlone)
+        effects.activateDuck()
+        effects.end(headphonesLeftAlone)
+        #expect(writes.isEmpty)
+
+        effects.speechStarted(.quiet)
+        #expect(writes == [0.25])
+        effects.speechEnded()
+        #expect(writes == [0.25, 1])
+    }
+
+    @Test func switchingFromAnOutputLeftAloneToSpeakersMidTakeLowersTheSpeakers() async {
+        var defaultDev = Self.headphones
+        var levels: [AudioDeviceID: Float32] = [:]
+        let effects = DuringDictationEffects(
+            defaultOutputDeviceID: { defaultDev },
+            setDuck: { value, dev in levels[dev] = value; return true },
+            routeKey: Self.route, reapplyDelays: [], duckFollowInterval: 0.02)
+
+        effects.begin(headphonesLeftAlone)
+        effects.activateDuck()
+        #expect(levels.isEmpty)
+        defaultDev = Self.speakers
+        await waitFor { levels[Self.speakers] == 0.25 }
+        #expect(levels[Self.speakers] == 0.25)
+        #expect(levels[Self.headphones] == nil)
+
+        effects.end(headphonesLeftAlone)
+        #expect(levels[Self.speakers] == 1)
+    }
+
+    @Test func switchingFromSpeakersToAnOutputLeftAloneMidTakeLeavesItAtFullLevel() async {
+        var defaultDev = Self.speakers
+        var levels: [AudioDeviceID: Float32] = [:]
+        var checked = 0
+        let effects = DuringDictationEffects(
+            defaultOutputDeviceID: { defaultDev },
+            setDuck: { value, dev in levels[dev] = value; return true },
+            routeKey: { checked += 1; return Self.route($0) }, reapplyDelays: [], duckFollowInterval: 0.02)
+
+        effects.begin(headphonesLeftAlone)
+        effects.activateDuck()
+        #expect(levels[Self.speakers] == 0.25)
+        defaultDev = Self.headphones
+        let seen = checked
+        await waitFor { checked > seen + 2 }
+        #expect(levels[Self.headphones] == nil)
+    }
+
+    @Test func aPressOverAReplyOnAnOutputLeftAloneBringsTheAudioBackWhenRecordingStarts() {
+        var level: Float32 = 1
+        let effects = DuringDictationEffects(
+            defaultOutputDeviceID: { Self.headphones },
+            setDuck: { value, _ in level = value; return true },
+            routeKey: Self.route, reapplyDelays: [], duckFollowInterval: 100)
+
+        effects.speechStarted(.quiet)
+        #expect(level == 0.25)
+        effects.pressBegan()
+        effects.speechEnded()
+        effects.begin(headphonesLeftAlone)
+        #expect(level == 0.25)
+        effects.activateDuck()
+        #expect(level == 1)
+        effects.end(headphonesLeftAlone)
+        #expect(level == 1)
+    }
+
+    @Test func markingTheOutputMidTakeLiftsItAndUnmarkingLowersItAgain() {
+        var level: Float32 = 1
+        let effects = DuringDictationEffects(
+            defaultOutputDeviceID: { Self.headphones },
+            setDuck: { value, _ in level = value; return true },
+            routeKey: Self.route, reapplyDelays: [], duckFollowInterval: 100)
+
+        effects.begin(quietConfig)
+        effects.activateDuck()
+        #expect(level == 0.25)
+        effects.duringDictationChanged(headphonesLeftAlone)
+        #expect(level == 1)
+        effects.duringDictationChanged(quietConfig)
+        #expect(level == 0.25)
+        effects.end(quietConfig)
+        #expect(level == 1)
+    }
+
+    @Test func theSameDeviceMovingToASourceLeftAloneIsLiftedAndMovingBackIsLowered() async {
+        var source = "BuiltIn#ispk"
+        var level: Float32 = 1
+        let config = Settings.DuringDictation(
+            otherAudio: .quiet, keepDisplayAwake: false, sounds: false, outputsLeftUnchanged: ["BuiltIn#hdpn"])
+        let effects = DuringDictationEffects(
+            defaultOutputDeviceID: { 3 },
+            setDuck: { value, _ in level = value; return true },
+            routeKey: { _ in source }, reapplyDelays: [], duckFollowInterval: 0.02)
+
+        effects.begin(config)
+        effects.activateDuck()
+        #expect(level == 0.25)
+        source = "BuiltIn#hdpn"
+        await waitFor { level == 1 }
+        #expect(level == 1)
+        source = "BuiltIn#ispk"
+        await waitFor { level == 0.25 }
+        #expect(level == 0.25)
+        effects.end(config)
+    }
+
+    @Test func choosingToLowerOtherAudioMidTakeLowersIt() {
+        var writes: [Float32] = []
+        let effects = DuringDictationEffects(
+            defaultOutputDeviceID: { 42 },
+            setDuck: { value, _ in writes.append(value); return true },
+            reapplyDelays: [], duckFollowInterval: 100)
+
+        effects.begin(unchangedConfig)
+        effects.activateDuck()
+        #expect(writes.isEmpty)
+        effects.duringDictationChanged(quietConfig)
+        #expect(writes == [0.25])
+        effects.end(quietConfig)
+        #expect(writes == [0.25, 1])
+    }
+
+    @Test func aPressOverAReplyThatLoweredNothingCarriesNoDuckWhenOtherAudioChangesBeforeRecording() {
+        var writes: [Float32] = []
+        let effects = DuringDictationEffects(
+            defaultOutputDeviceID: { 42 },
+            setDuck: { value, _ in writes.append(value); return true },
+            reapplyDelays: [], duckFollowInterval: 100)
+
+        effects.speechStarted(.unchanged)
+        effects.pressBegan()
+        effects.speechEnded()
+        effects.duringDictationChanged(quietConfig)
+        #expect(writes.isEmpty)
+        effects.begin(quietConfig)
+        effects.activateDuck()
+        #expect(writes == [0.25])
+        effects.end(quietConfig)
+    }
+
+    @Test func anOutputLiftedMidTakeIsNotRewrittenOnEveryFollowCheck() async {
+        var writes: [(AudioDeviceID, Float32)] = []
+        var checks = 0
+        let effects = DuringDictationEffects(
+            defaultOutputDeviceID: { checks += 1; return Self.headphones },
+            setDuck: { value, dev in writes.append((dev, value)); return true },
+            routeKey: Self.route, reapplyDelays: [], duckFollowInterval: 0.02)
+
+        effects.begin(quietConfig)
+        effects.activateDuck()
+        effects.duringDictationChanged(headphonesLeftAlone)
+        let seen = checks
+        await waitFor { checks > seen + 3 }
+        #expect(writes.map(\.1) == [0.25, 1])
+        effects.end(headphonesLeftAlone)
     }
 
     @Test func configuredVolumeIsAppliedToEveryDictationSound() {

@@ -22,6 +22,44 @@ struct SettingsModelTests {
         #expect(saved == [.mute, .unchanged])
     }
 
+    @Test func leavingTheCurrentOutputUnchangedRemembersItAndKeepsOtherOutputs() {
+        var saved: [[String]] = []
+        var settings = Settings.defaults
+        settings.duringDictation.outputsLeftUnchanged = ["desk"]
+        let model = SettingsModel(
+            settings: settings, onChange: { saved.append($0.duringDictation.outputsLeftUnchanged) },
+            onReload: {}, onResetHUDPosition: {},
+            currentOutput: { SettingsModel.CurrentOutput(route: "airpods", name: "AirPods Pro") },
+            watchOutput: { _ in })
+
+        #expect(model.currentOutput == nil)
+        model.watchCurrentOutput()
+        #expect(model.currentOutput?.name == "AirPods Pro")
+        #expect(!model.currentOutputLeftUnchanged)
+        model.currentOutputLeftUnchanged = true
+        #expect(model.currentOutputLeftUnchanged)
+        model.currentOutputLeftUnchanged = false
+
+        #expect(saved == [["desk", "airpods"], ["desk"]])
+    }
+
+    @Test func theCurrentOutputIsReadAgainWhenTheMacChangesItAndWatchedOnlyOnce() {
+        var output = SettingsModel.CurrentOutput(route: "BuiltIn#ispk", name: "Internal Speakers")
+        var changed: [@MainActor () -> Void] = []
+        let model = SettingsModel(
+            settings: .defaults, onChange: { _ in }, onReload: {}, onResetHUDPosition: {},
+            currentOutput: { output }, watchOutput: { changed.append($0) })
+
+        model.watchCurrentOutput()
+        model.watchCurrentOutput()
+        #expect(model.currentOutput == output)
+        output = SettingsModel.CurrentOutput(route: "BuiltIn#hdpn", name: "Headphones")
+        for handler in changed { handler() }
+
+        #expect(changed.count == 1)
+        #expect(model.currentOutput == output)
+    }
+
     @Test func pickingAHUDAppearancePersistsImmediately() {
         var saved: [HUDAppearance] = []
         let model = model { saved.append($0.hud.appearance) }

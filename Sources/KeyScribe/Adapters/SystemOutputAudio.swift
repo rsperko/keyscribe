@@ -1,5 +1,6 @@
 import CoreAudio
 import Foundation
+import KeyScribeKit
 
 // Ducking uses CoreAudio's process-scoped `AudioDeviceDuck` (OS releases it on exit); the symbol is
 // weak-linked via dlsym, so duck() reports failure when absent.
@@ -35,6 +36,50 @@ enum SystemOutputAudio {
         return rated ? "\(label), \(Int(rate)) Hz" : label
     }
 
+    @MainActor static func watchCurrentRoute(_ handler: @escaping @MainActor () -> Void) {
+        CurrentRouteWatcher.shared.start(handler)
+    }
+
+    static func routeKey(_ device: AudioDeviceID) -> String? {
+        guard let uid = AudioInputDevices.uid(of: device) else { return nil }
+        return OutputRoute.key(uid: uid, dataSource: selectedSource(device))
+    }
+
+    static func selectedSourceName(_ device: AudioDeviceID) -> String? {
+        var sourcesAddress = outputAddress(kAudioDevicePropertyDataSources)
+        var sourcesSize = UInt32(0)
+        guard AudioObjectGetPropertyDataSize(device, &sourcesAddress, 0, nil, &sourcesSize) == noErr,
+              sourcesSize > UInt32(MemoryLayout<UInt32>.size), let source = selectedSource(device) else { return nil }
+        var sourceID = source
+        var name: Unmanaged<CFString>?
+        var nameAddress = outputAddress(kAudioDevicePropertyDataSourceNameForIDCFString)
+        var size = UInt32(MemoryLayout<AudioValueTranslation>.size)
+        let status = withUnsafeMutablePointer(to: &sourceID) { input in
+            withUnsafeMutablePointer(to: &name) { output in
+                var translation = AudioValueTranslation(
+                    mInputData: input, mInputDataSize: UInt32(MemoryLayout<UInt32>.size),
+                    mOutputData: output, mOutputDataSize: UInt32(MemoryLayout<CFString?>.size))
+                return AudioObjectGetPropertyData(device, &nameAddress, 0, nil, &size, &translation)
+            }
+        }
+        guard status == noErr else { return nil }
+        return name?.takeRetainedValue() as String?
+    }
+
+    fileprivate static func selectedSource(_ device: AudioDeviceID) -> UInt32? {
+        var address = outputAddress(kAudioDevicePropertyDataSource)
+        var source = UInt32(0)
+        var size = UInt32(MemoryLayout<UInt32>.size)
+        guard AudioObjectHasProperty(device, &address),
+              AudioObjectGetPropertyData(device, &address, 0, nil, &size, &source) == noErr else { return nil }
+        return source
+    }
+
+    fileprivate static func outputAddress(_ selector: AudioObjectPropertySelector) -> AudioObjectPropertyAddress {
+        AudioObjectPropertyAddress(
+            mSelector: selector, mScope: kAudioDevicePropertyScopeOutput, mElement: kAudioObjectPropertyElementMain)
+    }
+
     // level: 0 = silence, 1 = full volume. Returns false when AudioDeviceDuck is unavailable.
     @discardableResult
     static func duck(_ level: Float32, on device: AudioDeviceID) -> Bool {
@@ -64,4 +109,45 @@ enum SystemOutputAudio {
         guard let sym = dlsym(dlopen(nil, RTLD_NOW), "AudioDeviceDuck") else { return nil }
         return unsafeBitCast(sym, to: AudioDeviceDuckFn.self)
     }()
+}
+
+@MainActor
+private final class CurrentRouteWatcher {
+    static let shared = CurrentRouteWatcher()
+    private var handler: (@MainActor () -> Void)?
+    private var sourceDevice: AudioDeviceID?
+    private var sourceListener: AudioObjectPropertyListenerBlock?
+
+    func start(_ handler: @escaping @MainActor () -> Void) {
+        guard self.handler == nil else { return }
+        self.handler = handler
+        var address = AudioObjectPropertyAddress(
+            mSelector: kAudioHardwarePropertyDefaultOutputDevice, mScope: kAudioObjectPropertyScopeGlobal,
+            mElement: kAudioObjectPropertyElementMain)
+        AudioObjectAddPropertyListenerBlock(AudioObjectID(kAudioObjectSystemObject), &address, .main) { [weak self] _, _ in
+            MainActor.assumeIsolated { self?.defaultChanged() }
+        }
+        followSource()
+    }
+
+    private func defaultChanged() {
+        followSource()
+        handler?()
+    }
+
+    private func followSource() {
+        var address = SystemOutputAudio.outputAddress(kAudioDevicePropertyDataSource)
+        if let sourceDevice, let sourceListener {
+            AudioObjectRemovePropertyListenerBlock(sourceDevice, &address, .main, sourceListener)
+        }
+        sourceDevice = nil
+        sourceListener = nil
+        guard let device = SystemOutputAudio.defaultOutputDeviceID(), AudioObjectHasProperty(device, &address) else { return }
+        let listener: AudioObjectPropertyListenerBlock = { [weak self] _, _ in
+            MainActor.assumeIsolated { self?.handler?() }
+        }
+        guard AudioObjectAddPropertyListenerBlock(device, &address, .main, listener) == noErr else { return }
+        sourceDevice = device
+        sourceListener = listener
+    }
 }

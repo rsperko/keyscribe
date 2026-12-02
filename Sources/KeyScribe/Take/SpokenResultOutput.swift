@@ -222,7 +222,10 @@ final class SpokenResultOutput {
         speech.onFinished = { [weak self] in self?.ended() }
         silencer.register(speech)
         silencer.onAvailable = { [weak self] in self?.playNext() }
-        silencer.onBusy = { [weak self] in self?.dismissed() }
+        silencer.onBusy = { [weak self] in
+            self?.dismissed()
+            self?.syncDuck()
+        }
         if settings().enabled, residency().eviction == .fastest { load() }
     }
 
@@ -742,7 +745,9 @@ final class SpokenResultOutput {
     // grace does not pump the other audio; one still being prepared past it gets the audio back until it speaks.
     private func syncDuck() {
         if announced { return setDucked(playing?.shownOnly != true) }
-        guard ducked, duckGraceTask == nil else { return }
+        guard ducked else { return }
+        if silencer.isBusy { return setDucked(false) }
+        guard duckGraceTask == nil else { return }
         let grace = duckGrace
         duckGraceTask = Task { [weak self] in
             try? await Task.sleep(for: grace)

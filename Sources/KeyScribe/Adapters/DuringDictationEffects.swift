@@ -22,12 +22,11 @@ final class DuringDictationEffects {
 
     private var displayAssertion: IOPMAssertionID = 0
     private var hadDisplayAssertion = false
-    // Every device ducked this dictation. A Bluetooth headset shifts the audible output between its A2DP
-    // and HFP instances as the mic opens, so each one seen as default is ducked, then all are unducked
-    // together. No prior value is captured: restore always ramps to full volume, so a crash before restore
-    // can't strand a device.
-    private var duckedDevices: Set<AudioDeviceID> = []
-    private var ducking = false
+    // Every device lowered or lifted while a holder held the duck, with the level last written to it. A Bluetooth
+    // headset shifts the audible output between its A2DP and HFP instances as the mic opens, so each one seen as
+    // default is tracked, then all are restored together. No prior value is captured: restore always ramps to full
+    // volume, so a crash before restore can't strand a device.
+    private var duckedDevices: [AudioDeviceID: Float32] = [:]
     private var duckFollowTask: Task<Void, Never>?
     private var generation = 0
     // Bumped on each duck start; the follow loop and restore re-apply guard on it so a later dictation's
@@ -35,18 +34,20 @@ final class DuringDictationEffects {
     private var duckEpoch = 0
     // Set when a dictation arms ducking; applied only once capture is live (activateDuck) so on a Bluetooth
     // output it lands after the A2DP->HFP route switch settles. Cleared on apply or cancel.
-    private var pendingDuck: (generation: Int, level: Float32)?
-    private var activeDuckLevel: Float32 = 0
-    // Dictation and spoken output each hold the duck; the output comes back up only once neither does, so one
-    // ending never lifts the other's.
+    private var pendingDuck: Int?
+    private var duckLevel: Float32?
+    private var outputsLeftUnchanged: Set<String> = []
+    // Dictation, spoken output, and a press over spoken output each hold the duck; the output comes back up only
+    // once none does, so one ending never lifts another's. A dictation's hold spares outputs the user left
+    // unchanged; the others do not, since a voice read aloud competes with other audio in headphones too.
     private var dictationHoldsDuck = false
     private var speechHoldsDuck = false
-    private var speechActive = false
     // A press over speech stops the voice well before the dictation's own duck lands; this carries the speech's
     // duck across that gap so the other audio does not rise and fall again.
     private var pressHoldsDuck = false
     private let defaultOutputDeviceID: () -> AudioDeviceID?
     private let setDuck: (Float32, AudioDeviceID) -> Bool
+    private let routeKey: (AudioDeviceID) -> String?
     private let reapplyDelays: [Double]
     private let duckFollowInterval: Double
     // Test seam: forces `begin`'s reported cue length without the bundled asset, so the cue-overlap hold
@@ -60,6 +61,7 @@ final class DuringDictationEffects {
     init(
         defaultOutputDeviceID: @escaping () -> AudioDeviceID? = SystemOutputAudio.defaultOutputDeviceID,
         setDuck: @escaping (Float32, AudioDeviceID) -> Bool = SystemOutputAudio.duck,
+        routeKey: @escaping (AudioDeviceID) -> String? = SystemOutputAudio.routeKey,
         // Span a Bluetooth route-switch settle: an early re-assert may land mid-switch, so keep re-asserting
         // out to ~2.5s when a later one can land cleanly on the settled (A2DP) device.
         reapplyDelays: [Double] = [0.4, 1.0, 2.5],
@@ -78,6 +80,7 @@ final class DuringDictationEffects {
     ) {
         self.defaultOutputDeviceID = defaultOutputDeviceID
         self.setDuck = setDuck
+        self.routeKey = routeKey
         self.reapplyDelays = reapplyDelays
         self.duckFollowInterval = duckFollowInterval
         self.startCueDurationOverride = startCueDurationOverride
@@ -134,7 +137,8 @@ final class DuringDictationEffects {
         // Arm ducking now, apply only once capture is live (activateDuck). It must wait because the start
         // cue routes through the same output (ducking first swallows it) and a Bluetooth output is mid
         // A2DP->HFP switch until capture comes up. Cancelled-before-capture bumps generation → duck dropped.
-        pendingDuck = Self.duckLevel(for: config.otherAudio).map { (generation, $0) }
+        adopt(config)
+        pendingDuck = generation
         guard config.sounds else { return 0 }
         // A cue at zero volume is silent, so skip it and show the recording HUD at once rather than waiting
         // out inaudible audio. Exact zero only — a threshold would need a magic "inaudible enough" constant,
@@ -148,64 +152,43 @@ final class DuringDictationEffects {
 
     // Apply the armed duck. Called when capture goes live (route settled) — never from begin.
     func activateDuck() {
-        guard let armed = pendingDuck, armed.generation == generation else { return }
+        guard pendingDuck == generation else { return }
         pendingDuck = nil
         dictationHoldsDuck = true
         pressHoldsDuck = false
-        startDucking(level: armed.level)
+        reconcileDuck()
     }
 
     func pressBegan() {
-        if speechHoldsDuck { pressHoldsDuck = true }
+        if speechHoldsDuck, duckLevel != nil { pressHoldsDuck = true }
     }
 
     func pressEnded() {
         guard pressHoldsDuck else { return }
         pressHoldsDuck = false
-        restoreIfUnheld()
+        reconcileDuck()
     }
 
     // AudioDeviceDuck spares the calling process, so the voice stays at full level while everything else drops.
     func speechStarted(_ otherAudio: OtherAudio) {
-        speechActive = true
-        applySpeechDuck(otherAudio)
+        speechHoldsDuck = true
+        duckLevel = Self.duckLevel(for: otherAudio)
+        reconcileDuck()
     }
 
     func speechEnded() {
-        speechActive = false
-        releaseSpeechDuck()
-    }
-
-    func otherAudioChanged(_ otherAudio: OtherAudio) {
-        guard speechActive else { return }
-        applySpeechDuck(otherAudio)
-    }
-
-    private func applySpeechDuck(_ otherAudio: OtherAudio) {
-        guard let level = Self.duckLevel(for: otherAudio) else { return releaseSpeechDuck() }
-        speechHoldsDuck = true
-        guard ducking else { return startDucking(level: level) }
-        guard !dictationHoldsDuck, !pressHoldsDuck, level != activeDuckLevel else { return }
-        activeDuckLevel = level
-        for device in duckedDevices { _ = setDuck(level, device) }
-        duckCurrentDefault()
-    }
-
-    private func releaseSpeechDuck() {
-        guard speechHoldsDuck else { return }
         speechHoldsDuck = false
-        restoreIfUnheld()
+        reconcileDuck()
     }
 
-    private func releaseDictationDuck() {
-        dictationHoldsDuck = false
-        pressHoldsDuck = false
-        restoreIfUnheld()
+    func duringDictationChanged(_ config: Settings.DuringDictation) {
+        adopt(config)
+        reconcileDuck()
     }
 
-    private func restoreIfUnheld() {
-        guard !dictationHoldsDuck, !speechHoldsDuck, !pressHoldsDuck else { return }
-        restoreOutput()
+    private func adopt(_ config: Settings.DuringDictation) {
+        duckLevel = Self.duckLevel(for: config.otherAudio)
+        outputsLeftUnchanged = Set(config.outputsLeftUnchanged)
     }
 
     private static func duckLevel(for behavior: OtherAudio) -> Float32? {
@@ -216,12 +199,40 @@ final class DuringDictationEffects {
         }
     }
 
+    private func targetLevel(for device: AudioDeviceID) -> Float32? {
+        guard let duckLevel else { return nil }
+        if speechHoldsDuck || pressHoldsDuck { return duckLevel }
+        guard dictationHoldsDuck else { return nil }
+        if !outputsLeftUnchanged.isEmpty, let route = routeKey(device), outputsLeftUnchanged.contains(route) { return nil }
+        return duckLevel
+    }
+
+    private var duckHeld: Bool {
+        duckLevel != nil && (dictationHoldsDuck || speechHoldsDuck || pressHoldsDuck)
+    }
+
+    private func reconcileDuck() {
+        guard duckHeld else { return restoreOutput() }
+        for (device, applied) in duckedDevices {
+            let target = targetLevel(for: device) ?? 1
+            if target != applied, setDuck(target, device) { duckedDevices[device] = target }
+        }
+        if let current = defaultOutputDeviceID(), duckedDevices[current] == nil { followDefault(current) }
+        startFollowing()
+    }
+
     // Restore the ducked output as soon as capture is done, not waiting for transcription + LLM rewrite.
     // The generation bump drops any still-pending deferred duck (begin's cue-gated Task) so a
     // sub-cue-length press can't re-duck after this. Idempotent, so a later end(...) is a no-op.
     func restoreAudio() {
         generation &+= 1
         releaseDictationDuck()
+    }
+
+    private func releaseDictationDuck() {
+        dictationHoldsDuck = false
+        pressHoldsDuck = false
+        reconcileDuck()
     }
 
     // Sound only, for a trigger rejected while a dictation is still running: end(_:cue:) would release that
@@ -255,39 +266,39 @@ final class DuringDictationEffects {
         hadDisplayAssertion = false
     }
 
-    private func startDucking(level: Float32) {
-        guard !ducking else { return }
-        ducking = true
-        activeDuckLevel = level
+    private func startFollowing() {
+        guard duckFollowTask == nil else { return }
         duckEpoch &+= 1
-        duckCurrentDefault()
         // Follow the active output: the Bluetooth A2DP<->HFP shift moves the audible device a beat after
-        // the mic opens, so poll the default and duck whatever it becomes for the recording's life.
+        // the mic opens, and the user can switch outputs mid-take, so poll the default and give whatever it
+        // becomes its level for as long as any holder holds the duck.
         let epoch = duckEpoch
         duckFollowTask = Task { @MainActor [weak self] in
             while true {
                 try? await Task.sleep(for: .seconds(self?.duckFollowInterval ?? 0.3))
-                guard let self, self.ducking, self.duckEpoch == epoch else { return }
-                self.duckCurrentDefault()
+                guard let self, self.duckFollowTask != nil, self.duckEpoch == epoch else { return }
+                if let current = self.defaultOutputDeviceID() { self.followDefault(current) }
             }
         }
     }
 
-    // Duck the current default output, re-asserting on an already-tracked device in case the route switch
-    // cleared it. Track only when the duck took — if the private API is absent (future macOS) every call
-    // fails, so the set stays empty and restore is a clean no-op instead of unducking a duck that never was.
-    private func duckCurrentDefault() {
-        guard let device = defaultOutputDeviceID() else { return }
-        if setDuck(activeDuckLevel, device) { duckedDevices.insert(device) }
+    // Give the current default its level, re-asserting on an already-tracked device in case the route switch
+    // cleared it. Track only when the write took — if the private API is absent (future macOS) every call fails,
+    // so nothing is tracked and restore is a clean no-op instead of unducking a duck that never was.
+    private func followDefault(_ device: AudioDeviceID) {
+        if let target = targetLevel(for: device) {
+            if setDuck(target, device) { duckedDevices[device] = target }
+        } else if let applied = duckedDevices[device], applied != 1, setDuck(1, device) {
+            duckedDevices[device] = 1
+        }
     }
 
     private func restoreOutput() {
-        ducking = false
         duckFollowTask?.cancel()
         duckFollowTask = nil
         guard !duckedDevices.isEmpty else { return }
-        let devices = duckedDevices
-        duckedDevices = []
+        let devices = Set(duckedDevices.keys)
+        duckedDevices = [:]
         for device in devices {
             _ = setDuck(1, device)
         }
@@ -296,14 +307,14 @@ final class DuringDictationEffects {
 
     // A Bluetooth output switching HFP->A2DP as the mic closes is mid-route-change exactly when we restore,
     // so the unduck write can be dropped and the headset left quiet. Re-assert full volume on each ducked
-    // device plus the current default (the route may have moved). Guarded on duckEpoch + !ducking so a fresh
+    // device plus the current default (the route may have moved). Guarded on duckEpoch and no running follow so a fresh
     // dictation's duck is never clobbered. A missed re-assert isn't a strand — the duck releases on exit.
     private func scheduleRestoreReapply(devices: Set<AudioDeviceID>) {
         let epoch = duckEpoch
         Task { @MainActor [weak self] in
             for delay in self?.reapplyDelays ?? [] {
                 try? await Task.sleep(for: .seconds(delay))
-                guard let self, self.duckEpoch == epoch, !self.ducking else { return }
+                guard let self, self.duckEpoch == epoch, self.duckFollowTask == nil else { return }
                 for device in devices {
                     _ = self.setDuck(1, device)
                 }
