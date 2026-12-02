@@ -29,8 +29,7 @@ final class DuringDictationEffects {
     private var duckedDevices: [AudioDeviceID: Float32] = [:]
     private var duckFollowTask: Task<Void, Never>?
     private var generation = 0
-    // Bumped on each duck start; the follow loop and restore re-apply guard on it so a later dictation's
-    // duck is never clobbered by a stale task.
+    // Bumped on each duck start; the follow loop guards on it so a stale loop stops once a later hold starts its own.
     private var duckEpoch = 0
     // Set when a dictation arms ducking; applied only once capture is live (activateDuck) so on a Bluetooth
     // output it lands after the A2DP->HFP route switch settles. Cleared on apply or cancel.
@@ -307,19 +306,17 @@ final class DuringDictationEffects {
 
     // A Bluetooth output switching HFP->A2DP as the mic closes is mid-route-change exactly when we restore,
     // so the unduck write can be dropped and the headset left quiet. Re-assert full volume on each ducked
-    // device plus the current default (the route may have moved). Guarded on duckEpoch and no running follow so a fresh
-    // dictation's duck is never clobbered. A missed re-assert isn't a strand — the duck releases on exit.
+    // device plus the current default (the route may have moved), skipping any device a holder now wants lowered so
+    // a fresh dictation's duck is never clobbered. A missed re-assert isn't a strand — the duck releases on exit.
     private func scheduleRestoreReapply(devices: Set<AudioDeviceID>) {
-        let epoch = duckEpoch
         Task { @MainActor [weak self] in
             for delay in self?.reapplyDelays ?? [] {
                 try? await Task.sleep(for: .seconds(delay))
-                guard let self, self.duckEpoch == epoch, self.duckFollowTask == nil else { return }
-                for device in devices {
+                guard let self else { return }
+                var targets = devices
+                if let current = self.defaultOutputDeviceID() { targets.insert(current) }
+                for device in targets where self.targetLevel(for: device) == nil {
                     _ = self.setDuck(1, device)
-                }
-                if let current = self.defaultOutputDeviceID() {
-                    _ = self.setDuck(1, current)
                 }
             }
         }

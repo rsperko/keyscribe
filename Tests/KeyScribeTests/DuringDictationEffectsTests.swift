@@ -491,6 +491,24 @@ struct DuringDictationEffectsTests {
         effects.end(headphonesLeftAlone)
     }
 
+    @Test func aDictationOnAnOutputLeftAloneStillLetsAReplysDroppedRestoreBeRetried() async {
+        var level: Float32 = 1
+        let effects = DuringDictationEffects(
+            defaultOutputDeviceID: { Self.headphones },
+            setDuck: { value, _ in level = value; return true },
+            routeKey: Self.route, reapplyDelays: [0.05], duckFollowInterval: 0.02)
+
+        effects.speechStarted(.quiet)
+        effects.speechEnded()
+        level = 0.25
+        effects.begin(headphonesLeftAlone)
+        effects.activateDuck()
+
+        await waitFor { level == 1 }
+        #expect(level == 1)
+        effects.end(headphonesLeftAlone)
+    }
+
     @Test func configuredVolumeIsAppliedToEveryDictationSound() {
         var volumes: [Float] = []
         let effects = DuringDictationEffects(
