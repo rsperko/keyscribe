@@ -598,10 +598,15 @@ final class AgentBridgeServer: @unchecked Sendable {
         for refusal in commands.hello(session: hello.session, instance: hello.instance, connection: hello.connection ?? "", at: Date()) {
             onEvent(.undelivered(request: refusal.command.id, reason: refusal.reason.rawValue, handedOff: refusal.handedOff))
         }
-        if let holding = parkedBySession[hello.session] {
-            let earlier = holding.keys.sorted().map { parked[$0] }
-            parked = parked.indices.filter { holding[$0] == nil }.map { parked[$0] }
-            for p in earlier { answer(p, with: []) }
+        let holding = parkedBySession[hello.session] ?? [:]
+        let superseded: (Parked) -> Bool = { p in
+            !p.shared && p.members.allSatisfy { $0.instance == hello.instance && $0.session != hello.session }
+        }
+        let earlier = parked.indices.filter { holding[$0] != nil || superseded(parked[$0]) }
+        if !earlier.isEmpty {
+            let answering = earlier.map { parked[$0] }
+            parked = parked.indices.filter { !earlier.contains($0) }.map { parked[$0] }
+            for p in answering { answer(p, with: []) }
         }
         reschedule()
         if quiets(hello.session) {

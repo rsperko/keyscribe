@@ -58,7 +58,7 @@ type Item = {
   answer?: (text: string) => void
   done?: (outcome: Outcome) => void
 }
-type Outcome = "ok" | "late" | "unreachable" | "retired" | "rejected" | "stale" | false
+type Outcome = "ok" | "late" | "unreachable" | "refused" | "retired" | "rejected" | "stale" | false
 type Command = {
   op: string
   id: string
@@ -99,6 +99,12 @@ const nonceBytes = 5
 const backoff = [30000, 60000, 120000, 300000]
 const late = { late: true } as const
 const unreachable = { unreachable: true } as const
+const refused = { refused: true } as const
+
+function absent(err: unknown): boolean {
+  const e = err as { code?: unknown, message?: unknown } | null
+  return /ENOENT|ECONNREFUSED/.test(e && typeof e === "object" ? `${e.code || ""} ${e.message || ""}` : String(err))
+}
 const freshReasons = ["startup", "new", "fork"]
 const features = ["focus", "focusDefinitions", "label", "readiness", "notify", "images", "check", "steer", "merge"]
 const ompFeatures = ["focus", "focusDefinitions", "label", "readiness", "notify", "images", "check", "steer", "merge"]
@@ -183,7 +189,7 @@ function core(pi: ExtensionAPI, host: Host, settings: Settings, adapter: Adapter
   const nonce = instanceNonce()
   let serial = 0
   let looping = false
-  let ownedStatus = false
+  let shownLabel: string | null = null
   let dormant = false
   let appAbsent = false
   let watchBroken = false
@@ -238,8 +244,15 @@ function core(pi: ExtensionAPI, host: Host, settings: Settings, adapter: Adapter
 
   async function readiness(): Promise<Ready | null> {
     if (!config) return null
+    let text = ""
     try {
-      const ready = JSON.parse(await host.read(config.readyPath))
+      text = await host.read(config.readyPath)
+    } catch (err) {
+      appAbsent = absent(err)
+      return null
+    }
+    try {
+      const ready = JSON.parse(text)
       appAbsent = !(ready && typeof ready.launch === "string" && ready.launch)
       return appAbsent ? null : (ready as Ready)
     } catch (err) {
@@ -299,6 +312,7 @@ function core(pi: ExtensionAPI, host: Host, settings: Settings, adapter: Adapter
   function notice(text: string | null): void {
     if (!text && !stopNotice) return
     stopNotice = text
+    if (text) shownLabel = null
     if (ctx) ctx.ui.setStatus(statusKey(), text ? `${statusKey()}: ${text}` : undefined)
   }
 
@@ -353,16 +367,16 @@ function core(pi: ExtensionAPI, host: Host, settings: Settings, adapter: Adapter
     return () => cancel()
   }
 
-  async function exchange(request: Exchange | null, ms: number): Promise<{ result: Response | typeof late | typeof unreachable; settled: Promise<void> }> {
+  async function exchange(request: Exchange | null, ms: number): Promise<{ result: Response | typeof late | typeof unreachable | typeof refused; settled: Promise<void> }> {
     if (!request) return { result: unreachable, settled: Promise.resolve() }
     const settled = request.response.then(() => {}, () => {})
     let cancelTimer: () => void = () => {}
     const expired = new Promise<typeof late>((resolve) => { cancelTimer = deadline(ms, () => resolve(late)) })
-    let result: Response | typeof late | typeof unreachable
+    let result: Response | typeof late | typeof unreachable | typeof refused
     try {
       result = await Promise.race([request.response, expired])
     } catch (err) {
-      result = unreachable
+      result = absent(err) ? refused : unreachable
     } finally {
       cancelTimer()
     }
@@ -453,7 +467,8 @@ function core(pi: ExtensionAPI, host: Host, settings: Settings, adapter: Adapter
       await settled
       return
     }
-    const outcome: Outcome = result === unreachable ? "unreachable"
+    const outcome: Outcome = result === refused ? "refused"
+      : result === unreachable ? "unreachable"
       : (result as Response).status === 403 ? "retired"
       : !(result as Response).ok ? "rejected"
       : deliverable(item) ? "ok" : "stale"
@@ -477,7 +492,11 @@ function core(pi: ExtensionAPI, host: Host, settings: Settings, adapter: Adapter
     const gen = generation
     const stillWanted = () => !dormant && gen === generation && target === session
     const ready = await readiness()
-    if (!ready || !stillWanted() || !config) return false
+    if (!stillWanted() || !config) return false
+    if (!ready) {
+      if (appAbsent) clearOwnedUI()
+      return false
+    }
     if (ready.protocol !== config.protocol) {
       stop(ready.launch, `not connected: this plugin does not match ${appName()}\u2019s version. Run /reload.`)
       return false
@@ -506,6 +525,9 @@ function core(pi: ExtensionAPI, host: Host, settings: Settings, adapter: Adapter
     if (outcome === "ok") {
       failures = 0
       poke()
+    } else if (outcome === "refused") {
+      clearOwnedUI()
+      coolDown()
     } else if (outcome === "unreachable") {
       coolDown()
     } else if (outcome === "rejected") {
@@ -530,7 +552,7 @@ function core(pi: ExtensionAPI, host: Host, settings: Settings, adapter: Adapter
       op: "hello", protocol: (config as Config).protocol, installation: (config as Config).installation,
       codeVersion: settings.builtVersion ?? undefined, agent: adapter.agent, agentVersion: adapter.version(),
       instance, connection: attempt.connection, session: target, pid: host.pid, cwd,
-      features: adapter.features, title: adapter.title() || undefined, prompts, waiting: waiting || undefined,
+      features: adapter.features, title: adapter.title() || undefined, prompts, waiting: waiting || undefined, label: shownLabel ?? undefined,
       idle: idle(), gap: freshSession !== target, turn: currentTurn || undefined,
       environment: terminalPlace(),
     })
@@ -558,8 +580,8 @@ function core(pi: ExtensionAPI, host: Host, settings: Settings, adapter: Adapter
   }
 
   function clearOwnedUI(): void {
-    if (ownedStatus) {
-      ownedStatus = false
+    if (shownLabel !== null) {
+      shownLabel = null
       if (ctx) ctx.ui.setStatus(statusKey(), undefined)
     }
   }
@@ -648,7 +670,6 @@ function core(pi: ExtensionAPI, host: Host, settings: Settings, adapter: Adapter
     helloSession = null
     forget()
     drain(() => false)
-    clearOwnedUI()
     if (config && session) quietly(greet(session))
   }
 
@@ -662,7 +683,6 @@ function core(pi: ExtensionAPI, host: Host, settings: Settings, adapter: Adapter
     forget()
     dropSubmissions()
     drain(() => false)
-    clearOwnedUI()
     cancelPoll()
     if (refusedAt === undefined) stop(null, `not connected to ${appName()}. Run /reload to connect again.`)
     else stop(refusedAt, `not connected: ${appName()} no longer has this setup. Reconnect it in ${appName()}\u2019s Agent settings, then run /reload.`, true)
@@ -965,7 +985,8 @@ function core(pi: ExtensionAPI, host: Host, settings: Settings, adapter: Adapter
     if (cmd.op === "check") return answerCheck(cmd, gen)
     if (cmd.op === "focus") return focus(cmd, gen)
     if (cmd.op === "status") {
-      ownedStatus = Boolean(cmd.text)
+      if (quiet) return
+      shownLabel = cmd.text || null
       if (ctx) ctx.ui.setStatus(statusKey(), cmd.text ? `${statusKey()}: ${cmd.text}` : undefined)
       return
     }
@@ -1023,8 +1044,8 @@ function core(pi: ExtensionAPI, host: Host, settings: Settings, adapter: Adapter
       return
     }
     if (!current(target, gen)) return
-    if (result === unreachable || !(result as Response).ok) {
-      if (result !== unreachable && (result as Response).status !== 409) coolDown()
+    if (result === unreachable || result === refused || !(result as Response).ok) {
+      if (result !== unreachable && result !== refused && (result as Response).status !== 409) coolDown()
       lose()
       return
     }

@@ -2448,7 +2448,7 @@ final class AgentHub {
             environments[hello.session] = hello.environment
             prompts[hello.session] = hello.prompts
             waitingPrompts[hello.session] = hello.waiting
-            labels[hello.session] = nil
+            labels[hello.session] = hello.label
             if let title = hello.title {
                 connectorNames[hello.session] = .some(title.isEmpty ? nil : title)
             } else {

@@ -14,6 +14,7 @@ type Request = {
   cancelled: boolean
   answer: (status: number, text?: string) => void
   refuse: () => void
+  fail: (why: string) => void
 }
 
 type Options = {
@@ -40,6 +41,7 @@ function harness(options: Options = {}) {
       { id: "relative", requiresEnv: ["MUX_PANE"], argv: ["mux", "{MUX_PANE}"] },
     ],
   }
+  const unreadable: Record<string, string | undefined> = {}
   const files: Record<string, string | undefined> = {
     "/plugin/keyscribe.json": JSON.stringify(config),
     "/tmp/ks-token": "secret\n",
@@ -64,6 +66,7 @@ function harness(options: Options = {}) {
     env: (name) => env[name],
     read: async (path) => {
       fileReads.push(path)
+      if (unreadable[path]) throw new Error(unreadable[path])
       const text = files[path]
       if (text === undefined) throw new Error("ENOENT")
       return text
@@ -107,6 +110,10 @@ function harness(options: Options = {}) {
         refuse: () => {
           request.settled = true
           reject(new Error("connect ECONNREFUSED"))
+        },
+        fail: (why) => {
+          request.settled = true
+          reject(new Error(why))
         },
       }
       requests.push(request)
@@ -252,7 +259,7 @@ function harness(options: Options = {}) {
   const turn = (n: number) => `${events().find((b) => b.op === "hello").instance}.${n}`
 
   return {
-    requests, sends, statuses, execs, env, files, images, live, timers, config, tools, commands, notes, runCommand, watching,
+    requests, sends, statuses, execs, env, files, unreadable, images, live, timers, config, tools, commands, notes, runCommand, watching,
     set onWatch(fn: (() => void) | null) { onWatch = fn },
     set autoEvents(value: boolean) { autoEvents = value },
     get now() { return now },
@@ -1396,17 +1403,174 @@ test("a status from the app is shown after the connector's own name and an empty
   assert.deepEqual(h.statuses, ["keyscribe-dev: “api”", undefined])
 })
 
-test("losing the connection clears only the status this connector set, once", async () => {
+const label = "keyscribe-dev: “api”"
+
+const losses: Record<string, (h: any) => Promise<void> | void> = {
+  "the poll is cut off": (h) => h.open("/poll")[0].refuse(),
+  "the poll outlives its deadline": (h) => h.advance(310_000),
+  "the app answers the poll with an error": (h) => h.open("/poll")[0].answer(500),
+  "the app answers the poll with a conflict": (h) => h.open("/poll")[0].answer(409),
+  "the app does not take an event": async (h) => {
+    await h.typed()
+    await h.settle()
+    h.open("/event")[0].answer(500)
+  },
+}
+
+const reconnects: Record<string, { meet: (h: any, hello: any) => Promise<void> | void, keeps: boolean }> = {
+  "the app takes the hello": { meet: (h, hello) => hello.answer(200, "{}"), keeps: true },
+  "the hello is late, then the app takes the next one": {
+    meet: async (h, hello) => {
+      await h.advance(2_000)
+      hello.answer(200, "{}")
+      await h.settle()
+      const next = await nextHello(h)
+      assert.equal(next.body.label, hello.body.label)
+      next.answer(200, "{}")
+    },
+    keeps: true,
+  },
+  "the hello fails for a reason other than a refusal, then the app takes the next one": {
+    meet: async (h, hello) => {
+      hello.fail("socket hang up")
+      await h.settle()
+      const next = await nextHello(h)
+      assert.equal(next.body.label, hello.body.label)
+      next.answer(200, "{}")
+    },
+    keeps: true,
+  },
+  "the app crashed": { meet: (h, hello) => hello.refuse(), keeps: false },
+  "the app refuses the hello": { meet: (h, hello) => hello.answer(400), keeps: false },
+  "the app retires the connector": { meet: (h, hello) => hello.answer(403), keeps: false },
+}
+
+async function nextHello(h: any) {
+  for (let i = 0; i < 400 && !h.open("/event").some((r: any) => r.body.op === "hello"); i++) await h.advance(1_000)
+  await h.settle()
+  return h.open("/event").find((r: any) => r.body.op === "hello")
+}
+
+for (const [loss, lose] of Object.entries(losses)) {
+  for (const [reconnect, { meet, keeps }] of Object.entries(reconnects)) {
+    for (const labeled of [true, false]) {
+      test(`${labeled ? "a shown label" : "no label"}: ${loss}, then ${reconnect}`, async () => {
+        const h = harness()
+        await h.connect()
+        if (labeled) await h.deliver([{ op: "status", id: "r1", expectedSession: "s1", text: "“api”" }])
+        await h.answerEvents()
+        const before = h.statuses.slice()
+        h.autoEvents = false
+        await lose(h)
+        await h.settle()
+        assert.deepEqual(h.statuses, before)
+        const hello = await nextHello(h)
+        assert.equal(hello.body.label, labeled ? "“api”" : undefined)
+        await meet(h, hello)
+        await h.settle()
+        const after = h.statuses.slice(before.length)
+        if (keeps) assert.deepEqual(after, [])
+        else assert.notEqual(h.statuses.at(-1), label)
+        assert.ok(!after.includes(label))
+        if (!labeled) assert.ok(!after.includes(undefined))
+      })
+    }
+  }
+}
+
+const endings: Record<string, (h: any) => Promise<void>> = {
+  "the app quiets the connector": (h) => h.deliver([{ op: "quiet", id: "q1", expectedSession: "s1" }]),
+  "the app retires the connector": (h) => h.deliver([{ op: "retire", id: "q1" }]),
+  "the session ends": async (h) => {
+    h.emit("session_shutdown", { reason: "new" })
+    await h.settle()
+  },
+  "the app relaunches speaking another protocol": async (h) => {
+    h.ready("L2", 99)
+    h.open("/poll")[0].refuse()
+    await h.settle()
+  },
+}
+
+for (const [ending, end] of Object.entries(endings)) {
+  test(`a shown label is gone once ${ending}`, async () => {
+    const h = harness()
+    await h.connect()
+    await h.deliver([{ op: "status", id: "r1", expectedSession: "s1", text: "“api”" }])
+    await h.answerEvents()
+    await end(h)
+    await h.settle()
+    assert.notEqual(h.statuses.at(-1), label)
+    assert.equal(h.statuses.filter((t) => t === label).length, 1)
+  })
+}
+
+test("a label a stop notice replaced is not reported as shown when the app comes back", async () => {
   const h = harness()
   await h.connect()
-  h.open("/poll")[0].answer(409)
-  await h.settle()
-  assert.deepEqual(h.statuses, [])
-  await h.answerEvents()
   await h.deliver([{ op: "status", id: "r1", expectedSession: "s1", text: "“api”" }])
-  h.open("/poll")[0].answer(409)
+  await h.answerEvents()
+  h.autoEvents = false
+  h.open("/poll")[0].refuse()
   await h.settle()
-  assert.deepEqual(h.statuses, ["keyscribe-dev: “api”", undefined])
+  ;(await nextHello(h)).answer(400)
+  await h.settle()
+  assert.match(h.statuses.at(-1) ?? "", /not connected/)
+  h.ready("L2")
+  const hello = await nextHello(h)
+  assert.equal(hello.body.label, undefined)
+})
+
+test("a label sent in the same poll as a disconnect is never drawn after the disconnect clears the line", async () => {
+  const h = harness()
+  await h.connect()
+  await h.deliver([{ op: "status", id: "r1", expectedSession: "s1", text: "“api”" }])
+  await h.answerEvents()
+  await h.deliver([{ op: "status", id: "r2", expectedSession: "s1", text: "“renamed”" }, { op: "quiet", id: "q1", expectedSession: "s1" }])
+  await h.answerEvents()
+  assert.equal(h.statuses.at(-1), undefined)
+  assert.ok(!h.statuses.slice(h.statuses.indexOf(undefined)).includes("keyscribe-dev: “renamed”"))
+})
+
+test("a label sent after a disconnect in the same poll is not drawn", async () => {
+  const h = harness()
+  await h.connect()
+  await h.deliver([{ op: "status", id: "r1", expectedSession: "s1", text: "“api”" }])
+  await h.answerEvents()
+  await h.deliver([{ op: "quiet", id: "q1", expectedSession: "s1" }, { op: "status", id: "r2", expectedSession: "s1", text: "“renamed”" }])
+  await h.answerEvents()
+  assert.equal(h.statuses.at(-1), undefined)
+  assert.ok(!h.statuses.includes("keyscribe-dev: “renamed”"))
+})
+
+test("a ready file that cannot be read is not taken for an app that is gone", async () => {
+  const h = harness()
+  await h.connect()
+  await h.deliver([{ op: "status", id: "r1", expectedSession: "s1", text: "“api”" }])
+  await h.answerEvents()
+  h.autoEvents = false
+  h.unreadable["/tmp/ks-ready.json"] = "EMFILE: too many open files"
+  h.open("/poll")[0].refuse()
+  await h.settle()
+  await h.advance(5_000)
+  assert.deepEqual(h.statuses, [label])
+  h.unreadable["/tmp/ks-ready.json"] = undefined
+  const hello = await nextHello(h)
+  assert.equal(hello.body.label, "“api”")
+  hello.answer(200, "{}")
+  await h.settle()
+  assert.deepEqual(h.statuses, [label])
+})
+
+test("a shown label clears when the app's ready file goes", async () => {
+  const h = harness()
+  await h.connect()
+  await h.deliver([{ op: "status", id: "r1", expectedSession: "s1", text: "“api”" }])
+  await h.answerEvents()
+  h.ready(undefined)
+  h.open("/poll")[0].refuse()
+  await h.settle()
+  assert.deepEqual(h.statuses, [label, undefined])
 })
 
 test("a focus runs only the named definition, outside its place it is refused, and it runs before expiry", async () => {

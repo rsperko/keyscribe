@@ -959,6 +959,16 @@ struct AgentBridgeCodecTests {
         #expect(old.codeVersion == nil)
     }
 
+    @Test func aHelloCarriesTheLabelTheConnectorShowsAndAQuietOneDropsIt() throws {
+        let hello = #"{"op":"hello","protocol":1,"agent":"claude","instance":"i1","session":"s1","pid":0,"label":"“api”"}"#
+        guard case .hello(let shown) = try AgentBridgeCodec.decodeEvent(Data(hello.utf8)) else { Issue.record("not a hello"); return }
+        #expect(shown.label == "\u{201C}api\u{201D}")
+        #expect(shown.withoutContent.label == nil)
+        let bare = #"{"op":"hello","protocol":1,"agent":"claude","instance":"i1","session":"s1","pid":0}"#
+        guard case .hello(let none) = try AgentBridgeCodec.decodeEvent(Data(bare.utf8)) else { Issue.record("not a hello"); return }
+        #expect(none.label == nil)
+    }
+
     @Test func aHostsConnectorSaysWhichOfItsConversationsItsWindowShowsAndWhenItStops() throws {
         #expect(try AgentBridgeCodec.decodeEvent(Data(#"{"op":"shown","session":"s1","on":true}"#.utf8)) == .shown(session: "s1", on: true))
         #expect(try AgentBridgeCodec.decodeEvent(Data(#"{"op":"shown","session":"s1","on":false}"#.utf8)) == .shown(session: "s1", on: false))

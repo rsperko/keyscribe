@@ -58,7 +58,7 @@ struct AgentBridgeServerTests {
 
     private func request(
         _ dir: URL, path: String, body: String, token: String = "secret", readAfter: TimeInterval = 0, hangUpAfter: Int? = nil,
-        gate: DispatchSemaphore? = nil
+        gate: DispatchSemaphore? = nil, readTimeout: Int = 10
     ) throws -> (Int, String) {
         let fd = socket(AF_UNIX, SOCK_STREAM, 0)
         defer { close(fd) }
@@ -72,7 +72,7 @@ struct AgentBridgeServerTests {
             $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { connect(fd, $0, socklen_t(MemoryLayout<sockaddr_un>.size)) }
         }
         guard connected == 0 else { throw POSIXError(.ECONNREFUSED) }
-        var timeout = timeval(tv_sec: 10, tv_usec: 0)
+        var timeout = timeval(tv_sec: readTimeout, tv_usec: 0)
         setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &timeout, socklen_t(MemoryLayout<timeval>.size))
         let raw = "POST \(path) HTTP/1.1\r\nHost: ks\r\nAuthorization: Bearer \(token)\r\nContent-Length: \(body.utf8.count)\r\n\r\n\(body)"
         _ = raw.withCString { write(fd, $0, strlen($0)) }
@@ -106,11 +106,11 @@ struct AgentBridgeServerTests {
 
     private func poll(
         _ dir: URL, session: String = "s1", instance: String = "i1", connection: String? = nil, readAfter: TimeInterval = 0,
-        hangUpAfter: Int? = nil, gate: DispatchSemaphore? = nil
+        hangUpAfter: Int? = nil, gate: DispatchSemaphore? = nil, readTimeout: Int = 10
     ) throws -> (Int, String) {
         try request(
             dir, path: "/poll", body: #"{"session":"\#(session)","instance":"\#(instance)","connection":"\#(connection ?? instance)"}"#,
-            readAfter: readAfter, hangUpAfter: hangUpAfter, gate: gate)
+            readAfter: readAfter, hangUpAfter: hangUpAfter, gate: gate, readTimeout: readTimeout)
     }
 
     @Test func aForgottenSessionMustSayHelloBeforeItsNextPollWhileOthersKeepPolling() async throws {
@@ -557,6 +557,34 @@ struct AgentBridgeServerTests {
         #expect(answered.commands.map(\.id) == ["r1"])
         #expect(answered.unknown == ["c1/t2"])
         #expect(try pollAll(dir, [("t3", "c1/t3")]).0 == 409)
+    }
+
+    @Test func aConnectorThatSaysHelloForANewSessionHasItsPollForTheOldOneAnsweredAtOnce() async throws {
+        let (server, _, dir) = try makeServer(pollHold: 120)
+        defer { server.stop() }
+        try hello(dir, session: "s1", instance: "i1", connection: "c1")
+        async let polled = blocking { try self.poll(dir, session: "s1", instance: "i1", connection: "c1", readTimeout: 150) }
+        #expect(await waitFor { server.nextWake != nil })
+        #expect(try hello(dir, session: "s2", instance: "i1", connection: "c2") == 200)
+        #expect(server.nextWake == nil)
+        let (status, body) = try await polled
+        #expect(status == 200)
+        #expect(try AgentBridgeCodec.decodeCommands(Data(body.utf8)).isEmpty)
+    }
+
+    @Test func aHelloLeavesAnotherConnectorsParkedPollAlone() async throws {
+        let (server, _, dir) = try makeServer(pollHold: 120)
+        defer { server.stop() }
+        try hello(dir, session: "s1", instance: "i1", connection: "c1")
+        async let polled = blocking { try self.poll(dir, session: "s1", instance: "i1", connection: "c1", readTimeout: 150) }
+        #expect(await waitFor { server.nextWake != nil })
+        let parked = try #require(server.nextWake)
+        #expect(try hello(dir, session: "s2", instance: "i2", connection: "c2") == 200)
+        #expect(server.nextWake == parked)
+        server.enqueue(.status(id: "r1", expectedSession: "claude:s1", text: "one"), for: "claude:s1")
+        let (status, body) = try await polled
+        #expect(status == 200)
+        #expect(try AgentBridgeCodec.decodeCommands(Data(body.utf8)).map(\.id) == ["r1"])
     }
 
     @Test func askingOneConversationOfAParkedPollToSayHelloAgainAnswersThePollNamingIt() async throws {

@@ -14,6 +14,8 @@ const stallSlack = 1000
 const stallRetries = 3
 const late = { late: true }
 const unreachable = { unreachable: true }
+const turnedAway = { turnedAway: true }
+const unread = { unread: true }
 const features = ['focus', 'focusDefinitions', 'label', 'readiness', 'notify', 'fill', 'check', 'promptDigest', 'box', 'merge']
 const readAloudTool = 'tell_me_when_done'
 const inputLimit = 16
@@ -37,7 +39,7 @@ let ownSubmit = null
 let turnKnown = false
 let prompts = 0
 let looping = false
-let ownedStatus = false
+let shownLabel = null
 let dormant = false
 let launch = null
 let refusedLaunch = null
@@ -98,12 +100,22 @@ async function terminalPlace($) {
 }
 
 async function readiness($) {
+  let text = ''
   try {
-    const ready = JSON.parse(await $.fs.read(config.readyPath))
+    text = await $.fs.read(config.readyPath)
+  } catch (err) {
+    return absent(err) ? null : unread
+  }
+  try {
+    const ready = JSON.parse(text)
     return ready && typeof ready.launch === 'string' && ready.launch ? ready : null
   } catch (err) {
     return null
   }
+}
+
+function absent(err) {
+  return /ENOENT|ECONNREFUSED/.test(err && typeof err === 'object' ? `${err.code || ''} ${err.message || ''}` : String(err))
 }
 
 function poke() {
@@ -127,7 +139,8 @@ function rest($) {
   })
 }
 
-function goDormant() {
+function goDormant($) {
+  clearOwnedUI($)
   dormant = true
   token = ''
   endCooldown()
@@ -194,7 +207,7 @@ async function exchange($, path, body, ms) {
   try {
     result = await within($, request, ms)
   } catch (err) {
-    result = unreachable
+    result = absent(err) ? turnedAway : unreachable
   }
   return { result, settled }
 }
@@ -271,7 +284,7 @@ async function sender($) {
       await settled
       continue
     }
-    const outcome = result === unreachable ? 'unreachable' : result.status === 403 ? 'retired' : !result.ok ? 'rejected' : deliverable(item) ? 'ok' : 'stale'
+    const outcome = result === turnedAway ? 'refused' : result === unreachable ? 'unreachable' : result.status === 403 ? 'retired' : !result.ok ? 'rejected' : deliverable(item) ? 'ok' : 'stale'
     if (outcome === 'ok' && item.answer) item.answer(result.text)
     settle(item, outcome)
     if (outcome !== 'ok' && item.kind !== 'hello' && item.generation === generation) lose($)
@@ -293,9 +306,13 @@ async function tryHello($, target) {
   const gen = generation
   const stillWanted = () => !dormant && gen === generation && target === session
   const ready = await readiness($)
-  if (!ready || !stillWanted()) return false
+  if (!stillWanted() || ready === unread) return false
+  if (!ready) {
+    clearOwnedUI($)
+    return false
+  }
   if (ready.protocol !== config.protocol) {
-    goDormant()
+    goDormant($)
     return false
   }
   if (ready.launch !== launch) {
@@ -322,10 +339,13 @@ function heard($, outcome, attemptLaunch) {
   if (outcome === 'ok') {
     failures = 0
     poke()
-  } else if (outcome === 'unreachable') {
+  } else if (outcome === 'refused') {
     refusedLaunch = attemptLaunch
+    clearOwnedUI($)
+  } else if (outcome === 'unreachable') {
+    coolDown($)
   } else if (outcome === 'rejected') {
-    goDormant()
+    goDormant($)
   } else if (outcome === 'late') {
     coolDown($)
   }
@@ -341,7 +361,7 @@ function sayHello($, target, attemptLaunch) {
   } : {
     op: 'hello', protocol: config.protocol, installation: config.installation, codeVersion: builtVersion ?? undefined, agent: 'claude', agentVersion: '',
     instance, connection: attempt.connection, session: target, pid: 0,
-    features, prompts,
+    features, prompts, label: shownLabel ?? undefined,
     idle: turnKnown && currentTurn === null, gap: freshSession !== target, turn: currentTurn || undefined,
     environment: place && Object.keys(place).length ? place : undefined,
   })
@@ -383,8 +403,8 @@ function goQuiet($, on) {
 }
 
 function clearOwnedUI($) {
-  if (ownedStatus) {
-    ownedStatus = false
+  if (shownLabel !== null) {
+    shownLabel = null
     quietly($.ui.status(undefined))
   }
 }
@@ -450,20 +470,18 @@ function lose($) {
   helloSession = null
   forget()
   drain(() => false)
-  clearOwnedUI($)
   if (config && session) quietly(greet($, session))
 }
 
 function retire($) {
   retired = true
-  goDormant()
+  goDormant($)
   generation += 1
   freshSession = null
   helloSession = null
   forget()
   dropSubmissions()
   drain(() => false)
-  clearOwnedUI($)
 }
 
 function leave($, ended) {
@@ -743,7 +761,8 @@ async function handle($, cmd, gen) {
   }
   if (cmd.op === 'focus') return focus($, cmd.id, cmd.definition, cmd.expiresAt, gen, cmd.expectedSession)
   if (cmd.op === 'status') {
-    ownedStatus = Boolean(cmd.text)
+    if (quiet) return
+    shownLabel = cmd.text || null
     quietly($.ui.status(cmd.text || undefined))
     return
   }
@@ -834,7 +853,7 @@ async function pollLoop($) {
         await loadConfig($)
       } catch (err) {
         config = null
-        goDormant()
+        goDormant($)
         quietly($.ui.log('voice connector has no settings: ' + String(err), { to: 'debug' }))
       }
       continue
@@ -857,8 +876,8 @@ async function pollLoop($) {
       continue
     }
     if (!current(target, gen)) continue
-    if (result === unreachable || !result.ok) {
-      if (result !== unreachable && result.status !== 409) coolDown($)
+    if (result === unreachable || result === turnedAway || !result.ok) {
+      if (result !== unreachable && result !== turnedAway && result.status !== 409) coolDown($)
       lose($)
       continue
     }

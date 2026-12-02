@@ -1,6 +1,6 @@
 import { expect, mock } from 'claude-code/testing'
 
-export type Request = { path: string, body: any, auth: string, answer: (status: number, text?: string) => void, refuse: () => void, settled: boolean }
+export type Request = { path: string, body: any, auth: string, timeoutMs?: number, answer: (status: number, text?: string) => void, refuse: () => void, fail: (why: string) => void, settled: boolean }
 
 export const surfaces = {
   environmentKeys: ['CMUX_SURFACE_ID', 'MUX_PANE', 'ZELLIJ_PANE_ID'],
@@ -28,6 +28,7 @@ export function harness(on: any) {
   const downstream: Record<string, any> = {}
   const reads: Array<() => void> = []
   const box = { text: '', held: false, readThrows: false }
+  const unreadable: Record<string, string | undefined> = {}
   const files: Record<string, string | undefined> = {
     '/plugin/keyscribe.json': JSON.stringify({ protocol: 2, socketPath: '/tmp/ks.sock', tokenPath: '/tmp/ks-token', readyPath: '/tmp/ks-ready.json', installation: 'I1', ...surfaces }),
     '/tmp/ks-token': 'secret\n',
@@ -42,7 +43,7 @@ export function harness(on: any) {
     const path = e.path.endsWith('keyscribe.json') ? '/plugin/keyscribe.json' : e.path
     fileReads.push(path)
     const text = files[path]
-    const answer = text === undefined ? { deny: 'ENOENT' } : { value: text }
+    const answer = unreadable[path] ? { deny: unreadable[path] } : text === undefined ? { deny: 'ENOENT' } : { value: text }
     if (!heldReads.delete(path)) return answer
     return new Promise((resolve) => { releases.push(() => resolve(answer)) })
   })
@@ -73,6 +74,7 @@ export function harness(on: any) {
       path: new URL(e.url).pathname,
       body: JSON.parse(e.init.body),
       auth: e.init.headers.authorization,
+      timeoutMs: e.init.timeoutMs,
       settled: false,
       answer: (status, text = '{}') => {
         request.settled = true
@@ -81,6 +83,10 @@ export function harness(on: any) {
       refuse: () => {
         request.settled = true
         resolve({ deny: 'connect ECONNREFUSED' })
+      },
+      fail: (why) => {
+        request.settled = true
+        resolve({ deny: why })
       },
     }
     requests.push(request)
@@ -196,7 +202,7 @@ export function harness(on: any) {
 
   const releaseSubmits = () => { for (const release of heldSubmits.splice(0)) release() }
   const releaseFills = () => { for (const release of heldFills.splice(0)) release() }
-  return { apiReads, fillHold, releaseFills, rowHold, rowReads, switches, appended, runs, run, clockHold, fills, fillRefusal, logs, env, store, files, fileReads, holdReads, releases, readyChecks, ready, clock, requests, submits, statuses, live, downstream, reads, box, settle, open, events, ops, connect, deliver, answerEvents, typed, submitHold, releaseSubmits }
+  return { apiReads, fillHold, releaseFills, rowHold, rowReads, switches, appended, runs, run, clockHold, fills, fillRefusal, logs, env, store, files, fileReads, holdReads, releases, readyChecks, ready, unreadable, clock, requests, submits, statuses, live, downstream, reads, box, settle, open, events, ops, connect, deliver, answerEvents, typed, submitHold, releaseSubmits }
 }
 
 function opensTurn(m: any) {

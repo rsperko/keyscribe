@@ -4245,8 +4245,10 @@ struct AgentHubTests {
         #expect(transport.withdrawn == ["r1"])
     }
 
-    private func labelHello(_ session: String = "claude:s1", title: String? = nil) -> AgentEvent {
-        .hello(.init(protocolVersion: 1, agent: "claude", agentVersion: "", instance: "i1", session: session, pid: 0, features: ["label"], title: title))
+    private func labelHello(_ session: String = "claude:s1", title: String? = nil, showing: String? = nil) -> AgentEvent {
+        .hello(.init(
+            protocolVersion: 1, agent: "claude", agentVersion: "", instance: "i1", session: session, pid: 0, features: ["label"], title: title,
+            label: showing))
     }
 
     @Test func whatAConnectorReportedForASessionIsForgottenOnceTheSessionEndsAndDisconnects() async {
@@ -4327,6 +4329,23 @@ struct AgentHubTests {
         try hub.rename("claude:s1", to: "backend")
         #expect(labels(transport) == ["\u{201C}keyscribe\u{201D}", "\u{201C}backend\u{201D}"])
         hub.handle(labelHello())
+        #expect(labels(transport).count == 3)
+    }
+
+    @Test func aConnectorThatSaysHelloStillShowingItsLabelIsNotSentItAgain() async throws {
+        let (hub, transport, registry, _) = makeHub()
+        await connected(hub, transport, registry)
+        hub.handle(labelHello())
+        await hub.rescan()
+        #expect(labels(transport) == ["\u{201C}keyscribe\u{201D}"])
+        hub.handle(labelHello(showing: "\u{201C}keyscribe\u{201D}"))
+        await hub.rescan()
+        #expect(labels(transport) == ["\u{201C}keyscribe\u{201D}"])
+        hub.handle(labelHello(showing: "\u{201C}old name\u{201D}"))
+        await hub.rescan()
+        #expect(labels(transport) == ["\u{201C}keyscribe\u{201D}", "\u{201C}keyscribe\u{201D}"])
+        hub.handle(labelHello())
+        await hub.rescan()
         #expect(labels(transport).count == 3)
     }
 

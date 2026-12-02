@@ -265,6 +265,22 @@ connectors) delivers dictated text to another program, so every rule above appli
   stop shows in the agent's status line with what to run, and the app logs every refused hello with the agent,
   session and reason. A take to a conversation whose connector is not connected names that agent's reload or resume
   step when its connector is set up, and only then, since a reload does not install a connector.
+- **A conversation's label in the agent's status line clears only on events that end the connection, never because a
+  request failed.** A lost poll or event, a cooldown, or a reconnect to the same app leaves the label in place. The
+  label goes when the app quiets or retires the connector, when the session ends, or when the connector learns the
+  app is gone: its ready file is missing or names no launch, the socket is refused or missing, or the hello is
+  refused. A read or request that fails any other way is uncertain, not gone: the connector retries with its
+  backoff and keeps the label. Claude Code reports these failures only in the error's message, as `failed: ENOENT`
+  for a missing file or socket and `failed: ECONNREFUSED` for a socket nobody listens on, with no `code` (2.1.334,
+  measured 2026-12-02); Node puts the same names in `code`. A stop notice may replace the label. Each hello reports the label the connector still shows (`label`), and the app sends one only when it
+  differs, so a reconnect redraws nothing. When the label used to clear on every lost poll, it blinked about every
+  30 s in Claude Code. The Claude connector keeps Claude Code's own fetch cutoff on its poll, which ends a poll the
+  app still holds after 30 s with `aborted: no complete answer within 30000ms` (2.1.334, measured 2026-12-02): that
+  is a lost poll, so the label stays and the connector says hello again. The cutoff is kept on purpose: it bounds how
+  long a connector that lost its connection waits on an old poll before it retries. A Node `http.request` over the
+  socket waited out a 320 s hold, with only a `timeout` event at 5 s (Node 26.13.1, 2026-12-02). A connector keeps
+  one poll at a time, so a hello from a connector releases a poll it left parked under another of its sessions
+  (`/clear`, `/resume`): the new session is served at once rather than after the old poll's hold.
 - **Reply text is in memory only.** A turn's final reply crosses the bridge bounded, for the spoken result of a
   turn the user's dictation started or that the user asked from inside the agent to hear; it is never written to History or logs, and the only place it may go is
   the AI service the user chose for summaries, after redaction, together with the dictation the reply came right

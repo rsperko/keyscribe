@@ -97,12 +97,14 @@ public enum AgentEvent: Equatable, Sendable {
         public var codeVersion: String?
         public var quiet: Bool
         public var turn: String?
+        public var label: String?
         public init(
             protocolVersion: Int, agent: String, agentVersion: String, instance: String, session: String, pid: Int,
             features: [String] = [], title: String? = nil, prompts: Int? = nil, idle: Bool? = nil, gap: Bool? = nil,
             connection: String? = nil, installation: String? = nil, environment: [String: String] = [:], cwd: String? = nil,
-            waiting: AgentPrompt? = nil, codeVersion: String? = nil, quiet: Bool = false, turn: String? = nil
+            waiting: AgentPrompt? = nil, codeVersion: String? = nil, quiet: Bool = false, turn: String? = nil, label: String? = nil
         ) {
+            self.label = label
             self.turn = turn
             self.codeVersion = codeVersion
             self.quiet = quiet
@@ -199,6 +201,7 @@ extension AgentEvent.Hello {
         stripped.waiting = nil
         stripped.environment = [:]
         stripped.turn = nil
+        stripped.label = nil
         stripped.quiet = true
         return stripped
     }
@@ -293,6 +296,7 @@ public enum AgentBridgeCodec {
         var features: [String]?
         var expiresAt: Double?
         var title: String?
+        var label: String?
         var prompts: Int?
         var expectedPrompts: Int?
         var gap: Bool?
@@ -354,7 +358,7 @@ public enum AgentBridgeCodec {
                 protocolVersion: p, agent: agent, agentVersion: w.agentVersion ?? "", instance: instance, session: session, pid: pid,
                 features: w.features ?? [], title: w.title, prompts: w.prompts, idle: w.idle, gap: w.gap, connection: w.connection,
                 installation: w.installation, environment: w.environment ?? [:], cwd: w.cwd, waiting: w.waiting,
-                codeVersion: w.codeVersion, turn: w.turn))
+                codeVersion: w.codeVersion, turn: w.turn, label: w.label))
         case "ack":
             return .ack(request: try required(w.request))
         case "submitted":

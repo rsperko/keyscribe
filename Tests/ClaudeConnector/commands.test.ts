@@ -105,8 +105,9 @@ test('admitting more commands than one connection remembers reconnects before ac
   expect(h.ops().filter((op) => op === 'hello').length).toBe(1)
 
   await h.deliver([{ op: 'status', id: 'over', expectedSession: 's1', text: 'one too many' }])
-  expect(h.statuses.slice(-1)).toEqual([undefined])
+  expect(h.statuses.slice(-1)).toEqual(['n4095'])
   expect(h.statuses).not.toContain('one too many')
   expect(h.events().some((b) => b.request === 'over')).toBe(false)
   expect(h.ops().slice(-1)).toEqual(['hello'])
+  expect(h.events().slice(-1)[0].label).toBe('n4095')
 })

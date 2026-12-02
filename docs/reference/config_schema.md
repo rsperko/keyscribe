@@ -365,7 +365,9 @@ a hello on any other protocol is refused with `426` and is never registered or s
 - **Hello** names the agent, the connector instance, the session id, the agent's process id, the connector
   `codeVersion` (the version written into its code at install, so it names the code running even after an update
   rewrote the settings file), and the features the connector offers. A hello without
-  `codeVersion` comes from a connector older than that field, so it reads as an older connector. A connector whose agent keeps no session registry (Pi) also sends the session's
+  `codeVersion` comes from a connector older than that field, so it reads as an older connector. A connector
+  that shows a label reports the one it still shows as `label`, and KeyScribe sends a `status` after the hello
+  only when its label differs; a hello without `label` gets the label sent again. A connector whose agent keeps no session registry (Pi) also sends the session's
   working directory (`cwd`), and its hello is how KeyScribe learns the session exists: the session is listed
   while its process runs, and a hello from the same process for another session id replaces the earlier one
   (`/new`, `/resume`, `/fork`). The start time recorded for such a session is its process's start time; a

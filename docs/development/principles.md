@@ -90,8 +90,10 @@ dependency of normal agent work, whether it is healthy, closed, frozen, disabled
   bookkeeping belongs on the agent's execution path.
 - Budget and verify background CPU, wakeups, requests, memory, and persistent storage while
   connected and disconnected. Timeouts and reconnects must not accumulate unfinished work.
-- Connection loss stops pending actions and clears owned UI. Reconnection never silently replays
-  stale dictation or acts on a replacement session; uncertain delivery stays uncertain.
+- Connection loss stops pending actions. Owned UI stays while the app may still be there and clears
+  once the connection has ended (the app is gone, refused, or quieted the connector). Reconnection
+  never silently replays stale dictation or acts on a replacement session; uncertain delivery stays
+  uncertain.
 - Disable and uninstall are explicit, easy, repeatable, and preserve user data. An absent app
   never justifies silently changing the user's agent configuration.
 - A feature that cannot satisfy these constraints must reduce its integration or remain
