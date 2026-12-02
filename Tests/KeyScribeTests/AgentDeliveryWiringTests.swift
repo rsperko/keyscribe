@@ -1794,7 +1794,7 @@ struct AgentDeliveryWiringTests {
         rig.hub.disconnect("claude:s2")
         await take(rig)
         #expect(rig.texts.isEmpty)
-        #expect(rig.hud.states.contains { if case .error(let shown, _, _, _) = $0 { shown.hasPrefix("keyscribe blue is disconnected.") } else { false } })
+        #expect(rig.hud.states.contains { if case .error(let shown, .openAgents(_, ["claude:s2"])?, _, _) = $0 { shown.hasPrefix("keyscribe blue is disconnected.") } else { false } })
     }
 
     @Test(arguments: ["Select keyscribe blue.", "Choose keyscribe blue."])
@@ -1849,7 +1849,7 @@ struct AgentDeliveryWiringTests {
         rig.hub.disconnect("claude:s1")
         await take(rig, readingTheFront: true)
         #expect(rig.texts.isEmpty)
-        #expect(rig.hud.states.contains { if case .error(let shown, _, _, _) = $0 { shown.hasPrefix("The conversation in front is disconnected.") } else { false } })
+        #expect(rig.hud.states.contains { if case .error(let shown, .openAgents(_, ["claude:s1"])?, _, _) = $0 { shown.hasPrefix("The conversation in front is disconnected.") } else { false } })
     }
 
     @Test func aSpokenNameWinsOverTheConversationInFront() async {
@@ -3654,11 +3654,11 @@ struct AgentDeliveryWiringTests {
     }
 
     @Test func dictationToADisconnectedConversationAnUltimatePageShowsSaysItIsDisconnected() async {
-        let (rig, _, _, _, _) = await ultimatePageShowingADisconnectedConversation("Plan the release.")
+        let (rig, id, _, _, _) = await ultimatePageShowingADisconnectedConversation("Plan the release.")
         defer { rig.cleanUp() }
         await take(rig, readingTheFront: true)
         #expect(rig.sent.allSatisfy { if case .quiet = $0.0 { true } else { false } })
-        #expect(rig.hud.states.contains { if case .error(let shown, .openAgents?, _, _) = $0 { shown.hasPrefix("The conversation in front is disconnected.") } else { false } })
+        #expect(rig.hud.states.contains { if case .error(let shown, .openAgents(_, let reveal)?, _, _) = $0 { shown.hasPrefix("The conversation in front is disconnected.") && reveal == [id] } else { false } })
     }
 
     enum DisconnectedFrontOrdering: String, CaseIterable, Sendable {
@@ -3744,7 +3744,7 @@ struct AgentDeliveryWiringTests {
         rig.hub.handle(.shown(session: AgentHostTests.id("t2"), on: false, disconnected: AgentHostTests.id("t1")))
         await take(rig, readingTheFront: true)
         #expect(host.delivered.isEmpty)
-        #expect(rig.hud.states.contains { if case .error(let shown, .openAgents?, _, _) = $0 { shown.hasPrefix("The conversation in front is disconnected.") } else { false } })
+        #expect(rig.hud.states.contains { if case .error(let shown, .openAgents(_, let reveal)?, _, _) = $0 { shown.hasPrefix("The conversation in front is disconnected.") && reveal == [AgentHostTests.id("t1")] } else { false } })
     }
 
     @Test func aRenameWithACopyInFrontThatCannotBeHeardNamesItAndRenamesNothing() async {
@@ -4129,6 +4129,28 @@ struct AgentDeliveryWiringTests {
         #expect(entry?.failureReason == "No conversation named \u{201C}frontend\u{201D}. Nothing sent.")
     }
 
+    @Test func aConversationDisconnectedWhileItsRewriteRunsOffersItsRowInAgentSettings() async {
+        var mode = agentMode()
+        mode.aiRewrite = .init(connection: "c", prompt: "Tidy it.")
+        let llm = HangingLLM()
+        let rig = await rig(
+            "Tell keyscribe blue to run the tests.", modes: [mode],
+            connection: Connection(id: "c", name: "C", provider: .gemini, model: "m", keyRef: "k"), llm: llm)
+        defer { rig.cleanUp() }
+        rig.controller.setNextModeOverride(id: Mode.agentModeId)
+        rig.controller.handleStart()
+        await rig.controller.captureBringUpTask?.value
+        rig.controller.handleCommit()
+        await llm.started.wait()
+        rig.hub.disconnect("claude:s2")
+        llm.release.fire()
+        await waitFor { !rig.controller.isBusy }
+        #expect(rig.texts.isEmpty)
+        #expect(rig.hud.states.contains {
+            if case .error(let shown, .openAgents(_, ["claude:s2"])?, _, _) = $0 { shown.hasPrefix("keyscribe blue is disconnected.") } else { false }
+        })
+    }
+
     @Test func aConversationWithoutItsConnectorSaysSoRatherThanSuggestingAReload() async {
         let rig = await rig("Run the tests.", focused: "claude:s1")
         defer { rig.cleanUp() }
@@ -4137,7 +4159,7 @@ struct AgentDeliveryWiringTests {
         await take(rig)
         let expected = "keyscribe isn\u{2019}t connected to \(Branding.appName). Nothing sent."
         #expect(rig.hud.states.contains {
-            if case .error(expected, .openAgents?, HeardExcerpt(heard: "Run the tests."), _) = $0 { true } else { false }
+            if case .error(expected, .openAgents(_, ["claude:s1"])?, HeardExcerpt(heard: "Run the tests."), _) = $0 { true } else { false }
         })
         #expect(await lastHistoryEntry(rig)?.failureReason == expected)
     }
@@ -5030,6 +5052,17 @@ struct AgentDeliveryWiringTests {
         })
     }
 
+    @Test func checkingOnADisconnectedConversationInFrontOffersItsRowInAgentSettings() async {
+        let rig = await inFront("Check on this conversation.", glance: Front("claude:s1"))
+        defer { rig.cleanUp() }
+        rig.hub.disconnect("claude:s1")
+        await take(rig, readingTheFront: true)
+        #expect(rig.texts.isEmpty)
+        #expect(rig.hud.states.contains {
+            if case .error(let shown, .openAgents(_, ["claude:s1"])?, _, _) = $0 { shown.contains("is disconnected.") } else { false }
+        })
+    }
+
     @Test func aDisconnectedConversationIsReportedAsDisconnectedNotEnded() async {
         let rig = await rig("Check on keyscribe blue.", focused: "claude:s1")
         defer { rig.cleanUp() }
@@ -5037,7 +5070,7 @@ struct AgentDeliveryWiringTests {
         await take(rig)
         #expect(rig.texts.isEmpty)
         #expect(rig.hud.states.contains {
-            if case .error("keyscribe blue is disconnected. Nothing sent.", .openAgents?, _, _) = $0 { true } else { false }
+            if case .error("keyscribe blue is disconnected. Nothing sent.", .openAgents(_, ["claude:s2"])?, _, _) = $0 { true } else { false }
         })
     }
 

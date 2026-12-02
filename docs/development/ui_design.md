@@ -757,7 +757,7 @@ prepared) is dropped if what it reports stopped being true, its state, prompt, c
 while “repeat that” still replays it as heard. An answer replaces a notice about the same conversation that
 is still waiting to play or being described, so the same news is not heard twice; finished replies stay
 queued. A conversation the user disconnected is reported as disconnected, with **Agent
-Settings…**. Checking all conversations counts the conversations waiting for input, typed turns and
+Settings…**, which opens on its row under **Not available**. Checking all conversations counts the conversations waiting for input, typed turns and
 conversations without a connector included, and names them in recording order (“Status for all
 conversations: two need you: docs and backend.”); a state carried over from an earlier
 check is not counted. When some agents could not be checked, a state is carried over, or a conversation
@@ -1009,7 +1009,8 @@ reply, or the turn the message starts when the running one ended first; it is he
 A take addressed to a conversation that is not connected, or that the user disconnected, says so by name
 (“docs isn’t connected to {app}. Nothing sent.”, followed by its agent's step when its connector is set up, such as
 “Run /reload in it, then try again.”, “docs is disconnected. Nothing sent.”, or “The conversation in front is
-disconnected”) with **Agent Settings…**, and never falls through to another conversation. A
+disconnected”) with **Agent Settings…**, which opens on that conversation's row under **Not
+available**, and never falls through to another conversation. A
 disconnected conversation's name is still recognized for this, but it never appears in the numbered list.
 "The conversation in front is disconnected" needs the conversation's terminal facts, which only a connected
 conversation sends; one disconnected since before the app last started, in a multiplexer pane, may not be

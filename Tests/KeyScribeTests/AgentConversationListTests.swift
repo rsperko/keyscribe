@@ -83,6 +83,14 @@ struct AgentConversationListTests {
         #expect(model.revealedKey == model.rows.first { $0.name == "mid" }?.key)
     }
 
+    @Test func revealingADisconnectedConversationLandsOnItsRowUnderNotAvailable() {
+        let model = model()
+        crowded(model)
+        model.reveal(["d"])
+        #expect(model.showingConversations)
+        #expect(model.revealedKey == model.disconnectedRows.first { $0.name == "parked" }?.key)
+    }
+
     @Test func aConversationWaitingOnTheUserStandsOutAndAReadyOneDoesNot() {
         let model = model()
         model.show(

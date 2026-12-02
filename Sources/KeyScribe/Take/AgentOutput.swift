@@ -405,7 +405,7 @@ final class AgentOutput {
     }
 
     static func receiptState(
-        _ receipt: AgentReceipt, mode: String, heard: String, settingsMode: String? = nil, clipboard: ClipboardNote = ClipboardNote(),
+        _ receipt: AgentReceipt, mode: String, heard: String, settingsMode: String? = nil, conversation: String? = nil, clipboard: ClipboardNote = ClipboardNote(),
         pastesLast: Bool? = nil
     ) -> HUDState {
         switch receipt {
@@ -460,7 +460,7 @@ final class AgentOutput {
                 "That message is \(Self.kilobytes(bytes)); a message to an agent can be up to \(Self.kilobytes(AgentHub.messageLimit)). \(nothingSent)"
             }
             let action: HUDErrorAction? = switch reason {
-            case .connectorNotRunning, .disconnected: settingsMode.map { HUDErrorAction.openAgents($0) }
+            case .connectorNotRunning, .disconnected: settingsMode.map { HUDErrorAction.openAgents($0, reveal: conversation.map { [$0] } ?? []) }
             default: nil
             }
             return .error(message: message, action: action, heard: HeardExcerpt(heard: heard), pastesLast: pastesLast ?? true)

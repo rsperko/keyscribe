@@ -680,7 +680,7 @@ final class AgentTake {
         if let (id, front, body) = Self.target(of: resolution), snapshot.disconnected.values.contains(id) || agents.isExcluded(id) {
             let name = snapshot.disconnected.first { $0.value == id }?.key ?? "That conversation"
             let line = (front ? "The conversation in front is disconnected" : "\(name) is disconnected") + ". " + AgentOutput.nothingSent
-            finishAgent(state: .error(message: AgentOutput.kept(line, body: body), action: .openAgents(mode.id), heard: HeardExcerpt(heard: body)),
+            finishAgent(state: .error(message: AgentOutput.kept(line, body: body), action: .openAgents(mode.id, reveal: [id]), heard: HeardExcerpt(heard: body)),
                         outcome: .failed, heard: heard, body: body, transformed: nil, rewrite: nil, recorded: line, facts: facts)
             return
         }
@@ -928,7 +928,7 @@ final class AgentTake {
         }
         let name = agents.handle(of: id) ?? snapshot.disconnected.first { $0.value == id }?.key ?? "That conversation"
         if snapshot.disconnected.values.contains(id) || agents.isExcluded(id) {
-            return fail("\(name) is disconnected. \(AgentOutput.nothingSent)", action: .openAgents(mode.id))
+            return fail("\(name) is disconnected. \(AgentOutput.nothingSent)", action: .openAgents(mode.id, reveal: [id]))
         }
         func observed() -> (conversation: AgentConversation, prompt: AgentPrompt?)? {
             guard let conversation = agents.directory.conversations.first(where: { $0.id == id }) else { return nil }
@@ -1072,7 +1072,7 @@ final class AgentTake {
             receipt = sent == .sent(handle) && (cause == .joinedDraft || cause == .joinedDraftMidTurn) ? .sentWithDraft(handle) : sent
         }
         note(receipt, for: id, agent: runningAgent(of: id), request: request)
-        finishAgent(state: AgentOutput.receiptState(receipt, mode: mode.name, heard: text, settingsMode: mode.id, clipboard: clipboard),
+        finishAgent(state: AgentOutput.receiptState(receipt, mode: mode.name, heard: text, settingsMode: mode.id, conversation: id, clipboard: clipboard),
                     outcome: AgentOutput.dictationOutcome(receipt),
                     heard: heard, body: text, transformed: transformed, rewrite: rewrite, transitioned: true,
                     summary: AgentOutput.receiptSummary(receipt, clipboard: clipboard),
