@@ -51,6 +51,11 @@ public enum TriggerKeyConflicts {
                     guard canContend(mode, other) || (actionsDiffer && bundleScopesIntersect(mode, other))
                     else { continue }
                     if otherDescriptor.collides(with: descriptor) {
+                        if editedTrigger.startsDictation, trigger.startsDictation,
+                           otherDescriptor.canonical == descriptor.canonical, mode.constraints == other.constraints,
+                           ModeResolver.routesByPhrase(mode) != ModeResolver.routesByPhrase(other) {
+                            continue
+                        }
                         return TriggerKeyConflict(
                             modeId: other.id, modeName: other.name, key: trigger.key,
                             kind: actionsDiffer ? .actionCollision : .collision,

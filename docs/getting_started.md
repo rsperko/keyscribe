@@ -513,6 +513,19 @@ Use these as templates for your own setup.
 - Dictionary for names and jargon.
 - Replacements for repeated mishearings.
 
+### Send now, or say "as draft"
+
+Two modes can share a key when one of them has a spoken phrase. Pressing the key alone starts the mode
+without a phrase; ending the dictation with the phrase switches to the other one.
+
+Example: `F13` sends in your chat app, and `F13` plus "as draft" leaves the message unsent.
+
+1. Give a Slack mode `F13` and a submit key in its TOML file.
+2. Give a Slack Draft mode the same key, no submit key, and the spoken phrase `as draft`.
+3. Give both the same app rule, or neither.
+
+If one of them has a narrower app rule than the other, that one wins the key in its app, phrase or not.
+
 ### Chat and email from the same key
 
 - Plain Dictation owns `Fn`. (Required for the fallback below — a shortcut only falls back to Plain

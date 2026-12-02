@@ -499,6 +499,92 @@ struct ModeResolverTests {
         #expect(r.routedModeId == "email")
         #expect(r.matchedPhrase == "as an email")
     }
+
+    @Test func aSharedKeyStartsTheModeWithoutAPhraseAndThePhraseReachesTheOther() {
+        let draft = mode("slack-draft", keys: ["f13"], phrases: ["as draft"], bundles: ["com.tinyspeck.slackmacgap"])
+        let slack = mode("slack", keys: ["f13"], bundles: ["com.tinyspeck.slackmacgap"])
+        let context = RoutingContext(bundleId: "com.tinyspeck.slackmacgap")
+        let modes = [draft, slack]
+        let pressed = ModeResolver.resolvePhaseAWithReason(
+            modes: modes, directFallback: .direct, context: context, triggerKey: "f13")
+        #expect(pressed?.mode.id == "slack")
+        #expect(pressed?.reason == .triggerKey)
+
+        let eligible = ModeResolver.eligibleModes(modes, context: context)
+        let plain = TakeRouting.phaseB(raw: "hello", eligible: eligible, context: context, pressMode: pressed?.mode)
+        #expect(plain.mode?.id == "slack")
+        #expect(!plain.routedByPhrase)
+        let routed = TakeRouting.phaseB(
+            raw: "hello as draft", eligible: eligible, context: context, pressMode: pressed?.mode)
+        #expect(routed.mode?.id == "slack-draft")
+        #expect(routed.result.transcript == "hello")
+    }
+
+    @Test func aNarrowerAppRuleStillWinsTheKeyOverAModeWithoutAPhrase() {
+        let draft = mode("slack-draft", keys: ["f13"], phrases: ["as draft"], bundles: ["com.tinyspeck.slackmacgap"])
+        let slack = mode("slack", keys: ["f13"])
+        #expect(phaseA([slack, draft], context: .init(bundleId: "com.tinyspeck.slackmacgap"), triggerKey: "f13")?.id
+            == "slack-draft")
+    }
+
+    @Test func whenBothOrNeitherHaveAPhraseTheFirstListedWinsTheKey() {
+        let a = mode("a", keys: ["f13"], phrases: ["as a"])
+        let b = mode("b", keys: ["f13"], phrases: ["as b"])
+        #expect(phaseA([a, b], context: .init(), triggerKey: "f13")?.id == "a")
+        let c = mode("c", keys: ["f13"])
+        let d = mode("d", keys: ["f13"])
+        #expect(phaseA([c, d], context: .init(), triggerKey: "f13")?.id == "c")
+    }
+
+    @Test func anAgentModesPhrasesDoNotMakeItYieldTheKey() {
+        var agent = mode("agent", keys: ["f13"], phrases: ["to the agent"])
+        agent.output = .agent
+        let notes = mode("notes", keys: ["f13"])
+        #expect(phaseA([agent, notes], context: .init(), triggerKey: "f13")?.id == "agent")
+    }
+
+    @Test func theKeyTraceSaysAModeLostBecauseItWaitsForItsPhrase() {
+        let draft = mode("slack-draft", keys: ["f13"], phrases: ["as draft"])
+        let slack = mode("slack", keys: ["f13"])
+        let trace = ModeResolver.keyCandidates(modes: [draft, slack], context: .init(), triggerKey: "f13")
+        #expect(trace.map(\.id) == ["slack-draft", "slack"])
+        #expect(trace.map(\.verdict) == [.waitsForPhrase, .chosen])
+    }
+
+    @Test func theKeyTraceNamesThePhraseOnlyWhenThePhraseAloneCostTheKey() {
+        let slack = mode("slack", keys: ["f13"])
+        let draft = mode("slack-draft", keys: ["f13"], phrases: ["as draft"])
+        #expect(ModeResolver.keyCandidates(modes: [slack, draft], context: .init(), triggerKey: "f13")
+            .map(\.verdict) == [.chosen, .laterInList])
+
+        let a = mode("a", keys: ["f13"], phrases: ["as a"])
+        let b = mode("b", keys: ["f13"], phrases: ["as b"])
+        #expect(ModeResolver.keyCandidates(modes: [a, b], context: .init(), triggerKey: "f13")
+            .map(\.verdict) == [.chosen, .laterInList])
+
+        let loose = mode("loose", keys: ["f13"], phrases: ["as loose"])
+        let scoped = mode("scoped", keys: ["f13"], bundles: ["com.tinyspeck.slackmacgap"])
+        #expect(ModeResolver.keyCandidates(
+            modes: [loose, scoped], context: .init(bundleId: "com.tinyspeck.slackmacgap"), triggerKey: "f13")
+            .map(\.verdict) == [.lessSpecific, .chosen])
+    }
+
+    @Test func aPhraseThatCanNeverRouteDoesNotMakeAModeYieldTheKey() {
+        let broken = mode("broken", keys: ["f13"], phrases: ["["])
+        let blank = mode("blank", keys: ["f13"], phrases: ["  ", "\n"])
+        let slack = mode("slack", keys: ["f13"])
+        #expect(phaseA([broken, slack], context: .init(), triggerKey: "f13")?.id == "broken")
+        #expect(phaseA([blank, slack], context: .init(), triggerKey: "f13")?.id == "blank")
+        let mixed = mode("mixed", keys: ["f13"], phrases: ["[", "as mixed"])
+        #expect(phaseA([mixed, slack], context: .init(), triggerKey: "f13")?.id == "slack")
+    }
+
+    @Test func contextAutoStartStillTakesTheFirstListedModeWithAPhrase() {
+        let draft = mode("slack-draft", phrases: ["as draft"], bundles: ["com.tinyspeck.slackmacgap"])
+        let slack = mode("slack", bundles: ["com.tinyspeck.slackmacgap"])
+        #expect(phaseA([draft, slack], context: .init(bundleId: "com.tinyspeck.slackmacgap"), triggerKey: nil)?.id
+            == "slack-draft")
+    }
 }
 
 // A mode's trigger is registered globally unless its constraints prove it cannot run in the frontmost

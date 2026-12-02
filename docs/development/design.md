@@ -386,7 +386,8 @@ What users informally call "the global hotkey" is just that Fn binding.
   Slack runs it; pressing it elsewhere does **not** — an app constraint scopes the mode for *every*
   start trigger, not just automatic selection. Stop-only entries do not participate in start-key
   resolution or its candidate trace. When **several modes share the starting key**, the eligible bound mode
-  whose constraints best fit wins (most specific, then declaration order), with an unconstrained bound
+  whose constraints best fit wins (most specific, then a mode no spoken phrase can reach, then declaration
+  order), with an unconstrained bound
   mode as the fallback — so one key can drive a Slack-only mode in Slack and a plain mode everywhere
   else. **A press never silently borrows a different configured mode:** when no bound mode is eligible
   here, the key falls through to the **Direct** floor (see below) — a plain, on-device dictation —
@@ -417,8 +418,15 @@ scores by summing the narrowness of each present field — **`url_pattern`=4 > `
 `bundle_id`=2 > `bundle_prefix`=1** — so fields combine (`bundle_id`+`url_pattern`=6 beats
 `url_pattern` alone=4) and a mode constrained to the *current* context outranks a less-constrained
 one; an **unconstrained** mode is the least specific (0). Equal specificity breaks by the mode list's
-declaration order. Only **constrained** modes auto-start in Phase A; if none match, resolution falls
-to the **Direct** floor. There is **no separate "default mode"** — Direct *is* the single catch-all
+declaration order, with one rule ahead of it for the **pressed key**: among equally specific modes on that
+key, one that no spoken phrase can reach beats one that a phrase can. A mode with a phrase on a shared key
+is the variant the phrase asks for, so the key alone starts the other mode and saying the phrase switches
+to the variant in Phase B. A key starting the variant every time made the phrase pointless and the plain
+mode unreachable, decided by a file name the user never sees. A phrase counts only if it can route (not
+blank, a valid and safe pattern, not an Agent mode's). Two modes on the same start key, written the same
+way and with the same constraints, where exactly one has such a phrase are not reported as a shortcut
+collision. Only **constrained** modes auto-start in Phase A; if none match, resolution falls to the
+**Direct** floor. There is **no separate "default mode"** — Direct *is* the single catch-all
 (it owns Fn out of the box) and what every unmatched trigger lands on. Unconstrained modes never
 auto-start — they are reachable by **key or voice only**. When a key is pressed but **no mode bound
 to it is eligible here**, the press falls to Direct **if Direct owns that key** — it still dictates,
@@ -582,7 +590,8 @@ makes a key press a two-part promise: a constrained mode scopes only its *proces
 
 **Shared-key limitation.** When two modes own the same physical key (e.g. Plain Dictation and an
 app-scoped mode both on Fn — the intended "context disambiguates" workflow), the resolver still picks
-the right starting mode by context, but the *gesture* (including the start-only or stop-only action) is
+the right starting mode by context (and, between equally specific modes, the one without a spoken phrase),
+but the *gesture* (including the start-only or stop-only action) is
 shared: one physical key has one interpretation, taken from the higher-precedence mode (Plain Dictation
 leads, since system/declaration order). A shared key can't have two press styles at once — this is
 inherent, not a routing bug. A key that starts one mode and stops another is reported as a conflict

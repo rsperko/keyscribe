@@ -20,6 +20,43 @@ struct TriggerKeyConflictTests {
         return m
     }
 
+    @Test func aSpokenVariantSharingAModesKeyIsNotACollision() {
+        let slack = mode("slack", key: "f13", bundles: ["com.tinyspeck.slackmacgap"])
+        var draft = mode("slack-draft", key: "f13", bundles: ["com.tinyspeck.slackmacgap"])
+        draft.triggerPhrases = ["as draft"]
+        #expect(TriggerKeyConflicts.conflict(for: slack, in: [draft, slack]) == nil)
+        #expect(TriggerKeyConflicts.conflict(for: draft, in: [draft, slack]) == nil)
+
+        var other = mode("other-draft", key: "f13", bundles: ["com.tinyspeck.slackmacgap"])
+        other.triggerPhrases = ["as other"]
+        #expect(TriggerKeyConflicts.conflict(for: other, in: [draft, other])?.kind == .collision)
+
+        var broken = mode("broken", key: "f13", bundles: ["com.tinyspeck.slackmacgap"])
+        broken.triggerPhrases = ["["]
+        #expect(TriggerKeyConflicts.conflict(for: broken, in: [broken, slack])?.kind == .collision)
+    }
+
+    @Test func aPhraseOnlyExemptsTheCollisionWhereTheTwoModesCanTieOnTheSameStartKey() {
+        let plain = mode("plain", key: "command", bundles: ["com.tinyspeck.slackmacgap", "com.apple.mail"])
+        var sided = mode("sided", key: "right_command", bundles: ["com.tinyspeck.slackmacgap"])
+        sided.triggerPhrases = ["as draft"]
+        #expect(TriggerKeyConflicts.conflict(for: plain, in: [sided, plain])?.kind == .collision)
+
+        var scoped = mode("scoped", key: "f13", bundles: ["com.tinyspeck.slackmacgap"])
+        scoped.triggerPhrases = ["as draft"]
+        let scopedPlain = mode("scoped-plain", key: "f13", bundles: ["com.tinyspeck.slackmacgap"])
+        #expect(TriggerKeyConflicts.conflict(for: scoped, in: [scoped, scopedPlain]) == nil)
+        let narrower = mode("narrower", key: "f13", bundles: ["com.tinyspeck.slackmacgap"], urlPattern: "draft")
+        #expect(TriggerKeyConflicts.conflict(for: scoped, in: [scoped, narrower])?.kind == .collision)
+
+        var stopA = mode("stop-a", key: nil)
+        stopA.triggerKeys = [.init(key: "f14", pressStyle: "stop")]
+        var stopB = mode("stop-b", key: nil)
+        stopB.triggerKeys = [.init(key: "f14", pressStyle: "stop")]
+        stopB.triggerPhrases = ["as b"]
+        #expect(TriggerKeyConflicts.conflict(for: stopA, in: [stopA, stopB])?.kind == .collision)
+    }
+
     @Test func aShortcutThatStartsOneModeAndStopsAnotherIsAConflictWhereBothRegister() {
         let general = mode("general", key: "option+command+k")
         var textEdit = mode("textedit", key: nil, bundles: ["com.apple.TextEdit"])

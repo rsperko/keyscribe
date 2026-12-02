@@ -51,6 +51,7 @@ public struct ModeCandidate: Codable, Equatable, Sendable {
         case notAvailableHere = "not_available_here"
         case lessSpecific = "less_specific"
         case laterInList = "later_in_list"
+        case waitsForPhrase = "waits_for_phrase"
     }
 
     public var id: String
@@ -114,14 +115,14 @@ public enum ModeResolver {
         let eligible = eligibleOverride ?? enabled.filter { isEligible($0, context) }
 
         // 1. Explicit key binding, gated by context. Among eligible modes bound to the pressed key, the
-        //    most specific wins (ties → declaration order). If modes are bound but none eligible here,
-        //    fall through to `directFallback` — the always-on-device no-LLM floor — but ONLY when it
-        //    owns the pressed key (design.md §4.3).
+        //    most specific wins (ties → a mode without a spoken phrase, then declaration order). If modes
+        //    are bound but none eligible here, fall through to `directFallback` — the always-on-device
+        //    no-LLM floor — but ONLY when it owns the pressed key (design.md §4.3).
         if let key = triggerKey {
             let wanted = normalizeKey(key)
             let bound = enabled.filter { $0.triggerKeys.contains { $0.startsDictation && normalizeKey($0.key) == wanted } }
             if !bound.isEmpty {
-                if let m = mostSpecific(bound.filter { isEligible($0, context) }, context) {
+                if let m = keyWinner(bound.filter { isEligible($0, context) }, context) {
                     // A bound mode that also carries a matching context rule is still "started by its shortcut"
                     // from the user's view — the key is what fired it.
                     return PhaseAResult(mode: m, reason: .triggerKey)
@@ -151,10 +152,11 @@ public enum ModeResolver {
         guard let key = triggerKey else { return [] }
         let wanted = normalizeKey(key)
         let bound = modes.filter { $0.enabled && $0.triggerKeys.contains { $0.startsDictation && normalizeKey($0.key) == wanted } }
-        let winner = mostSpecific(bound.filter { isEligible($0, context) }, context)
+        let winner = keyWinner(bound.filter { isEligible($0, context) }, context)
         if bound.count == 1, bound.first?.id == winner?.id { return [] }
         let winnerScore = winner.map { specificity($0, context) }
-        return bound.map { mode in
+        let winnerIndex = bound.firstIndex { $0.id == winner?.id }
+        return bound.enumerated().map { index, mode in
             let verdict: ModeCandidate.Verdict
             if mode.id == winner?.id {
                 verdict = .chosen
@@ -162,6 +164,8 @@ public enum ModeResolver {
                 verdict = .notAvailableHere
             } else if let winnerScore, specificity(mode, context) < winnerScore {
                 verdict = .lessSpecific
+            } else if routesByPhrase(mode), let winner, !routesByPhrase(winner), let winnerIndex, index < winnerIndex {
+                verdict = .waitsForPhrase
             } else {
                 verdict = .laterInList
             }
@@ -176,7 +180,7 @@ public enum ModeResolver {
         // (strict `>` in declaration order keeps the earliest-declared on a tie).
         var best: (mode: Mode, stripped: String, phrase: String)?
         var bestScore = Int.min
-        for mode in eligibleModes where mode.output != .agent {
+        for mode in eligibleModes where routesByPhrase(mode) {
             for phrase in mode.triggerPhrases {
                 guard let stripped = matchSuffix(phrase, in: transcript) else { continue }
                 let score = specificity(mode, context)
@@ -229,6 +233,17 @@ public enum ModeResolver {
     private static func constraintScore(_ c: Mode.Constraint) -> Int {
         (c.bundlePrefix != nil ? 1 : 0) + (c.bundleId != nil ? 2 : 0)
             + (c.windowTitle != nil ? 3 : 0) + (c.urlPattern != nil ? 4 : 0)
+    }
+
+    private static func keyWinner(_ modes: [Mode], _ context: RoutingContext) -> Mode? {
+        mostSpecific(modes.filter { !routesByPhrase($0) } + modes.filter(routesByPhrase), context)
+    }
+
+    static func routesByPhrase(_ mode: Mode) -> Bool {
+        mode.output != .agent && mode.triggerPhrases.contains { phrase in
+            !phrase.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                && RegexCache.routingRegex(phrase, options: [.caseInsensitive]) != nil
+        }
     }
 
     private static func mostSpecific(_ modes: [Mode], _ context: RoutingContext) -> Mode? {
