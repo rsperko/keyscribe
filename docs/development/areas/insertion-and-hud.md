@@ -14,9 +14,14 @@ Read before changing text insertion, pasteboard capture or restore, selection ca
 
 ## Invariants
 
-- **The recording HUD is key ⟺ the HUD is visible and cancellable** (`HUDState.holdsKeyFocus`), except
-  during a take started by a double-tap trigger, which leaves focus with the app and claims Escape as a
-  Carbon hot key instead (`HUDController.takesKeyFocus`) — and takes focus anyway if that claim is refused.
+- **The recording HUD is key only while it is visible and cancellable** (`HUDState.holdsKeyFocus` and the
+  take's `isCancellable`, through `HUDController.takesKeyFocus`); once the take starts acting, neither a
+  render nor a click on the plate makes it key again. Separately, while the HUD's Cancel, Discard, or Close
+  action is available, it **claims Escape from every app** as a Carbon hot key (`EscapeClaim`) and releases
+  it the moment the action goes away (a take turning non-cancellable, a clicked voice-command choice, the
+  HUD hiding). A take started by a double-tap trigger leaves focus with the app when that claim succeeds and
+  takes focus if it is refused; a refused claim is retried on the next presentation, not on focus changes.
+  With no claim, Escape is handled locally only when it is typed into the HUD itself.
   Synthesized ⌘C/⌘V/Return go to the key window, so the
   HUD (`HUDPanel`) must relinquish key focus before any selection-capture ⌘C or paste ⌘V —
   `HUDController.relinquishKeyFocus()` runs when a take begins acting (an insert's `TakeLease.beginActing`,

@@ -2,6 +2,23 @@ import AppKit
 import KeyScribeKit
 
 enum HUDPreview {
+    @MainActor static func escapeRegistrar(from arguments: [String]) -> any ChordRegistering {
+        if arguments.contains("--hud-escape-unavailable"), state(from: arguments) != nil {
+            return UnavailableEscape()
+        }
+        return CarbonHotKeys()
+    }
+
+    static func hint(from arguments: [String]) -> HUDHint? {
+        guard state(from: arguments) != nil,
+              let index = arguments.firstIndex(of: "--hud-hint"), index + 1 < arguments.count else { return nil }
+        return .detail(arguments[index + 1])
+    }
+
+    @MainActor private final class UnavailableEscape: ChordRegistering {
+        func update(_ registrations: [CarbonHotKeys.Registration]) -> Bool { false }
+    }
+
     static let names = [
         "ready", "recording", "recording-latched", "loading-model", "transcribing", "waiting-check", "waiting-check-stalled",
         "rewriting", "rewriting-three-badges", "redacted-rewrite", "rewriting-with-local-transcript",

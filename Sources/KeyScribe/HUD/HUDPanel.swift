@@ -2,10 +2,22 @@ import AppKit
 
 final class HUDPanel: NSPanel {
     var allowsKey: () -> Bool = { true }
+    var onKeyChange: (() -> Void)?
     override var canBecomeKey: Bool { allowsKey() }
     override var canBecomeMain: Bool { false }
 
+    override func becomeKey() {
+        super.becomeKey()
+        onKeyChange?()
+    }
+
+    override func resignKey() {
+        super.resignKey()
+        onKeyChange?()
+    }
+
     override func mouseDown(with event: NSEvent) {
+        if canBecomeKey { makeKeyAndOrderFront(nil) }
         performDrag(with: event)
     }
 

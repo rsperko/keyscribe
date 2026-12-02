@@ -39,6 +39,22 @@ struct HUDKeyTakenTests {
         #expect(cancels == 1)
     }
 
+    @Test func escapeTypedInAnotherWindowOfTheAppDoesNotCancel() {
+        let hud = HUDController()
+        var cancels = 0
+        hud.canCancel = { true }
+        hud.onEscapeCancel = { cancels += 1 }
+        let settings = NSWindow(contentRect: .zero, styleMask: [.titled], backing: .buffered, defer: false)
+        settings.isReleasedWhenClosed = false
+        defer { settings.close() }
+        let escape = NSEvent.keyEvent(
+            with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: settings.windowNumber,
+            context: nil, characters: "\u{1b}", charactersIgnoringModifiers: "\u{1b}", isARepeat: false, keyCode: 53)!
+        #expect(escape.window === settings)
+        #expect(hud.localKeyMonitorHandler(escape) === escape)
+        #expect(cancels == 0)
+    }
+
     @Test func escapeWithNothingToCancelPassesThrough() {
         let hud = HUDController()
         hud.canCancel = { false }

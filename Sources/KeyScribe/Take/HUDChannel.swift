@@ -11,28 +11,41 @@ final class HUDChannel {
 
     private weak var hud: HUDPresenting?
     private(set) var lastPresented: HUDState?
+    private var lastHint: HUDHint?
     var choices: @MainActor () -> Choices = { Choices() }
 
     init(hud: HUDPresenting?) {
         self.hud = hud
     }
 
-    func present(_ state: HUDState) {
-        draw(shown(state))
+    func present(_ state: HUDState, hint: HUDHint? = nil) {
+        let shown = shown(state)
+        draw(shown, hint: shown == state ? hint : nil)
     }
 
     func presentIfChanged(_ state: HUDState) {
         let shown = shown(state)
-        guard shown != lastPresented else { return }
-        draw(shown)
+        let hint: HUDHint?
+        switch (lastPresented, shown) {
+        case (.recording(let mode, _, let latch, _, _), .recording(let nextMode, _, let nextLatch, _, _))
+            where mode == nextMode && latch == nextLatch:
+            hint = lastHint
+        case (.choice(let prompt, .listening(let latch), _), .choice(let next, .listening(let nextLatch), _))
+            where prompt == next && latch == nextLatch:
+            hint = lastHint
+        default:
+            hint = nil
+        }
+        guard shown != lastPresented || hint != lastHint else { return }
+        draw(shown, hint: hint)
     }
 
     func presentLevel(_ level: Float) {
         switch lastPresented {
         case .recording(let mode, _, let latched, let countdown, let agents):
-            draw(.recording(mode: mode, level: level, latchedTrigger: latched, countdown: countdown, agents: agents))
+            draw(.recording(mode: mode, level: level, latchedTrigger: latched, countdown: countdown, agents: agents), hint: lastHint)
         case .choice(let prompt, .listening(let latched), _):
-            draw(.choice(prompt, status: .listening(latchedTrigger: latched), level: level))
+            draw(.choice(prompt, status: .listening(latchedTrigger: latched), level: level), hint: lastHint)
         default:
             break
         }
@@ -40,9 +53,10 @@ final class HUDChannel {
 
     var onDraw: ((HUDState) -> Void)?
 
-    private func draw(_ state: HUDState) {
+    private func draw(_ state: HUDState, hint: HUDHint?) {
         lastPresented = state
-        hud?.render(state)
+        lastHint = hint
+        hud?.render(state, hint: hint)
         onDraw?(state)
     }
 
@@ -52,6 +66,10 @@ final class HUDChannel {
 
     func setKeyFocusFree(_ free: Bool) {
         hud?.setKeyFocusFree(free)
+    }
+
+    func refreshHints() {
+        hud?.refreshHints()
     }
 
     func shown(_ state: HUDState) -> HUDState {

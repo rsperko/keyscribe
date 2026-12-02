@@ -347,10 +347,27 @@ struct HUDChoiceHint: View {
     }
 }
 
+struct HUDHintLabel: View {
+    let text: String
+
+    var body: some View {
+        Text(text)
+            .font(.system(size: 10))
+            .foregroundStyle(HUDContentForeground.hint)
+            .fixedSize()
+            .allowsHitTesting(false)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(text.hasPrefix("Esc ") ? "Escape \(text.dropFirst(4))" : text)
+    }
+}
+
 struct HUDHeaderText: View, Hashable {
     let primary: String
     let secondary: String?
     var heardExcerpt = false
+    var cornerHint: String? = nil
+    var hint: HUDHint? = nil
+    var reservedDetail: String? = nil
 
     private struct Measured: Hashable {
         let text: HUDHeaderText
@@ -370,13 +387,31 @@ struct HUDHeaderText: View, Hashable {
 
     var body: some View {
         VStack(alignment: .leading, spacing: HUDState.headerLineSpacing) {
-            Text(primary).font(Font(HUDState.titleFont))
-                .fixedSize(horizontal: false, vertical: true)
+            HStack(alignment: .top, spacing: 8) {
+                Text(primary).font(Font(HUDState.titleFont))
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                if let cornerHint {
+                    HUDHintLabel(text: hint?.cornerText ?? cornerHint)
+                        .offset(x: 6, y: -6)
+                        .opacity(hint?.cornerText != nil ? 1 : 0)
+                        .accessibilityHidden(hint?.cornerText == nil)
+                }
+            }
             if let secondary {
                 Text(secondary).font(Font(HUDState.statusFont)).foregroundStyle(HUDContentForeground.secondary)
                     .lineLimit(heardExcerpt ? 2 : nil)
                     .truncationMode(.tail)
                     .fixedSize(horizontal: false, vertical: true)
+            }
+            if let detail = hint?.detailText ?? reservedDetail {
+                Text(detail)
+                    .font(.system(size: 12))
+                    .foregroundStyle(HUDContentForeground.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.top, 4)
+                    .opacity(hint?.detailText != nil ? 1 : 0)
+                    .accessibilityHidden(hint?.detailText == nil)
             }
         }
     }

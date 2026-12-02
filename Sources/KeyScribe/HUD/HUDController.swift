@@ -21,6 +21,10 @@ final class HUDModel: ObservableObject {
     @Published private(set) var shown: HUDState = .hidden
     @Published var screenHeight: CGFloat = 800
     @Published var listAbove = HUDAnchor.default.keepsBottomEdge
+    var offeredHint: HUDHint?
+    @Published var hint: HUDHint?
+    @Published var reservedDetail: String?
+    var hints: HUDHintLayout { HUDHintLayout(shown: hint, offered: offeredHint, reservedDetail: reservedDetail) }
 }
 
 // Kept separate from HUDModel so only `LevelIndicator` rebuilds on each per-buffer level tick, not
@@ -57,6 +61,7 @@ final class HUDController: HUDPresenting {
     var onCloseHelp: (() -> Void)?
     var onHelpHover: ((Bool) -> Void)?
     var canCancel: (() -> Bool)?
+    var canDismissChoice: ((Int) -> Bool)?
     var onVisibilityChange: ((Bool) -> Void)?
     private var localKeyMonitor: Any?
     private let defaults: UserDefaults
@@ -80,15 +85,47 @@ final class HUDController: HUDPresenting {
         anchor = HUDAnchorStore.load(defaults)
     }
 
-    var takesKeyFocus: Bool { model.state.holdsKeyFocus && !(keyFocusFree && escapeClaimed) }
+    var takesKeyFocus: Bool {
+        model.state.holdsKeyFocus && canCancel?() != false && (!keyFocusFree || !escapeClaimed)
+    }
+
+    var hint: HUDHint? { model.state == .hidden ? nil : model.hint }
+    var drawnHint: HUDHint? { model.hint }
+
+    private var escapeWanted: Bool {
+        if case .choice(let prompt, .waiting, _) = model.state { return canDismissChoice?(prompt.id) ?? true }
+        guard model.state.escapeAction != nil else { return false }
+        return model.state.spokenHelp != nil || canCancel?() == true
+    }
+
+    func refreshHints() {
+        syncEscapeClaim()
+        updateHint(isKey: panel?.isKeyWindow == true, resizing: true)
+    }
+
+    private func updateHint(isKey: Bool, resizing: Bool) {
+        guard model.state != .hidden else { return }
+        let wanted = escapeWanted
+        let next: HUDHint?
+        if wanted, let action = model.state.escapeAction {
+            next = escapeClaimed || isKey ? .corner("Esc to \(action.lowercased())") : model.state.escapeRecovery.map(HUDHint.detail)
+        } else {
+            next = model.offeredHint
+        }
+        let reserve = wanted && !escapeClaimed ? model.state.escapeRecovery : nil
+        guard model.hint != next || model.reservedDetail != reserve else { return }
+        model.hint = next
+        model.reservedDetail = reserve
+        if resizing, let panel { resize(panel, to: model.state) }
+    }
 
     func setKeyFocusFree(_ free: Bool) {
         keyFocusFree = free
-        syncEscapeClaim()
+        refreshHints()
     }
 
     private func syncEscapeClaim() {
-        let wanted = (keyFocusFree && model.state.holdsKeyFocus) || model.state.claimsEscapeWithoutFocus
+        let wanted = escapeWanted
         if wanted, !escapeClaimed {
             escapeClaimed = escape.claim { [weak self] in self?.pressEscape() }
         } else if !wanted, escapeClaimed {
@@ -99,11 +136,17 @@ final class HUDController: HUDPresenting {
     private var dragSnap: HUDDragSnap?
 
     func render(_ state: HUDState) {
+        render(state, hint: nil)
+    }
+
+    func render(_ state: HUDState, hint: HUDHint?) {
+        let hintChanged = state != .hidden && model.offeredHint != hint
+        if state != .hidden { model.offeredHint = hint }
         // Same mode/latch, only the level changed: push just the level so the card chrome isn't rebuilt
         // on every audio tick.
         if case .recording(let mode, let level, let latched, let countdown, let agents) = state,
            case .recording(let currentMode, _, let currentLatched, let currentCountdown, let currentAgents) = model.state,
-           mode == currentMode, latched == currentLatched, agents == currentAgents {
+           mode == currentMode, latched == currentLatched, agents == currentAgents, !hintChanged {
             levelModel.level = level
             if countdown != currentCountdown {
                 model.state = state
@@ -114,11 +157,11 @@ final class HUDController: HUDPresenting {
         }
         if case .choice(let prompt, .listening(let latched), let level) = state,
            case .choice(let current, .listening(let currentLatched), _) = model.state,
-           prompt == current, latched == currentLatched {
+           prompt == current, latched == currentLatched, !hintChanged {
             levelModel.level = level
             return
         }
-        guard model.state != state else { return }
+        guard model.state != state || hintChanged else { return }
         let previous = model.state
         let wasHidden: Bool = { if case .hidden = previous { return true } else { return false } }()
         if case .recording(_, let level, _, _, _) = state {
@@ -131,6 +174,7 @@ final class HUDController: HUDPresenting {
         let isHidden: Bool = { if case .hidden = state { return true } else { return false } }()
         if wasHidden, !isHidden { onVisibilityChange?(true) }
         syncEscapeClaim()
+        updateHint(isKey: takesKeyFocus, resizing: false)
         announce(state, after: previous)
         if isHidden, !wasHidden { onVisibilityChange?(false) }
         if case .hidden = state {
@@ -150,9 +194,8 @@ final class HUDController: HUDPresenting {
             // Re-resolved per appearance rather than observed, so Opposite tracks a system flip from the next
             // dictation on.
             if wasHidden { applyAppearance() }
-            // The HUD must hold key focus in every cancellable state so ESC-to-cancel reaches it as a local
-            // keystroke — but synthesized ⌘C/⌘V/Return target whatever window IS key, so the controller
-            // relinquishes focus momentarily around each one (see relinquishKeyFocus()).
+            // Synthesized ⌘C/⌘V/Return target the key window, so selection capture and insertion still
+            // relinquish focus even when Escape is claimed independently.
             if takesKeyFocus {
                 panel?.makeKeyAndOrderFront(nil)
             } else if panel?.isKeyWindow == true {
@@ -160,6 +203,7 @@ final class HUDController: HUDPresenting {
             } else {
                 panel?.orderFrontRegardless()
             }
+            updateHint(isKey: panel?.isKeyWindow == true, resizing: true)
         }
     }
 
@@ -202,6 +246,10 @@ final class HUDController: HUDPresenting {
             content: hosting, size: NSSize(width: HUDState.hidden.panelWidth, height: HUDState.hidden.contentHeight))
         // Only a recording or cancellable HUD may be key, even when clicked.
         panel.allowsKey = { [weak self] in self?.takesKeyFocus == true }
+        panel.onKeyChange = { [weak self] in
+            guard let self else { return }
+            self.updateHint(isKey: self.panel?.isKeyWindow == true, resizing: true)
+        }
         self.panel = panel
         dragSnap = HUDDragSnap(panel: panel) { [weak self] _ in self?.snapToNearestAnchor() }
         reposition(panel)
@@ -232,7 +280,7 @@ final class HUDController: HUDPresenting {
         let height = max(state.contentHeight, fittingHeight)
         let size = CGSize(width: state.panelWidth, height: height)
         guard placing || panel.frame.size != size, let screen = currentDisplay else { return }
-        apply(Self.placement(of: state, size: size, in: screen, anchor: anchor), to: panel)
+        apply(Self.placement(of: state, size: size, in: screen, anchor: anchor, hints: model.hints), to: panel)
     }
 
     static func startsTake(_ state: HUDState, after previous: HUDState) -> Bool {
@@ -245,9 +293,10 @@ final class HUDController: HUDPresenting {
         displays.frame(pinned: pinned, panel: panel)
     }
 
-    static func placement(of state: HUDState, size: CGSize, in screen: CGRect, anchor: HUDAnchor) -> HUDPlacement {
+    static func placement(of state: HUDState, size: CGSize, in screen: CGRect, anchor: HUDAnchor,
+                          hints: HUDHintLayout = HUDHintLayout()) -> HUDPlacement {
         guard state.hasList else { return anchor.placement(in: screen, header: size, body: nil) }
-        let header = CGSize(width: size.width, height: state.plateHeight)
+        let header = CGSize(width: size.width, height: state.plateHeight(hints: hints))
         return anchor.placement(in: screen, header: header, body: max(0, size.height - header.height))
     }
 
@@ -338,7 +387,7 @@ final class HUDController: HUDPresenting {
     }
 
     private func routeLocalKey(_ event: NSEvent) -> NSEvent? {
-        if event.type == .keyDown, event.keyCode == 53,
+        if event.type == .keyDown, event.keyCode == 53, Self.tookKey(eventWindow: event.window, panel: panel),
            canCancel?() == true || model.state.drawerExit != nil {
             pressEscape()
             return nil
@@ -373,7 +422,7 @@ final class HUDController: HUDPresenting {
         guard let screen = currentDisplay else { return }
         var header = panel.frame
         if model.state.hasList {
-            header.size.height = model.state.plateHeight
+            header.size.height = model.state.plateHeight(hints: model.hints)
             if !model.listAbove { header.origin.y = panel.frame.maxY - header.height }
         }
         setAnchor(HUDAnchor.nearest(toCenter: CGPoint(x: header.midX, y: header.midY), in: screen, size: header.size))
@@ -426,7 +475,7 @@ private struct HUDView: View {
     private func drawer(plate: some View, content: some View) -> some View {
         HUDDrawer(opensAbove: model.listAbove, width: model.shown.panelWidth) {
             plate
-                .frame(minHeight: model.shown.listHeaderSlot)
+                .frame(minHeight: model.shown.listHeaderSlot(hints: model.hints))
                 .padding(.horizontal, HUDState.cardHorizontalPadding)
                 .padding(.vertical, HUDState.plateVerticalPadding)
                 .frame(width: model.shown.panelWidth, alignment: .leading)
@@ -539,7 +588,9 @@ private struct HUDView: View {
         HStack(spacing: HUDState.headerSpacing) {
             icon.frame(width: HUDState.indicatorWidth)
             VStack(alignment: .leading, spacing: HUDState.headerLineSpacing) {
-                HUDHeaderText(primary: primary, secondary: secondary, heardExcerpt: model.shown.secondaryIsHeardExcerpt)
+                HUDHeaderText(primary: primary, secondary: secondary, heardExcerpt: model.shown.secondaryIsHeardExcerpt,
+                              cornerHint: model.shown.cornerHint(offeredHint: model.offeredHint), hint: model.hint,
+                              reservedDetail: model.reservedDetail)
                 if !model.shown.dataBoundaryBadges.isEmpty {
                     // Wrap to as many rows as needed so badges never clip; each is `.fixedSize()` so a
                     // label never ellipsizes.

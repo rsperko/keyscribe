@@ -83,6 +83,7 @@ struct HUDDrawerBackground: ViewModifier {
 enum HUDContentForeground: ShapeStyle {
     case primary
     case secondary
+    case hint
     case warning
 
     func resolve(in environment: EnvironmentValues) -> Color {
@@ -92,6 +93,9 @@ enum HUDContentForeground: ShapeStyle {
         }
         if self == .secondary, environment.colorSchemeContrast != .increased {
             return Color(white: dark ? 0.82 : 0.28)
+        }
+        if self == .hint, environment.colorSchemeContrast != .increased {
+            return Color(white: dark ? 0.64 : 0.43)
         }
         return Color(white: dark ? 0.96 : 0.10)
     }

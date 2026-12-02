@@ -27,7 +27,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
     private let selfWriteGate = ConfigSelfWriteGate()
     private var configProblemAnnouncement = ConfigProblemAnnouncement()
     private var speechModels: SpeechModelsModel!
-    private let hud = HUDController()
+    private let hud = HUDController(escape: HUDPreview.escapeRegistrar(from: CommandLine.arguments))
     private let speakingHUD = SpeakingHUDController()
     private lazy var positionPicker = HUDPositionPickerController(
         currentAnchor: { [hud] in hud.currentAnchor },
@@ -157,7 +157,10 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
             hud.onCancelVoiceCommandChoice = { _ in NSApp.terminate(nil) }
             hud.onCloseHelp = { NSApp.terminate(nil) }
             if let anchor = HUDPreview.anchor(from: CommandLine.arguments) { hud.previewAnchor(anchor) }
-            hud.render(hudPreview)
+            HUDChannel(hud: hud).present(hudPreview, hint: HUDPreview.hint(from: CommandLine.arguments))
+            if CommandLine.arguments.contains("--hud-unfocused") {
+                DispatchQueue.main.async { [hud] in hud.relinquishKeyFocus() }
+            }
             return
         }
         if let preview = HUDPreview.speaking(from: CommandLine.arguments),
@@ -296,6 +299,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
             self?.controller.chooseVoiceCommand(choice: id, candidate: identity)
         }
         hud.onCancelVoiceCommandChoice = { [weak self] id in self?.controller.cancelVoiceCommandChoice(choice: id) }
+        hud.canDismissChoice = { [weak self] id in self?.controller.isVoiceCommandChoicePending(id) ?? false }
         hud.onCloseHelp = { [weak self] in self?.controller.help.dismiss() }
         speakingHUD.onAnchorChange = { [weak self] in self?.hud.setAnchor($0) }
         hud.onHelpHover = { [weak self] hovering in self?.controller.help.hover(hovering) }

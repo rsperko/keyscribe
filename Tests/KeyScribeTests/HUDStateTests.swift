@@ -6,6 +6,55 @@ import Testing
 
 @MainActor
 struct HUDStateTests {
+    @Test func escapeHintFollowsCancellationWithoutChangingTheDisplayedState() {
+        let hud = HUDController(escape: FakeChordRegistrar())
+        defer { hud.render(.hidden) }
+        var cancellable = true
+        hud.canCancel = { cancellable }
+        hud.render(.transcribing(mode: "Plain Dictation"))
+        #expect(hud.hint == .corner("Esc to cancel"))
+        cancellable = false
+        hud.refreshHints()
+        #expect(hud.hint == nil)
+    }
+
+    @Test func escapeHintRequiresAWorkingShortcutForANonKeyPanel() {
+        let registrar = FakeChordRegistrar()
+        registrar.refuses = true
+        let hud = HUDController(escape: registrar)
+        defer { hud.render(.hidden) }
+        hud.canCancel = { true }
+        hud.render(.waitingForCheck(mode: "Plain Dictation", stalled: false))
+        #expect(hud.hint == .detail("Click Discard Dictation to discard this recording."))
+    }
+
+    @Test func escapeStillWorksWhileSelectionCaptureBorrowsKeyboardFocus() {
+        let hud = HUDController(escape: FakeChordRegistrar())
+        defer { hud.render(.hidden) }
+        hud.canCancel = { true }
+        hud.render(.transcribing(mode: "Edit Selection"))
+        #expect(hud.hint == .corner("Esc to cancel"))
+        hud.relinquishKeyFocus()
+        #expect(hud.hint == .corner("Esc to cancel"))
+        hud.render(.rewriting(connection: "Example Service", mode: "Edit Selection", redacted: false,
+                             contextCategories: [], offerLocalTranscript: false))
+        #expect(hud.hint == .corner("Esc to cancel"))
+    }
+
+    @Test func escapeHintsNameTheActionAndNeverPromiseToCancelASentCommand() {
+        let hud = HUDController(escape: FakeChordRegistrar())
+        defer { hud.render(.hidden) }
+        hud.canCancel = { true }
+        hud.render(.waitingForCheck(mode: "Plain Dictation", stalled: false))
+        #expect(hud.hint == .corner("Esc to discard"))
+        hud.render(.help(SpokenHelp(title: "Plain Dictation", groups: [])))
+        #expect(hud.hint == .corner("Esc to close"))
+        hud.render(.transcribing(mode: "Agent", status: "Requesting /compact…"))
+        #expect(hud.hint == nil)
+        hud.render(.complete(outcome: .inserted, mode: "Plain Dictation"))
+        #expect(hud.hint == nil)
+    }
+
     @Test func previewFixturesCoverEveryVisibleHUDState() {
         #expect(HUDPreview.names == [
             "ready", "recording", "recording-latched", "loading-model", "transcribing", "waiting-check", "waiting-check-stalled",
@@ -135,7 +184,7 @@ struct HUDStateTests {
             let conversations = [AgentConversation(id: "a", agent: AgentKind.claude.id, pid: 1, cwd: "/p", handle: title, state: .idle, connectorLive: true)]
             let state = HUDState.recording(mode: "Agent", level: 0, latchedTrigger: nil, agents: AgentRoster(
                 frozen: conversations, live: conversations, focused: "a"))
-            let text = NSHostingView(rootView: HUDHeaderText(primary: state.primaryText ?? "", secondary: state.secondaryText)
+            let text = NSHostingView(rootView: HUDHeaderText(primary: state.primaryText ?? "", secondary: state.secondaryText, cornerHint: state.cornerHint())
                 .frame(width: state.headerTextWidth))
             #expect(max(HUDState.listHeaderHeight, text.fittingSize.height) == state.listHeaderSlot, "\(title) drawn \(text.fittingSize.height) measured \(state.listHeaderSlot)")
         }
@@ -367,7 +416,7 @@ struct HUDStateTests {
         let unfocused = HUDState.recording(mode: "Agent", level: 0, latchedTrigger: nil, agents: AgentRoster(
             frozen: conversations, live: conversations, focused: nil))
         #expect(unfocused.primaryText == AgentRecipient.nothingFocused)
-        #expect(unfocused.listHeaderSlot == HUDState.listHeaderHeight)
+        #expect(unfocused.listHeaderSlot > HUDState.listHeaderHeight)
         let focused = HUDState.recording(mode: "Agent", level: 0, latchedTrigger: nil, agents: AgentRoster(
             frozen: conversations, live: conversations, focused: "b"))
         #expect(focused.primaryText == conversations[1].handle)
@@ -779,27 +828,31 @@ struct HUDStateTests {
         #expect(cancels == 1)
     }
 
-    @Test func otherTakesKeepKeyFocusAndLeaveEscapeAlone() {
+    @Test func otherTakesKeepKeyFocusAndAlsoClaimEscape() {
         let escape = FakeChordRegistrar()
         let hud = HUDController(defaults: UserDefaults(suiteName: "hud-\(UUID().uuidString)")!, escape: escape)
         defer { hud.render(.hidden) }
+        hud.canCancel = { true }
         hud.setKeyFocusFree(true)
         hud.setKeyFocusFree(false)
         hud.render(.recording(mode: "Polish", level: 0, latchedTrigger: nil))
         #expect(hud.panelCanBecomeKey == true)
-        #expect(escape.lastRegistrations.isEmpty)
+        #expect(escape.lastRegistrations.map(\.keyCode) == [EscapeClaim.keyCode])
     }
 
-    @Test func aClaimedEscapeWithNothingToCancelDoesNothing() {
+    @Test func aClaimedEscapeWithNothingToCancelDoesNothing() throws {
         let escape = FakeChordRegistrar()
         let hud = HUDController(defaults: UserDefaults(suiteName: "hud-\(UUID().uuidString)")!, escape: escape)
         defer { hud.render(.hidden) }
         var cancels = 0
-        hud.canCancel = { false }
+        var cancellable = true
+        hud.canCancel = { cancellable }
         hud.onEscapeCancel = { cancels += 1 }
         hud.setKeyFocusFree(true)
         hud.render(.recording(mode: "Polish", level: 0, latchedTrigger: "⌘"))
-        escape.lastRegistrations.first?.onPressed()
+        let press = try #require(escape.lastRegistrations.first?.onPressed)
+        cancellable = false
+        press()
         #expect(cancels == 0)
     }
 
@@ -872,7 +925,7 @@ struct HUDStateTests {
 
     @Test func waitingForCheckAudioSaysSoAndHowToDiscardTheDictation() throws {
         let waiting = try #require(HUDPreview.state(named: "waiting-check"))
-        #expect(waiting.secondaryText == "Waiting for Check Audio to finish\u{2026} Esc discards this dictation.")
+        #expect(waiting.secondaryText == "Waiting for Check Audio to finish\u{2026}")
         #expect(waiting.offersDiscard)
         #expect(!waiting.holdsKeyFocus)
         #expect(!waiting.isPassive)
@@ -899,6 +952,8 @@ struct HUDStateTests {
         hud.render(try #require(HUDPreview.state(named: "waiting-check-stalled")))
         #expect(escape.lastRegistrations.map(\.keyCode) == [EscapeClaim.keyCode])
         hud.render(.transcribing(mode: "Plain Dictation"))
+        #expect(escape.lastRegistrations.map(\.keyCode) == [EscapeClaim.keyCode])
+        hud.render(.hidden)
         #expect(escape.lastRegistrations.isEmpty)
     }
 

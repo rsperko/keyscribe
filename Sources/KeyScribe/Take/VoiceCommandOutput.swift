@@ -133,6 +133,7 @@ final class VoiceCommandOutput {
         let wasAnswering = host.answeringChoiceId == id
         let entry = entry
         clear()
+        hud.refreshHints()
         if wasAnswering { host.cancelTake() }
         let commands = host.savedCommands
         let late = LateResult()

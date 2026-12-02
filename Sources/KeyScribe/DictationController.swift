@@ -59,7 +59,11 @@ final class DictationController {
     }
     let hud: HUDChannel
 
-    private var machine = DictationMachine()
+    private var machine = DictationMachine() {
+        didSet {
+            if oldValue.isCancellable != machine.isCancellable { hud.refreshHints() }
+        }
+    }
 
     private final class DictationIdentity: Sendable {}
 
@@ -1238,6 +1242,8 @@ final class DictationController {
 
     func cancelVoiceCommandChoice(choice id: Int) { commandOutput.cancel(choice: id) }
 
+    func isVoiceCommandChoicePending(_ id: Int) -> Bool { voiceCommands.pendingChoice?.id == id }
+
     func finishCommandCaptureLost() {
         log.error("capture lost mid-recording — voice command not run")
         finish(machine: .finish(.failed), cue: .error,
@@ -2146,13 +2152,13 @@ final class DictationController {
         guard let connection = connection(for: mode) else {
             return (.abort("\(mode.name) needs an AI connection", nil), nil)
         }
-        // The selection-capture ⌘C must reach the target, so drop key focus held for ESC-cancel; the
-        // subsequent .rewriting render re-takes it so ESC still cancels the rewrite.
+        // Selection capture must send ⌘C to the target, not the HUD.
         hud.relinquishKeyFocus()
         let captureStart = DispatchTime.now()
         let captured = await TextInserter.$clipboardChanged.withValue(clipboardNoter()) {
             await captureSelection(mode.copyKeystroke)
         }
+        if Task.isCancelled { return (.abort("Cancelled", nil), nil) }
         building.stageMillis[.selection] = elapsedMs(since: captureStart)
         guard let selection = captured, !selection.isEmpty else {
             return (.abort("Select some text first", nil), nil)
@@ -2166,6 +2172,7 @@ final class DictationController {
                 selection: selection, instruction: instruction, liveEdits: liveEdits, privacy: privacy,
                 trimsTrailingPunctuation: trims)
         }.value
+        if Task.isCancelled { return (.abort("Cancelled", nil), nil) }
         if mode.answersAloud, !settings.features.isEnabled(.askAboutSelection) {
             return (.abort(Self.answersOff, nil), nil)
         }
@@ -2348,10 +2355,8 @@ final class DictationController {
         Task { await TextInserter.insertViaPaste(lastResult, paste: paste) }
     }
 
-    // Cancellable while arming, recording, or transcribing/rewriting — never mid-insert, where the text is
-    // already landing and cancel() would race finishInsertion (conflicting state + double cue). This gates
-    // the HUD's ESC monitor, which can only fire while the HUD is key, i.e. NOT while arming — an arming
-    // dictation is cancelled by the trigger (handleCommit), the chord-wins abort, a screen lock, or quit.
+    // Cancellation mid-insert would race text already landing. The visible HUD claims Escape only while
+    // this permits it; arming has no HUD and is cancelled by its trigger, a chord, screen lock, or quit.
     var isCancellable: Bool { machine.isCancellable }
 
     func cancel() {

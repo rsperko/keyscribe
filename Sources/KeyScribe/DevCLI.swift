@@ -178,6 +178,10 @@ public enum DevCLI {
                                       rewrite-fallback-copied, reasoning-notice, microphone-error,
                                       accessibility-error (HUDPreview.names lists every fixture).
               --hud-appearance <a>   With --hud-preview: render under system, opposite, light, or dark.
+              --hud-hint <text>      With --hud-preview: offer mode guidance below the status.
+              --hud-escape-unavailable
+                                    With --hud-preview: simulate an unavailable global Escape shortcut.
+              --hud-unfocused       With --hud-preview: release the HUD's keyboard focus.
               --hud-anchor <a>       With --hud-preview or --speaking-preview: place it at this anchor (topLeft …
                                       bottomRight) without changing the saved position.
                 --seconds <n>           Record for n seconds (default 5).

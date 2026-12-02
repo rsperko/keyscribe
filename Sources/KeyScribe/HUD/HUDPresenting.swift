@@ -83,6 +83,27 @@ struct VoiceCommandChoicePrompt: Equatable {
     }
 }
 
+enum HUDHint: Equatable, Hashable {
+    case corner(String)
+    case detail(String)
+
+    var cornerText: String? {
+        if case .corner(let text) = self { return text }
+        return nil
+    }
+
+    var detailText: String? {
+        if case .detail(let text) = self { return text }
+        return nil
+    }
+}
+
+struct HUDHintLayout: Equatable {
+    var shown: HUDHint?
+    var offered: HUDHint?
+    var reservedDetail: String?
+}
+
 enum HUDDrawerExit: Equatable {
     case cancelRecording
     case cancelAnswer
@@ -245,7 +266,7 @@ extension HUDState {
         case .transcribing(_, let status):
             return status ?? "Transcribing"
         case .waitingForCheck(_, false):
-            return "Waiting for Check Audio to finish\u{2026} Esc discards this dictation."
+            return "Waiting for Check Audio to finish\u{2026}"
         case .waitingForCheck(_, true):
             return "Check Audio is taking longer than expected. Your recording is held until it ends; quitting \(Branding.appName) discards it."
         case .rewriting(let connection, _, _, _, _, let answering):
@@ -312,7 +333,21 @@ extension HUDState {
         return false
     }
 
-    var claimsEscapeWithoutFocus: Bool { offersDiscard || isWaitingForChoice || spokenHelp != nil }
+    var escapeAction: String? {
+        if spokenHelp != nil { return "Close" }
+        if offersDiscard { return "Discard" }
+        if holdsKeyFocus || isWaitingForChoice { return "Cancel" }
+        return nil
+    }
+
+    var escapeRecovery: String? {
+        guard let action = escapeAction else { return nil }
+        if holdsKeyFocus { return "Click the HUD, then press Esc to \(action.lowercased())." }
+        if offersDiscard { return "Click Discard Dictation to discard this recording." }
+        if spokenHelp != nil { return "Click Close to close this help." }
+        if isWaitingForChoice { return "Click Cancel to dismiss this choice." }
+        return nil
+    }
 
     var offersPasteLast: Bool {
         switch self {
@@ -485,14 +520,28 @@ extension HUDState {
     }
 
     @MainActor var listHeaderSlot: CGFloat {
+        listHeaderSlot(hints: HUDHintLayout())
+    }
+
+    @MainActor func listHeaderSlot(hints: HUDHintLayout) -> CGFloat {
         guard hasList else { return Self.listHeaderHeight }
-        let text = HUDHeaderText(primary: primaryText ?? "", secondary: secondaryText, heardExcerpt: secondaryIsHeardExcerpt)
+        let text = HUDHeaderText(primary: primaryText ?? "", secondary: secondaryText, heardExcerpt: secondaryIsHeardExcerpt,
+                                 cornerHint: cornerHint(offeredHint: hints.offered), hint: hints.shown,
+                                 reservedDetail: hints.reservedDetail)
         return max(Self.listHeaderHeight, HUDHeaderText.height(of: text, width: headerTextWidth))
+    }
+
+    func cornerHint(offeredHint: HUDHint? = nil) -> String? {
+        escapeAction.map { "Esc to \($0.lowercased())" } ?? offeredHint?.cornerText
     }
 
     static let plateVerticalPadding: CGFloat = 10
 
-    @MainActor var plateHeight: CGFloat { listHeaderSlot + 2 * Self.plateVerticalPadding }
+    @MainActor var plateHeight: CGFloat { plateHeight(hints: HUDHintLayout()) }
+
+    @MainActor func plateHeight(hints: HUDHintLayout) -> CGFloat {
+        listHeaderSlot(hints: hints) + 2 * Self.plateVerticalPadding
+    }
 
     var agentRosterHint: String? {
         guard let agents = agentRoster else { return nil }
@@ -597,9 +646,8 @@ extension HUDState {
         return 280
     }
 
-    // The cancellable states that are also VISIBLE (machine.state stays .transcribing through the cloud
-    // rewrite). The HUD takes key focus in these so ESC cancels locally. Arming is cancellable but shows no
-    // HUD, so ESC does not reach us there — the trigger itself cancels an arming dictation (handleCommit).
+    // Arming has no HUD or Escape claim; its trigger cancels it. These visible states may hold focus
+    // even with a global Escape claim, so ordinary takes keep their existing keyboard routing.
     var holdsKeyFocus: Bool {
         switch self {
         case .transcribing(_, _?): return false
@@ -650,13 +698,17 @@ extension HUDState {
 @MainActor
 protocol HUDPresenting: AnyObject {
     func render(_ state: HUDState)
+    func render(_ state: HUDState, hint: HUDHint?)
     func relinquishKeyFocus()
     func setKeyFocusFree(_ free: Bool)
+    func refreshHints()
 }
 
 extension HUDPresenting {
+    func render(_ state: HUDState, hint: HUDHint?) { render(state) }
     func relinquishKeyFocus() {}
     func setKeyFocusFree(_ free: Bool) {}
+    func refreshHints() {}
 }
 
 extension HUDState {

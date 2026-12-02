@@ -387,13 +387,15 @@ Carbon (keyboard-only) or the modifier tap (listen-only can't consume).
 
 ## ESC-to-cancel
 
-**ESC-to-cancel** → handled as a **local** keystroke by the recording HUD, made key only while
-the HUD is visible and cancellable (see the HUD-is-key footgun in `insertion-and-hud.md` — arming shows no HUD, so
-ESC does not apply there; the trigger cancels instead). A local `NSEvent` monitor needs no
-permission, but it only sees keys routed to a key window of THIS process.
+**ESC-to-cancel** → while the HUD shows an available Cancel, Discard, or Close action, it registers a bare
+Escape as a Carbon hot key (`EscapeClaim`), so Escape works from any app, and unregisters it as soon as that
+action is gone (see the HUD invariant in `insertion-and-hud.md` — arming shows no HUD, so ESC does not apply
+there; the trigger cancels instead). If another process already holds Escape, the claim is refused and the
+HUD falls back to a **local** `NSEvent` monitor, which needs no permission but only sees keys routed to a key
+window of THIS process; it acts only on Escape typed into the HUD.
 
-**ESC-to-stop a spoken reply** is an exception, because the speaking panel never takes key focus (a
-double-tap take's recording HUD claims Escape the same way, through `EscapeClaim`):
+**ESC-to-stop a spoken reply** works the same way, and matters more there because the speaking panel
+never takes key focus:
 `SpeakingHUDController` registers a bare Escape (key code 53, layout-independent) as a Carbon hot key on its
 own `CarbonHotKeys` **only while the panel shows**, and unregisters it when the panel hides, so Escape is
 consumed then and reaches the foreground app at every other time. This does not loosen the bare-key rule

@@ -7,11 +7,35 @@ struct HUDChannelTests {
     private final class HUDSpy: HUDPresenting {
         var states: [HUDState] = []
         var relinquished = 0
+        var hints: [HUDHint?] = []
         func render(_ state: HUDState) { states.append(state) }
+        func render(_ state: HUDState, hint: HUDHint?) {
+            render(state)
+            hints.append(hint)
+        }
         func relinquishKeyFocus() { relinquished += 1 }
     }
 
     private let prompt = VoiceCommandChoicePrompt(id: 7, title: "Which one?", rows: [], note: nil, shortcut: nil)
+
+    @Test func modeGuidancePersistsAcrossLevelUpdatesAndClearsForTheNextState() {
+        let spy = HUDSpy()
+        let channel = HUDChannel(hud: spy)
+        channel.present(.recording(mode: "Notes", level: 0, latchedTrigger: nil), hint: .corner("Recording guidance"))
+        channel.presentLevel(0.5)
+        channel.presentIfChanged(.recording(mode: "Notes", level: 0.7, latchedTrigger: nil,
+                                          countdown: RecordingCountdown(secondsLeft: 10, totalSeconds: 30)))
+        channel.present(.transcribing(mode: "Notes"))
+        #expect(spy.hints == [.corner("Recording guidance"), .corner("Recording guidance"), .corner("Recording guidance"), nil])
+    }
+
+    @Test func modeGuidanceCannotFollowAnUnrelatedStateIntoAPendingChoice() {
+        let spy = HUDSpy()
+        let channel = HUDChannel(hud: spy)
+        channel.choices = { [prompt] in .init(answering: nil, pending: prompt) }
+        channel.present(.hidden, hint: .corner("Mode guidance"))
+        #expect(spy.hints == [nil])
+    }
 
     @Test func withNoChoiceEveryStateIsDrawnAsIs() {
         let spy = HUDSpy()

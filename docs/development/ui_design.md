@@ -363,6 +363,29 @@ failure indicator. Recovery actions prioritize insertion permissions over rewrit
 dictation over secondary service maintenance. Choice-panel Cancel is a neutral secondary button. An ending
 that offers a button stays eight seconds, so the button can be reached.
 
+The dictation HUD has a shared hint area. A mode's code can offer a short corner hint or a longer
+instruction through its HUD presentation; there is no editable hint setting. The HUD chooses one hint:
+recovery guidance first, a working Escape shortcut second, then the offered mode guidance. A hint belongs
+to that presentation, survives recording-level updates, and clears when the next presentation replaces it.
+A pending voice-command choice never inherits guidance from a different state it replaces.
+
+The corner keeps quiet 10 pt text near the upper-right border with about an 8 pt inset, no keycap,
+border, fill, or pointer interaction. Its supporting gray becomes the primary foreground under Increase
+Contrast. Longer instructions use readable secondary text below the status, wrapping without truncation;
+the plate grows above the drawer rather than letting the text overlap it. A reserved shortcut slot
+prevents focus changes from moving the title.
+
+While the visible HUD has an available Cancel, Discard, or Close action, it claims Escape from any app
+and shows **Esc to cancel**, **Esc to discard**, or **Esc to close**. Clicking another app does not stop
+that shortcut from working. The claim ends when the action becomes unavailable, including insertion,
+noncancellable command dispatch, and a completed take. Ordinary takes keep their existing keyboard focus;
+double-tap takes still leave typing with the target app when the Escape claim succeeds.
+
+If the global claim fails, a focused HUD can still handle Escape locally. When focus leaves it, the hint
+says **Click the HUD, then press Esc to cancel.** Clicking the plate restores its keyboard focus without
+cancelling. A panel that intentionally stays non-key instead points to its existing **Cancel**, **Close**,
+or **Discard Dictation** button. There is no new timer, polling, animation, or delay before work starts.
+
 | State | Primary content | Secondary content | Available action |
 |---|---|---|---|
 | Ready (one-shot mode picked from the menu) | Mode name | “Next dictation” | None; replaced when recording starts |
@@ -370,7 +393,7 @@ that offers a button stays eight seconds, so the button can be reached.
 | Recording (Agent mode, experimental) | The conversation in front's name (“[name], disconnected” when it is a disconnected conversation in front), or “No conversation focused”, + the level circle; VoiceOver reads “Recording to [name]”. After release the title stays that conversation until a name said in the take resolves to another, which then takes the title before anything is sent (“docs” over “Sending…”), and the receipt keeps it (“docs” over “Sent”) | “Listening” as above, then the open sessions as numbered rows (a small agent or host mark before its name only when the list mixes them, over the project, live state at the trailing edge, the conversation in front highlighted), then one short addressing example when another conversation can be named | As Recording; rows are not clickable while recording |
 | Recording, near the limit | Same, plus an orange ring around the level circle that drains to empty | “Stops in 0:SS”, counting down | As Recording |
 | Transcribing | Mode name (the conversation in the Agent mode) | “Transcribing” | Cancel when safe |
-| Waiting for Check Audio (a dictation committed while a check the user started in History holds the speech model) | Mode name | “Waiting for Check Audio to finish… Esc discards this dictation.” After 10 seconds it turns to the error triangle and says Check Audio is taking longer than expected, the recording is held until the check ends, and quitting the app discards it (quitting cancels the take) | **Discard Dictation**; Escape does the same from any app (claimed without taking key focus, so typing elsewhere is not swallowed). Transcription resumes on its own when the check ends |
+| Waiting for Check Audio (a dictation committed while a check the user started in History holds the speech model) | Mode name | “Waiting for Check Audio to finish…” with the **Esc to discard** hint. After 10 seconds it turns to the error triangle and says Check Audio is taking longer than expected, the recording is held until the check ends, and quitting the app discards it (quitting cancels the take) | **Discard Dictation**; Escape does the same from any app (claimed without taking key focus, so typing elsewhere is not swallowed). Transcription resumes on its own when the check ends |
 | Voice command opening an app | Mode name | “Opening [app]…” only while “open” starts an app, then “Looking in [app]…” while its tabs or sidebar fill; “switch to” never starts one, so never shows it | None; shown only once the command is acting, so it is not cancellable and does not take key focus away from the app being opened |
 | Rewriting | Mode name | “Rewriting with [connection name]”. Boundary badges: `Cloud rewrite`, then `Best-effort redaction` or the exact shared context categories | Insert without rewriting after timeout (the shortcut does the same once it is shown) |
 | Answering (a `speak` mode) | Mode name | “Answering with [connection name]” and the same badges as Rewriting | Escape cancels; nothing is inserted |
