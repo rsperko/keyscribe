@@ -95,6 +95,15 @@ struct AgentHandleTests {
         #expect(try AgentHandles.rename("b", to: "Web UI", in: current) == ["a": "backend", "b": "web ui"])
     }
 
+    @Test func aNameLongerThanTheLimitIsRefusedEverywhereANameIsChosen() throws {
+        let longest = String(repeating: "a", count: AgentHandles.nameLimit)
+        #expect(try AgentHandles.rename("a", to: longest, in: [:]) == ["a": longest])
+        #expect(throws: AgentHandles.RenameError.tooLong) { try AgentHandles.rename("a", to: longest + "b", in: [:]) }
+        let directory = AgentDirectory()
+        #expect(directory.renameProblem("pi:a", to: longest) == nil)
+        #expect(directory.renameProblem("pi:a", to: longest + "b") == .tooLong)
+    }
+
     @Test func aGeneratedNameNeverMatchesAnExistingOneOnceSpacesAreIgnored() {
         let assigned = AgentHandles.assign([.init(id: "a", folder: "x"), .init(id: "b", folder: "backend")], existing: ["a": "back end"])
         #expect(assigned["b"] == "backend blue")

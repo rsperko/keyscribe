@@ -12,7 +12,9 @@ public enum AgentHandles {
         }
     }
 
-    public enum RenameError: Error, Equatable { case empty, taken, reserved }
+    public enum RenameError: Error, Equatable { case empty, tooLong, taken, reserved }
+
+    public static let nameLimit = 64
 
     private static let numberWords = ["two", "three", "four", "five", "six", "seven", "eight", "nine", "ten"]
 
@@ -114,6 +116,7 @@ public enum AgentHandles {
     public static func rename(_ id: String, to raw: String, in current: [String: String]) throws -> [String: String] {
         let handle = normalize(raw)
         guard !handle.isEmpty else { throw RenameError.empty }
+        guard handle.count <= nameLimit else { throw RenameError.tooLong }
         guard !isReserved(handle) else { throw RenameError.reserved }
         if current.contains(where: { $0.key != id && matchKey($0.value) == matchKey(handle) }) { throw RenameError.taken }
         var updated = current

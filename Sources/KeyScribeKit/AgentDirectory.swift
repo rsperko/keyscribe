@@ -601,6 +601,7 @@ public struct AgentDirectory: Sendable {
     public func renameProblem(_ id: String, to raw: String) -> AgentHandles.RenameError? {
         let handle = AgentHandles.normalize(raw)
         if handle.isEmpty { return .empty }
+        if handle.count > AgentHandles.nameLimit { return .tooLong }
         if AgentHandles.isReserved(handle) { return .reserved }
         let held = Array(handleById.filter { $0.key != id }.values)
             + Array(chosen.filter { $0.key != id && handleById[$0.key] == nil }.values)
