@@ -440,8 +440,9 @@ a hello on any other protocol is refused with `426` and is never registered or s
   attempt never settles a message sent again. Anything else, or no answer, reports it as uncertain, and a
   connector whose session is retired or gone is not asked. A take left uncertain with no answer from its
   connector still follows a turn: the one that started while it awaited its receipt, or else the next one in
-  that conversation, unless the user typed in that conversation at any point since the hand-off or a turn
-  that started during the hand-off has already ended. A connector that answered `handed`, `holding` or
+  that conversation, only when that turn's `turnStarted` carries the take's own prompt digest, and never once
+  a turn that started during the hand-off has already ended. A turn with no digest or another prompt's is
+  never followed. A connector that answered `handed`, `holding` or
   `unknown`, even after the take was left uncertain, vouches that no turn so far is the take's: the hub stops
   following on the take's behalf (keeping a reply the user asked to hear) and only a late receipt counts. A
   late refusal, direct or found by a check, stops following the same way.

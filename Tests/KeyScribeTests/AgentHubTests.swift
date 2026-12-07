@@ -1907,7 +1907,7 @@ struct AgentHubTests {
         hub.onResult = { _, _, _, _, origin, _ in origins.append(origin) }
         hub.onDelivery = { request, fact in if request == "r1" { recorded.append(fact) } }
         #expect(await hub.deliver("run the tests", to: "claude:s1") == .waiting("keyscribe"))
-        hub.handle(.turnStarted(session: "claude:s1", turn: "t1"))
+        hub.handle(.turnStarted(session: "claude:s1", turn: "t1", prompt: AgentPromptDigest.of("run the tests")))
         hub.handle(.turnComplete(session: "claude:s1", reason: "answer", answer: "All green."))
         #expect(origins == ["r1"])
         #expect(hub.delivery(of: "r1")?.followedTurn != nil)
@@ -1943,7 +1943,7 @@ struct AgentHubTests {
             let followed = switch prompt {
             case .theTake: true
             case .another: false
-            case .unreported: typed == .never || typed == .afterTheTurn && !turnBeforeDoubt
+            case .unreported: false
             }
             #expect(origins == (followed ? ["r1"] : []), "prompt \(prompt), typed \(typed), turn before the doubt \(turnBeforeDoubt)")
         }
@@ -1956,7 +1956,7 @@ struct AgentHubTests {
         hub.onResult = { _, _, _, _, origin, _ in origins.append(origin) }
         async let receipt = hub.deliver("run the tests", to: "claude:s1")
         await untilSent(transport, 1)
-        hub.handle(.turnStarted(session: "claude:s1", turn: "t1"))
+        hub.handle(.turnStarted(session: "claude:s1", turn: "t1", prompt: AgentPromptDigest.of("run the tests")))
         #expect(await receipt == .waiting("keyscribe", busy: true))
         hub.handle(.turnComplete(session: "claude:s1", reason: "answer", answer: "All green."))
         #expect(origins == ["r1"])
@@ -1969,10 +1969,10 @@ struct AgentHubTests {
         hub.onResult = { _, _, _, _, origin, _ in origins.append(origin) }
         async let receipt = hub.deliver("run the tests", to: "claude:s1")
         await untilSent(transport, 1)
-        hub.handle(.turnStarted(session: "claude:s1", turn: "t1"))
+        hub.handle(.turnStarted(session: "claude:s1", turn: "t1", prompt: AgentPromptDigest.of("run the tests")))
         hub.handle(.turnComplete(session: "claude:s1", reason: "answer", answer: "All green."))
         #expect(await receipt == .waiting("keyscribe"))
-        hub.handle(.turnStarted(session: "claude:s1", turn: "t2"))
+        hub.handle(.turnStarted(session: "claude:s1", turn: "t2", prompt: AgentPromptDigest.of("run the tests")))
         hub.handle(.turnComplete(session: "claude:s1", reason: "answer", answer: "Someone else's."))
         #expect(origins.isEmpty)
         #expect(hub.delivery(of: "r1")?.followedTurn == nil)
@@ -1986,12 +1986,12 @@ struct AgentHubTests {
         hub.onResult = { _, _, _, _, origin, _ in origins.append(origin) }
         async let receipt = hub.deliver("run the tests", to: "claude:s1")
         await untilSent(transport, 1)
-        hub.handle(.turnStarted(session: "claude:s1", turn: "t1"))
+        hub.handle(.turnStarted(session: "claude:s1", turn: "t1", prompt: AgentPromptDigest.of("run the tests")))
         await untilChecked(transport)
         hub.handle(.checked(request: "r1", check: "check-r1-1", report: AgentDeliveryReport(state: .handed, miss: "other")))
         #expect(await receipt == .waiting("keyscribe", busy: true))
         hub.handle(.turnComplete(session: "claude:s1", reason: "answer", answer: "Not this one."))
-        hub.handle(.turnStarted(session: "claude:s1", turn: "t2"))
+        hub.handle(.turnStarted(session: "claude:s1", turn: "t2", prompt: AgentPromptDigest.of("run the tests")))
         hub.handle(.turnComplete(session: "claude:s1", reason: "answer", answer: "Nor this."))
         #expect(origins.isEmpty)
     }
@@ -2043,11 +2043,12 @@ struct AgentHubTests {
         hub.onResult = { _, _, _, _, origin, _ in origins.append(origin) }
         async let receipt = hub.deliver("run the tests", to: "claude:s1")
         await untilSent(transport, 1)
-        if turnStartedFirst { hub.handle(.turnStarted(session: "claude:s1", turn: "t1")) }
+        if turnStartedFirst { hub.handle(.turnStarted(session: "claude:s1", turn: "t1", prompt: AgentPromptDigest.of("run the tests"))) }
         #expect(await receipt == .waiting("keyscribe", busy: turnStartedFirst))
         #expect(hub.delivery(of: "r1")?.check == .unanswered)
+        #expect((hub.delivery(of: "r1")?.followedTurn != nil) == turnStartedFirst)
         hub.handle(.checked(request: "r1", check: "check-r1-1", report: AgentDeliveryReport(state: .handed)))
-        if !turnStartedFirst { hub.handle(.turnStarted(session: "claude:s1", turn: "t1")) }
+        if !turnStartedFirst { hub.handle(.turnStarted(session: "claude:s1", turn: "t1", prompt: AgentPromptDigest.of("run the tests"))) }
         hub.handle(.turnComplete(session: "claude:s1", reason: "answer", answer: "Someone else's."))
         #expect(origins.isEmpty)
         #expect(hub.delivery(of: "r1")?.followedTurn == nil)
@@ -2062,7 +2063,7 @@ struct AgentHubTests {
         hub.onResult = { _, _, _, _, origin, _ in origins.append(origin) }
         async let receipt = hub.deliver("run the tests", to: "claude:s1")
         await untilSent(transport, 1)
-        hub.handle(.turnStarted(session: "claude:s1", turn: "t1"))
+        hub.handle(.turnStarted(session: "claude:s1", turn: "t1", prompt: AgentPromptDigest.of("run the tests")))
         #expect(await receipt == .waiting("keyscribe", busy: true))
         #expect(hub.delivery(of: "r1")?.followedTurn != nil)
         if throughCheck {
@@ -2084,8 +2085,9 @@ struct AgentHubTests {
         hub.onResult = { _, _, _, requested, origin, _ in results.append((requested, origin)) }
         async let receipt = hub.deliver("run the tests", to: "claude:s1")
         await untilSent(transport, 1)
-        hub.handle(.turnStarted(session: "claude:s1", turn: "t1"))
+        hub.handle(.turnStarted(session: "claude:s1", turn: "t1", prompt: AgentPromptDigest.of("run the tests")))
         #expect(await receipt == .waiting("keyscribe", busy: true))
+        #expect(hub.delivery(of: "r1")?.followedTurn != nil)
         _ = hub.notify(session: "claude:s1", turn: "t1", on: true)
         hub.handle(.checked(request: "r1", check: "check-r1-1", report: AgentDeliveryReport(state: .handed)))
         hub.handle(.turnComplete(session: "claude:s1", reason: "answer", answer: "Asked for."))

@@ -168,6 +168,39 @@ struct AgentCommandQueueTests {
         #expect(queue.pollWhole(session: "s1", instance: "plugin", connection: "plugin", at: at(1)) == [label])
     }
 
+    @Test func onePollAnswerNeverOutgrowsWhatAConnectorAcceptsAndTheRestFollowWholeInOrder() throws {
+        var queue = AgentCommandQueue()
+        let big = String(repeating: "a", count: 200 * 1024)
+        queue.hello(session: "s1", instance: "i1", connection: "i1", at: t0)
+        queue.hello(session: "s2", instance: "i2", connection: "i1", at: t0)
+        let sent = ["r1", "r2", "r3"].map { AgentCommand.submit(id: $0, expectedSession: "s1", text: big, expiresAt: .distantFuture) }
+        let other = AgentCommand.submit(id: "r4", expectedSession: "s2", text: big, expiresAt: .distantFuture)
+        for command in sent { queue.enqueue(command, for: "s1", at: t0) }
+        queue.enqueue(other, for: "s2", at: t0)
+        var received: [AgentCommand] = []
+        for second in 1...4 {
+            let answer = queue.poll([("s1", "i1"), ("s2", "i2")], connection: "i1", at: at(Double(second))).compactMap { $0 }.flatMap { $0 }
+            #expect(try AgentBridgeCodec.encode(answer).count <= AgentBridgeCodec.answerLimit)
+            received += answer
+        }
+        #expect(received.map(\.id) == ["r1", "r2", "r3", "r4"])
+    }
+
+    @Test func twoCommandsThatFillTheBudgetExactlyStillLeaveRoomForTheClosingBracket() throws {
+        var queue = AgentCommandQueue()
+        let empty = AgentBridgeCodec.encodedSize(.submit(id: "r1", expectedSession: "s1", text: "", expiresAt: .distantFuture))
+        let half = String(repeating: "a", count: AgentBridgeCodec.answerLimit / 2 - empty)
+        queue.hello(session: "s1", instance: "i1", connection: "i1", at: t0)
+        for id in ["r1", "r2"] { queue.enqueue(.submit(id: id, expectedSession: "s1", text: half, expiresAt: .distantFuture), for: "s1", at: t0) }
+        var received: [String] = []
+        for second in 1...2 {
+            let answer = queue.pollWhole(session: "s1", instance: "i1", connection: "i1", at: at(Double(second))) ?? []
+            #expect(try AgentBridgeCodec.encode(answer).count <= AgentBridgeCodec.answerLimit)
+            received += answer.map(\.id)
+        }
+        #expect(received == ["r1", "r2"])
+    }
+
     @Test func aQueuedCommandIsDeliveredToThePollingInstance() {
         var queue = AgentCommandQueue()
         queue.hello(session: "s1", instance: "i1", connection: "i1", at: t0)

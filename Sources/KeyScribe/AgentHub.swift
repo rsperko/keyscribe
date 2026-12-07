@@ -53,7 +53,6 @@ final class AgentHub {
         var check: (id: String, lost: Bool)?
         var turnDuringHandOff: TurnDuringHandOff?
         var followsNextTurn = false
-        var typedSince = false
 
         var answered: Bool { phase != .handing }
 
@@ -2543,7 +2542,6 @@ final class AgentHub {
             if nextTyped[session] != nil, nextTyped[session]?.typedAt == nil { nextTyped[session]?.typedAt = now() } else { nextTyped[session] = nil }
             steersWaiting[session] = nil
             if let count { prompts[session] = count }
-            for (id, entry) in requests where entry.message.conversation == session { requests[id]?.typedSince = true }
             outbox.noteTyped(conversation: session)
             if handle(of: session) != nil { noteUsed(session) }
         case .turnStarted(let session, let turn, let prompt):
@@ -3623,8 +3621,7 @@ final class AgentHub {
     }
 
     private static func carries(_ prompt: String?, _ entry: Request) -> Bool {
-        guard let prompt else { return !entry.typedSince }
-        return prompt == AgentPromptDigest.of(entry.message.text)
+        prompt.map { $0 == AgentPromptDigest.of(entry.message.text) } ?? false
     }
 
     private func fail(_ request: String, _ receipt: AgentReceipt) {

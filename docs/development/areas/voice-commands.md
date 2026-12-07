@@ -280,7 +280,11 @@ connectors) delivers dictated text to another program, so every rule above appli
   long a connector that lost its connection waits on an old poll before it retries. A Node `http.request` over the
   socket waited out a 320 s hold, with only a `timeout` event at 5 s (Node 26.13.1, 2026-12-02). A connector keeps
   one poll at a time, so a hello from a connector releases a poll it left parked under another of its sessions
-  (`/clear`, `/resume`): the new session is served at once rather than after the old poll's hold.
+  (`/clear`, `/resume`): the new session is served at once rather than after the old poll's hold. One poll answer
+  carries every ready command for every session the poll covers, so it is capped below the smallest answer a
+  connector accepts (`AgentBridgeCodec.answerLimit`; the Ultimate connector drops one over 512 KB): commands go in
+  order within each session, whole, until the next would not fit, and the rest wait for the connector's next poll,
+  which follows at once. The cap leaves room under 512 KB for the answer's envelope and session ids.
 - **Reply text is in memory only.** A turn's final reply crosses the bridge bounded, for the spoken result of a
   turn the user's dictation started or that the user asked from inside the agent to hear; it is never written to History or logs, and the only place it may go is
   the AI service the user chose for summaries, after redaction, together with the dictation the reply came right
@@ -933,9 +937,8 @@ connectors) delivers dictated text to another program, so every rule above appli
   the input that came before it. Before the hub reports a take as uncertain it asks the connector where the
   submission is (the `check` command); a refusal the check finds goes through the same path a direct one does. A
   take left uncertain follows a turn's reply only
-  when nothing contradicts it: never a turn whose reported prompt digest is not the take's (whatever order that
-  turn and the user's typed report arrive in), never after the user typed in that conversation since the hand-off
-  when the turn reports no digest, never a
+  when the turn reports the take's own prompt digest: never a turn whose digest is another prompt's, never a turn
+  that reports no digest (the order of turn and typing reports cannot show whose words started it), never a
   turn that ended before the doubt, and never once a check (even a late one) said the message had not entered
   the conversation. A retried hand-off goes out under its own wire id, since a
   connector only acknowledges an id it has seen. Each hand-off keeps a delivery record, written to the take's History

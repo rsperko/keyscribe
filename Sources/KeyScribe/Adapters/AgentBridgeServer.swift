@@ -545,13 +545,14 @@ final class AgentBridgeServer: @unchecked Sendable {
         for (index, positions) in polls {
             var p = parked[index]
             var ready: [(Member, [AgentCommand])] = []
-            for position in positions {
-                membersVisited += 1
+            membersVisited += positions.count
+            let found = commands.poll(positions.map { (session, p.members[$0].instance) }, connection: p.connection, at: now)
+            for (position, commands) in zip(positions, found) {
                 let member = p.members[position]
-                switch commands.poll(session: session, instance: member.instance, connection: p.connection, at: now) {
+                switch commands {
                 case nil: p.unknown.append(member.instance)
-                case let found? where found.isEmpty: break
-                case let found?: ready.append((member, found))
+                case let commands? where commands.isEmpty: break
+                case let commands?: ready.append((member, commands))
                 }
             }
             if !p.shared, !p.unknown.isEmpty {

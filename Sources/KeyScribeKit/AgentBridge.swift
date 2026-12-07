@@ -331,6 +331,12 @@ public enum AgentBridgeCodec {
         var accepted: [AcceptedWire]?
     }
 
+    public static let answerLimit = 448 * 1024
+
+    public static func encodedSize(_ command: AgentCommand) -> Int {
+        ((try? JSONEncoder().encode(wire(command)).count) ?? 0) + 1
+    }
+
     public static func encode(_ commands: [AgentCommand]) throws -> Data {
         try JSONEncoder().encode(commands.map(wire))
     }
@@ -645,6 +651,9 @@ public struct AgentCommandQueue: Sendable {
         var waiting: [String: [Int]] = [:]
         for (index, entry) in pending.enumerated() { waiting[entry.session, default: []].append(index) }
         var taken: Set<Int> = []
+        let budget = AgentBridgeCodec.answerLimit - 1
+        var room = budget
+        var full = false
         let found = members.map { session, instance -> [AgentCommand]? in
             guard registrations[instance]?.session == session, isCurrent(instance: instance, connection: connection) else { return nil }
             touch(instance: instance, connection: connection, at: now)
@@ -652,9 +661,16 @@ public struct AgentCommandQueue: Sendable {
             let sole = activeInstances(session: session, at: now) == [instance]
             let ready = candidates.filter { index in
                 let entry = pending[index]
-                guard !taken.contains(index), !Self.expired(entry, at: now) else { return false }
-                if let pinned = entry.connection { return entry.holder == instance && pinned == connection }
-                return entry.instance == instance || (entry.instance == nil && sole)
+                guard !full, !taken.contains(index), !Self.expired(entry, at: now) else { return false }
+                if let pinned = entry.connection { guard entry.holder == instance && pinned == connection else { return false } }
+                else { guard entry.instance == instance || (entry.instance == nil && sole) else { return false } }
+                let size = AgentBridgeCodec.encodedSize(entry.command)
+                guard size <= room || room == budget else {
+                    full = true
+                    return false
+                }
+                room -= size
+                return true
             }
             taken.formUnion(ready)
             inFlight += ready.map { index in
