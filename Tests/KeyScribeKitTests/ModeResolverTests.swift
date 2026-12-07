@@ -520,11 +520,45 @@ struct ModeResolverTests {
         #expect(routed.result.transcript == "hello")
     }
 
-    @Test func aNarrowerAppRuleStillWinsTheKeyOverAModeWithoutAPhrase() {
+    @Test func aModeWithAPhraseNeverTakesTheKeyFromAModeWithoutOneWhateverItsAppRule() {
         let draft = mode("slack-draft", keys: ["f13"], phrases: ["as draft"], bundles: ["com.tinyspeck.slackmacgap"])
-        let slack = mode("slack", keys: ["f13"])
-        #expect(phaseA([slack, draft], context: .init(bundleId: "com.tinyspeck.slackmacgap"), triggerKey: "f13")?.id
-            == "slack-draft")
+        let general = mode("general", keys: ["f13"])
+        let slack = RoutingContext(bundleId: "com.tinyspeck.slackmacgap")
+        #expect(phaseA([draft, general], context: slack, triggerKey: "f13")?.id == "general")
+        let eligible = ModeResolver.eligibleModes([draft, general], context: slack)
+        let routed = TakeRouting.phaseB(raw: "hello as draft", eligible: eligible, context: slack, pressMode: general)
+        #expect(routed.mode?.id == "slack-draft")
+
+        let elsewhere = mode("elsewhere", keys: ["f13"], bundles: ["com.apple.mail"])
+        #expect(phaseA([draft, elsewhere], context: slack, triggerKey: "f13")?.id == "slack-draft")
+    }
+
+    @Test func aNarrowerAppRuleStillWinsTheKeyAmongModesWithoutAPhrase() {
+        let general = mode("general", keys: ["f13"])
+        let slack = mode("slack", keys: ["f13"], bundles: ["com.tinyspeck.slackmacgap"])
+        #expect(phaseA([general, slack], context: .init(bundleId: "com.tinyspeck.slackmacgap"), triggerKey: "f13")?.id
+            == "slack")
+    }
+
+    @Test func aScopedSpokenVariantLeavesTheAgentModesKeyToTheAgentMode() {
+        var agent = Mode.agentMode
+        agent.triggerKeys = [.init(key: "f13")]
+        var draft = mode("as-draft", keys: ["f13"], phrases: ["as draft"], bundles: ["com.mitchellh.ghostty"])
+        draft.output = .cursor
+        let terminal = RoutingContext(bundleId: "com.mitchellh.ghostty")
+        let modes = [draft, agent]
+        let pressed = ModeResolver.resolvePhaseAWithReason(
+            modes: modes, directFallback: .direct, context: terminal, triggerKey: "f13")
+        #expect(pressed?.mode.id == Mode.agentModeId)
+
+        let eligible = ModeResolver.eligibleModes(modes, context: terminal)
+        let routed = TakeRouting.phaseB(
+            raw: "fix the build as draft", eligible: eligible, context: terminal, pressMode: pressed?.mode)
+        #expect(routed.mode?.id == "as-draft")
+        #expect(routed.result.transcript == "fix the build")
+
+        #expect(ModeResolver.keyCandidates(modes: modes, context: terminal, triggerKey: "f13").map(\.verdict)
+            == [.waitsForPhrase, .chosen])
     }
 
     @Test func whenBothOrNeitherHaveAPhraseTheFirstListedWinsTheKey() {
@@ -551,11 +585,11 @@ struct ModeResolverTests {
         #expect(trace.map(\.verdict) == [.waitsForPhrase, .chosen])
     }
 
-    @Test func theKeyTraceNamesThePhraseOnlyWhenThePhraseAloneCostTheKey() {
+    @Test func theKeyTraceNamesThePhraseWheneverAModeWithoutOneTookTheKey() {
         let slack = mode("slack", keys: ["f13"])
         let draft = mode("slack-draft", keys: ["f13"], phrases: ["as draft"])
         #expect(ModeResolver.keyCandidates(modes: [slack, draft], context: .init(), triggerKey: "f13")
-            .map(\.verdict) == [.chosen, .laterInList])
+            .map(\.verdict) == [.chosen, .waitsForPhrase])
 
         let a = mode("a", keys: ["f13"], phrases: ["as a"])
         let b = mode("b", keys: ["f13"], phrases: ["as b"])
@@ -566,6 +600,12 @@ struct ModeResolverTests {
         let scoped = mode("scoped", keys: ["f13"], bundles: ["com.tinyspeck.slackmacgap"])
         #expect(ModeResolver.keyCandidates(
             modes: [loose, scoped], context: .init(bundleId: "com.tinyspeck.slackmacgap"), triggerKey: "f13")
+            .map(\.verdict) == [.waitsForPhrase, .chosen])
+
+        let general = mode("general", keys: ["f13"])
+        let slackOnly = mode("slack-only", keys: ["f13"], bundles: ["com.tinyspeck.slackmacgap"])
+        #expect(ModeResolver.keyCandidates(
+            modes: [general, slackOnly], context: .init(bundleId: "com.tinyspeck.slackmacgap"), triggerKey: "f13")
             .map(\.verdict) == [.lessSpecific, .chosen])
     }
 

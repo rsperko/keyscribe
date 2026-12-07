@@ -115,7 +115,7 @@ public enum ModeResolver {
         let eligible = eligibleOverride ?? enabled.filter { isEligible($0, context) }
 
         // 1. Explicit key binding, gated by context. Among eligible modes bound to the pressed key, the
-        //    most specific wins (ties → a mode without a spoken phrase, then declaration order). If modes
+        //    a mode without a spoken phrase wins, then the most specific, then declaration order. If modes
         //    are bound but none eligible here, fall through to `directFallback` — the always-on-device
         //    no-LLM floor — but ONLY when it owns the pressed key (design.md §4.3).
         if let key = triggerKey {
@@ -155,17 +155,16 @@ public enum ModeResolver {
         let winner = keyWinner(bound.filter { isEligible($0, context) }, context)
         if bound.count == 1, bound.first?.id == winner?.id { return [] }
         let winnerScore = winner.map { specificity($0, context) }
-        let winnerIndex = bound.firstIndex { $0.id == winner?.id }
-        return bound.enumerated().map { index, mode in
+        return bound.map { mode in
             let verdict: ModeCandidate.Verdict
             if mode.id == winner?.id {
                 verdict = .chosen
             } else if !isEligible(mode, context) {
                 verdict = .notAvailableHere
+            } else if routesByPhrase(mode), let winner, !routesByPhrase(winner) {
+                verdict = .waitsForPhrase
             } else if let winnerScore, specificity(mode, context) < winnerScore {
                 verdict = .lessSpecific
-            } else if routesByPhrase(mode), let winner, !routesByPhrase(winner), let winnerIndex, index < winnerIndex {
-                verdict = .waitsForPhrase
             } else {
                 verdict = .laterInList
             }
@@ -236,7 +235,7 @@ public enum ModeResolver {
     }
 
     private static func keyWinner(_ modes: [Mode], _ context: RoutingContext) -> Mode? {
-        mostSpecific(modes.filter { !routesByPhrase($0) } + modes.filter(routesByPhrase), context)
+        mostSpecific(modes.filter { !routesByPhrase($0) }, context) ?? mostSpecific(modes, context)
     }
 
     static func routesByPhrase(_ mode: Mode) -> Bool {

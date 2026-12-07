@@ -68,10 +68,10 @@ about `starterModes()`, `seed_version` discipline, or source files are for the a
   boundaries. Do not add `(?i)`, `\b`, or a trailing `$`.
 - **Do not give two modes the same trigger key** where they can both be active. Check the other modes'
   `[[trigger_keys]]` first, and confirm any new shortcut with the user. The one exception is a spoken
-  variant: two modes with the same key, written the same way, and the same `[[constraints]]`, where
-  exactly one has a usable `trigger_phrases` entry. The key alone starts the other mode, and ending the
-  dictation with the phrase switches to the variant. A mode with a narrower matching constraint still
-  wins the key, phrase or not.
+  variant: two modes with the same key, written the same way, where exactly one has a usable
+  `trigger_phrases` entry. The key alone starts the mode without a phrase wherever it can run, even when
+  the variant has a narrower `[[constraints]]` entry, and ending the dictation with the phrase switches to
+  the variant. This includes a variant of the Agent mode.
 - **`submit` presses a key after inserting**, which can send a half-finished message. Set it only when the
   user asks for it.
 - **Scope a mode to an app or site with `[[constraints]]`**, never by naming the app in the prompt.

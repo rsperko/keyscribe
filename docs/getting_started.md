@@ -354,7 +354,7 @@ Example: use `Fn` for Message in your chat app, but Plain Dictation everywhere e
 4. Open Advanced routing.
 5. Add an app rule for the chat app.
 
-When both modes could apply, the more specific mode wins. In the chat app, Message runs. Elsewhere,
+When both modes could apply, the more specific mode wins, as long as it has no spoken phrase. In the chat app, Message runs. Elsewhere,
 Plain Dictation remains the fallback.
 
 Step 3 is what makes that last sentence true, so do not skip it. A shortcut falls back to Plain
@@ -522,9 +522,10 @@ Example: `F13` sends in your chat app, and `F13` plus "as draft" leaves the mess
 
 1. Give a Slack mode `F13` and a submit key in its TOML file.
 2. Give a Slack Draft mode the same key, no submit key, and the spoken phrase `as draft`.
-3. Give both the same app rule, or neither.
+3. Give Slack Draft the same app rule as Slack, or a narrower one.
 
-If one of them has a narrower app rule than the other, that one wins the key in its app, phrase or not.
+Wherever Slack can run, the key alone starts it, even when Slack Draft's app rule is narrower. The same
+works with the Agent mode's key: a variant with a phrase never takes the key from Agent mode.
 
 ### Chat and email from the same key
 

@@ -36,7 +36,7 @@ struct TriggerKeyConflictTests {
         #expect(TriggerKeyConflicts.conflict(for: broken, in: [broken, slack])?.kind == .collision)
     }
 
-    @Test func aPhraseOnlyExemptsTheCollisionWhereTheTwoModesCanTieOnTheSameStartKey() {
+    @Test func aPhraseExemptsTheCollisionOnlyOnTheSameStartKey() {
         let plain = mode("plain", key: "command", bundles: ["com.tinyspeck.slackmacgap", "com.apple.mail"])
         var sided = mode("sided", key: "right_command", bundles: ["com.tinyspeck.slackmacgap"])
         sided.triggerPhrases = ["as draft"]
@@ -47,7 +47,10 @@ struct TriggerKeyConflictTests {
         let scopedPlain = mode("scoped-plain", key: "f13", bundles: ["com.tinyspeck.slackmacgap"])
         #expect(TriggerKeyConflicts.conflict(for: scoped, in: [scoped, scopedPlain]) == nil)
         let narrower = mode("narrower", key: "f13", bundles: ["com.tinyspeck.slackmacgap"], urlPattern: "draft")
-        #expect(TriggerKeyConflicts.conflict(for: scoped, in: [scoped, narrower])?.kind == .collision)
+        #expect(TriggerKeyConflicts.conflict(for: scoped, in: [scoped, narrower]) == nil)
+        let unscoped = mode("unscoped", key: "f13")
+        #expect(TriggerKeyConflicts.conflict(for: scoped, in: [scoped, unscoped]) == nil)
+        #expect(TriggerKeyConflicts.conflict(for: unscoped, in: [scoped, unscoped]) == nil)
 
         var stopA = mode("stop-a", key: nil)
         stopA.triggerKeys = [.init(key: "f14", pressStyle: "stop")]

@@ -52,7 +52,7 @@ public enum TriggerKeyConflicts {
                     else { continue }
                     if otherDescriptor.collides(with: descriptor) {
                         if editedTrigger.startsDictation, trigger.startsDictation,
-                           otherDescriptor.canonical == descriptor.canonical, mode.constraints == other.constraints,
+                           otherDescriptor.canonical == descriptor.canonical,
                            ModeResolver.routesByPhrase(mode) != ModeResolver.routesByPhrase(other) {
                             continue
                         }

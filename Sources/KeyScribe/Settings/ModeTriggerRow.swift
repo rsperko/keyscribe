@@ -80,7 +80,7 @@ struct TriggerConflictLabel: View {
         if let conflict {
             switch conflict.kind {
             case .collision:
-                IssueText(prefix(conflict) + "Also used by \(conflict.modeName) in an overlapping context. When both could apply, the more specific mode wins, then one without a spoken phrase, then the one listed first.",
+                IssueText(prefix(conflict) + "Also used by \(conflict.modeName) in an overlapping context. When both could apply, a mode without a spoken phrase wins, then the more specific one, then the one listed first.",
                           severity: .advisory)
             case .actionCollision:
                 IssueText(prefix(conflict) + "Also used by \(conflict.modeName) for the opposite action. The first registered binding determines whether it starts or stops recording. Use different shortcuts for starting and stopping.",

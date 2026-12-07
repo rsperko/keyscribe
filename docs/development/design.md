@@ -386,10 +386,10 @@ What users informally call "the global hotkey" is just that Fn binding.
   Slack runs it; pressing it elsewhere does **not** — an app constraint scopes the mode for *every*
   start trigger, not just automatic selection. Stop-only entries do not participate in start-key
   resolution or its candidate trace. When **several modes share the starting key**, the eligible bound mode
-  whose constraints best fit wins (most specific, then a mode no spoken phrase can reach, then declaration
-  order), with an unconstrained bound
-  mode as the fallback — so one key can drive a Slack-only mode in Slack and a plain mode everywhere
-  else. **A press never silently borrows a different configured mode:** when no bound mode is eligible
+  wins: a mode no spoken phrase can reach first, then the most specific, then declaration order (see the
+  specificity rule below), with an unconstrained bound mode as the fallback — so one key can drive a
+  Slack-only mode without a spoken phrase in Slack and a plain mode everywhere else. **A press never
+  silently borrows a different configured mode:** when no bound mode is eligible
   here, the key falls through to the **Direct** floor (see below) — a plain, on-device dictation —
   **but only when Direct owns that key**. That precondition is what the documented same-key recipe
   supplies, and it is what makes the fall-through read as "the key started plain dictation" rather than
@@ -418,14 +418,16 @@ scores by summing the narrowness of each present field — **`url_pattern`=4 > `
 `bundle_id`=2 > `bundle_prefix`=1** — so fields combine (`bundle_id`+`url_pattern`=6 beats
 `url_pattern` alone=4) and a mode constrained to the *current* context outranks a less-constrained
 one; an **unconstrained** mode is the least specific (0). Equal specificity breaks by the mode list's
-declaration order, with one rule ahead of it for the **pressed key**: among equally specific modes on that
-key, one that no spoken phrase can reach beats one that a phrase can. A mode with a phrase on a shared key
-is the variant the phrase asks for, so the key alone starts the other mode and saying the phrase switches
-to the variant in Phase B. A key starting the variant every time made the phrase pointless and the plain
-mode unreachable, decided by a file name the user never sees. A phrase counts only if it can route (not
+declaration order, with one rule ahead of both for the **pressed key**: a mode that no spoken phrase can
+reach beats every mode a phrase can, whatever their specificity. Specificity and then declaration order
+decide among the modes without a phrase, and among the phrase modes only when no mode without one is
+eligible. A mode with a phrase on a shared key is the variant the phrase asks for, so the key alone starts
+the other mode and saying the phrase switches to the variant in Phase B. Letting a narrower app rule win
+the key instead made the phrase pointless and the other mode unreachable in that app, and the Agent mode,
+which cannot be scoped, lost its key to any scoped variant. A phrase counts only if it can route (not
 blank, a valid and safe pattern, not an Agent mode's). Two modes on the same start key, written the same
-way and with the same constraints, where exactly one has such a phrase are not reported as a shortcut
-collision. Only **constrained** modes auto-start in Phase A; if none match, resolution falls to the
+way, where exactly one has such a phrase are not reported as a shortcut collision. Only **constrained**
+modes auto-start in Phase A; if none match, resolution falls to the
 **Direct** floor. There is **no separate "default mode"** — Direct *is* the single catch-all
 (it owns Fn out of the box) and what every unmatched trigger lands on. Unconstrained modes never
 auto-start — they are reachable by **key or voice only**. When a key is pressed but **no mode bound
@@ -590,7 +592,7 @@ makes a key press a two-part promise: a constrained mode scopes only its *proces
 
 **Shared-key limitation.** When two modes own the same physical key (e.g. Plain Dictation and an
 app-scoped mode both on Fn — the intended "context disambiguates" workflow), the resolver still picks
-the right starting mode by context (and, between equally specific modes, the one without a spoken phrase),
+the right starting mode by context (and, on a shared key, a mode without a spoken phrase before any with one),
 but the *gesture* (including the start-only or stop-only action) is
 shared: one physical key has one interpretation, taken from the higher-precedence mode (Plain Dictation
 leads, since system/declaration order). A shared key can't have two press styles at once — this is
