@@ -1671,8 +1671,12 @@ final class DictationController {
             capturedSnapshot?.isSecureField = true
         }
 
-        if VoiceCommandGrammar.parse(raw) == .help, !(activeMode?.runsVoiceCommands == true && session?.choiceId != nil) {
-            await finishHelp(mode: activeMode)
+        if VoiceCommandGrammar.asksForHelp(raw, answersQuestions: activeMode?.answersAloud == true),
+           !(activeMode?.runsVoiceCommands == true && session?.choiceId != nil) {
+            let said = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            let keepsWords = activeMode?.runsVoiceCommands != true
+            if keepsWords { lastResult = said }
+            await finishHelp(mode: activeMode, keptWords: keepsWords)
             return
         }
         if activeMode?.runsVoiceCommands == true {
@@ -2648,10 +2652,12 @@ final class DictationController {
                hideAfter: action == nil ? 2 : 8, record: (.failed, message))
     }
 
-    private func finishHelp(mode: Mode?) async {
+    private func finishHelp(mode: Mode?, keptWords: Bool) async {
         let browser = mode?.runsVoiceCommands == true && config.findsInAppsEnabled ? await voiceCommands.runningTabBrowser() : nil
         if Task.isCancelled { return }
-        finish(machine: .finish(.inserted), cue: nil, endsQuietly: true, state: .help(spokenHelp(for: mode, browser: browser)), record: (.command, nil))
+        let list = spokenHelp(for: mode, browser: browser)
+        finish(machine: .finish(.inserted), cue: nil, endsQuietly: true, state: .help(keptWords ? list.keepingWhatWasSaid() : list),
+               record: (.command, nil))
         guard let shown = hud.lastPresented?.spokenHelp else { return }
         help.shown(rows: shown.rows.count)
     }

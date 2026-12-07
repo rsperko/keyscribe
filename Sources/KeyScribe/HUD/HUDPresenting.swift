@@ -462,7 +462,7 @@ extension HUDState {
         case .choice(let prompt, _, _):
             return prompt.announcement
         case .help(let help):
-            return [help.title, Self.helpHeading, help.status].compactMap { $0 }.joined(separator: ". ")
+            return [help.title, Self.helpHeading, help.status, help.footnote].compactMap { $0?.trimmingCharacters(in: CharacterSet(charactersIn: ".")) }.joined(separator: ". ")
         }
     }
 

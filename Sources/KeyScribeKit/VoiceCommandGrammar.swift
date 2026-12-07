@@ -99,7 +99,9 @@ public enum VoiceCommandGrammar {
     public static let keepReply = ["that sounded wrong", "that sounded garbled"]
     static let run = "run"
     public static let cancel = ["cancel", "never mind", "nevermind"]
-    public static let help = ["what can I say", "show commands"]
+    public static let helpQuestion = "what can I say"
+    public static let helpCommand = "show commands"
+    public static let help = [helpQuestion, helpCommand]
     static let polite = "please"
     private static let politeVerbs: Set<String> = ["open", "launch", "switch to", "go to", "focus on", "focus"]
 
@@ -168,13 +170,22 @@ public enum VoiceCommandGrammar {
         text.trimmingCharacters(in: textEdges)
     }
 
-    public static func parse(_ transcript: String) -> VoiceCommandIntent? {
+    public static func asksForHelp(_ transcript: String, answersQuestions: Bool) -> Bool {
+        let words = politeStripped(transcript).words
+        return (answersQuestions ? [helpCommand] : help).contains { $0.lowercased() == words }
+    }
+
+    private static func politeStripped(_ transcript: String) -> (words: String, leading: Int, trailing: Bool) {
         var said = VoiceCommandText.key(transcript).split(separator: " ").map(String.init)
         let leading = said.prefix { $0 == polite }.count
         said.removeFirst(leading)
         let trailing = said.count > 1 && said.last == polite
         if trailing { said.removeLast() }
-        let words = said.joined(separator: " ")
+        return (said.joined(separator: " "), leading, trailing)
+    }
+
+    public static func parse(_ transcript: String) -> VoiceCommandIntent? {
+        let (words, leading, trailing) = politeStripped(transcript)
         if words == goBack { return .goBack }
         if repeatSummary.contains(words) { return .repeatSummary }
         if readReply.contains(words) { return .readReply }

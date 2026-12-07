@@ -2,6 +2,15 @@ import Testing
 @testable import KeyScribeKit
 
 struct VoiceCommandGrammarTests {
+    @Test func aModeThatAnswersQuestionsTakesWhatCanISayAsAQuestionButStillShowsCommands() {
+        #expect(VoiceCommandGrammar.asksForHelp("What can I say?", answersQuestions: false))
+        #expect(VoiceCommandGrammar.asksForHelp("show commands", answersQuestions: false))
+        #expect(!VoiceCommandGrammar.asksForHelp("What can I say?", answersQuestions: true))
+        #expect(!VoiceCommandGrammar.asksForHelp("please, what can I say", answersQuestions: true))
+        #expect(VoiceCommandGrammar.asksForHelp("Show commands.", answersQuestions: true))
+        #expect(!VoiceCommandGrammar.asksForHelp("what can I say about this", answersQuestions: false))
+    }
+
     @Test(arguments: [
         ("switch to ghostty", "ghostty", VoiceCommandReach.running),
         ("Switch to Chrome.", "chrome", .running),

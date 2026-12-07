@@ -34,6 +34,15 @@ public struct SpokenHelp: Equatable, Sendable {
     public let title: String
     public let status: String?
     public let groups: [Group]
+    public private(set) var footnote: String?
+
+    public static let keptWords = "Paste Last Dictation types what you said."
+
+    public func keepingWhatWasSaid() -> SpokenHelp {
+        var help = self
+        help.footnote = Self.keptWords
+        return help
+    }
 
     public var rows: [Row] { groups.flatMap(\.rows) }
 

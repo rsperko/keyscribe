@@ -1035,6 +1035,33 @@ struct DictationPipelineWiringTests {
         #expect(await llm.systems.first?.contains("read aloud") == true)
     }
 
+    @Test func whatCanISayAboutASelectionIsAskedAsAQuestion() async throws {
+        let conn = Connection(id: "c", name: "C", provider: .gemini, model: "m", keyRef: "k")
+        let llm = AnswerLLM(reply: "Thank them and confirm Friday.")
+        let speech = SpokenResultOutputTests.FakeSpeech()
+        let answers = SpokenAnswerOutput(speech: speech, silencer: SpeechSilencer(), voice: { nil })
+        let out = await run(
+            transcript: "What can I say?", modes: [askMode()], defaultModeId: "ask", connection: conn, llm: llm,
+            captureSelection: { _ in "Can you make Friday?" }, features: [.askAboutSelection], answers: answers)
+
+        #expect(speech.spoken.map(\.text) == ["Thank them and confirm Friday."])
+        #expect(out.outcome == .answered)
+        #expect(await llm.users.first?.contains("What can I say?") == true)
+    }
+
+    @Test func showCommandsInAModeThatAnswersShowsItsHelp() async {
+        let conn = Connection(id: "c", name: "C", provider: .gemini, model: "m", keyRef: "k")
+        let llm = AnswerLLM()
+        let answers = SpokenAnswerOutput(speech: SpokenResultOutputTests.FakeSpeech(), silencer: SpeechSilencer(), voice: { nil })
+        let out = await run(
+            transcript: "show commands", modes: [askMode()], defaultModeId: "ask", connection: conn, llm: llm,
+            captureSelection: { _ in "Can you make Friday?" }, features: [.askAboutSelection], answers: answers)
+
+        guard case .help = out.lastHUD else { Issue.record("expected help, got \(String(describing: out.lastHUD))"); return }
+        #expect(await llm.users.isEmpty)
+        #expect(out.lastResult == "show commands")
+    }
+
     @Test func aCutOffAnswerIsReportedAndNothingIsSpoken() async {
         let conn = Connection(id: "c", name: "C", provider: .gemini, model: "m", keyRef: "k")
         let speech = SpokenResultOutputTests.FakeSpeech()

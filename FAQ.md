@@ -172,7 +172,9 @@ dictation. Nothing is typed or sent: the panel lists the phrases that work in th
 conversation names, saved commands, and replacement rules, with what each does. It closes by itself after
 a short while (not while the pointer is over it), with Escape or its close button, or when you start the
 next recording. If a voice command is asking which one you meant, the answer is how to choose instead.
-To type the words themselves, say them as part of a longer sentence.
+Outside Voice Commands, to type the words themselves, choose **Paste Last Dictation** right after, or say them as part of a
+longer sentence. In a mode that answers questions about selected text, such as Ask About Selection,
+“what can I say?” is asked as your question; say **“show commands”** there to see the list.
 
 ### How do I move the HUD?
 

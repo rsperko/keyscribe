@@ -256,7 +256,7 @@ struct ModeEditorView: View {
         return HelpTopic("What can I say?", title: "Editing phrases", id: AccessibilityID.Mode.Editor.editingPhrases, parts: [
             .init(paragraphs: ["With this on, these phrases become edits instead of words in what you dictate."]),
             .init(heading: "Phrases", phrases: rows.map { HelpPhrase(said: $0.said, meaning: $0.effect, note: $0.note) }),
-            .init(heading: "While recording", paragraphs: ["Say \u{201C}what can I say\u{201D} to see the phrases this mode uses, with your own vocabulary."]),
+            .init(heading: "While recording", paragraphs: ["Say \u{201C}show commands\u{201D} to see the phrases this mode uses, with your own vocabulary."]),
         ])
     }
 

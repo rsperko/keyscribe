@@ -748,6 +748,15 @@ struct VoiceCommandChoiceWiringTests {
         #expect(h.captured.inserted.isEmpty)
         #expect(h.history.entries().isEmpty)
         #expect(h.controller.help.showing)
+        #expect(h.controller.lastResult == text)
+        #expect(shown.footnote == SpokenHelp.keptWords)
+    }
+
+    @Test func askingForHelpInVoiceCommandsKeepsNoWordsToPaste() async throws {
+        let h = try Harness(places: [])
+        await h.dictate("show commands")
+        #expect(h.controller.lastResult == nil)
+        #expect(try #require(help(h.hud.last)).footnote == nil)
     }
 
     @Test func aLongerSentenceAboutHelpIsDictatedAsUsual() async throws {

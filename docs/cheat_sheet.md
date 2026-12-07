@@ -1,7 +1,7 @@
 # What you can say
 
 **KeyScribe desk reference.** Words in [brackets] are yours to fill in, not words to say.
-Forgot a phrase? Say **“what can I say?”** on its own in any mode to see the phrases that work there.
+Forgot a phrase? Say **“show commands”** on its own in any mode to see the phrases that work there.
 
 ## Dictate & fix
 
@@ -18,7 +18,7 @@ Plain Dictation has it on by default. These edits affect the current take, befor
 | `insert clipboard contents` | Spoken edits on; copy text first | Inserts copied text here, without rewriting it or sending it to the rewrite service. |
 | `insert clipboard as code` | Spoken edits on; copy text first | Inserts copied text inside a Markdown code block. |
 | `begin verbatim [words] end verbatim` | Spoken edits on | Keeps the words literal, protected from edits, replacements, and rewriting. |
-| `what can I say?` | Any mode, said alone | Shows the phrases that work in this mode. Nothing is typed. |
+| `what can I say?` | Any mode, said alone | Shows the phrases that work in this mode. Nothing is typed; Paste Last Dictation types it. In Ask About Selection it is your question: say `show commands`. |
 
 ### Try these
 
@@ -139,7 +139,7 @@ These work too. The phrases on the earlier pages are the ones worth remembering.
 | --- | --- | --- |
 | `insert a new line`<br>Also: `insert newline`, `insert a new paragraph`, `insert a tab character` | Spoken edits on | Same as the phrases on page 1. |
 | `insert the clipboard contents`<br>Also: `insert clipboard as a code block` | Spoken edits on | Same as the shorter clipboard phrases. |
-| `show commands` | Any mode, said alone | Same as `what can I say?` |
+| `show commands` | Any mode, said alone | Same as `what can I say?`, and also in Ask About Selection |
 
 ### Move around & run commands
 

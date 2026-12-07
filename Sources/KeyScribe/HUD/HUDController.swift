@@ -570,6 +570,7 @@ private struct HUDView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
             }
+            if let footnote = help.footnote { HUDListHint(text: footnote) }
             footer
         }
         .frame(maxWidth: .infinity, alignment: .leading)
