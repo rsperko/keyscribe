@@ -199,6 +199,15 @@ enum SourceInvariants {
             exempt: { $0.contains("/Integrations/") }
         ),
         SourceRule(
+            pattern: #"\bwriteResponse\(|AgentBridgeHTTP\.response\("#,
+            allowed: [
+                "Sources/KeyScribe/Adapters/AgentBridgeServer.swift": 5,
+            ],
+            reason: "The bridge answers with a status other than 200 only through turnAway or a refused hello, both of which "
+                + "log the status and why; everything else goes through respond, which answers 200. A connector that fails "
+                + "on a silent error answer leaves nothing to diagnose (docs/development/areas/voice-commands.md)."
+        ),
+        SourceRule(
             pattern: #"(?<![.\w])Pi(?![a-z])"#,
             allowed: [:],
             reason: "Everything Pi needs lives in its own Integrations/Pi/ folder; shared code never names an agent "

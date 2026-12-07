@@ -256,14 +256,14 @@ final class AgentBridgeServer: @unchecked Sendable {
         for refusal in refusals {
             onEvent(.undelivered(request: refusal.command.id, reason: refusal.reason.rawValue, handedOff: refusal.handedOff, instance: refusal.instance))
         }
-        for p in waiting { respond(p.fd, status: 200, body: Data(#"[{"op":"retire","id":"retire"}]"#.utf8)) }
+        for p in waiting { respond(p.fd, body: Data(#"[{"op":"retire","id":"retire"}]"#.utf8)) }
     }
 
     func silence(agents: Set<String>) {
         queue.async {
             let changed = self.silenced.symmetricDifference(agents)
             self.silenced = agents
-            self.sendBack(Set(self.agentByInstance.filter { changed.contains($0.value) }.keys))
+            self.sendBack(Set(self.agentByInstance.filter { changed.contains($0.value) }.keys), because: "its agent was quieted or admitted")
             self.reschedule()
         }
     }
@@ -274,12 +274,12 @@ final class AgentBridgeServer: @unchecked Sendable {
 
     func rehello(session: String) {
         queue.async {
-            self.sendBack(Set(self.sessionByInstance.filter { $0.value == session }.keys))
+            self.sendBack(Set(self.sessionByInstance.filter { $0.value == session }.keys), because: "the app asked its conversation to say hello again")
             self.reschedule()
         }
     }
 
-    private func sendBack(_ instances: Set<String>) {
+    private func sendBack(_ instances: Set<String>, because reason: String) {
         guard !instances.isEmpty else { return }
         closeReplies { reply in reply.holders.contains { instances.contains($0.instance) } }
         for instance in instances {
@@ -290,7 +290,7 @@ final class AgentBridgeServer: @unchecked Sendable {
         var kept: [Parked] = []
         for var p in parked {
             guard p.members.contains(where: { instances.contains($0.instance) }) else { kept.append(p); continue }
-            guard p.shared else { respond(p.fd, status: 409); continue }
+            guard p.shared else { turnAway(p.fd, status: 409, because: reason); continue }
             p.unknown += p.members.filter { instances.contains($0.instance) }.map(\.instance)
             p.members.removeAll { instances.contains($0.instance) }
             answer(p, with: [])
@@ -385,7 +385,7 @@ final class AgentBridgeServer: @unchecked Sendable {
         case .incomplete:
             return
         case .invalid:
-            respond(fd, status: 400)
+            turnAway(fd, status: 400, because: "the request could not be read or is over the size limit")
         case .request(let request):
             readers.removeValue(forKey: fd)?.cancel()
             buffers[fd] = nil
@@ -395,52 +395,52 @@ final class AgentBridgeServer: @unchecked Sendable {
     }
 
     private func handle(_ request: AgentBridgeHTTP.Request, on fd: Int32) {
-        guard request.method == "POST", request.isAuthorized(token: token) else { return respond(fd, status: 401) }
+        guard request.method == "POST", request.isAuthorized(token: token) else { return turnAway(fd, status: 401, because: "the request is not a POST with the current token") }
         switch request.path {
         case "/poll": handlePoll(request.body, on: fd)
         case "/event": handleEvent(request.body, on: fd)
         case "/report": handleReport(request, on: fd)
-        default: respond(fd, status: 404)
+        default: turnAway(fd, status: 404, because: "no such path")
         }
     }
 
     private func handleReport(_ request: AgentBridgeHTTP.Request, on fd: Int32) {
         guard let agent = request.headers["x-keyscribe-agent"], !agent.isEmpty,
               let installation = request.headers["x-keyscribe-installation"], !installation.isEmpty
-        else { return respond(fd, status: 400) }
-        guard admits(agent, installation) else { return respond(fd, status: 403) }
+        else { return turnAway(fd, status: 400, because: "the report names no agent or installation") }
+        guard admits(agent, installation) else { return turnAway(fd, status: 403, because: "the report's \(Self.notAdmitted)") }
         let decoded: [AgentEvent]
         switch onReport(agent, installation, request.body) {
-        case .refused: return respond(fd, status: 403)
-        case .malformed: return respond(fd, status: 400)
+        case .refused: return turnAway(fd, status: 403, because: "the report was refused")
+        case .malformed: return turnAway(fd, status: 400, because: "the report could not be read")
         case .events(let events): decoded = events
         }
         let reported = decoded.filter(\.isReport).map { $0.renamingSession { AgentSessionID.make(agent: agent, native: $0) } }
         let heard = reported.filter { $0.session.map(quiets) != true }
         guard !heard.isEmpty || reported.isEmpty else {
-            return respond(fd, status: 200, body: Data(#"{"ok":true,"quiet":true}"#.utf8))
+            return respond(fd, body: Data(#"{"ok":true,"quiet":true}"#.utf8))
         }
         for event in heard where !event.isNotify { onEvent(event) }
-        guard let notify = heard.first(where: \.isNotify) else { return respond(fd, status: 200, body: Data(#"{"ok":true}"#.utf8)) }
+        guard let notify = heard.first(where: \.isNotify) else { return respond(fd, body: Data(#"{"ok":true}"#.utf8)) }
         onNotify(notify) { [weak self] spoken in
-            self?.queue.async { [weak self] in self?.respond(fd, status: 200, body: Data(#"{"ok":true,"spoken":\#(spoken)}"#.utf8)) }
+            self?.queue.async { [weak self] in self?.respond(fd, body: Data(#"{"ok":true,"spoken":\#(spoken)}"#.utf8)) }
         }
     }
 
     private func handlePoll(_ body: Data, on fd: Int32) {
         guard let json = try? JSONSerialization.jsonObject(with: body) as? [String: Any], let connection = json["connection"] as? String
-        else { return respond(fd, status: 400) }
+        else { return turnAway(fd, status: 400, because: "the poll could not be read or names no connection") }
         let asked: [(native: String, instance: String)]
         let shared = json["members"] != nil
         if shared {
-            guard let list = json["members"] as? [[String: Any]], !list.isEmpty else { return respond(fd, status: 400) }
+            guard let list = json["members"] as? [[String: Any]], !list.isEmpty else { return turnAway(fd, status: 400, because: "the poll lists no conversations") }
             let pairs = list.compactMap { item in
                 (item["session"] as? String).flatMap { native in (item["instance"] as? String).map { (native, $0) } }
             }
-            guard pairs.count == list.count else { return respond(fd, status: 400) }
+            guard pairs.count == list.count else { return turnAway(fd, status: 400, because: "a conversation in the poll has no session or instance") }
             asked = pairs
         } else {
-            guard let native = json["session"] as? String, let instance = json["instance"] as? String else { return respond(fd, status: 400) }
+            guard let native = json["session"] as? String, let instance = json["instance"] as? String else { return turnAway(fd, status: 400, because: "the poll has no session or instance") }
             asked = [(native, instance)]
         }
         var acks: [AgentCommandQueue.Holder: Set<String>] = [:]
@@ -468,7 +468,7 @@ final class AgentBridgeServer: @unchecked Sendable {
             members.append(member)
             if !found.isEmpty { ready.append((member, found)) }
         }
-        guard !members.isEmpty else { return respond(fd, status: 409) }
+        guard !members.isEmpty else { return turnAway(fd, status: 409, because: "none of the poll's conversations is registered on its connection") }
         let hold = (json["wait"] as? Double).map { min(Self.longestPollHold, max(1, $0 - min(10, $0 / 10))) } ?? pollHold
         let p = Parked(fd: fd, members: members, connection: connection, deadline: now.addingTimeInterval(max(0, hold)), shared: shared, unknown: unknown)
         if ready.isEmpty && unknown.isEmpty {
@@ -480,9 +480,13 @@ final class AgentBridgeServer: @unchecked Sendable {
     }
 
     private func handleEvent(_ body: Data, on fd: Int32) {
-        guard let (received, envelope) = try? AgentBridgeCodec.decodeFrame(body) else {
-            return respond(fd, status: 400)
+        let decoded: (event: AgentEvent, envelope: AgentBridgeCodec.Envelope)
+        do {
+            decoded = try AgentBridgeCodec.decodeFrame(body)
+        } catch {
+            return turnAway(fd, status: 400, because: Self.unreadable(error))
         }
+        let (received, envelope) = decoded
         let event: AgentEvent
         if case .hello(let hello) = received {
             guard hello.protocolVersion == AgentBridgeCodec.protocolVersion else {
@@ -494,10 +498,10 @@ final class AgentBridgeServer: @unchecked Sendable {
         } else {
             guard let instance = envelope.instance, let connection = envelope.connection,
                   commands.isCurrent(instance: instance, connection: connection), let agent = agentByInstance[instance]
-            else { return respond(fd, status: 409) }
+            else { return turnAway(fd, status: 409, because: "the event's connection is not its conversation's current one") }
             event = received.renamingSession { self.session(native: $0, instance: instance, agent: agent) }
             if let session = event.session, quiets(session) {
-                return respond(fd, status: 200, body: Data(#"{"ok":true,"quiet":true}"#.utf8))
+                return respond(fd, body: Data(#"{"ok":true,"quiet":true}"#.utf8))
             }
         }
         switch event {
@@ -513,14 +517,14 @@ final class AgentBridgeServer: @unchecked Sendable {
             }
         case .notify:
             onNotify(event) { [weak self] spoken in
-                self?.queue.async { [weak self] in self?.respond(fd, status: 200, body: Data(#"{"ok":true,"spoken":\#(spoken)}"#.utf8)) }
+                self?.queue.async { [weak self] in self?.respond(fd, body: Data(#"{"ok":true,"spoken":\#(spoken)}"#.utf8)) }
             }
             return
         case .typed, .turnStarted, .absorbed, .turnComplete, .undelivered, .title, .waiting, .checked, .shown:
             break
         }
         onEvent(event)
-        respond(fd, status: 200, body: Data(#"{"ok":true}"#.utf8))
+        respond(fd, body: Data(#"{"ok":true}"#.utf8))
     }
 
     private func tick() {
@@ -562,7 +566,7 @@ final class AgentBridgeServer: @unchecked Sendable {
             }
         }
         for (p, ready) in answering {
-            if let ready { answer(p, with: ready) } else { respond(p.fd, status: 409) }
+            if let ready { answer(p, with: ready) } else { turnAway(p.fd, status: 409, because: "the poll's conversation is no longer registered on its connection") }
         }
     }
 
@@ -571,7 +575,7 @@ final class AgentBridgeServer: @unchecked Sendable {
     private func refuse(_ hello: AgentEvent.Hello, _ fd: Int32, status: Int, because reason: String) {
         Log.agents.error(
             "hello refused (\(status, privacy: .public)): \(hello.agent, privacy: .public) session \(hello.session, privacy: .public), pid \(hello.pid, privacy: .public): \(reason, privacy: .public)")
-        respond(fd, status: status)
+        writeResponse(fd, status: status)
     }
 
     private func register(_ greeted: AgentEvent.Hello, filedUnder filed: String?, answering fd: Int32) {
@@ -579,7 +583,7 @@ final class AgentBridgeServer: @unchecked Sendable {
         guard admits(greeted.agent, greeted.installation) else { return refuse(greeted, fd, status: 403, because: Self.notAdmitted) }
         var hello = greeted
         if let filed {
-            sendBack(Set(filedByInstance.filter { $0.key != hello.instance && $0.value.id == filed }.keys))
+            sendBack(Set(filedByInstance.filter { $0.key != hello.instance && $0.value.id == filed }.keys), because: "its conversation was taken over by a newer hello")
             filedByInstance[hello.instance] = (filed, AgentSessionID.native(greeted.session))
             hello.session = filed
         } else {
@@ -612,10 +616,10 @@ final class AgentBridgeServer: @unchecked Sendable {
         reschedule()
         if quiets(hello.session) {
             onEvent(.hello(hello.withoutContent))
-            respond(fd, status: 200, body: Data(#"{"ok":true,"quiet":true,"acks":true}"#.utf8))
+            respond(fd, body: Data(#"{"ok":true,"quiet":true,"acks":true}"#.utf8))
         } else {
             onEvent(.hello(hello))
-            respond(fd, status: 200, body: Data(#"{"ok":true,"acks":true}"#.utf8))
+            respond(fd, body: Data(#"{"ok":true,"acks":true}"#.utf8))
         }
     }
 
@@ -664,16 +668,36 @@ final class AgentBridgeServer: @unchecked Sendable {
         let wire = ready.flatMap { member, commands in commands.map { $0.renamingSession { self.native(of: $0, on: member.instance) } } }
         guard let encoded = try? AgentBridgeCodec.encode(wire) else {
             settle(carried, whole: false)
-            return respond(p.fd, status: 500)
+            return turnAway(p.fd, status: 500, because: "the commands could not be encoded")
         }
-        guard p.shared else { return respond(p.fd, status: 200, body: encoded, carrying: carried, holding: holders) }
+        guard p.shared else { return respond(p.fd, body: encoded, carrying: carried, holding: holders) }
         let unknown = (try? JSONSerialization.data(withJSONObject: p.unknown)) ?? Data("[]".utf8)
         respond(
-            p.fd, status: 200, body: Data(#"{"commands":"#.utf8) + encoded + Data(#","unknown":"#.utf8) + unknown + Data("}".utf8),
+            p.fd, body: Data(#"{"commands":"#.utf8) + encoded + Data(#","unknown":"#.utf8) + unknown + Data("}".utf8),
             carrying: carried, holding: holders)
     }
 
+    private func turnAway(_ fd: Int32, status: Int, because reason: String) {
+        Log.agents.notice("bridge answered \(status, privacy: .public): \(reason, privacy: .public)")
+        writeResponse(fd, status: status)
+    }
+
+    static func unreadable(_ error: Error) -> String {
+        switch error as? AgentBridgeCodec.CodecError {
+        case .tooLarge: "the event is over the size limit"
+        case .unknownOp: "the event names an op this app does not know"
+        case .malformed: "the event lacks a field its op needs"
+        case nil: "the event is not the JSON the bridge expects"
+        }
+    }
+
     private func respond(
+        _ fd: Int32, body: Data = Data(), carrying carried: [Carried] = [], holding holders: Set<AgentCommandQueue.Holder> = []
+    ) {
+        writeResponse(fd, status: 200, body: body, carrying: carried, holding: holders)
+    }
+
+    private func writeResponse(
         _ fd: Int32, status: Int, body: Data = Data(), carrying carried: [Carried] = [], holding holders: Set<AgentCommandQueue.Holder> = []
     ) {
         let data = AgentBridgeHTTP.response(status: status, body: body)

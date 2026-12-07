@@ -953,6 +953,12 @@ connectors) delivers dictated text to another program, so every rule above appli
   connector only acknowledges an id it has seen. Each hand-off keeps a delivery record, written to the take's History
   entry as its Delivery fact and logged at notice level when a receipt is missing or late; it holds times
   and fixed wording, never content.
+- **A connection that fails says why, at both ends.** The bridge never turns a request away without logging, at a
+  level the system keeps, the status it answered and a fixed reason that carries no content; a source test
+  refuses an error answer sent any other way. A connector's "lost the connection to the app" line names the call
+  that failed and how: the status it was answered, no answer, a host error, or an answer it could not read.
+  Downstream once lost an Ultimate connection for about two and a half minutes after its extension was rewritten,
+  each retry failing within 50 ms, and neither log said why (2026-12-01).
 - **A bridge answer arrives whole or not at all.** The bridge's sockets are non-blocking and a Unix socket's send
   buffer is small (8 KB here), so an answer larger than that is finished as the reader drains it, on the bridge's
   queue without blocking other clients, and closed unfinished after a deadline; the client

@@ -3,7 +3,7 @@ import { test } from "node:test"
 import { focusConnectionContract } from "../AgentConformance/lib/focus-contract.ts"
 import { ComposerAnswers, acceptedInEndedTurn, optional, commandAnswer, composeInto, keyscribe, promptDigest, readAloudReply, rowLabel, spokenMentions, shownThread, waitingFor, type Bb, type Composed, type Host } from "../../Sources/KeyScribe/Resources/BBPlugin/keyscribe.ts"
 
-type Request = { path: string; body: any; auth: string; answer: (status: number, text?: string) => void; settled: boolean; cancelled: boolean }
+type Request = { path: string; body: any; auth: string; answer: (status: number, text?: string) => void; fail: (message: string) => void; settled: boolean; cancelled: boolean }
 
 function harness(options: { threads?: { id: string; status: string }[]; history?: Record<string, string[]>; inputs?: Record<string, string[] | null>; ready?: boolean } = {}) {
   const at = 5_000
@@ -70,9 +70,15 @@ function harness(options: { threads?: { id: string; status: string }[]; history?
     post: (socketPath, path, body, token) => {
       assert.equal(socketPath, "/s/bridge.sock")
       let resolve: (r: { status: number; ok: boolean; text: string }) => void = () => {}
-      const response = new Promise<{ status: number; ok: boolean; text: string }>((r) => { resolve = r })
+      let reject: (error: Error) => void = () => {}
+      const response = new Promise<{ status: number; ok: boolean; text: string }>((r, j) => { resolve = r; reject = j })
       const request: Request = {
         path, body: JSON.parse(body), auth: token, settled: false, cancelled: false,
+        fail: (message) => {
+          if (request.settled) return
+          request.settled = true
+          reject(new Error(message))
+        },
         answer: (status, text = "") => {
           if (request.settled) return
           request.settled = true
@@ -80,7 +86,7 @@ function harness(options: { threads?: { id: string; status: string }[]; history?
         },
       }
       requests.push(request)
-      return { response, cancel: () => { request.cancelled = true; request.answer(0) } }
+      return { response, cancel: () => { request.cancelled = true; request.fail("cancelled") } }
     },
     random: () => "rnd",
     log: (message) => { logs.push(message) },
@@ -1797,4 +1803,41 @@ test("an optional bb feature that fails to register leaves the rest of the plugi
   assert.deepEqual(registered, ["focus", "commands", "compose"])
   assert.equal(warned.length, 1)
   assert.match(String((warned[0] as unknown[])[0]), /spoken names/)
+})
+
+test("a lost connection says which call failed and how", async () => {
+  const answerHellos = (status: number) => async (h: ReturnType<typeof harness>) => {
+    keyscribe(h.bb, h.host, ["/p/keyscribe.json"])
+    await h.settle()
+    for (const r of h.open("hello")) r.answer(status)
+    await h.settle()
+  }
+  const polled = (act: (poll: Request) => void) => async (h: ReturnType<typeof harness>) => {
+    keyscribe(h.bb, h.host, ["/p/keyscribe.json"])
+    await h.settle()
+    await h.answerHellos()
+    await h.answerEvents()
+    act(h.open("poll")[0])
+    await h.settle()
+  }
+  const started = async (h: ReturnType<typeof harness>) => {
+    keyscribe(h.bb, h.host, ["/p/keyscribe.json"])
+    await h.settle()
+  }
+  const cases: Array<[string, (h: ReturnType<typeof harness>) => Promise<void>, string]> = [
+    ["hello refused another way", answerHellos(400), "hello answered 400"],
+    ["hello refused by the host", async (h) => { await started(h); for (const r of h.open("hello")) r.fail("connect ECONNREFUSED"); await h.settle() }, "hello failed: connect ECONNREFUSED"],
+    ["hello past its deadline", async (h) => { await started(h); await h.advance(2000) }, "hello failed: no answer in 2000 ms"],
+    ["poll past its deadline", async (h) => { await polled(() => {})(h); await h.advance(310_000) }, "poll failed: no answer in 310000 ms"],
+    ["hello unanswered", answerHellos(0), "hello got no answer"],
+    ["poll answered an error", polled((p) => p.answer(500)), "poll answered 500"],
+    ["poll unanswered", polled((p) => p.answer(0)), "poll got no answer"],
+    ["poll refused by the host", polled((p) => p.fail("too large")), "poll failed: too large"],
+    ["poll unreadable", polled((p) => p.answer(200, "not json")), "poll answer unreadable"],
+  ]
+  for (const [name, act, why] of cases) {
+    const h = harness()
+    await act(h)
+    assert.deepEqual(h.logs.filter((log) => log.startsWith("lost")), [`lost the connection to the app (${why}); trying again later`], name)
+  }
 })

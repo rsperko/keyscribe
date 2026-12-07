@@ -6,7 +6,7 @@ import {
   type Host, type Image, type Summary, type Ultimate,
 } from "../../Sources/KeyScribe/Resources/UltimateConnector/keyscribe.ts"
 
-type Request = { path: string; body: any; answer: (status: number, text?: string) => void; settled: boolean }
+type Request = { path: string; body: any; answer: (status: number, text?: string) => void; fail: (message: string) => void; settled: boolean }
 const home = "/u/.ultimate/projects/app-1234"
 const session = (id: number) => `${id}@${home}`
 
@@ -78,9 +78,15 @@ function harness(options: {
     },
     post: (_socket, path, body) => {
       let resolve: (r: { status: number; ok: boolean; text: string }) => void = () => {}
-      const response = new Promise<{ status: number; ok: boolean; text: string }>((r) => { resolve = r })
+      let reject: (error: Error) => void = () => {}
+      const response = new Promise<{ status: number; ok: boolean; text: string }>((r, j) => { resolve = r; reject = j })
       const request: Request = {
         path, body: JSON.parse(body), settled: false,
+        fail: (message) => {
+          if (request.settled) return
+          request.settled = true
+          reject(new Error(message))
+        },
         answer: (status, text = "") => {
           if (request.settled) return
           request.settled = true
@@ -89,7 +95,7 @@ function harness(options: {
       }
       requests.push(request)
       if (path === "/event" && request.body.op !== "hello" && request.body.op !== "notify" && !(options.holdShown && request.body.op === "shown")) request.answer(200, "{}")
-      return { response, cancel: () => request.answer(0) }
+      return { response, cancel: () => request.fail("cancelled") }
     },
     random: () => "rnd",
     log: (message) => { logs.push(message) },
@@ -1360,4 +1366,35 @@ test("a page whose held request closes is forgotten once silent, without waiting
   assert.equal(h.events("shown").at(-1).on, true)
   await h.advance(2_000)
   assert.equal(h.events("shown").at(-1).on, false, "gone 15 s after its request closed, not after the 25 s hold")
+})
+
+test("a lost connection says which call failed and how", async () => {
+  const cases: Array<[string, (h: ReturnType<typeof harness>) => Promise<void>, string]> = [
+    ["hello refused another way", async (h) => {
+      await h.flush()
+      for (const r of h.requests.filter((r) => r.body.op === "hello" && !r.settled)) r.answer(400)
+      await h.flush()
+    }, "hello answered 400"],
+    ["hello unanswered", async (h) => {
+      await h.flush()
+      for (const r of h.requests.filter((r) => r.body.op === "hello" && !r.settled)) r.answer(0)
+      await h.flush()
+    }, "hello got no answer"],
+    ["hello refused by the host", async (h) => {
+      await h.flush()
+      for (const r of h.requests.filter((r) => r.body.op === "hello" && !r.settled)) r.fail("connect ECONNREFUSED")
+      await h.flush()
+    }, "hello failed: connect ECONNREFUSED"],
+    ["hello past its deadline", async (h) => { await h.flush(); await h.advance(2000) }, "hello failed: no answer in 2000 ms"],
+    ["poll past its deadline", async (h) => { await h.connect(); await h.advance(310_000) }, "poll failed: no answer in 310000 ms"],
+    ["poll answered an error", async (h) => { await h.connect(); h.poll()!.answer(500); await h.flush() }, "poll answered 500"],
+    ["poll unanswered", async (h) => { await h.connect(); h.poll()!.answer(0); await h.flush() }, "poll got no answer"],
+    ["poll refused by the host", async (h) => { await h.connect(); h.poll()!.fail("too large"); await h.flush() }, "poll failed: too large"],
+    ["poll unreadable", async (h) => { await h.connect(); h.poll()!.answer(200, "not json"); await h.flush() }, "poll answer unreadable"],
+  ]
+  for (const [name, act, why] of cases) {
+    const h = harness()
+    await act(h)
+    assert.deepEqual(h.logs.filter((log) => log.startsWith("lost")), [`lost the connection to the app (${why}); trying again later`], name)
+  }
 })

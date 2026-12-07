@@ -391,6 +391,10 @@ function folder(path: string): string {
   return index > 0 ? path.slice(0, index) : "/"
 }
 
+function said(error: unknown): string {
+  return (error instanceof Error ? error.message : String(error)).trim().slice(0, 500)
+}
+
 export function keyscribe(bb: Bb, host: Host, configPaths: string[]): {
   stop: () => void
   window: (report: WindowReport) => void
@@ -450,12 +454,17 @@ export function keyscribe(bb: Bb, host: Host, configPaths: string[]): {
   }
 
   function post(path: string, body: object, deadline: number): Promise<Response | null> {
-    if (!config || stopped) return Promise.resolve(null)
+    return send(path, body, deadline).then((answer) => (typeof answer === "string" ? null : answer))
+  }
+
+  function send(path: string, body: object, deadline: number): Promise<Response | string> {
+    if (!config || stopped) return Promise.resolve("stopped")
     const exchange = host.post(config.socketPath, path, JSON.stringify(body), token)
-    const clear = host.after(deadline, () => exchange.cancel())
+    let late = false
+    const clear = host.after(deadline, () => { late = true; exchange.cancel() })
     return exchange.response.then(
       (response) => { clear(); return response },
-      () => { clear(); return null })
+      (error) => { clear(); return late ? `no answer in ${deadline} ms` : said(error) })
   }
 
   function schedule() {
@@ -481,8 +490,8 @@ export function keyscribe(bb: Bb, host: Host, configPaths: string[]): {
     host.labelled()
   }
 
-  function fail() {
-    if (connected) host.log("lost the connection to the app; trying again later")
+  function fail(why: string) {
+    if (connected) host.log(`lost the connection to the app (${why}); trying again later`)
     connected = false
     acked = []
     polling?.cancel()
@@ -573,7 +582,7 @@ export function keyscribe(bb: Bb, host: Host, configPaths: string[]): {
       const m = members.get(thread)!
       return (!m.helloed || m.resay) && !m.greeting
     })
-    const results: Array<"ok" | "failed" | "gone" | number> = []
+    const results: Array<"ok" | "gone" | number | { failed: string }> = []
     let next = 0
     const worker = async () => {
       while (next < waiting.length && !stopped) results.push(await greet(waiting[next++]))
@@ -582,20 +591,21 @@ export function keyscribe(bb: Bb, host: Host, configPaths: string[]): {
     if (!connected || stopped) return
     const refused = results.find((r) => typeof r === "number")
     if (refused !== undefined) return stop(`the app refused this plugin (${refused}); install it again from the app's settings`)
-    if (results.some((r) => r === "failed")) return fail()
+    const failed = results.find((r): r is { failed: string } => typeof r === "object")
+    if (failed) return fail(failed.failed)
     failures = 0
     told = undefined
     tell()
     repoll()
   }
 
-  async function greet(thread: string): Promise<"ok" | "failed" | "gone" | number> {
+  async function greet(thread: string): Promise<"ok" | "gone" | number | { failed: string }> {
     const m = members.get(thread)
     if (!m || !config) return "gone"
     m.greeting = true
     m.resay = false
     const announced = m.waiting
-    const response = await post("/event", {
+    const answer = await send("/event", {
       op: "hello", protocol: config.protocol, agent: "bb", agentVersion: "", instance: instanceOf(thread), session: sessionOf(thread),
       pid: 0, features, idle: !busy.has(m.status), gap: true, connection, installation: config.installation,
       ...(m.waiting ? { waiting: m.waiting.prompt } : {}),
@@ -603,14 +613,19 @@ export function keyscribe(bb: Bb, host: Host, configPaths: string[]): {
     }, eventDeadline)
     m.greeting = false
     if (members.get(thread) !== m) return "gone"
-    if (!response || response.status === 0) {
+    if (typeof answer === "string") {
       m.resay = true
-      return "failed"
+      return { failed: answer ? `hello failed: ${answer}` : "hello got no answer" }
+    }
+    const response = answer
+    if (response.status === 0) {
+      m.resay = true
+      return { failed: "hello got no answer" }
     }
     if (response.status === 403 || response.status === 426) return response.status
     if (!response.ok) {
       m.resay = true
-      return "failed"
+      return { failed: `hello answered ${response.status}` }
     }
     try {
       const answer = JSON.parse(response.text)
@@ -636,21 +651,23 @@ export function keyscribe(bb: Bb, host: Host, configPaths: string[]): {
     const acks = acked.slice()
     const exchange = host.post(
       config.socketPath, "/poll", JSON.stringify({ members: list, connection, wait: pollDeadline / 1000, ...(acks.length ? { acks } : {}) }), token)
-    const clear = host.after(pollDeadline, () => exchange.cancel())
+    let late = false
+    const clear = host.after(pollDeadline, () => { late = true; exchange.cancel() })
     const current = { cancel: () => { cancelled = true; clear(); exchange.cancel() } }
     polling = current
-    exchange.response.then((response) => response, () => null).then((response) => {
+    exchange.response.then((response) => ({ response, error: "" }), (error) => ({ response: null, error: late ? `no answer in ${pollDeadline} ms` : said(error) })).then(({ response, error }) => {
       clear()
       if (cancelled || polling !== current) return
       polling = null
       if (response) acked.splice(0, acks.length)
-      void answered(response)
+      void answered(response, error)
     })
   }
 
-  async function answered(response: Response | null) {
+  async function answered(response: Response | null, error = "") {
     if (stopped) return
-    if (!response || (response.status !== 200 && response.status !== 409)) return fail()
+    if (!response || response.status === 0) return fail(error ? `poll failed: ${error}` : "poll got no answer")
+    if (response.status !== 200 && response.status !== 409) return fail(`poll answered ${response.status}`)
     if (response.status === 409) {
       for (const m of members.values()) m.helloed = false
       return greetAll()
@@ -659,7 +676,7 @@ export function keyscribe(bb: Bb, host: Host, configPaths: string[]): {
     try {
       parsed = JSON.parse(response.text)
     } catch {
-      return fail()
+      return fail("poll answer unreadable")
     }
     const commands: any[] = Array.isArray(parsed) ? parsed : Array.isArray(parsed?.commands) ? parsed.commands : []
     const readmitted: string[] = []

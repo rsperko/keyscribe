@@ -180,9 +180,12 @@ function key(conversation: number, instance: string): string {
   return String(conversation).replace(/%/g, "%25").replace(/@/g, "%40") + "@" + instance
 }
 
+function said(error: unknown): string {
+  return (error instanceof Error ? error.message : String(error)).trim().slice(0, 500)
+}
+
 function failure(error: unknown): string {
-  const said = error instanceof Error ? error.message : String(error)
-  return said.trim().slice(0, 500) || "Ultimate refused the message."
+  return said(error) || "Ultimate refused the message."
 }
 
 function remember<K, V>(map: Map<K, V>, key: K, value: V) {
@@ -309,12 +312,17 @@ export function keyscribe(ultimate: Ultimate, host: Host, loadConfig: () => Prom
   const newTurn = () => `${connection}.${++turns}`
 
   function post(path: string, body: object, deadline: number): Promise<Response | null> {
-    if (!config || stopped) return Promise.resolve(null)
+    return send(path, body, deadline).then((answer) => (typeof answer === "string" ? null : answer))
+  }
+
+  function send(path: string, body: object, deadline: number): Promise<Response | string> {
+    if (!config || stopped) return Promise.resolve("stopped")
     const exchange = host.post(config.socketPath, path, JSON.stringify(body), token)
-    const clear = host.after(deadline, () => exchange.cancel())
+    let late = false
+    const clear = host.after(deadline, () => { late = true; exchange.cancel() })
     return exchange.response.then(
       (response) => { clear(); return response },
-      () => { clear(); return null })
+      (error) => { clear(); return late ? `no answer in ${deadline} ms` : said(error) })
   }
 
   function schedule() {
@@ -348,8 +356,8 @@ export function keyscribe(ultimate: Ultimate, host: Host, loadConfig: () => Prom
     if (!unwatch) watchBroken = true
   }
 
-  function fail() {
-    if (connected) host.log("lost the connection to the app; trying again later")
+  function fail(why: string) {
+    if (connected) host.log(`lost the connection to the app (${why}); trying again later`)
     connected = false
     acked = []
     polling?.cancel()
@@ -436,7 +444,7 @@ export function keyscribe(ultimate: Ultimate, host: Host, loadConfig: () => Prom
       const m = members.get(id)!
       return (!m.helloed || m.resay) && !m.greeting
     })
-    const results: Array<"ok" | "failed" | "gone" | number> = []
+    const results: Array<"ok" | "gone" | number | { failed: string }> = []
     const cwds = new Map(ultimate.list().map((s) => [s.id, s.cwd]))
     let next = 0
     const worker = async () => {
@@ -446,14 +454,15 @@ export function keyscribe(ultimate: Ultimate, host: Host, loadConfig: () => Prom
     if (!connected || stopped) return
     const refused = results.find((r) => typeof r === "number")
     if (refused !== undefined) return stop(`the app refused this extension (${refused}); install it again from the app's settings`)
-    if (results.some((r) => r === "failed")) return fail()
+    const failed = results.find((r): r is { failed: string } => typeof r === "object")
+    if (failed) return fail(failed.failed)
     failures = 0
     told = undefined
     tell()
     repoll()
   }
 
-  async function greet(id: number, cwds: Map<number, string>): Promise<"ok" | "failed" | "gone" | number> {
+  async function greet(id: number, cwds: Map<number, string>): Promise<"ok" | "gone" | number | { failed: string }> {
     const m = members.get(id)
     if (!m || !config) return "gone"
     m.greeting = true
@@ -461,7 +470,7 @@ export function keyscribe(ultimate: Ultimate, host: Host, loadConfig: () => Prom
     const greetedPrompts = m.prompts
     const greetedTitle = m.title
     const greetedWaiting = JSON.stringify(m.waiting ?? null)
-    const response = await post("/event", {
+    const answer = await send("/event", {
       op: "hello", protocol: config.protocol, agent: "ultimate", agentVersion: ultimate.version, codeVersion: config.version,
       instance: instanceOf(id), session: sessionOf(id), pid: host.pid, features, idle: !m.busy, gap: true, connection,
       installation: config.installation, cwd: cwds.get(id), prompts: greetedPrompts,
@@ -471,14 +480,19 @@ export function keyscribe(ultimate: Ultimate, host: Host, loadConfig: () => Prom
     }, eventDeadline)
     m.greeting = false
     if (members.get(id) !== m) return "gone"
-    if (!response || response.status === 0) {
+    if (typeof answer === "string") {
       m.resay = true
-      return "failed"
+      return { failed: answer ? `hello failed: ${answer}` : "hello got no answer" }
+    }
+    const response = answer
+    if (response.status === 0) {
+      m.resay = true
+      return { failed: "hello got no answer" }
     }
     if (response.status === 403 || response.status === 426) return response.status
     if (!response.ok) {
       m.resay = true
-      return "failed"
+      return { failed: `hello answered ${response.status}` }
     }
     try {
       const answer = JSON.parse(response.text)
@@ -519,21 +533,23 @@ export function keyscribe(ultimate: Ultimate, host: Host, loadConfig: () => Prom
     const acks = acked.slice()
     const exchange = host.post(
       config.socketPath, "/poll", JSON.stringify({ members: list, connection, wait: pollDeadline / 1000, ...(acks.length ? { acks } : {}) }), token)
-    const clear = host.after(pollDeadline, () => exchange.cancel())
+    let late = false
+    const clear = host.after(pollDeadline, () => { late = true; exchange.cancel() })
     const current = { cancel: () => { cancelled = true; clear(); exchange.cancel() } }
     polling = current
-    exchange.response.then((response) => response, () => null).then((response) => {
+    exchange.response.then((response) => ({ response, error: "" }), (error) => ({ response: null, error: late ? `no answer in ${pollDeadline} ms` : said(error) })).then(({ response, error }) => {
       clear()
       if (cancelled || polling !== current) return
       polling = null
       if (response) acked.splice(0, acks.length)
-      void commanded(response)
+      void commanded(response, error)
     })
   }
 
-  async function commanded(response: Response | null) {
+  async function commanded(response: Response | null, error = "") {
     if (stopped) return
-    if (!response || (response.status !== 200 && response.status !== 409)) return fail()
+    if (!response || response.status === 0) return fail(error ? `poll failed: ${error}` : "poll got no answer")
+    if (response.status !== 200 && response.status !== 409) return fail(`poll answered ${response.status}`)
     if (response.status === 409) {
       for (const m of members.values()) m.helloed = false
       return greetAll()
@@ -542,7 +558,7 @@ export function keyscribe(ultimate: Ultimate, host: Host, loadConfig: () => Prom
     try {
       parsed = JSON.parse(response.text)
     } catch {
-      return fail()
+      return fail("poll answer unreadable")
     }
     const commands: Command[] = Array.isArray(parsed) ? parsed : Array.isArray(parsed?.commands) ? parsed.commands : []
     if (commands.some((c) => c && c.op === "retire")) return stop("the app retired this extension")

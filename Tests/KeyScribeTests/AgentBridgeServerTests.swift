@@ -6,6 +6,19 @@ import Testing
 
 @Suite(.serialized)
 struct AgentBridgeServerTests {
+    @Test func anEventTheBridgeCannotReadIsTurnedAwayWithWhyItCouldNot() throws {
+        let cases: [(Data, String)] = [
+            (Data(repeating: 0x20, count: AgentBridgeCodec.maxFrameBytes + 1), "the event is over the size limit"),
+            (Data(#"{"op":"dance"}"#.utf8), "the event names an op this app does not know"),
+            (Data(#"{"op":"hello","agent":"pi"}"#.utf8), "the event lacks a field its op needs"),
+            (Data("not json".utf8), "the event is not the JSON the bridge expects"),
+        ]
+        for (body, reason) in cases {
+            let error = #expect(throws: (any Error).self) { try AgentBridgeCodec.decodeFrame(body) }
+            #expect(error.map(AgentBridgeServer.unreadable) == reason)
+        }
+    }
+
     final class Events: @unchecked Sendable {
         private let lock = NSLock()
         private var items: [AgentEvent] = []
