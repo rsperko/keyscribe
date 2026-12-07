@@ -9,6 +9,7 @@ final class SlowPasteboardSource: @unchecked Sendable {
     static let slowType = NSPasteboard.PasteboardType("com.keyscribe.test.slow")
     private let process = Process()
     private let release = FileManager.default.temporaryDirectory.appendingPathComponent("keyscribe-slow-\(UUID().uuidString)")
+    private let exited = DispatchSemaphore(value: 0)
     private let lock = NSLock()
     private var lines: [String] = []
 
@@ -20,17 +21,16 @@ final class SlowPasteboardSource: @unchecked Sendable {
         let script = """
         ObjC.import('AppKit');
         function say(line) { $.NSFileHandle.fileHandleWithStandardOutput.writeData($(line + '\\n').dataUsingEncoding(4)); }
+        function released(argv) { return $.NSFileManager.defaultManager.fileExistsAtPath(argv[1]); }
         function run(argv) {
           ObjC.registerSubclass({
             name: 'KeyScribeTestSlowProvider', protocols: ['NSPasteboardItemDataProvider'],
             methods: { 'pasteboard:item:provideDataForType:': { types: ['void', ['id', 'id', 'id']],
               implementation: function (pb, item, type) {
                 say('rendering');
-                for (let waited = 0; waited < \(delay) && !$.NSFileManager.defaultManager.fileExistsAtPath(argv[1]); waited += 0.05) {
-                  $.NSThread.sleepForTimeInterval(0.05);
-                }
+                const end = Date.now() + \(delay) * 1000;
+                while (Date.now() < end && !released(argv)) { $.NSThread.sleepForTimeInterval(0.05); }
                 item.setDataForType($('slow bytes').dataUsingEncoding(4), type);
-                say('rendered');
               } } }
           });
           const pb = $.NSPasteboard.pasteboardWithName(argv[0]);
@@ -40,7 +40,13 @@ final class SlowPasteboardSource: @unchecked Sendable {
           \(text)
           pb.writeObjects($([item]));
           say('ready');
-          $.NSRunLoop.currentRunLoop.runUntilDate($.NSDate.dateWithTimeIntervalSinceNow(60));
+          const end = Date.now() + 60000;
+          while (Date.now() < end && !released(argv)) {
+            if (!$.NSRunLoop.currentRunLoop.runModeBeforeDate($.NSDefaultRunLoopMode, $.NSDate.dateWithTimeIntervalSinceNow(0.05))) {
+              $.NSThread.sleepForTimeInterval(0.05);
+            }
+          }
+          $.NSRunLoop.currentRunLoop.runUntilDate($.NSDate.dateWithTimeIntervalSinceNow(0.05));
         }
         """
         process.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
@@ -48,6 +54,7 @@ final class SlowPasteboardSource: @unchecked Sendable {
         let out = Pipe()
         process.standardOutput = out
         process.standardError = FileHandle.nullDevice
+        process.terminationHandler = { [exited] _ in exited.signal() }
         try process.run()
         let reader = out.fileHandleForReading
         DispatchQueue.global().async { [self] in
@@ -71,12 +78,11 @@ final class SlowPasteboardSource: @unchecked Sendable {
 
     func stop() {
         FileManager.default.createFile(atPath: release.path, contents: nil)
-        let deadline = ContinuousClock.now + .seconds(10)
-        while said("rendering") && !said("rendered") && ContinuousClock.now < deadline {
-            Thread.sleep(forTimeInterval: 0.01)
+        if exited.wait(timeout: .now() + 10) == .timedOut {
+            process.terminate()
+            exited.wait()
         }
-        process.terminate()
-        process.waitUntilExit()
+        exited.signal()
         try? FileManager.default.removeItem(at: release)
     }
 }
