@@ -1529,35 +1529,79 @@ struct AgentHubTests {
     @Test(arguments: Holder.allCases, Drop.allCases)
     func aTakeWhoseInstanceDroppedIsAskedOfThatInstanceOnlyWhenItKeepsItsRecords(_ holder: Holder, _ drop: Drop) async {
         for receiptCheckFirst in [false, true] {
-            for answer in [AgentDeliveryReport.State.unknown, .seen, .handed] {
-                let (hub, transport, registry, notices) = makeHub(receiptTimeout: receiptCheckFirst ? .milliseconds(20) : .seconds(8))
-                await connected(hub, transport, registry)
-                let features = holder == .older ? ["readiness", "check"] : ["readiness", "check", "checkOnReturn"]
-                greet(hub, .init(protocolVersion: 1, agent: "claude", agentVersion: "", instance: "i1", session: "claude:s1", pid: 0,
-                                 features: features, idle: true, gap: false))
-                async let receipt = hub.deliver("run the tests", to: "claude:s1")
-                await untilSent(transport, 1)
-                if receiptCheckFirst { await untilChecked(transport) }
-                hub.handle(.undelivered(request: "r1", reason: drop.rawValue, handedOff: true, instance: holder == .unnamed ? nil : "i1"))
-                let asked = checks(transport).first { transport.waitsForInstance.contains($0.id) }
-                guard holder == .keepsRecords else {
-                    #expect(asked == nil, "\(holder) \(drop) \(receiptCheckFirst)")
-                    hub.handle(.submitted(request: "r1", turn: ""))
-                    _ = await receipt
-                    continue
-                }
-                #expect(asked?.id == "check-r1-1-i1")
-                #expect(transport.pinned["check-r1-1-i1"] == "i1")
-                hub.handle(.checked(request: "r1", check: "check-r1-1-i1", report: AgentDeliveryReport(state: answer, turn: answer == .seen ? "t1" : "")))
-                let outcome = [await receipt] + notices.items
-                let context = "\(drop) \(receiptCheckFirst) \(answer) \(outcome)"
-                switch answer {
-                case .unknown: #expect(outcome.last == .notSent("keyscribe", reason: .connectionDropped), "\(context)")
-                case .seen: #expect(outcome.last == .sent("keyscribe"), "\(context)")
-                default: #expect(!outcome.contains { if case .notSent = $0 { true } else if case .sent = $0 { true } else { false } }, "\(context)")
+            for answersAfterDoubt in drop == .instanceGone ? [false] : [false, true] {
+                for answer in [AgentDeliveryReport.State.unknown, .seen, .handed, .holding] {
+                    let (hub, transport, registry, notices) = makeHub(
+                        receiptTimeout: receiptCheckFirst ? .milliseconds(20) : .seconds(8),
+                        checkWait: answersAfterDoubt ? .milliseconds(50) : .seconds(5))
+                    await connected(hub, transport, registry)
+                    let features = holder == .older ? ["readiness", "check"] : ["readiness", "check", "checkOnReturn"]
+                    greet(hub, .init(protocolVersion: 1, agent: "claude", agentVersion: "", instance: "i1", session: "claude:s1", pid: 0,
+                                     features: features, idle: true, gap: false))
+                    let receipt = Task { await hub.deliver("run the tests", to: "claude:s1") }
+                    await untilSent(transport, 1)
+                    if receiptCheckFirst { await untilChecked(transport) }
+                    hub.handle(.undelivered(request: "r1", reason: drop.rawValue, handedOff: true, instance: holder == .unnamed ? nil : "i1"))
+                    let asked = checks(transport).first { transport.waitsForInstance.contains($0.id) }
+                    guard holder == .keepsRecords else {
+                        #expect(asked == nil, "\(holder) \(drop) \(receiptCheckFirst)")
+                        hub.handle(.submitted(request: "r1", turn: ""))
+                        _ = await receipt.value
+                        continue
+                    }
+                    #expect(asked?.id == "check-r1-1-i1")
+                    #expect(transport.pinned["check-r1-1-i1"] == "i1")
+                    if answersAfterDoubt, await receipt.value != .uncertain("keyscribe") {
+                        await waitFor { notices.items.contains(.uncertain("keyscribe")) }
+                    }
+                    hub.handle(.checked(request: "r1", check: "check-r1-1-i1", report: AgentDeliveryReport(state: answer, turn: answer == .seen ? "t1" : "")))
+                    let outcome = [await receipt.value] + notices.items
+                    let context = "\(drop) \(receiptCheckFirst) \(answersAfterDoubt) \(answer) \(outcome)"
+                    switch answer {
+                    case .unknown: #expect(outcome.last == .notSent("keyscribe", reason: .connectionDropped), "\(context)")
+                    case .seen: #expect(outcome.last == .sent("keyscribe"), "\(context)")
+                    default:
+                        #expect(outcome.last == .waiting("keyscribe", busy: false), "\(context)")
+                        #expect(outcome.contains(.uncertain("keyscribe")) == answersAfterDoubt, "\(context)")
+                    }
                 }
             }
         }
+    }
+
+    @Test(arguments: [AgentDeliveryReport.State.handed, .holding, .seen, .unknown])
+    func anAnswerFromTheHolderAfterItsTakeExpiredNeverMakesItWaitAgain(_ answer: AgentDeliveryReport.State) async {
+        let (hub, transport, registry, notices) = makeHub(handOffLimit: .milliseconds(200))
+        await connected(hub, transport, registry)
+        greet(hub, .init(protocolVersion: 1, agent: "claude", agentVersion: "", instance: "i1", session: "claude:s1", pid: 0,
+                         features: ["readiness", "check", "checkOnReturn"], idle: true, gap: false))
+        transport.collected.insert("r1")
+        let receipt = Task { await hub.deliver("run the tests", to: "claude:s1") }
+        await untilSent(transport, 1)
+        hub.handle(.undelivered(request: "r1", reason: "instanceGone", handedOff: true, instance: "i1"))
+        await waitFor { notices.items.contains(.uncertain("keyscribe")) }
+        hub.handle(.checked(request: "r1", check: "check-r1-1-i1", report: AgentDeliveryReport(state: answer, turn: answer == .seen ? "t1" : "")))
+        let outcome = [await receipt.value] + notices.items
+        switch answer {
+        case .seen: #expect(outcome.last == .sent("keyscribe"), "\(outcome)")
+        case .unknown: #expect(outcome.last == .notSent("keyscribe", reason: .connectionDropped), "\(outcome)")
+        default: #expect(outcome.last == .uncertain("keyscribe"), "\(outcome)")
+        }
+    }
+
+    @Test func aHolderThatKeepsRecordsIsStillAskedAfterAnotherTerminalOpensTheConversationBeforeItDrops() async {
+        let (hub, transport, registry, notices) = makeHub()
+        await connected(hub, transport, registry)
+        greet(hub, .init(protocolVersion: 1, agent: "claude", agentVersion: "", instance: "i1", session: "claude:s1", pid: 0,
+                         features: ["readiness", "check", "checkOnReturn"], idle: true, gap: false))
+        let receipt = Task { await hub.deliver("run the tests", to: "claude:s1") }
+        await untilSent(transport, 1)
+        greet(hub, .init(protocolVersion: 1, agent: "claude", agentVersion: "", instance: "i2", session: "claude:s1", pid: 0,
+                         features: ["readiness", "check"], idle: true, gap: false))
+        hub.handle(.undelivered(request: "r1", reason: "instanceGone", handedOff: true, instance: "i1"))
+        #expect(transport.pinned["check-r1-1-i1"] == "i1")
+        hub.handle(.checked(request: "r1", check: "check-r1-1-i1", report: AgentDeliveryReport(state: .unknown, turn: "")))
+        #expect(([await receipt.value] + notices.items).last == .notSent("keyscribe", reason: .connectionDropped))
     }
 
     private func gated() async -> (AgentHub, FakeTransport, Notices, Sleeps) {

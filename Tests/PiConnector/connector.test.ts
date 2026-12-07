@@ -696,7 +696,7 @@ test("a check says whether a dictation is still held, handed to Pi, in the conve
   assert.match(checked(h)[4].reason, /agent is busy/)
 })
 
-test("a check still finds a dictation handed to Pi after the session changed and came back", async () => {
+test("a check still finds a dictation handed over before the session changed and came back, as omp keeps one instance across sessions", async () => {
   const h = harness()
   await h.connect()
   await h.key()

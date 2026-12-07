@@ -57,6 +57,7 @@ final class AgentHub {
         var box = false
         var phase = Phase.handing
         var check: Check?
+        var keepsRecords: Set<String> = []
         var turnDuringHandOff: TurnDuringHandOff?
         var followsNextTurn = false
 
@@ -2521,8 +2522,9 @@ final class AgentHub {
             case .unknown where asked.vouches:
                 fail(request, .notSent(requests[request]?.handle, reason: .connectionDropped))
             default:
-                let lost = report.state == .unknown || asked.lost
+                let lost = report.state == .unknown || (asked.lost && !asked.vouches)
                 if lost { inDoubt(request, follows: false) } else { keepWaiting(request, follows: false) }
+                if asked.vouches, !lost { stillHanded(request) }
                 stopFollowing(request)
             }
         case .refused(let request, let reason, _):
@@ -3343,7 +3345,8 @@ final class AgentHub {
     }
 
     private func askHolder(_ request: String, at instance: String, lost: Bool) -> Bool {
-        guard let entry = requests[request], connectors[instance]?.features.contains("checkOnReturn") == true else { return false }
+        guard let entry = requests[request],
+              entry.keepsRecords.contains(instance) || connectors[instance]?.features.contains("checkOnReturn") == true else { return false }
         let conversation = entry.message.conversation
         let check = "check-\(request)-\(entry.attempt)-\(instance)"
         requests[request]?.check = Check(id: check, lost: lost, vouches: true)
@@ -3617,7 +3620,8 @@ final class AgentHub {
     private func handOff(_ message: AgentOutbox.Message, handle: String, box: Bool = false, merge: Bool = false) {
         attempts += 1
         let attempt = attempts
-        let entry = Request(message: message, handle: handle, attempt: attempt, retry: retries.removeValue(forKey: message.id) ?? 0, box: box)
+        var entry = Request(message: message, handle: handle, attempt: attempt, retry: retries.removeValue(forKey: message.id) ?? 0, box: box)
+        entry.keepsRecords = Set((sessionInstances[message.conversation] ?? []).filter { connectors[$0]?.features.contains("checkOnReturn") == true })
         requests[message.id] = entry
         remember(asked: message.text, for: message.id, in: message.conversation)
         startTrace(message.id, in: message.conversation)
@@ -3644,6 +3648,12 @@ final class AgentHub {
         guard let entry = requests[request], entry.phase == .handing else { return }
         requests[request]?.phase = .waiting
         noteUnconfirmed(request, entry, follows: follows)
+        report(.waiting(entry.handle, busy: runs(entry.message.conversation)), for: request, in: entry.message.conversation)
+    }
+
+    private func stillHanded(_ request: String) {
+        guard let entry = requests[request], entry.phase == .inDoubt, handingOff[entry.message.conversation] == request else { return }
+        requests[request]?.phase = .waiting
         report(.waiting(entry.handle, busy: runs(entry.message.conversation)), for: request, in: entry.message.conversation)
     }
 
