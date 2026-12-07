@@ -18,7 +18,7 @@ Plain Dictation has it on by default. These edits affect the current take, befor
 | `insert clipboard contents` | Spoken edits on; copy text first | Inserts copied text here, without rewriting it or sending it to the rewrite service. |
 | `insert clipboard as code` | Spoken edits on; copy text first | Inserts copied text inside a Markdown code block. |
 | `begin verbatim [words] end verbatim` | Spoken edits on | Keeps the words literal, protected from edits, replacements, and rewriting. |
-| `what can I say?` | Any mode, said alone | Shows the phrases that work in this mode. Nothing is typed; Paste Last Dictation types it. In Ask About Selection it is your question: say `show commands`. |
+| `what can I say?` | Any mode, said alone | Shows the phrases that work in this mode. Nothing is typed; outside Voice Commands, Paste Last Dictation types it. In Ask About Selection it is your question: say `show commands`. |
 
 ### Try these
 
