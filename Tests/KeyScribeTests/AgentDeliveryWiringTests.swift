@@ -1631,16 +1631,22 @@ struct AgentDeliveryWiringTests {
         }
     }
 
-    @Test func aTerminalNeverAllowedUnderAutomationAsksForItAndKeepsTheWords() async {
-        let rig = await inFront(glance: SilentFront(neverAsked: "com.mitchellh.ghostty"))
+    @Test(arguments: [true, false])
+    func aTerminalNeverAllowedUnderAutomationAsksForItOnlyWhenItIsThePressedOneAndKeepsTheWords(_ pressed: Bool) async {
+        let bundle = pressed ? "com.mitchellh.ghostty" : "com.googlecode.iterm2"
+        let rig = await inFront(glance: SilentFront(neverAsked: bundle))
         defer { rig.cleanUp() }
+        rig.controller.appName = { $0 == 9 ? "Ghostty" : nil }
         await take(rig, readingTheFront: true)
         let errors = rig.hud.states.compactMap { if case .error(let shown, let action, _, _) = $0 { (shown, action) } else { nil } }
-        let line = AgentHistoryFacts.frontNeverAsked(app: Branding.appName, terminal: "Ghostty").value
+        let line = pressed
+            ? AgentHistoryFacts.frontNeverAsked(app: Branding.appName, terminal: "Ghostty").value
+            : "Ghostty didn\u{2019}t answer in time."
+        let action: HUDErrorAction? = pressed ? .askAutomation(bundle) : nil
         #expect(rig.sent.isEmpty)
-        #expect(errors.contains { $0.0.hasPrefix("\(line) \(AgentOutput.nothingSent)") && $0.0.hasSuffix(AgentOutput.keptHint)
-            && $0.1 == .askAutomation("com.mitchellh.ghostty") }, "\(errors)")
-        #expect(!errors.contains { $0.0.contains("answer in time") })
+        #expect(errors.contains { $0.0.hasPrefix("\(line) \(AgentOutput.nothingSent)") && $0.0.hasSuffix(AgentOutput.keptHint) && $0.1 == action },
+                "\(errors)")
+        #expect(!errors.contains { $0.1 == .askAutomation(bundle) } == !pressed)
         #expect(rig.controller.lastResult?.lowercased().contains("run the tests") == true)
         let said = await settledEntry(rig)?.facts?.first { $0.label == AgentHistoryFacts.inFrontLabel }?.value
         #expect(said == line)

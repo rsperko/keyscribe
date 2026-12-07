@@ -233,8 +233,9 @@ final class AgentTake {
         host.agentFrontTask = Task { @MainActor [weak self, weak host, weak agents] in
             defer { self?.readingEnded(identity, snapshot: snapshot) }
             guard var mark = agents?.hostReportMark(), let self else { return }
-            let glanced = await agents?.terminalAnswerInFrontWithoutAsking() ?? .nothing
+            var glanced = await agents?.terminalAnswerInFrontWithoutAsking() ?? .nothing
             guard let host, host.takeIdentity === identity, !Task.isCancelled, inTime(host) else { return }
+            if case .neverAsked(let bundle, _) = glanced, bundle != host.captureOrigin?.bundleId { glanced = .unread }
             var shown = glanced.session
             if case .neverAsked(let bundle, let name) = glanced {
                 host.agentFrontReader.read = .neverAsked(bundle: bundle, name: name)
