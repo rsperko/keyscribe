@@ -8,6 +8,7 @@ private final class BundleMarker {}
 final class SlowPasteboardSource: @unchecked Sendable {
     static let slowType = NSPasteboard.PasteboardType("com.keyscribe.test.slow")
     private let process = Process()
+    private let release = FileManager.default.temporaryDirectory.appendingPathComponent("keyscribe-slow-\(UUID().uuidString)")
     private let lock = NSLock()
     private var lines: [String] = []
 
@@ -25,7 +26,9 @@ final class SlowPasteboardSource: @unchecked Sendable {
             methods: { 'pasteboard:item:provideDataForType:': { types: ['void', ['id', 'id', 'id']],
               implementation: function (pb, item, type) {
                 say('rendering');
-                $.NSThread.sleepForTimeInterval(\(delay));
+                for (let waited = 0; waited < \(delay) && !$.NSFileManager.defaultManager.fileExistsAtPath(argv[1]); waited += 0.05) {
+                  $.NSThread.sleepForTimeInterval(0.05);
+                }
                 item.setDataForType($('slow bytes').dataUsingEncoding(4), type);
                 say('rendered');
               } } }
@@ -41,7 +44,7 @@ final class SlowPasteboardSource: @unchecked Sendable {
         }
         """
         process.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
-        process.arguments = ["-l", "JavaScript", "-e", script, pb.name.rawValue]
+        process.arguments = ["-l", "JavaScript", "-e", script, pb.name.rawValue, release.path]
         let out = Pipe()
         process.standardOutput = out
         process.standardError = FileHandle.nullDevice
@@ -66,7 +69,16 @@ final class SlowPasteboardSource: @unchecked Sendable {
         }
     }
 
-    func stop() { process.terminate() }
+    func stop() {
+        FileManager.default.createFile(atPath: release.path, contents: nil)
+        let deadline = ContinuousClock.now + .seconds(10)
+        while said("rendering") && !said("rendered") && ContinuousClock.now < deadline {
+            Thread.sleep(forTimeInterval: 0.01)
+        }
+        process.terminate()
+        process.waitUntilExit()
+        try? FileManager.default.removeItem(at: release)
+    }
 }
 
 @MainActor
