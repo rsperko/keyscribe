@@ -578,7 +578,7 @@ default; bind a different mode there to change it.
 Direct is a **guaranteed minimal recipe** that can never be deleted, duplicated, made-default, or
 misconfigured to leak: **never an LLM rewrite, never context, never edit-in-place, no vocabulary of
 its own** (it relies on the **global** dictionary for recognition bias and **global** replacements).
-A few fields *are* user-editable — its **trigger keys**, insertion method, trailing/submit, live-edits,
+A few fields *are* user-editable — its **trigger keys**, insertion method, trailing/submit, live-edits, trailing-punctuation trimming,
 and whether it **records to history** (it records per the global History setting by default; you can
 switch that off for Direct specifically). It occupies a reserved **system-mode id namespace** (a
 leading underscore, `_direct`) that the mode-name slugger can never produce, so a user-created mode can

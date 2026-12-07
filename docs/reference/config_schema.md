@@ -75,7 +75,7 @@
 - **System modes use a reserved `_`-prefixed id** (`_direct.toml` = the Direct floor, shown to users
   as "Plain Dictation", `design.md` §4.3). The kebab-case slugger never emits a leading underscore, so user modes can't collide. Only the built-in ids are treated as system modes; any other `_`-prefixed file is an ordinary mode. The
   file is auto-seeded and re-normalized on load: only its editable fields (trigger keys, insertion,
-  trailing, submit, clipboard modifier, live-edits, **and exclude-from-history**) are honored; the
+  trailing, submit, clipboard modifier, live-edits, trailing-punctuation trimming, **and exclude-from-history**) are honored; the
   locked guarantees (no AI rewrite, dictation/cursor only, global vocabulary) are enforced regardless
   of edits. Direct owns Fn by default and records to history per the global setting unless turned off.
 - **`_voice_commands.toml`** is a built-in system mode, behind the `voice_commands` experimental flag.

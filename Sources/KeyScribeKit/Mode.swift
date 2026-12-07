@@ -454,6 +454,7 @@ public struct Mode: Codable, Equatable, Sendable, Identifiable {
         mode.copyKey = copyKey
         mode.clipboardSync = clipboardSync
         mode.pasteSettleMs = pasteSettleMs
+        mode.trimTrailingPunctuation = trimTrailingPunctuation
         mode.commands.liveEdits = commands.liveEdits
         mode.excludeFromHistory = excludeFromHistory
         return mode

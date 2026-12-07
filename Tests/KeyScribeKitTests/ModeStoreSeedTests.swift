@@ -160,6 +160,60 @@ struct ModeStoreSeedTests {
         #expect(direct.source == .dictation)
     }
 
+    static func everyEditorFieldChanged(_ seed: Mode) -> Mode {
+        var mode = seed
+        mode.triggerKeys = [.init(key: "f13", pressStyle: "toggle")]
+        mode.excludeFromHistory = true
+        switch seed.id {
+        case Mode.directId:
+            mode.commands.liveEdits = !seed.commands.liveEdits
+            mode.insertion = .type
+            mode.trailing = .newline
+            mode.trimTrailingPunctuation = true
+        default:
+            mode.enabled = !seed.enabled
+            mode.dictionary = Mode.ModeDictionary(includeGlobal: false, words: ["Kubernetes"])
+            mode.replacements = Mode.ModeReplacements(includeGlobal: false, rules: [.init(heard: "kay eight s", replace: "k8s", regex: false)])
+            mode.sharedVocabularies = ["programming"]
+            if seed.id == Mode.agentModeId {
+                mode.commands.privacy = true
+                mode.aiRewrite = .init(connection: "c", prompt: "p", fragments: ["house-style"])
+            }
+        }
+        return mode
+    }
+
+    @Test(arguments: [Mode.direct, Mode.agentMode, Mode.voiceCommands])
+    func everyControlABuiltInModeShowsSurvivesSaveLoadHealAndRecovery(seed: Mode) throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("keyscribe-system-editable-\(UUID().uuidString)")
+        let lkgDir = FileManager.default.temporaryDirectory.appendingPathComponent("keyscribe-system-editable-lkg-\(UUID().uuidString)")
+        defer {
+            try? FileManager.default.removeItem(at: dir)
+            try? FileManager.default.removeItem(at: lkgDir)
+        }
+        let edited = Self.everyEditorFieldChanged(seed)
+        #expect(edited.systemNormalized() == edited)
+
+        var tampered = edited
+        tampered.name = "Renamed by hand"
+        try ModeStore.write(tampered, to: dir)
+        ModeStore.ensureSystemModes(in: dir, voiceCommands: true, agents: true)
+        let file = dir.appendingPathComponent(ModeStore.fileName(for: seed.id))
+        #expect(try ModeStore.decode(from: String(contentsOf: file, encoding: .utf8), id: seed.id) == edited)
+
+        let loaded = try #require(ModeStore.load(in: dir, previous: [], lkgDir: lkgDir).modes.first { $0.id == seed.id })
+        #expect(loaded == edited)
+
+        try "this is not [[[ valid toml".write(to: file, atomically: true, encoding: .utf8)
+        let recovered = try #require(ModeStore.load(in: dir, previous: [], lkgDir: lkgDir).modes.first { $0.id == seed.id })
+        #expect(recovered == edited)
+    }
+
+    @Test func aFreshDirectModeDoesNotTrimTrailingPunctuation() {
+        #expect(!Mode.direct.trimTrailingPunctuation)
+        #expect(!Mode.direct.systemNormalized().trimTrailingPunctuation)
+    }
+
     @Test func ensureSystemModesHealsATamperedDirectFileOnDisk() throws {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("keyscribe-system-heal-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: dir) }

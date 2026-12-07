@@ -247,8 +247,9 @@ struct ClientStreamFormatTests {
         var reported: [HALInputUnit.UnitError] = []
         let unit = HALInputUnit(ringSlot: CaptureRingSlot()) { _, _ in }
         let thrown = #expect(throws: HALInputUnit.UnitError.self) {
-            try unit.configure(deviceID: AudioObjectID(kAudioObjectUnknown)) { reported.append($0) }
+            try unit.configure(deviceID: AudioObjectID(kAudioObjectSystemObject)) { reported.append($0) }
         }
+        #expect(thrown?.stage == "setCurrentDevice")
         #expect(reported.map(\.stage) == [thrown?.stage])
         #expect(reported.map(\.status) == [thrown?.status])
         #expect(!unit.isConfigured)
