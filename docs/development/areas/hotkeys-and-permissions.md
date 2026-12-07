@@ -7,9 +7,10 @@ Read before changing trigger matching, Carbon chords, the event taps, keyboard-l
 - **Permissions = Accessibility + Automation (+ Microphone). Input Monitoring is NOT used.**
   Accessibility covers post ⌘V/⌘C + AX reads **and** the modifier-only trigger event tap;
   Automation is browser URL and tabs via AppleScript (requested only when a mode opts into URL context, or
-  Voice Commands reads or focuses a browser tab), and selecting an agent's tab in a scripted terminal
-  (requested only on the first Open into that terminal — the scriptable terminals are the
-  `TerminalRoute`s in `AgentSurfaces` whose Open runs a script). Open also reads other processes' environment through
+  Voice Commands reads or focuses a browser tab), and reading or selecting an agent's tab in a scripted terminal
+  (requested on the first Open into that terminal, or by the HUD's **Allow Access…** button when an Agent take
+  finds the terminal it was pressed in has never been asked; a passive read never raises the prompt — the
+  scriptable terminals are the `TerminalRoute`s in `AgentSurfaces` whose Open runs a script). Open also reads other processes' environment through
   `KERN_PROCARGS2` (`SystemTerminalFacts`), which needs no permission; it keeps only the variables in
   `ResolvedSurfaces.environmentKeys`, never the rest of an environment;
   Microphone is capture.
