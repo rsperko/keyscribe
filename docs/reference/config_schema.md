@@ -438,7 +438,11 @@ a hello on any other protocol is refused with `426` and is never registered or s
   the take as sent; `refused` settles it exactly as the same refusal sent directly would (a busy agent queues
   it again, a draft keeps it for review). The answer echoes the check's `id`, so an answer for an earlier
   attempt never settles a message sent again. Anything else, or no answer, reports it as uncertain, and a
-  connector whose session is retired or gone is not asked. A take left uncertain with no answer from its
+  connector whose session is retired or gone is not asked. A take whose connection to its instance dropped after
+  it was handed over is checked by that instance alone, when its hello listed `checkOnReturn`; the check waits
+  for the instance to poll again, up to the hand-off limit (30 s). Such a connector keeps its records for as long
+  as it runs, across a lost connection and a session change, so `unknown` from it means the take never arrived.
+  A different instance is not asked. A take left uncertain with no answer from its
   connector still follows a turn: the one that started while it awaited its receipt, or else the next one in
   that conversation, only when that turn's `turnStarted` carries the take's own prompt digest, and never once
   a turn that started during the hand-off has already ended. A turn with no digest or another prompt's is

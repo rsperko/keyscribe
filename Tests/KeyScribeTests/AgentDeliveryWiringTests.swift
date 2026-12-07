@@ -43,7 +43,7 @@ struct AgentDeliveryWiringTests {
         weak var hub: AgentHub?
         func rehello(session: String) {}
         func silence(agents: Set<String>) {}
-        func enqueue(_ command: AgentCommand, for session: String, instance: String?) {
+        func enqueue(_ command: AgentCommand, for session: String, instance: String?, waitsForInstance: Bool) {
             sent.append((command, session))
             if case .submit = command { onSubmit?() }
             if case .check(let check, _, let request, _) = command {

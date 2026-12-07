@@ -3,7 +3,7 @@ import Foundation
 import KeyScribeKit
 
 protocol AgentTransport: AnyObject {
-    func enqueue(_ command: AgentCommand, for session: String, instance: String?)
+    func enqueue(_ command: AgentCommand, for session: String, instance: String?, waitsForInstance: Bool)
     func isLive(session: String) -> Bool
     func isLive(instance: String) -> Bool
     func liveness(sessions: Set<String>, instances: Set<String>) -> AgentLiveness
@@ -19,6 +19,12 @@ struct AgentLiveness: Equatable {
 }
 
 extension AgentBridgeServer: AgentTransport {}
+
+extension AgentTransport {
+    func enqueue(_ command: AgentCommand, for session: String, instance: String? = nil) {
+        enqueue(command, for: session, instance: instance, waitsForInstance: false)
+    }
+}
 
 enum AgentReceipt: Equatable {
     enum PromptBoxCause: Equatable { case afterStop, awaitingReturn, besideText, joinedDraft, joinedDraftMidTurn }
@@ -50,7 +56,7 @@ final class AgentHub {
         let retry: Int
         var box = false
         var phase = Phase.handing
-        var check: (id: String, lost: Bool)?
+        var check: Check?
         var turnDuringHandOff: TurnDuringHandOff?
         var followsNextTurn = false
 
@@ -61,6 +67,13 @@ final class AgentHub {
 
     private enum Phase {
         case handing, waiting, inDoubt
+    }
+
+    private struct Check {
+        let id: String
+        var lost: Bool
+        var vouches = false
+        var answered = false
     }
 
     private enum TurnDuringHandOff {
@@ -936,7 +949,7 @@ final class AgentHub {
             switch event {
             case .submitted(_, _, let report): .sent(withDraft: report.withDraft)
             case .refused(_, let reason, let detail): reason == Self.unclearRefusal ? .unknown : .refused(reason, detail: detail)
-            case .undelivered(_, let reason, let mayHaveArrived):
+            case .undelivered(_, let reason, let mayHaveArrived, _):
                 mayHaveArrived ? .unknown : reason == AgentCommandQueue.Undeliverable.cut.rawValue ? .dropped : .refused("", detail: nil)
             default: nil
             }
@@ -2496,7 +2509,8 @@ final class AgentHub {
         case .submitted(let request, let turn, let report):
             confirm(request, turn: turn, report: report)
         case .checked(let request, let check, let report):
-            guard requests[request]?.check?.id == check else { break }
+            guard let asked = requests[request]?.check, asked.id == check, !asked.answered else { break }
+            requests[request]?.check?.answered = true
             trace(request) {
                 $0.check = .answered(report.state)
                 if report.state != .seen { $0.absorb(report) }
@@ -2504,27 +2518,34 @@ final class AgentHub {
             switch report.state {
             case .seen: confirm(request, turn: report.turn, report: report)
             case .refused: refuse(request, reason: report.reason ?? "")
+            case .unknown where asked.vouches:
+                fail(request, .notSent(requests[request]?.handle, reason: .connectionDropped))
             default:
-                let lost = report.state == .unknown || requests[request]?.check?.lost == true
+                let lost = report.state == .unknown || asked.lost
                 if lost { inDoubt(request, follows: false) } else { keepWaiting(request, follows: false) }
                 stopFollowing(request)
             }
         case .refused(let request, let reason, _):
             refuse(request, reason: reason)
-        case .undelivered(let request, AgentCommandQueue.Undeliverable.instanceGone.rawValue, true):
-            doubt(request, askingConnector: false)
-        case .undelivered(let request, AgentCommandQueue.Undeliverable.connectionGap.rawValue, true),
-             .undelivered(let request, AgentCommandQueue.Undeliverable.cut.rawValue, true):
+        case .undelivered(let request, AgentCommandQueue.Undeliverable.instanceGone.rawValue, true, let instance):
+            if let instance, askHolder(request, at: instance, lost: false) {
+                if requests[request]?.answered == false { keepWaiting(request, follows: true) }
+            } else {
+                doubt(request, askingConnector: false)
+            }
+        case .undelivered(let request, AgentCommandQueue.Undeliverable.connectionGap.rawValue, true, let instance),
+             .undelivered(let request, AgentCommandQueue.Undeliverable.cut.rawValue, true, let instance):
+            if let instance, askHolder(request, at: instance, lost: true) { break }
             doubt(request, lost: true)
-        case .undelivered(let request, _, true):
+        case .undelivered(let request, _, true, _):
             inDoubt(request, follows: true)
-        case .undelivered(let request, "expired", false):
+        case .undelivered(let request, "expired", false, _):
             fail(request, .notSent(requests[request]?.handle, reason: .expired))
-        case .undelivered(let request, AgentCommandQueue.Undeliverable.cut.rawValue, false):
+        case .undelivered(let request, AgentCommandQueue.Undeliverable.cut.rawValue, false, _):
             fail(request, .notSent(requests[request]?.handle, reason: .connectionDropped))
-        case .undelivered(let request, "connectionGap", false):
+        case .undelivered(let request, "connectionGap", false, _):
             fail(request, .kept(requests[request]?.handle ?? "", reason: .connectionGap))
-        case .undelivered(let request, _, false):
+        case .undelivered(let request, _, false, _):
             fail(request, .notSent(requests[request]?.handle, reason: notRunning(requests[request]?.message.conversation)))
         case .absorbed(let session, let turn, let prompt, let wire):
             let stamp = nextStamp()
@@ -3311,7 +3332,7 @@ final class AgentHub {
             return lost ? inDoubt(request, follows: true) : keepWaiting(request, follows: true)
         }
         let check = "check-\(request)-\(entry.attempt)"
-        requests[request]?.check = (check, lost)
+        requests[request]?.check = Check(id: check, lost: lost)
         trace(request) { $0.check = .asked }
         send(.check(id: check, expectedSession: conversation, request: entry.wire, expiresAt: deadline(after: checkWait)), to: conversation)
         let wait = checkWait
@@ -3321,10 +3342,34 @@ final class AgentHub {
         }
     }
 
+    private func askHolder(_ request: String, at instance: String, lost: Bool) -> Bool {
+        guard let entry = requests[request], connectors[instance]?.features.contains("checkOnReturn") == true else { return false }
+        let conversation = entry.message.conversation
+        let check = "check-\(request)-\(entry.attempt)-\(instance)"
+        requests[request]?.check = Check(id: check, lost: lost, vouches: true)
+        trace(request) { $0.check = .asked }
+        let (wait, limit) = (checkWait, handOffLimit)
+        transport.enqueue(
+            .check(id: check, expectedSession: conversation, request: entry.wire, expiresAt: deadline(after: limit)),
+            for: conversation, instance: instance, waitsForInstance: true)
+        Task { [weak self] in
+            try? await Task.sleep(for: wait)
+            self?.checkUnanswered(request, check: check)
+            try? await Task.sleep(for: limit - wait)
+            self?.checkExpired(request, check: check)
+        }
+        return true
+    }
+
     private func checkUnanswered(_ request: String, check: String) {
-        guard let entry = requests[request], let asked = entry.check, asked.id == check, !entry.answered else { return }
-        trace(request) { $0.check = .unanswered }
+        guard let asked = requests[request]?.check, asked.id == check, !asked.answered else { return }
+        if !asked.vouches { trace(request) { $0.check = .unanswered } }
         if asked.lost { inDoubt(request, follows: true) } else { keepWaiting(request, follows: true) }
+    }
+
+    private func checkExpired(_ request: String, check: String) {
+        guard let asked = requests[request]?.check, asked.id == check, !asked.answered else { return }
+        trace(request) { $0.check = .unanswered }
     }
 
     private func refuse(_ request: String, reason: String) {
@@ -3514,7 +3559,7 @@ final class AgentHub {
             switch event {
             case .submitted: .sent
             case .refused(_, let reason, _): Self.hostJoin(refusal: reason)
-            case .undelivered(_, _, let mayHaveArrived): mayHaveArrived ? .unknown : .empty
+            case .undelivered(_, _, let mayHaveArrived, _): mayHaveArrived ? .unknown : .empty
             default: nil
             }
         }
@@ -3678,8 +3723,8 @@ final class AgentHub {
             return request(wire).map { .checked(request: $0, check: check, report: report) }
         case .refused(let wire, let reason, let detail):
             return request(wire).map { .refused(request: $0, reason: reason, detail: detail) }
-        case .undelivered(let wire, let reason, let handedOff):
-            return request(wire).map { .undelivered(request: $0, reason: reason, handedOff: handedOff) }
+        case .undelivered(let wire, let reason, let handedOff, let instance):
+            return request(wire).map { .undelivered(request: $0, reason: reason, handedOff: handedOff, instance: instance) }
         default:
             return event
         }

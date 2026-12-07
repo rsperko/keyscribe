@@ -293,7 +293,7 @@ test("a session start says hello with the process, its directory, its name and w
   assert.equal(hello.cwd, "/work")
   assert.equal(hello.session, "s1")
   assert.equal(hello.title, "frontend")
-  assert.deepEqual(hello.features, ["focus", "focusDefinitions", "label", "readiness", "notify", "images", "check", "steer", "merge"])
+  assert.deepEqual(hello.features, ["focus", "focusDefinitions", "label", "readiness", "notify", "images", "check", "checkOnReturn", "steer", "merge"])
   assert.equal(hello.prompts, 0)
   assert.equal(hello.idle, true)
   assert.equal(hello.gap, false)
@@ -694,6 +694,24 @@ test("a check says whether a dictation is still held, handed to Pi, in the conve
   assert.equal(seen.handedAt, handed)
   assert.equal(seen.seenAt, handed + 500)
   assert.match(checked(h)[4].reason, /agent is busy/)
+})
+
+test("a check still finds a dictation handed to Pi after the session changed and came back", async () => {
+  const h = harness()
+  await h.connect()
+  await h.key()
+  await h.deliver([h.submit("r1", "run the tests")])
+  await h.advance(3_000)
+  h.emit("session_shutdown", { reason: "new" })
+  await h.settle()
+  h.live.session = "s2"
+  await h.start("new")
+  h.emit("session_shutdown", { reason: "resume" })
+  await h.settle()
+  h.live.session = "s1"
+  await h.start("resume")
+  await h.deliver([check(h, "r1")])
+  assert.deepEqual(checked(h).map((b) => [b.request, b.state]), [["r1", "handed"]])
 })
 
 test("a check says another message entered while a dictation waited for its own", async () => {

@@ -936,6 +936,14 @@ connectors) delivers dictated text to another program, so every rule above appli
   is restarted, not counted as a lost connection. The match is the connector's own mark, never the text or
   the input that came before it. Before the hub reports a take as uncertain it asks the connector where the
   submission is (the `check` command); a refusal the check finds goes through the same path a direct one does. A
+  take whose connection to its instance dropped after it was handed over (the instance went quiet, said hello
+  again after a gap, or the answer was cut) is asked about at once, pinned to the instance that held it, when that
+  instance listed `checkOnReturn`. The queue keeps that check, while it is not yet collected, until the instance
+  polls again or the hand-off limit passes. The same connector process keeps its records across a lost connection
+  and a session change, so its "no record" means the take never arrived and it is reported as not sent, words kept.
+  An older Pi connector cleared its records on a session change, which is why the feature gates it. A new instance
+  (a restarted connector or a reloaded extension) starts with no records, so it is never asked and the take stays
+  uncertain. A
   take left uncertain follows a turn's reply only
   when the turn reports the take's own prompt digest: never a turn whose digest is another prompt's, never a turn
   that reports no digest (the order of turn and typing reports cannot show whose words started it), never a

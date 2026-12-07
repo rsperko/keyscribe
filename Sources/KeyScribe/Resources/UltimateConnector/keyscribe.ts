@@ -97,7 +97,7 @@ type Command = {
   expectedPrompts?: unknown
 }
 
-const features = ["readiness", "notify", "images", "check", "steer", "merge", "promptDigest", "shown", "label", "start"]
+const features = ["readiness", "notify", "images", "check", "checkOnReturn", "steer", "merge", "promptDigest", "shown", "label", "start"]
 const labelLimit = 200
 const answerLimit = 8 * 1024
 const eventDeadline = 2000

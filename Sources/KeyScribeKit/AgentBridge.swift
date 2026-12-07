@@ -136,7 +136,7 @@ public enum AgentEvent: Equatable, Sendable {
     case turnStarted(session: String, turn: String, prompt: String? = nil)
     case absorbed(session: String, turn: String, prompt: String, request: String? = nil)
     case turnComplete(session: String, reason: String, answer: String, after: AgentTurnInput? = nil, turn: String? = nil)
-    case undelivered(request: String, reason: String, handedOff: Bool)
+    case undelivered(request: String, reason: String, handedOff: Bool, instance: String? = nil)
     case focused(request: String)
     case title(session: String, text: String)
     case waiting(session: String, prompt: AgentPrompt?)
@@ -477,6 +477,7 @@ public struct AgentCommandQueue: Sendable {
         public var command: AgentCommand
         public var reason: Undeliverable
         public var handedOff: Bool
+        public var instance: String? = nil
     }
 
     private struct Entry: Sendable {
@@ -487,6 +488,7 @@ public struct AgentCommandQueue: Sendable {
         var handedOff = false
         var holder: String?
         var connection: String?
+        var waitsForInstance = false
     }
 
     private struct InFlight: Sendable {
@@ -556,7 +558,7 @@ public struct AgentCommandQueue: Sendable {
         let issued = inFlight.map(\.entry).filter(superseded) + pending.filter(superseded)
         inFlight.removeAll { superseded($0.entry) }
         pending.removeAll(where: superseded)
-        return issued.map { Refusal(command: $0.command, reason: .connectionGap, handedOff: true) }
+        return issued.map { Refusal(command: $0.command, reason: .connectionGap, handedOff: true, instance: $0.holder) }
     }
 
     public mutating func retire() -> [Refusal] {
@@ -596,7 +598,9 @@ public struct AgentCommandQueue: Sendable {
     }
 
     public mutating func connectionGap(session: String, instance: String) -> [Refusal] {
-        let affected: (Entry) -> Bool = { $0.session == session && ($0.instance == nil || $0.instance == instance) }
+        let affected: (Entry) -> Bool = {
+            $0.session == session && ($0.instance == nil || $0.instance == instance) && !($0.waitsForInstance && !$0.handedOff)
+        }
         let issued = inFlight.map(\.entry).filter(affected).map { entry in
             var sent = entry
             sent.handedOff = true
@@ -605,7 +609,7 @@ public struct AgentCommandQueue: Sendable {
         let waiting = pending.filter(affected)
         inFlight.removeAll { affected($0.entry) }
         pending.removeAll(where: affected)
-        return (issued + waiting).map { Refusal(command: $0.command, reason: .connectionGap, handedOff: $0.handedOff) }
+        return (issued + waiting).map { Refusal(command: $0.command, reason: .connectionGap, handedOff: $0.handedOff, instance: $0.holder ?? $0.instance) }
     }
 
     public mutating func hold(_ holders: Set<Holder>, at now: Date, touchingReleased: Bool = true) {
@@ -620,7 +624,9 @@ public struct AgentCommandQueue: Sendable {
         registrations[instance]?.lastSeen = max(seen, now)
     }
 
-    public mutating func enqueue(_ command: AgentCommand, for session: String, instance: String? = nil, at now: Date) {
+    public mutating func enqueue(
+        _ command: AgentCommand, for session: String, instance: String? = nil, waitsForInstance: Bool = false, at now: Date
+    ) {
         let everyone = instance == nil && command.isState ? activeInstances(session: session, at: now) : []
         let reaching = instance.map { Set([$0]) } ?? (everyone.count > 1 ? Set(everyone) : nil)
         let stale: (Entry) -> Bool = { entry in
@@ -630,7 +636,7 @@ public struct AgentCommandQueue: Sendable {
         pending.removeAll(where: stale)
         inFlight.removeAll { stale($0.entry) }
         guard everyone.count > 1 else {
-            pending.append(Entry(command: command, session: session, instance: instance, queuedAt: now))
+            pending.append(Entry(command: command, session: session, instance: instance, queuedAt: now, waitsForInstance: waitsForInstance && instance != nil))
             return
         }
         pending += everyone.map { Entry(command: command, session: session, instance: $0, queuedAt: now) }
@@ -699,7 +705,9 @@ public struct AgentCommandQueue: Sendable {
         }
         let cut = inFlight.filter(isCut)
         inFlight.removeAll(where: isCut)
-        return cut.filter { !$0.entry.command.isState }.map { Refusal(command: $0.entry.command, reason: .cut, handedOff: $0.entry.handedOff) }
+        return cut.filter { !$0.entry.command.isState }.map {
+            Refusal(command: $0.entry.command, reason: .cut, handedOff: $0.entry.handedOff, instance: $0.entry.holder)
+        }
     }
 
 
@@ -727,7 +735,7 @@ public struct AgentCommandQueue: Sendable {
 
     public mutating func undeliverable(at now: Date) -> [Refusal] {
         let found = pending.enumerated().compactMap { index, entry in
-            refusalReason(for: entry, at: now).map { (index, Refusal(command: entry.command, reason: $0, handedOff: entry.handedOff)) }
+            refusalReason(for: entry, at: now).map { (index, Refusal(command: entry.command, reason: $0, handedOff: entry.handedOff, instance: entry.holder ?? entry.instance)) }
         }
         for (index, _) in found.reversed() { pending.remove(at: index) }
         return found.map(\.1)
@@ -757,6 +765,7 @@ public struct AgentCommandQueue: Sendable {
             return active.contains(holder) ? waiting(goesQuiet(holder)) : Assessment(refusal: .instanceGone)
         }
         if let target = entry.instance {
+            if entry.waitsForInstance { return waiting() }
             return active.contains(target) ? waiting(goesQuiet(target)) : Assessment(refusal: .instanceGone)
         }
         guard active.count > 1 else { return waiting() }

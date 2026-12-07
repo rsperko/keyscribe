@@ -99,7 +99,7 @@ final class AgentPendingReplies {
 
     private static func id(answeredBy event: AgentEvent) -> String? {
         switch event {
-        case .focused(let request), .submitted(let request, _, _), .refused(let request, _, _), .undelivered(let request, _, _): request
+        case .focused(let request), .submitted(let request, _, _), .refused(let request, _, _), .undelivered(let request, _, _, _): request
         case .checked(_, let check, _): check
         default: nil
         }

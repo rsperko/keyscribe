@@ -169,6 +169,7 @@ test("each conversation Ultimate lists says hello under its project home, with o
   assert.equal(ultimate.installation, "I1")
   assert.ok(ultimate.features.includes("steer"))
   assert.ok(ultimate.features.includes("merge"))
+  assert.ok(ultimate.features.includes("checkOnReturn"))
   assert.equal(ultimate.idle, true)
   assert.ok(h.poll())
   assert.deepEqual(h.poll()!.body.members.map((m: any) => m.session).sort(), [session(53), session(61)])

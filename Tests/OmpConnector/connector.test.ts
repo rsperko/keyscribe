@@ -291,7 +291,7 @@ test("hello names omp, its version and what it offers", async () => {
   assert.equal(hello.installation, "I1")
   assert.equal(hello.session, "s1")
   assert.equal(hello.cwd, "/work")
-  assert.deepEqual(hello.features, ["focus", "focusDefinitions", "label", "readiness", "notify", "images", "check", "steer", "merge"])
+  assert.deepEqual(hello.features, ["focus", "focusDefinitions", "label", "readiness", "notify", "images", "check", "checkOnReturn", "steer", "merge"])
   assert.equal(hello.idle, true)
 })
 

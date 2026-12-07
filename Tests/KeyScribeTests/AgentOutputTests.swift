@@ -91,7 +91,7 @@ struct AgentOutputTests {
     }
 
     private final class NoTransport: AgentTransport {
-        func enqueue(_ command: AgentCommand, for session: String, instance: String?) {}
+        func enqueue(_ command: AgentCommand, for session: String, instance: String?, waitsForInstance: Bool) {}
         func isLive(session: String) -> Bool { false }
         func isLive(instance: String) -> Bool { false }
         func liveness(sessions: Set<String>, instances: Set<String>) -> AgentLiveness { AgentLiveness(sessions: [], instances: []) }

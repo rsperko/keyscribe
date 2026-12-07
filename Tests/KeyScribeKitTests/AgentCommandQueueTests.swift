@@ -52,8 +52,8 @@ struct AgentCommandQueueTests {
         }
         let expected: [AgentCommandQueue.Refusal] = switch event {
         case .written, .ack, .ackTimeoutPasses: []
-        case .cut: [.init(command: command("r1"), reason: .cut, handedOff: redelivery)]
-        case .connectionGap, .helloOnANewConnection: [.init(command: command("r1"), reason: .connectionGap, handedOff: true)]
+        case .cut: [.init(command: command("r1"), reason: .cut, handedOff: redelivery, instance: "i1")]
+        case .connectionGap, .helloOnANewConnection: [.init(command: command("r1"), reason: .connectionGap, handedOff: true, instance: "i1")]
         case .retire: [.init(command: command("r1"), reason: .retired, handedOff: true)]
         }
         #expect(refusals == expected)
@@ -389,6 +389,34 @@ struct AgentCommandQueueTests {
         #expect(queue.undeliverable(at: at(quiet + 1)).isEmpty)
     }
 
+    enum Comeback: CaseIterable, Sendable { case gapHello, newConnection, pollsOnly }
+
+    @Test(arguments: Comeback.allCases)
+    func aCheckForAQuietInstanceWaitsUntilThatInstancePollsAgain(_ comeback: Comeback) {
+        var queue = AgentCommandQueue()
+        queue.hello(session: "s1", instance: "old", connection: "c1", at: t0)
+        let check = AgentCommand.check(id: "k1", expectedSession: "s1", request: "r1", expiresAt: at(60))
+        queue.enqueue(check, for: "s1", instance: "old", waitsForInstance: true, at: at(quiet))
+        #expect(queue.undeliverable(at: at(quiet + 1)).isEmpty)
+        queue.hello(session: "s1", instance: "other", connection: "o1", at: at(quiet + 1))
+        #expect(queue.pollWhole(session: "s1", instance: "other", connection: "o1", at: at(quiet + 1)) == [])
+        var connection = "c1"
+        if comeback == .gapHello { #expect(queue.connectionGap(session: "s1", instance: "old").isEmpty) }
+        if comeback != .pollsOnly {
+            connection = "c2"
+            queue.hello(session: "s1", instance: "old", connection: connection, at: at(quiet + 2))
+        }
+        #expect(queue.pollWhole(session: "s1", instance: "old", connection: connection, at: at(quiet + 2)) == [check])
+    }
+
+    @Test func aCheckForAnInstanceThatNeverReturnsExpires() {
+        var queue = AgentCommandQueue()
+        queue.hello(session: "s1", instance: "old", connection: "c1", at: t0)
+        queue.enqueue(.check(id: "k1", expectedSession: "s1", request: "r1", expiresAt: at(60)), for: "s1", instance: "old", waitsForInstance: true, at: at(quiet))
+        #expect(queue.undeliverable(at: at(59)).isEmpty)
+        #expect(queue.undeliverable(at: at(61)).map(\.reason) == [.expired])
+    }
+
     @Test func aHandedOffCommandWhoseInstanceWentAwayIsUncertainNotUnsent() {
         var queue = AgentCommandQueue()
         queue.hello(session: "s1", instance: "old", connection: "old", at: t0)
@@ -398,6 +426,7 @@ struct AgentCommandQueueTests {
         let refused = queue.undeliverable(at: at(2 + quiet))
         #expect(refused.map(\.reason) == [.instanceGone])
         #expect(refused.map(\.handedOff) == [true])
+        #expect(refused.map(\.instance) == ["old"])
     }
 
     @Test func commandsForOneSessionNeverReachAnother() {

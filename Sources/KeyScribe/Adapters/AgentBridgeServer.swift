@@ -213,9 +213,9 @@ final class AgentBridgeServer: @unchecked Sendable {
         return FileIdentity(device: info.st_dev, inode: info.st_ino)
     }
 
-    func enqueue(_ command: AgentCommand, for session: String, instance: String? = nil) {
+    func enqueue(_ command: AgentCommand, for session: String, instance: String?, waitsForInstance: Bool) {
         queue.async {
-            self.commands.enqueue(command, for: session, instance: instance, at: Date())
+            self.commands.enqueue(command, for: session, instance: instance, waitsForInstance: waitsForInstance, at: Date())
             self.flush(session: session)
             self.wake(by: self.commands.nextDue(of: command.id, at: Date()))
         }
@@ -254,7 +254,7 @@ final class AgentBridgeServer: @unchecked Sendable {
 
     private func answerRetired(_ refusals: [AgentCommandQueue.Refusal], parked waiting: [Parked]) {
         for refusal in refusals {
-            onEvent(.undelivered(request: refusal.command.id, reason: refusal.reason.rawValue, handedOff: refusal.handedOff))
+            onEvent(.undelivered(request: refusal.command.id, reason: refusal.reason.rawValue, handedOff: refusal.handedOff, instance: refusal.instance))
         }
         for p in waiting { respond(p.fd, status: 200, body: Data(#"[{"op":"retire","id":"retire"}]"#.utf8)) }
     }
@@ -529,7 +529,7 @@ final class AgentBridgeServer: @unchecked Sendable {
         ticked += 1
         commands.tick(at: now)
         for refusal in commands.undeliverable(at: now) {
-            onEvent(.undelivered(request: refusal.command.id, reason: refusal.reason.rawValue, handedOff: refusal.handedOff))
+            onEvent(.undelivered(request: refusal.command.id, reason: refusal.reason.rawValue, handedOff: refusal.handedOff, instance: refusal.instance))
         }
         let expired = parked.filter { $0.deadline <= now }
         if !expired.isEmpty { parked.removeAll { $0.deadline <= now } }
@@ -593,11 +593,11 @@ final class AgentBridgeServer: @unchecked Sendable {
         }
         if hello.resumesAfterGap {
             for refusal in commands.connectionGap(session: hello.session, instance: hello.instance) {
-                onEvent(.undelivered(request: refusal.command.id, reason: refusal.reason.rawValue, handedOff: refusal.handedOff))
+                onEvent(.undelivered(request: refusal.command.id, reason: refusal.reason.rawValue, handedOff: refusal.handedOff, instance: refusal.instance))
             }
         }
         for refusal in commands.hello(session: hello.session, instance: hello.instance, connection: hello.connection ?? "", at: Date()) {
-            onEvent(.undelivered(request: refusal.command.id, reason: refusal.reason.rawValue, handedOff: refusal.handedOff))
+            onEvent(.undelivered(request: refusal.command.id, reason: refusal.reason.rawValue, handedOff: refusal.handedOff, instance: refusal.instance))
         }
         let holding = parkedBySession[hello.session] ?? [:]
         let superseded: (Parked) -> Bool = { p in
@@ -735,7 +735,7 @@ final class AgentBridgeServer: @unchecked Sendable {
         let refusals = commands.cut(batch, at: Date())
         guard reporting else { return }
         for refusal in refusals {
-            onEvent(.undelivered(request: refusal.command.id, reason: refusal.reason.rawValue, handedOff: refusal.handedOff))
+            onEvent(.undelivered(request: refusal.command.id, reason: refusal.reason.rawValue, handedOff: refusal.handedOff, instance: refusal.instance))
         }
         reschedule()
         queue.async { [weak self] in

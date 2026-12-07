@@ -238,7 +238,7 @@ struct AgentBridgeServerTests {
         #expect(first == 200)
         #expect(body1.contains("r1"))
         #expect(server.isLive(session: "claude:s1"))
-        #expect(!events.all.contains { if case .undelivered("r1", _, _) = $0 { true } else { false } })
+        #expect(!events.all.contains { if case .undelivered("r1", _, _, _) = $0 { true } else { false } })
     }
 
     @Test func aSessionIdSharedByTwoAgentsIsTwoSessions() throws {
@@ -412,7 +412,7 @@ struct AgentBridgeServerTests {
         #expect(armed.timeIntervalSinceNow > 60)
         server.enqueue(.submit(id: "r1", expectedSession: "claude:s2", text: "x", expiresAt: Date().addingTimeInterval(0.3)), for: "claude:s2")
         let refused = await waitFor {
-            events.all.contains { if case .undelivered("r1", "expired", false) = $0 { true } else { false } }
+            events.all.contains { if case .undelivered("r1", "expired", false, _) = $0 { true } else { false } }
         }
         #expect(refused)
     }
@@ -671,7 +671,7 @@ struct AgentBridgeServerTests {
         let text = String(repeating: "dictated words that run long; ", count: 3400)
         server.enqueue(.submit(id: "r1", expectedSession: "claude:s1", text: text, expiresAt: .distantFuture), for: "claude:s1")
         _ = try poll(dir, hangUpAfter: 4096)
-        await waitFor { events.all.contains(.undelivered(request: "r1", reason: "cut", handedOff: false)) }
+        await waitFor { events.all.contains(.undelivered(request: "r1", reason: "cut", handedOff: false, instance: "i1")) }
         #expect(cuts.all.count == 1)
         #expect(cuts.all.first.map { $0.written < $0.total } == true)
         #expect(cuts.all.first?.cause == .hangUp)
@@ -705,7 +705,7 @@ struct AgentBridgeServerTests {
         let text = String(repeating: "dictated words that run long; ", count: 3400)
         server.enqueue(.submit(id: "r1", expectedSession: "claude:s1", text: text, expiresAt: .distantFuture), for: "claude:s1")
         _ = try poll(dir, readAfter: 1)
-        await waitFor { events.all.contains(.undelivered(request: "r1", reason: "cut", handedOff: false)) }
+        await waitFor { events.all.contains(.undelivered(request: "r1", reason: "cut", handedOff: false, instance: "i1")) }
         #expect(cuts.all.count == 1)
         #expect(cuts.all.first?.cause == .deadline)
         #expect(cuts.all.first.map { $0.written < $0.total } == true)
@@ -746,7 +746,7 @@ struct AgentBridgeServerTests {
         server.enqueue(.submit(id: "r1", expectedSession: "claude:s1", text: Self.longText, expiresAt: .distantFuture), for: "claude:s1")
         let gate = DispatchSemaphore(value: 0)
         async let polled = blocking { try self.poll(dir, gate: gate) }
-        await waitFor { events.all.contains(.undelivered(request: "r1", reason: "cut", handedOff: false)) }
+        await waitFor { events.all.contains(.undelivered(request: "r1", reason: "cut", handedOff: false, instance: "i1")) }
         #expect(!server.isLive(session: "claude:s1"))
         gate.signal()
         _ = try? await polled
@@ -781,7 +781,7 @@ struct AgentBridgeServerTests {
         server.enqueue(.submit(id: "r1", expectedSession: "claude:s1", text: Self.longText, expiresAt: .distantFuture), for: "claude:s1")
         let gate = DispatchSemaphore(value: 0)
         async let polled = blocking { try self.poll(dir, gate: gate) }
-        let reported: AgentEvent? = closing == .stop ? nil : .undelivered(request: "r1", reason: "cut", handedOff: false)
+        let reported: AgentEvent? = closing == .stop ? nil : .undelivered(request: "r1", reason: "cut", handedOff: false, instance: "i1")
         await waitFor { server.repliesBeingWritten == 1 }
         switch closing {
         case .helloOnANewConnection: try hello(dir, connection: "c2")
@@ -869,8 +869,8 @@ struct AgentBridgeServerTests {
         try hello(dir)
         server.enqueue(.submit(id: "r1", expectedSession: "claude:s1", text: "x", expiresAt: .distantFuture), for: "claude:s1", instance: "i1")
         server.forget(session: "claude:s1")
-        await waitFor { events.all.contains(where: { if case .undelivered("r1", _, _) = $0 { true } else { false } }) }
-        #expect(events.all.contains(.undelivered(request: "r1", reason: "instanceGone", handedOff: false)))
+        await waitFor { events.all.contains(where: { if case .undelivered("r1", _, _, _) = $0 { true } else { false } }) }
+        #expect(events.all.contains(.undelivered(request: "r1", reason: "instanceGone", handedOff: false, instance: "i1")))
     }
 
     @Test func aCollectedCommandWakesTheBridgeAtItsAcknowledgmentDeadlineUntilItIsAcknowledged() throws {
@@ -1030,7 +1030,7 @@ struct AgentBridgeServerTests {
         try hello(dir, instance: "i2")
         let (_, body) = try poll(dir, instance: "i2")
         #expect(body == "[]")
-        #expect(events.all.contains(.undelivered(request: "r3", reason: "connectionGap", handedOff: true)))
+        #expect(events.all.contains(.undelivered(request: "r3", reason: "connectionGap", handedOff: true, instance: "i1")))
     }
 
     @Test func aQueuedCommandIsWithdrawnForReviewWhenTheConnectorResumesAfterAGap() throws {
@@ -1154,7 +1154,7 @@ struct AgentBridgeServerTests {
         _ = try readyHello(dir, instance: "right", connection: "right-2", gap: true)
         let (_, left) = try poll(dir, instance: "left")
         #expect(try AgentBridgeCodec.decodeCommands(Data(left.utf8)).map(\.id) == ["r9"])
-        #expect(!events.all.contains(.undelivered(request: "r9", reason: "connectionGap", handedOff: false)))
+        #expect(!events.all.contains { if case .undelivered("r9", _, _, _) = $0 { true } else { false } })
     }
 
     @Test func anAcknowledgedCommandIsNotRedelivered() throws {
@@ -1185,7 +1185,7 @@ struct AgentBridgeServerTests {
         try hello(dir, instance: "old")
         server.enqueue(.submit(id: "r6", expectedSession: "claude:s1", text: "x", expiresAt: .distantFuture), for: "claude:s1", instance: "old")
         let deadline = Date().addingTimeInterval(60)
-        let notSent = AgentEvent.undelivered(request: "r6", reason: "instanceGone", handedOff: false)
+        let notSent = AgentEvent.undelivered(request: "r6", reason: "instanceGone", handedOff: false, instance: "old")
         while Date() < deadline, !events.all.contains(notSent) { usleep(50_000) }
         #expect(events.all.contains(notSent))
     }
@@ -1238,7 +1238,7 @@ struct AgentBridgeServerTests {
         server.enqueue(.submit(id: "r1", expectedSession: "claude:s1", text: "x", expiresAt: .distantFuture), for: "claude:s1")
         _ = try poll(dir, connection: "c1")
         _ = try readyHello(dir, connection: "c2", gap: false)
-        #expect(events.all.contains(.undelivered(request: "r1", reason: "connectionGap", handedOff: true)))
+        #expect(events.all.contains(.undelivered(request: "r1", reason: "connectionGap", handedOff: true, instance: "i1")))
         let late = #"{"op":"ack","request":"r1","instance":"i1","connection":"c1"}"#
         #expect(try request(dir, path: "/event", body: late).0 == 409)
         #expect(!events.all.contains(.ack(request: "r1")))

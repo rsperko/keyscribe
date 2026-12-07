@@ -106,8 +106,8 @@ function absent(err: unknown): boolean {
   return /ENOENT|ECONNREFUSED/.test(e && typeof e === "object" ? `${e.code || ""} ${e.message || ""}` : String(err))
 }
 const freshReasons = ["startup", "new", "fork"]
-const features = ["focus", "focusDefinitions", "label", "readiness", "notify", "images", "check", "steer", "merge"]
-const ompFeatures = ["focus", "focusDefinitions", "label", "readiness", "notify", "images", "check", "steer", "merge"]
+const features = ["focus", "focusDefinitions", "label", "readiness", "notify", "images", "check", "checkOnReturn", "steer", "merge"]
+const ompFeatures = ["focus", "focusDefinitions", "label", "readiness", "notify", "images", "check", "checkOnReturn", "steer", "merge"]
 
 const readAloudTool = "tell_me_when_done"
 
@@ -606,10 +606,14 @@ function core(pi: ExtensionAPI, host: Host, settings: Settings, adapter: Adapter
     admitted.clear()
   }
 
-  function dropSubmissions(): void {
+  function dropPending(): void {
     for (const item of pending.splice(0)) item.cancel()
-    submissions.clear()
     receipts.length = 0
+  }
+
+  function dropSubmissions(): void {
+    dropPending()
+    submissions.clear()
   }
 
   function track(id: string, change: Partial<Submission>): void {
@@ -694,7 +698,7 @@ function core(pi: ExtensionAPI, host: Host, settings: Settings, adapter: Adapter
     freshSession = null
     helloSession = null
     forget()
-    dropSubmissions()
+    dropPending()
     stopStaleWatch()
     currentTurn = null
     drain(() => false)
