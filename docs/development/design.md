@@ -425,8 +425,10 @@ eligible. A mode with a phrase on a shared key is the variant the phrase asks fo
 the other mode and saying the phrase switches to the variant in Phase B. Letting a narrower app rule win
 the key instead made the phrase pointless and the other mode unreachable in that app, and the Agent mode,
 which cannot be scoped, lost its key to any scoped variant. A phrase counts only if it can route (not
-blank, a valid and safe pattern, not an Agent mode's). Two modes on the same start key, written the same
-way, where exactly one has such a phrase are not reported as a shortcut collision. Only **constrained**
+blank, a valid and safe pattern, not an Agent mode's) and needs words to match: one that matches with no
+words said (`$^`, a wholly optional `(as draft)?`) gives no reason to yield the key, and Settings refuses
+it. Two modes on the same start key, written the same way, where exactly one has a phrase that counts
+are not reported as a shortcut collision. Only **constrained**
 modes auto-start in Phase A; if none match, resolution falls to the
 **Direct** floor. There is **no separate "default mode"** — Direct *is* the single catch-all
 (it owns Fn out of the box) and what every unmatched trigger lands on. Unconstrained modes never

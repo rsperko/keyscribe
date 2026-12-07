@@ -570,6 +570,27 @@ struct ModeResolverTests {
         #expect(phaseA([c, d], context: .init(), triggerKey: "f13")?.id == "c")
     }
 
+    @Test func aPhraseThatMatchesWithoutAnyWordsDoesNotCostItsModeTheKey() {
+        for phrase in ["$^", "(as draft)?", "x*", "^"] {
+            let broken = mode("broken", keys: ["f13"], phrases: [phrase])
+            let plain = mode("plain", keys: ["f13"])
+            #expect(phaseA([broken, plain], context: .init(), triggerKey: "f13")?.id == "broken", "\(phrase)")
+            #expect(TriggerKeyConflicts.conflict(for: plain, in: [broken, plain])?.kind == .collision, "\(phrase)")
+            #expect(ModeResolver.keyCandidates(modes: [broken, plain], context: .init(), triggerKey: "f13").map(\.verdict)
+                == [.chosen, .laterInList], "\(phrase)")
+        }
+        let mixed = mode("draft", keys: ["f13"], phrases: ["$^", "as draft"])
+        #expect(phaseA([mixed, mode("plain", keys: ["f13"])], context: .init(), triggerKey: "f13")?.id == "plain")
+    }
+
+    @Test func anAnchoredPhraseWithAnEmptyBranchStillRoutesWhenItsWordsAreSaid() {
+        let draft = mode("draft", keys: ["f13"], phrases: ["^|as draft"])
+        let routed = TakeRouting.phaseB(
+            raw: "hello as draft", eligible: [draft], context: .init(), pressMode: mode("plain", keys: ["f13"]))
+        #expect(routed.mode?.id == "draft")
+        #expect(routed.result.transcript == "hello")
+    }
+
     @Test func anAgentModesPhrasesDoNotMakeItYieldTheKey() {
         var agent = mode("agent", keys: ["f13"], phrases: ["to the agent"])
         agent.output = .agent

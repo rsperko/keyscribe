@@ -42,5 +42,10 @@ import Testing
         #expect(UserInputValidation.triggerPhraseIssue("as a note") == nil)
         #expect(UserInputValidation.triggerPhraseIssue("[") == .invalidRegex)
         #expect(UserInputValidation.triggerPhraseIssue(#"(a+)+$"#) == .unsafeRegex)
+        for phrase in ["$^", "(as draft)?", "x*", "^", " x* ", " $^"] {
+            #expect(UserInputValidation.triggerPhraseIssue(phrase) == .matchesWithoutWords, "\(phrase)")
+        }
+        #expect(UserInputValidation.Issue.matchesWithoutWords.message
+            == "This phrase matches even when nothing is said. Make it need at least one word.")
     }
 }

@@ -10,6 +10,7 @@ public enum UserInputValidation {
         case credentialsNotAllowed
         case invalidRegex
         case unsafeRegex
+        case matchesWithoutWords
         case wholeNumberAtLeast(Int)
         // A rule a caller owns, such as a name another item already uses.
         case described(String)
@@ -24,6 +25,7 @@ public enum UserInputValidation {
             case .credentialsNotAllowed: "Remove the username and password from this URL."
             case .invalidRegex: "That is not a valid regular expression."
             case .unsafeRegex: "That regular expression could make routing unresponsive."
+            case .matchesWithoutWords: "This phrase matches even when nothing is said. Make it need at least one word."
             case .wholeNumberAtLeast(let minimum): "Enter a whole number of at least \(minimum.formatted())."
             case .described(let message): message
             }
@@ -60,7 +62,10 @@ public enum UserInputValidation {
 
     public static func triggerPhraseIssue(_ value: String) -> Issue? {
         if let issue = phraseIssue(value) { return issue }
-        return regexSyntaxIssue(value)
+        let pattern = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !ReplacementSafety.isSafe(pattern) { return .unsafeRegex }
+        guard let re = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]) else { return .invalidRegex }
+        return ModeResolver.matchesWithoutWords(re) ? .matchesWithoutWords : nil
     }
 
     public static func endpointIssue(_ value: String) -> Issue? {

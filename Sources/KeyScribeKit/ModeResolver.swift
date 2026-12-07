@@ -161,7 +161,7 @@ public enum ModeResolver {
                 verdict = .chosen
             } else if !isEligible(mode, context) {
                 verdict = .notAvailableHere
-            } else if routesByPhrase(mode), let winner, !routesByPhrase(winner) {
+            } else if waitsForPhrase(mode), let winner, !waitsForPhrase(winner) {
                 verdict = .waitsForPhrase
             } else if let winnerScore, specificity(mode, context) < winnerScore {
                 verdict = .lessSpecific
@@ -235,14 +235,28 @@ public enum ModeResolver {
     }
 
     private static func keyWinner(_ modes: [Mode], _ context: RoutingContext) -> Mode? {
-        mostSpecific(modes.filter { !routesByPhrase($0) }, context) ?? mostSpecific(modes, context)
+        mostSpecific(modes.filter { !waitsForPhrase($0) }, context) ?? mostSpecific(modes, context)
     }
 
     static func routesByPhrase(_ mode: Mode) -> Bool {
-        mode.output != .agent && mode.triggerPhrases.contains { phrase in
-            !phrase.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                && RegexCache.routingRegex(phrase, options: [.caseInsensitive]) != nil
-        }
+        usablePhrases(mode).first { _ in true } != nil
+    }
+
+    static func waitsForPhrase(_ mode: Mode) -> Bool {
+        usablePhrases(mode).contains { !matchesWithoutWords($0) }
+    }
+
+    private static func usablePhrases(_ mode: Mode) -> some Sequence<NSRegularExpression> {
+        (mode.output == .agent ? [] : mode.triggerPhrases).lazy
+            .map { phrase in
+                phrase.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                    ? nil : RegexCache.routingRegex(phrase, options: [.caseInsensitive])
+            }
+            .compactMap { $0 }
+    }
+
+    static func matchesWithoutWords(_ re: NSRegularExpression) -> Bool {
+        re.firstMatch(in: "", range: NSRange(location: 0, length: 0)) != nil
     }
 
     private static func mostSpecific(_ modes: [Mode], _ context: RoutingContext) -> Mode? {
