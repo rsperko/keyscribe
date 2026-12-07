@@ -12,6 +12,7 @@ struct FrontApp: Equatable, Sendable {
 enum TerminalRead: Equatable, Sendable {
     case value(String)
     case notAllowed
+    case neverAsked
     case failed
 }
 
@@ -30,6 +31,14 @@ enum FrontAnswer: Equatable, Sendable {
     case shown(FrontSession)
     case nothing
     case unread
+    case neverAsked(bundle: String, name: String)
+
+    var isUnread: Bool {
+        switch self {
+        case .unread, .neverAsked: true
+        case .shown, .nothing: false
+        }
+    }
 
     var session: FrontSession? {
         if case .shown(let session) = self { session } else { nil }
@@ -140,6 +149,8 @@ struct AgentFront: AgentFronting, Sendable {
             return confirmed.value.count == 1 ? .shown(FrontSession(id: confirmed.value[0], app: confirmed.app)) : .nothing
         case .failure(.unreadable(_)), .failure(.processesUnreadable):
             return .unread
+        case .failure(.neverAsked(let bundle, let name)):
+            return .neverAsked(bundle: bundle, name: name)
         case .failure:
             return .nothing
         }
@@ -182,6 +193,7 @@ struct AgentFront: AgentFronting, Sendable {
         switch await read(app.bundle, app.pid, script, asking) {
         case .value(let value): answer = value
         case .notAllowed: return .unknown(.notAllowed(app.bundle))
+        case .neverAsked: return .unknown(.neverAsked(app.bundle, name: app.name))
         case .failed: return .unknown(.unreadable(app.bundle))
         }
         return await Task.detached { FrontPanes.read(answer: answer, from: route, app: app.bundle, appPid: app.pid, facts: facts(), panes: panes) }.value

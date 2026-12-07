@@ -9,11 +9,13 @@ enum AutomationConsent {
         var readable: [String] = []
         var refused: [String] = []
         var unanswered: [String] = []
+        var neverAsked: [String] = []
     }
 
     static let checkDeadline: TimeInterval = 0.5
     static let answerDeadline: TimeInterval = 60
     private static let consentQueue = DeadlineQueue(label: "com.keyscribe.voice-commands.automation-consent")
+    static let promptQueue = DeadlineQueue(label: "com.keyscribe.voice-commands.automation-prompt")
 
     static func settle(
         _ bundleIds: [String], queue: DeadlineQueue = consentQueue, checkWithin: TimeInterval = checkDeadline,
@@ -32,7 +34,8 @@ enum AutomationConsent {
             case .finished(.allowed): settled.readable.append(bundleId)
             case .finished(.unknown): mayAsk ? settled.readable.append(bundleId) : settled.unanswered.append(bundleId)
             case .finished(.denied): settled.refused.append(bundleId)
-            case .finished(.needsAsking), .expired: settled.unanswered.append(bundleId)
+            case .finished(.needsAsking): mayAsk ? settled.unanswered.append(bundleId) : settled.neverAsked.append(bundleId)
+            case .expired: settled.unanswered.append(bundleId)
             }
         }
         return settled

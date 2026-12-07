@@ -57,7 +57,7 @@ struct AutomationConsentTests {
         let settled = await AutomationConsent.settle(
             ["a", "b", "c", "d"], queue: DeadlineQueue(label: "test.consent"), checkWithin: 1, answerWithin: 1, mayAsk: false,
             verdict: verdicts.verdict, willAsk: { _ = announced.verdict($0, false) })
-        #expect(settled == .init(readable: ["a"], refused: ["d"], unanswered: ["b", "c"]))
+        #expect(settled == .init(readable: ["a"], refused: ["d"], unanswered: ["c"], neverAsked: ["b"]))
         #expect(verdicts.log == ["a", "b", "c", "d"])
         #expect(announced.log.isEmpty)
     }

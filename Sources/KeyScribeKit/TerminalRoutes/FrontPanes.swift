@@ -40,6 +40,7 @@ public enum FrontUnknown: Error, Equatable, Sendable {
     case noTerminal
     case unsupported(String)
     case notAllowed(String)
+    case neverAsked(String, name: String)
     case unreadable(String)
     case changed
     case ambiguous

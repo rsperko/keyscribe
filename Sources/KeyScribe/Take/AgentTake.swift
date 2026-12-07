@@ -57,6 +57,7 @@ struct AgentFrontReader: Equatable {
     enum Read: Equatable {
         case out
         case silent
+        case neverAsked(bundle: String, name: String)
         case answered
     }
 }
@@ -235,7 +236,11 @@ final class AgentTake {
             let glanced = await agents?.terminalAnswerInFrontWithoutAsking() ?? .nothing
             guard let host, host.takeIdentity === identity, !Task.isCancelled, inTime(host) else { return }
             var shown = glanced.session
-            host.agentFrontReader.read = glanced == .unread ? .silent : .answered
+            if case .neverAsked(let bundle, let name) = glanced {
+                host.agentFrontReader.read = .neverAsked(bundle: bundle, name: name)
+            } else {
+                host.agentFrontReader.read = glanced.isUnread ? .silent : .answered
+            }
             var shownReportedAt: UInt64?
             var starts = false
             var notReady: AgentHub.HostCopyNotReady?
@@ -268,7 +273,7 @@ final class AgentTake {
                 let check = await agents.checkHostFront(fresh: fresh, answerWithin: frontAnswerLimit, reported: reported)
                 guard host.takeIdentity === identity, !Task.isCancelled else { return false }
                 guard inTime(host) else { return true }
-                noteAnswer(check, terminalUnread: glanced == .unread)
+                noteAnswer(check, terminal: glanced)
                 if check.fresh { host.agentFrontReader.fresh = true }
                 if check.fresh, let found = check.shown {
                     recovery = recovery ?? check.recovery
@@ -365,12 +370,16 @@ final class AgentTake {
         capture(shown, starts: check.starts, source: .report, readAt: reportedAt)
     }
 
-    private func noteAnswer(_ check: AgentHub.HostFrontCheck, terminalUnread: Bool) {
+    private func noteAnswer(_ check: AgentHub.HostFrontCheck, terminal: FrontAnswer) {
         guard let host else { return }
         if let name = check.copyName { host.agentFrontReader.named = name }
         if check.readsFront { host.agentFrontReader.readable = true }
-        let unread = check.unanswered
-            || terminalUnread && check.shown == nil && check.notReady == nil && check.copyName == nil
+        let terminalSilent = terminal.isUnread && check.shown == nil && check.notReady == nil && check.copyName == nil
+        if case .neverAsked(let bundle, let name) = terminal, terminalSilent, !check.unanswered {
+            host.agentFrontReader.read = .neverAsked(bundle: bundle, name: name)
+            return
+        }
+        let unread = check.unanswered || terminalSilent
             || !check.fresh && check.readsFront && host.agentFrontReader.read == .silent
         host.agentFrontReader.read = unread ? .silent : .answered
     }
@@ -403,9 +412,12 @@ final class AgentTake {
         host.agentFrontCutoff.map { ContinuousClock.now <= $0 } ?? true
     }
 
-    private func unansweredLine(_ host: AgentTakeHost) -> String? {
+    private func unansweredLine(_ host: AgentTakeHost) -> (line: String, action: HUDErrorAction?)? {
         guard host.agentFrontReader.read != .answered, host.agentHostCopyNotReady?.isSpecific != true else { return nil }
-        return AgentHistoryFacts.frontUnanswered(host.agentFrontReader.named ?? "The app in front").value
+        if case .neverAsked(let bundle, let terminal) = host.agentFrontReader.read {
+            return (AgentHistoryFacts.frontNeverAsked(app: Branding.appName, terminal: terminal).value, .askAutomation(bundle))
+        }
+        return (AgentHistoryFacts.frontUnanswered(host.agentFrontReader.named ?? "The app in front").value, nil)
     }
 
     private func dropReport(_ host: AgentTakeHost) {
@@ -455,7 +467,7 @@ final class AgentTake {
             let asking = DispatchTime.now().uptimeNanoseconds
             let check = await agents.checkHostFront(fresh: true, answerWithin: frontAnswerLimit)
             guard let host, !Task.isCancelled, host.takeIdentity === identity, inTime(host) else { return }
-            noteAnswer(check, terminalUnread: false)
+            noteAnswer(check, terminal: .nothing)
             guard check.fresh else { return }
             accept(check, askedAt: asking, snapshot: snapshot, reread: true)
         }
@@ -656,10 +668,10 @@ final class AgentTake {
             return
         }
         if case .ask(let body, .nothingFocused) = resolution, let unanswered = unansweredLine(host) {
-            let line = "\(unanswered) \(AgentOutput.nothingSent)"
-            finishAgent(state: .error(message: AgentOutput.kept(line, body: body), action: nil, heard: HeardExcerpt(heard: body)),
+            let line = "\(unanswered.line) \(AgentOutput.nothingSent)"
+            finishAgent(state: .error(message: AgentOutput.kept(line, body: body), action: unanswered.action, heard: HeardExcerpt(heard: body)),
                         outcome: .failed, heard: heard, body: body, transformed: nil, rewrite: nil, recorded: line,
-                        facts: facts + [.init(label: AgentHistoryFacts.inFrontLabel, value: unanswered)])
+                        facts: facts + [.init(label: AgentHistoryFacts.inFrontLabel, value: unanswered.line)])
             return
         }
         if case .ask(let body, .nothingFocused) = resolution, let notReady = host.agentHostCopyNotReady {
@@ -824,7 +836,9 @@ final class AgentTake {
         }
         guard let id = target else {
             if host.agentFocusUnconfirmed { return fail(Self.unconfirmedRenameLine, action: .openAccessibilitySettings) }
-            if let unanswered = unansweredLine(host) { return fail("\(unanswered) \(AgentOutput.nothingRenamed)", inFront: unanswered) }
+            if let unanswered = unansweredLine(host) {
+                return fail("\(unanswered.line) \(AgentOutput.nothingRenamed)", action: unanswered.action, inFront: unanswered.line)
+            }
             if let notReady = host.agentHostCopyNotReady {
                 let line = AgentOutput.notReadyLine(notReady, outcome: AgentOutput.nothingRenamed)
                 return fail(line, action: Self.action(for: notReady, mode: mode.id), inFront: line)
@@ -921,7 +935,9 @@ final class AgentTake {
                 return fail(AgentOutput.askLine(reason), action: .openAgents(mode.id), keepingWords: true)
             }
             if host.agentFocusUnconfirmed { return fail(Self.unconfirmedCheckLine, action: .openAccessibilitySettings) }
-            if let unanswered = unansweredLine(host) { return fail("\(unanswered) \(AgentOutput.nothingSent)", keepingWords: true) }
+            if let unanswered = unansweredLine(host) {
+                return fail("\(unanswered.line) \(AgentOutput.nothingSent)", action: unanswered.action, keepingWords: true)
+            }
             if let notReady = host.agentHostCopyNotReady { return fail(AgentOutput.notReadyLine(notReady), action: Self.action(for: notReady, mode: mode.id)) }
             let pane = host.agentPaneProblem.map { " \($0)" } ?? ""
             return fail("\(AgentRecipient.nothingFocused).\(pane) \(AgentOutput.nothingSent) Say \u{201C}check on\u{201D} and a conversation\u{2019}s name.")

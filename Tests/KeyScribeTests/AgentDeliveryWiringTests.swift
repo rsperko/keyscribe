@@ -1617,13 +1617,33 @@ struct AgentDeliveryWiringTests {
 
     private final class SilentFront: AgentFronting, @unchecked Sendable {
         let unread: Bool
-        init(unread: Bool = false) { self.unread = unread }
+        let neverAsked: String?
+        init(unread: Bool = false, neverAsked: String? = nil) {
+            self.unread = unread
+            self.neverAsked = neverAsked
+        }
         func shown(among agents: [AgentFrontCandidate], asking: @escaping @MainActor @Sendable (String) -> Void) async -> FrontSession? { nil }
         func answer(among agents: [AgentFrontCandidate], asking: @escaping @MainActor @Sendable (String) -> Void) async -> FrontAnswer {
+            if let neverAsked { return .neverAsked(bundle: neverAsked, name: "Ghostty") }
             if unread { return .unread }
             while !Task.isCancelled { try? await Task.sleep(for: .milliseconds(5)) }
             return .nothing
         }
+    }
+
+    @Test func aTerminalNeverAllowedUnderAutomationAsksForItAndKeepsTheWords() async {
+        let rig = await inFront(glance: SilentFront(neverAsked: "com.mitchellh.ghostty"))
+        defer { rig.cleanUp() }
+        await take(rig, readingTheFront: true)
+        let errors = rig.hud.states.compactMap { if case .error(let shown, let action, _, _) = $0 { (shown, action) } else { nil } }
+        let line = AgentHistoryFacts.frontNeverAsked(app: Branding.appName, terminal: "Ghostty").value
+        #expect(rig.sent.isEmpty)
+        #expect(errors.contains { $0.0.hasPrefix("\(line) \(AgentOutput.nothingSent)") && $0.0.hasSuffix(AgentOutput.keptHint)
+            && $0.1 == .askAutomation("com.mitchellh.ghostty") }, "\(errors)")
+        #expect(!errors.contains { $0.0.contains("answer in time") })
+        #expect(rig.controller.lastResult?.lowercased().contains("run the tests") == true)
+        let said = await settledEntry(rig)?.facts?.first { $0.label == AgentHistoryFacts.inFrontLabel }?.value
+        #expect(said == line)
     }
 
     @Test(arguments: [false, true])

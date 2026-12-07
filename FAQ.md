@@ -1020,7 +1020,10 @@ iTerm2) to select a conversation's tab when you say "open" and its name, and to 
 are leaving so that "go back" can return to it; that request is made the first time you open a conversation
 in, or from, that terminal. Once it is allowed, KeyScribe also asks the terminal which conversation is in front
 when you start an agent dictation, so what you say goes to the conversation you are looking at; that check
-never asks for permission itself. Those reads stay on your Mac. A script or shortcut you run by voice can also cause an Automation
+never asks for permission itself. If macOS has not yet asked whether KeyScribe may read your terminal, an agent dictation to the pane in front
+sends nothing and says KeyScribe needs permission to read the terminal; click **Allow Access…** and then
+**Allow**, or say "open" and a conversation's name once, then dictate again. The words are kept for **Paste
+Last Dictation**. Those reads stay on your Mac. A script or shortcut you run by voice can also cause an Automation
 request, which may name KeyScribe, and may reuse a permission you already gave KeyScribe without asking
 again ([details](PRIVACY.md#programs-and-shortcuts-you-run-by-voice)).
 

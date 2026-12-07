@@ -251,7 +251,10 @@ enum TerminalScripting {
         _ app: String, pid: Int, body: String, asking: @escaping @Sendable () async -> Void, mayAsk: Bool = true
     ) async -> TerminalRead {
         let consent = await AutomationConsent.settle([app], mayAsk: mayAsk, willAsk: { _ in await asking() })
-        guard consent.readable == [app] else { return consent.refused.isEmpty ? .failed : .notAllowed }
+        guard consent.readable == [app] else {
+            if !consent.refused.isEmpty { return .notAllowed }
+            return consent.neverAsked == [app] ? .neverAsked : .failed
+        }
         let source = PinnedAppleScript.pinned(to: app, timeout: replyTimeout, body)
         let answer = await (mayAsk ? queue : passiveQueue).run(within: TimeInterval(replyTimeout)) { isCurrent -> TerminalRead in
             switch PinnedAppleScript.run(source, pid: pid_t(pid), prompting: mayAsk, isCurrent: isCurrent) {

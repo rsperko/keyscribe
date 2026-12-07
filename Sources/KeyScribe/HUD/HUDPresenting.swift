@@ -8,6 +8,7 @@ enum HUDErrorAction: Equatable {
     case openMicrophoneSettings
     case openAccessibilitySettings
     case openAutomationSettings
+    case askAutomation(String)
     case openSpeechModels
     case openAIService(String)
     case openAgents(String, reveal: [String] = [])
@@ -17,6 +18,7 @@ enum HUDErrorAction: Equatable {
         case .openMicrophoneSettings: "Microphone Settings\u{2026}"
         case .openAccessibilitySettings: "Accessibility Settings\u{2026}"
         case .openAutomationSettings: "Automation Settings\u{2026}"
+        case .askAutomation: "Allow Access\u{2026}"
         case .openSpeechModels: "Speech Models\u{2026}"
         case .openAIService: "AI Service Settings\u{2026}"
         case .openAgents: "Agent Settings\u{2026}"

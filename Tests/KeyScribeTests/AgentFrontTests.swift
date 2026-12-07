@@ -221,6 +221,7 @@ struct AgentFrontTests {
         let agents = [AgentFrontCandidate(id: "a", pid: 30), AgentFrontCandidate(id: "b", pid: 40)]
         #expect(await front(Front(Self.ghosttyApp), reply: .failed).answer(among: agents) == .unread)
         #expect(await front(Front(Self.ghosttyApp), reply: .notAllowed).answer(among: agents) == .nothing)
+        #expect(await front(Front(Self.ghosttyApp), reply: .neverAsked).answer(among: agents) == .neverAsked(bundle: Self.ghosttyApp.bundle, name: Self.ghosttyApp.name))
         #expect(await front(Front(Self.ghosttyApp), reply: .value("/dev/ttys009")).answer(among: agents) == .nothing)
         #expect(await front(Front(Self.safari)).answer(among: agents) == .nothing)
         #expect(await front(Front(Self.ghosttyApp)).answer(among: agents) == .shown(FrontSession(id: "a", app: Self.ghosttyApp)))

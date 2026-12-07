@@ -121,7 +121,7 @@ struct TerminalPlaceReader: AgentPlaceReading, AgentHostAppReading {
             case .value(let answer):
                 scripted[host] = answer
                 answered.remember(host, answer)
-            case .failed: scripted[host] = answered.last(host)
+            case .failed, .neverAsked: scripted[host] = answered.last(host)
             case .notAllowed: break
             }
         }

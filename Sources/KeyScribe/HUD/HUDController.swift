@@ -231,6 +231,7 @@ final class HUDController: HUDPresenting {
                 case .openMicrophoneSettings: Permissions.openSettings(.microphone)
                 case .openAccessibilitySettings: Permissions.openSettings(.accessibility)
                 case .openAutomationSettings: Permissions.openSettings(.automation)
+                case .askAutomation(let bundle): Task { _ = await AutomationConsent.settle([bundle], queue: AutomationConsent.promptQueue) }
                 case .openSpeechModels: self?.onOpenSpeechModels?()
                 case .openAIService(let id): self?.onOpenAIService?(id)
                 case .openAgents(let mode, let rows): self?.onOpenAgents?(mode, rows)

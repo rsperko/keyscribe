@@ -867,7 +867,10 @@ goes.
 
 When recording starts, KeyScribe reads which conversation the front terminal shows. Exactly one listed conversation must be confirmed there, in the app and window that had
 focus at the press, for it to be this take's conversation in front. The read never asks for Automation access, so a
-terminal not yet allowed reads as unknown. A bb thread is in front when bb is the app in front with the
+terminal not yet allowed reads as unknown. When macOS has not yet asked about that terminal and that leaves a take
+with no conversation, the HUD says the app
+needs permission to read that terminal, sends nothing, keeps the words, and offers **Allow Access…**, which raises
+the macOS Automation prompt; “didn’t answer in time” is kept for a terminal that is allowed and did not answer. A bb thread is in front when bb is the app in front with the
 same window focused as at the press, and bb's plugin last said the window you used most recently shows that
 thread on its page (in a split, once the focused pane agrees with the page). bb's new-thread page, under the same
 checks, puts a new conversation in front: the headline reads “To a new bb conversation”, and an unnamed
