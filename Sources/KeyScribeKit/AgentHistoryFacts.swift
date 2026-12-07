@@ -108,9 +108,14 @@ public enum AgentHistoryFacts {
     public static let inFrontLabel = "Conversation in front"
     public static let frontReadLabel = "Front read"
 
-    public static func frontRead(afterPress seconds: Double, rereadAfterInput: Bool) -> HistoryEntry.Fact {
+    public static func frontRead(afterPress seconds: Double, rereadAfterInput: Bool, held: Double? = nil) -> HistoryEntry.Fact {
         let at = seconds < 0.05 ? "Read at the press" : String(format: "Read %.1f s after the press", seconds)
-        return .init(label: frontReadLabel, value: rereadAfterInput ? "\(at), again after your click or key" : at)
+        let again = rereadAfterInput ? "\(at), again after your click or key" : at
+        return .init(label: frontReadLabel, value: held.map { again + String(format: ", after holding the take %.1f s for the page", $0) } ?? again)
+    }
+
+    public static func frontHeld(_ seconds: Double) -> HistoryEntry.Fact {
+        .init(label: frontReadLabel, value: String(format: "Held the take %.1f s for the page", seconds))
     }
 
     public static func frontReport(age seconds: Double) -> HistoryEntry.Fact {

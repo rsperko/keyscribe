@@ -78,7 +78,7 @@ final class HUDChannel {
             switch state {
             case .recording(_, let level, let latched, _, _):
                 return .choice(prompt, status: .listening(latchedTrigger: latched), level: level)
-            case .transcribing, .loadingModel:
+            case .transcribing, .loadingModel, .waitingForFront:
                 return .choice(prompt, status: .working)
             default:
                 break

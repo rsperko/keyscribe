@@ -2,7 +2,8 @@ import assert from "node:assert/strict"
 import { test } from "node:test"
 import { focusConnectionContract } from "../AgentConformance/lib/focus-contract.ts"
 import {
-  automatedBrowser, joined, keyscribe, namedByUser, promptDigest, readAloudReply, readAloudToolName, waitingFor,
+  automatedBrowser, joined, keyscribe, namedByUser, promptDigest, readAloudReply, readAloudToolName, readDeadline, readLongest, readWithin,
+  waitingFor,
   type Host, type Image, type Summary, type Ultimate,
 } from "../../Sources/KeyScribe/Resources/UltimateConnector/keyscribe.ts"
 
@@ -619,6 +620,52 @@ test("reading the front declines with no focused page, and answers nothing when 
   await held
   await h.advance(600)
   assert.equal(await reading, null)
+})
+
+test("a read asked to wait longer takes a page's late answer, and stops at the longest wait", async () => {
+  const h = harness()
+  await h.connect()
+  h.connector.page({ page: "p1", seq: 1, focused: true, conversation: 62, draft: false, reads: true })
+  const held = h.connector.nextCompose("p1", { asking: false })
+  await h.flush()
+  const reading = h.connector.readFront(readWithin(3000))
+  const ask = await held
+  await h.advance(1500)
+  h.connector.page({ page: "p1", seq: 2, focused: true, conversation: 61, draft: false, read: ask!.id, reads: true })
+  assert.equal((await reading as { conversation?: number } | null)?.conversation, 61)
+  assert.equal(readWithin(undefined), readDeadline)
+  assert.equal(readWithin(10), readDeadline)
+  assert.equal(readWithin(Number.POSITIVE_INFINITY), readDeadline)
+  assert.equal(readWithin(10 * readLongest), readLongest)
+})
+
+test("a newer read for the page ends the older one, so the page is asked the live read next", async () => {
+  const h = harness()
+  await h.connect()
+  h.connector.page({ page: "p1", seq: 1, focused: true, conversation: 62, draft: false, reads: true })
+  const held = h.connector.nextCompose("p1", { asking: false })
+  await h.flush()
+  const first = h.connector.readFront(readWithin(3000))
+  await held
+  const second = h.connector.readFront(readWithin(3000))
+  assert.equal(await first, null)
+  const ask = await h.connector.nextCompose("p1", { asking: false })
+  h.connector.page({ page: "p1", seq: 2, focused: true, conversation: 61, draft: false, read: ask!.id, reads: true })
+  assert.equal((await second as { conversation?: number } | null)?.conversation, 61)
+})
+
+test("a read whose caller left ends at once", async () => {
+  const h = harness()
+  await h.connect()
+  h.connector.page({ page: "p1", seq: 1, focused: true, conversation: 62, draft: false, reads: true })
+  await h.flush()
+  const caller = new AbortController()
+  const reading = h.connector.readFront(readWithin(3000), caller.signal)
+  caller.abort()
+  assert.equal(await reading, null)
+  const gone = new AbortController()
+  gone.abort()
+  assert.equal(await h.connector.readFront(readWithin(3000), gone.signal), null)
 })
 
 test("a disconnected conversation in front is named with how to reconnect it, never by its number", async () => {

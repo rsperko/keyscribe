@@ -51,6 +51,7 @@ struct AgentFrontReader: Equatable {
     var readable = false
     var reading = false
     var again = false
+    var copy: String?
     var read: Read = .answered
     var named: String?
 
@@ -154,7 +155,10 @@ final class AgentTake {
     private func runningAgent(of conversation: String) -> String? {
         host?.agents?.directory.conversations.first { $0.id == conversation }?.runningAgent
     }
-    var frontReadingGrace: Duration = .seconds(1)
+    static let readingGrace: Duration = .seconds(1)
+    static let holdLimit: Duration = .seconds(6)
+    var frontReadingGrace = AgentTake.readingGrace
+    var frontHoldLimit = AgentTake.holdLimit
     var frontAnswerLimit: Duration = .seconds(60)
     var hostRereadInterval: Duration = .milliseconds(250)
     var placeNamesGrace: Duration = .seconds(1)
@@ -275,6 +279,7 @@ final class AgentTake {
                 guard host.takeIdentity === identity, !Task.isCancelled else { return false }
                 guard inTime(host) else { return true }
                 noteAnswer(check, terminal: glanced)
+                guard check.fresh || inGrace(host) else { return true }
                 if check.fresh { host.agentFrontReader.fresh = true }
                 if check.fresh, let found = check.shown {
                     recovery = recovery ?? check.recovery
@@ -340,7 +345,7 @@ final class AgentTake {
                 return
             }
             guard let shown, let agents, !Task.isCancelled,
-                  host.takeIdentity === identity, inTime(host),
+                  host.takeIdentity === identity, inGrace(host),
                   admits(shown, starts: starts, snapshot: snapshot, through: agents),
                   let pressed = host.takePressedAt?.uptimeNanoseconds
             else { return }
@@ -360,11 +365,11 @@ final class AgentTake {
     }
 
     private func takeReport(_ check: AgentHub.HostFrontCheck, identity: any AnyObject & Sendable, snapshot: AgentSnapshot) {
-        guard let host, host.takeIdentity === identity, let agents = host.agents, host.agentFrontReader.reading,
-              !host.agentFrontReader.fresh, inTime(host)
-        else { return }
+        guard let host, host.takeIdentity === identity, let agents = host.agents, host.agentFrontReader.reading else { return }
+        if let copy = check.copySlot { host.agentFrontReader.copy = copy }
         if let name = check.copyName { host.agentFrontReader.named = name }
         if check.readsFront { host.agentFrontReader.readable = true }
+        guard !host.agentFrontReader.fresh, inGrace(host) else { return }
         guard host.agentFocus == nil, host.agentNewConversation == nil, let shown = check.shown, let reportedAt = check.reportedAt,
               reportStands(reportedAt, host), admits(shown, starts: check.starts, snapshot: snapshot, through: agents)
         else { return }
@@ -409,8 +414,25 @@ final class AgentTake {
         } == true
     }
 
-    private func inTime(_ host: AgentTakeHost) -> Bool {
+    private func inGrace(_ host: AgentTakeHost) -> Bool {
         host.agentFrontCutoff.map { ContinuousClock.now <= $0 } ?? true
+    }
+
+    private func inTime(_ host: AgentTakeHost) -> Bool {
+        guard let cutoff = host.agentFrontCutoff else { return true }
+        let now = ContinuousClock.now
+        return now <= cutoff || now <= cutoff + frontHoldLimit && mayHold(host)
+    }
+
+    private func mayHold(_ host: AgentTakeHost) -> Bool {
+        guard host.agentFocus == nil, host.agentNewConversation == nil,
+              let copy = host.agentFrontReader.copy, host.agents?.copyConnected(copy) == true
+        else { return false }
+        return host.takeReleasedAt.map { inputAfter($0.uptimeNanoseconds) != true } ?? true
+    }
+
+    private func waitsOnSlowPage(_ host: AgentTakeHost) -> Bool {
+        host.agentFrontReader.reading && host.agentFrontReader.read == .out && mayHold(host)
     }
 
     private func unansweredLine(_ host: AgentTakeHost) -> (line: String, action: HUDErrorAction?)? {
@@ -446,17 +468,18 @@ final class AgentTake {
     private func readingEnded(_ identity: any AnyObject & Sendable, snapshot: AgentSnapshot) {
         guard let host, host.takeIdentity === identity else { return }
         host.agentFrontReader.reading = false
-        guard !Task.isCancelled, host.agentFrontReader.again, let agents = host.agents else { return }
-        rereadFront(snapshot: snapshot, through: agents)
+        let silentInHold = !inGrace(host) && host.agentFrontReader.read == .silent && mayHold(host)
+        guard !Task.isCancelled, host.agentFrontReader.again || silentInHold, let agents = host.agents else { return }
+        rereadFront(snapshot: snapshot, through: agents, afterInput: host.agentFrontReader.again)
     }
 
     private func mayRereadFront(_ host: AgentTakeHost) -> Bool {
         guard host.takeMode?.output == .agent, host.agentFrontReader.fresh || host.agentFrontReader.readable else { return false }
-        if let cutoff = host.agentFrontCutoff, ContinuousClock.now >= cutoff { return false }
+        guard inTime(host) else { return false }
         return host.takeReleasedAt.map { inputAfter($0.uptimeNanoseconds) != true } ?? true
     }
 
-    private func rereadFront(snapshot: AgentSnapshot, through agents: AgentHub) {
+    private func rereadFront(snapshot: AgentSnapshot, through agents: AgentHub, afterInput: Bool = true) {
         guard let host, let identity = host.takeIdentity, mayRereadFront(host) else { return }
         host.agentFrontReader.reading = true
         host.agentFrontReader.again = false
@@ -464,19 +487,21 @@ final class AgentTake {
         host.agentFrontTask?.cancel()
         host.agentFrontTask = Task { @MainActor [weak self, weak host, weak agents] in
             defer { self?.readingEnded(identity, snapshot: snapshot) }
-            guard let self, let agents else { return }
+            if !afterInput, let pause = self?.hostRereadInterval { try? await Task.sleep(for: pause) }
+            guard let self, let agents, !Task.isCancelled else { return }
             let asking = DispatchTime.now().uptimeNanoseconds
-            let check = await agents.checkHostFront(fresh: true, answerWithin: frontAnswerLimit)
+            let check = await agents.checkHostFront(fresh: true, answerWithin: frontAnswerLimit) { [weak self] early in
+                self?.takeReport(early, identity: identity, snapshot: snapshot)
+            }
             guard let host, !Task.isCancelled, host.takeIdentity === identity, inTime(host) else { return }
             noteAnswer(check, terminal: .nothing)
             guard check.fresh else { return }
-            accept(check, askedAt: asking, snapshot: snapshot, reread: true)
+            accept(check, askedAt: asking, snapshot: snapshot, reread: afterInput)
         }
     }
 
     private func accept(_ check: AgentHub.HostFrontCheck, askedAt: UInt64, snapshot: AgentSnapshot, reread: Bool) {
-        guard let host, let agents = host.agents else { return }
-        if let cutoff = host.agentFrontCutoff, ContinuousClock.now > cutoff { return }
+        guard let host, let agents = host.agents, inTime(host) else { return }
         if let released = host.takeReleasedAt?.uptimeNanoseconds, inputAfter(released) == true { return }
         let input = inputAfter(askedAt)
         if input == true {
@@ -505,6 +530,9 @@ final class AgentTake {
         guard let host, let pressed = host.takePressedAt?.uptimeNanoseconds, time > pressed else { return }
         let duringRecording = host.takeReleasedAt.map { time <= $0.uptimeNanoseconds } ?? true
         if duringRecording { dropReport(host) }
+        if !duringRecording, !inGrace(host), host.agentFocus == nil, host.agentNewConversation == nil, host.agentFrontReader.reading {
+            host.agentFrontTask?.cancel()
+        }
         if host.takeMode?.output == .agent, duringRecording, host.agentFrontCutoff == nil, host.agentFrontReader.reading {
             host.agentFrontReader.again = true
             host.agents?.heardTakeInput()
@@ -530,15 +558,34 @@ final class AgentTake {
         if cleared { host.redrawRecordingHUD() }
     }
 
-    private func settleAgentInFront() async {
-        while let task = host?.agentFrontTask {
-            let left = host?.agentFrontCutoff.map { ContinuousClock.now.duration(to: $0) } ?? frontReadingGrace
-            if left > .zero { _ = try? await runWithDeadline(seconds: DictationController.seconds(left)) { await task.value } }
-            guard host?.agentFrontTask != task, left > .zero else {
-                host?.agentFrontTask?.cancel()
-                return
+    @discardableResult
+    private func settleAgentInFront(keeping words: String? = nil) async -> Double? {
+        var heldAt: ContinuousClock.Instant?
+        let heldFor = { heldAt.map { DictationController.seconds(ContinuousClock.now - $0) } }
+        while let host, let task = host.agentFrontTask {
+            let now = ContinuousClock.now
+            var until = host.agentFrontCutoff ?? now + frontReadingGrace
+            if let cutoff = host.agentFrontCutoff, now >= cutoff, now < cutoff + frontHoldLimit, waitsOnSlowPage(host) {
+                until = cutoff + frontHoldLimit
+                if heldAt == nil {
+                    heldAt = now
+                    if let words, !words.isEmpty { host.rememberResult(words) }
+                    hud.present(.waitingForFront(mode: host.takeMode?.name ?? Branding.appName, host: host.agentFrontReader.named ?? "the page"))
+                }
             }
+            var ended = false
+            if until > now {
+                ended = (try? await runWithDeadline(seconds: DictationController.seconds(now.duration(to: until))) { await task.value; return true }) == true
+            }
+            if Task.isCancelled { return heldFor() }
+            if host.agentFrontTask != task { continue }
+            if !ended, heldAt == nil, let cutoff = host.agentFrontCutoff, ContinuousClock.now < cutoff + frontHoldLimit, waitsOnSlowPage(host) {
+                continue
+            }
+            host.agentFrontTask?.cancel()
+            return heldFor()
         }
+        return heldFor()
     }
 
     var roster: AgentRoster? {
@@ -625,8 +672,9 @@ final class AgentTake {
         }
         let address = AgentAddress.parse(
             routed.transcript, among: snapshot.addresses, namesKnown: snapshot.namesAvailable, read: read, natives: snapshot.natives)
+        var held: Double?
         if AgentRecipient.needsFront(address) {
-            await settleAgentInFront()
+            held = await settleAgentInFront(keeping: routed.transcript)
             if Task.isCancelled { return }
         } else {
             host.agentFrontTask?.cancel()
@@ -647,10 +695,13 @@ final class AgentTake {
             case .report:
                 facts.append(AgentHistoryFacts.frontReport(age: Double(pressed > read.readAt ? pressed - read.readAt : 0) / 1e9))
             case .read(let again) where read.readAt >= pressed:
-                facts.append(AgentHistoryFacts.frontRead(afterPress: Double(read.readAt - pressed) / 1e9, rereadAfterInput: again))
+                facts.append(AgentHistoryFacts.frontRead(afterPress: Double(read.readAt - pressed) / 1e9, rereadAfterInput: again, held: held))
             case .read:
                 break
             }
+        }
+        if let held, !facts.contains(where: { $0.label == AgentHistoryFacts.frontReadLabel }) {
+            facts.append(AgentHistoryFacts.frontHeld(held))
         }
         if host.captureWasLost {
             if case .deliver(_, let body, _) = resolution { host.finishTruncatedCapture(transcript: body) } else { host.finishCommandCaptureLost() }
@@ -820,11 +871,12 @@ final class AgentTake {
             }
             return
         }
-        await settleAgentInFront()
+        let held = await settleAgentInFront()
         if Task.isCancelled { return }
         let name = AgentHandles.normalize(spoken)
         let target = focused()
         let facts = AgentHistoryFacts.rename(focused: target, to: name, conversations: snapshot.conversations + agents.disconnected)
+            + [held.map(AgentHistoryFacts.frontHeld)].compactMap { $0 }
         func fail(_ message: String, action: HUDErrorAction? = nil, inFront: String? = nil) {
             finishAgent(state: .error(message: message, action: action, heard: HeardExcerpt(heard: heard)),
                         outcome: .failed, heard: heard, body: "", transformed: nil, rewrite: nil, transitioned: true,
@@ -900,9 +952,10 @@ final class AgentTake {
         }
         let inFront: String?
         let resolution: AgentRecipient.Resolution
+        var held: Double?
         if let address {
             if AgentRecipient.needsFront(address) {
-                await settleAgentInFront()
+                held = await settleAgentInFront(keeping: heard)
                 if Task.isCancelled { return }
             } else {
                 host.agentFrontTask?.cancel()
@@ -913,12 +966,13 @@ final class AgentTake {
                 address, focused: inFront, rows: snapshot.rows, names: snapshot.addressable, shared: snapshot.sharedNames,
                 closeness: { agents.closeness(of: $0, onScreen: onScreen) })
         } else {
-            await settleAgentInFront()
+            held = await settleAgentInFront(keeping: heard)
             if Task.isCancelled { return }
             inFront = focused()
             resolution = inFront.map { .deliver(id: $0, body: "", source: .front) } ?? .ask(body: "", reason: .nothingFocused)
         }
         let facts = AgentHistoryFacts.status(address: address, resolution: resolution, focused: inFront, conversations: snapshot.conversations + agents.disconnected)
+            + [held.map(AgentHistoryFacts.frontHeld)].compactMap { $0 }
         func fail(_ message: String, action: HUDErrorAction? = nil, keepingWords: Bool = false) {
             let body = keepingWords ? heard : ""
             if keepingWords { host.rememberResult(heard) }

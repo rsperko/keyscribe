@@ -63,7 +63,16 @@ review keeps finding the same few of them.
   reporting), which leaves the report as the answer; and silent, when it did not answer in time (as is a failed
   terminal read), which never clears the report. A host that can read is asked again after input during the
   recording even when its first read was silent. The take waits for an answer while the user speaks and through the
-  release cutoff. When a take, `check on` or rename ends with no front, input that could not be observed speaks
+  release cutoff. A page read still out at the cutoff holds the take a few seconds more, to a deadline fixed from that
+  cutoff, with the HUD saying so and Escape cancelling. It holds only while the copy the read went to is connected at
+  that moment, nothing else (a standing report, a new-conversation page) gave the take its front, and no click or key
+  came after release, which ends the hold at once: a slow page under load answers late, and every other take keeps its
+  one cutoff. A fresh answer that lands before that deadline counts whether or not transcription has finished; past
+  the cutoff a passive report never does. The read itself is asked to wait (Ultimate's `read` action takes how long
+  to wait, and a newer read or a caller that left ends an older one; a connector that ignores it answers within half a
+  second, as before). During the hold the take asks again after input that came while the user spoke, and, paced,
+  when a read comes back silent, so a read that ran out still gets its page's answer. History's
+  "Front read" says how long the take was held, beside the read when one landed. When a take, `check on` or rename ends with no front, input that could not be observed speaks
   first, then a specific problem with the host's copy (not connected, not set up, and the like), then a read still
   out or silent: "<host or app> didn't answer in time", with the words kept, and only then the page's own state or
   nothing focused. Input during the recording while a read is out asks again once that read ends, if the host can

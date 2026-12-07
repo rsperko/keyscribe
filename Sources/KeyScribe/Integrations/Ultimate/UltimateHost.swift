@@ -328,8 +328,13 @@ final class UltimateHost: AgentHost {
             disconnected: report.disconnected.map { location(instance, $0) })
     }
 
+    nonisolated static let pageReadWithin: TimeInterval = 15
+    nonisolated static var readArgs: [String: Any] { ["within": Int(pageReadWithin * 1000)] }
+
     nonisolated static func readFront(port: Int) async -> PageRead {
-        guard let answer = await post(port: port, path: "/api/extensions/\(KeyScribePaths.variant.connectorSlug)/actions/read", body: ["args": [:]])
+        guard let answer = await post(
+            port: port, path: "/api/extensions/\(KeyScribePaths.variant.connectorSlug)/actions/read", body: ["args": readArgs],
+            timeout: pageReadWithin + requestTimeout)
         else { return .silent }
         return freshRead(answer)
     }
@@ -533,14 +538,14 @@ final class UltimateHost: AgentHost {
         case unanswered
     }
 
-    private nonisolated static func post(port: Int, path: String, body: [String: Any]) async -> Data? {
-        guard case .answered(let data) = await send(port: port, path: path, body: body) else { return nil }
+    private nonisolated static func post(port: Int, path: String, body: [String: Any], timeout: TimeInterval = requestTimeout) async -> Data? {
+        guard case .answered(let data) = await send(port: port, path: path, body: body, timeout: timeout) else { return nil }
         return data
     }
 
-    private nonisolated static func send(port: Int, path: String, body: [String: Any]) async -> Reply {
+    private nonisolated static func send(port: Int, path: String, body: [String: Any], timeout: TimeInterval = requestTimeout) async -> Reply {
         guard let url = URL(string: "http://127.0.0.1:\(port)\(path)"), let data = try? JSONSerialization.data(withJSONObject: body) else { return .unanswered }
-        var request = URLRequest(url: url, timeoutInterval: requestTimeout)
+        var request = URLRequest(url: url, timeoutInterval: timeout)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue("http://127.0.0.1:\(port)", forHTTPHeaderField: "Origin")

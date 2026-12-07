@@ -2856,6 +2856,10 @@ struct AgentDeliveryWiringTests {
         case missesItsDeadlineThenAClickReadsAnotherBox, clickedWhileTheFirstReadIsOutThenItMisses
         case noReportClickedWhileTheFirstReadIsOutThenItMisses, noReportReleasedWhileTheFirstReadIsOutThenItMisses
         case noReportClickedWhileWaitingForAReport
+        case noReportAnswersWhileHeld, noReportAnswersInAnotherWindowWhileHeld, noReportCancelledWhileHeld
+        case neverAnswersWhileNotConnected, noReportAnswersAfterTheCutoffWhileTranscribing, noReportClickedAfterReleaseWhileHeld
+        case noReportPageReportsWhileHeld, noReportClickedWhileSpeakingThenAnswersWhileHeld, noReportReadExpiresWhileHeldThenAnswers,
+             noReportReadExpiresWhileHeldInputUnseen
     }
 
     @Test(arguments: SlowRead.allCases)
@@ -2865,7 +2869,7 @@ struct AgentDeliveryWiringTests {
         let project = UltimateHost.Running(home: home, project: .init(root: "/w/app", name: "app"), lock: .init(pid: 9, port: 4747))
         @MainActor final class Page {
             var shows = "62"; var answers = false; var misses = false; var declines = false; var reads = 0; var holdsFirst = false; var letGo = false
-            var missesFirst = false
+            var missesFirst = false; var window = "cg:400"; var goesSilent = false
         }
         let page = Page()
         page.misses = [.missesItsDeadline, .missesItsDeadlineAfterAClickBeforePress, .missesItsDeadlineWhileNotConnected,
@@ -2876,7 +2880,16 @@ struct AgentDeliveryWiringTests {
                            .noReportReleasedWhileTheFirstReadIsOutThenItMisses].contains(read)
         let noReport: [SlowRead] = [.neverReportedAndNeverAnswers, .declinesWithNoReport, .missesItsDeadlineWhileNotConnected,
                                     .noReportClickedWhileTheFirstReadIsOutThenItMisses, .noReportReleasedWhileTheFirstReadIsOutThenItMisses,
-                                    .noReportClickedWhileWaitingForAReport]
+                                    .noReportClickedWhileWaitingForAReport, .noReportAnswersWhileHeld,
+                                    .noReportAnswersInAnotherWindowWhileHeld, .noReportCancelledWhileHeld, .neverAnswersWhileNotConnected,
+                                    .noReportAnswersAfterTheCutoffWhileTranscribing, .noReportClickedAfterReleaseWhileHeld, .noReportPageReportsWhileHeld,
+                                    .noReportClickedWhileSpeakingThenAnswersWhileHeld, .noReportReadExpiresWhileHeldThenAnswers,
+                                    .noReportReadExpiresWhileHeldInputUnseen]
+        let held: [SlowRead] = [.noReportAnswersWhileHeld, .noReportAnswersInAnotherWindowWhileHeld, .noReportCancelledWhileHeld,
+                                .noReportClickedAfterReleaseWhileHeld, .noReportPageReportsWhileHeld,
+                                .noReportClickedWhileSpeakingThenAnswersWhileHeld, .noReportReadExpiresWhileHeldThenAnswers,
+                                .noReportReadExpiresWhileHeldInputUnseen]
+        let heldUntilItRunsOut: [SlowRead] = [.neverReportedAndNeverAnswers, .neverAnswersAfterAClickBeforePress, .neverAnswersAfterAClickWhileSpeaking]
         let ultimate = UltimateHost(
             home: "/u", enrolled: { [UltimateNamingTests.setup] }, readProjects: { _ in [project] },
             readConversations: { _, _ in .connector([.init(id: "61", folder: "/w/61"), .init(id: "62", folder: "/w/62")]) },
@@ -2894,15 +2907,17 @@ struct AgentDeliveryWiringTests {
                     }
                     return .silent
                 }
-                while await MainActor.run(body: { !page.answers }) {
+                while await MainActor.run(body: { !page.answers && !page.goesSilent }) {
                     try? await Task.sleep(for: .milliseconds(5))
                     if Task.isCancelled { return .silent }
                 }
+                if await MainActor.run(body: { page.goesSilent }) { return .silent }
                 return await MainActor.run {
                     .answered(UltimateHost.Report(conversation: page.shows, pageConversation: nil, on: true, newConversation: false, problem: nil))
                 }
             },
-            show: { _, _ in .unanswered }, retitle: { _, _, _ in false }, frontApp: { browser },
+            show: { _, _ in .unanswered }, retitle: { _, _, _ in false },
+            frontApp: { AgentHostApp(bundle: browser.bundle, pid: browser.pid, name: browser.name, window: page.window) },
             documentURL: { app in app.bundle == browser.bundle ? URL(string: "http://ultimate.localhost:4747/") : nil }, activate: { _, _ in false })
         let snapshot = TargetSnapshot(bundleId: browser.bundle, pid: Int32(browser.pid), focusedWindowId: browser.window)
         let engine = BlockedEngine()
@@ -2914,10 +2929,13 @@ struct AgentDeliveryWiringTests {
         let rig = await rig("Ping.", front: FrontWindow(snapshot), engine: engine, frontGrace: grace,
                             hosts: [AgentHostIntegration(kind: UltimateHost.kind, make: { ultimate })])
         defer { rig.cleanUp() }
+        rig.controller.frontHoldLimit = held.contains(read) || read == .noReportAnswersAfterTheCutoffWhileTranscribing
+            ? waitForLimit : .milliseconds(300)
+        if read == .noReportReadExpiresWhileHeldInputUnseen { rig.controller.inputAfter = { _ in nil } }
         func id(_ native: String) -> String {
             AgentSessionID.make(agent: "ultimate", native: AgentHostLocation(host: "ultimate", instance: home, native: native).conversationKey)
         }
-        for native in ["61", "62"] where read != .missesItsDeadlineWhileNotConnected {
+        for native in ["61", "62"] where read != .missesItsDeadlineWhileNotConnected && read != .neverAnswersWhileNotConnected {
             var hello = AgentHostTests.hello(id(native))
             hello.agent = "ultimate"
             hello.features = ["shown", "readiness"]
@@ -2949,7 +2967,7 @@ struct AgentDeliveryWiringTests {
             page.shows = "61"
             page.answers = true
             await waitFor { rig.controller.agentFocus?.id == id("61") }
-        case .neverAnswersAfterAClickWhileSpeaking:
+        case .neverAnswersAfterAClickWhileSpeaking, .noReportClickedWhileSpeakingThenAnswersWhileHeld:
             rig.inputs.clickNow()
             #expect(rig.controller.agentFocus == nil)
         case .clickedWhileSpeakingThenAnswersAnotherBox:
@@ -2997,6 +3015,46 @@ struct AgentDeliveryWiringTests {
             page.letGo = true
         }
         if read == .neverAnswersAfterAClickAfterRelease { rig.inputs.clickNow() }
+        let readsAtRelease = page.reads
+        let waiting = { rig.hud.states.contains { if case .waitingForFront(_, "Ultimate for app") = $0 { true } else { false } } }
+        if held.contains(read) {
+            engine.release.fire()
+            #expect(await waitFor { waiting() })
+            switch read {
+            case .noReportAnswersWhileHeld:
+                page.shows = "61"
+                page.answers = true
+            case .noReportAnswersInAnotherWindowWhileHeld:
+                page.window = "cg:401"
+                page.shows = "61"
+                page.answers = true
+            case .noReportClickedAfterReleaseWhileHeld:
+                rig.inputs.clickNow()
+            case .noReportPageReportsWhileHeld:
+                rig.hub.handle(.shown(session: id("61"), on: true))
+                page.goesSilent = true
+                #expect(await waitFor { page.reads > readsAtRelease + 1 })
+                rig.inputs.clickNow()
+            case .noReportClickedWhileSpeakingThenAnswersWhileHeld:
+                page.shows = "61"
+                page.answers = true
+            case .noReportReadExpiresWhileHeldThenAnswers, .noReportReadExpiresWhileHeldInputUnseen:
+                page.goesSilent = true
+                #expect(await waitFor { page.reads > readsAtRelease })
+                page.goesSilent = false
+                page.shows = "61"
+                page.answers = true
+            default:
+                rig.controller.cancel()
+            }
+        }
+        if read == .noReportAnswersAfterTheCutoffWhileTranscribing {
+            await waitFor(within: .milliseconds(400)) { false }
+            page.shows = "61"
+            page.answers = true
+            #expect(await waitFor { rig.controller.agentFocus?.id == id("61") })
+        }
+        let settled = ContinuousClock.now
         if read == .answersAnotherBoxAfterTheCutoff {
             await waitFor(within: .milliseconds(400)) { false }
             page.shows = "61"
@@ -3009,7 +3067,37 @@ struct AgentDeliveryWiringTests {
         let errors = rig.hud.states.compactMap { if case .error(let shown, _, _, _) = $0 { shown } else { nil } }
         let source = { await self.settledEntry(rig)?.facts?.first { $0.label == AgentHistoryFacts.frontReadLabel }?.value }
         let actions = rig.hud.states.compactMap { if case .error(_, let action?, _, _) = $0 { action } else { nil } }
+        #expect(waiting() == (held + heldUntilItRunsOut).contains(read), "\(rig.hud.states)")
         switch read {
+        case .noReportAnswersWhileHeld:
+            #expect(sent == [id("61")], "\(errors)")
+            let from = await source()
+            #expect(from?.hasPrefix("Read ") == true && from?.contains(", after holding the take ") == true, "\(String(describing: from))")
+        case .noReportAnswersInAnotherWindowWhileHeld:
+            #expect(sent.isEmpty, "\(errors)")
+            #expect(!errors.isEmpty)
+            #expect(await source()?.hasPrefix("Held the take ") == true)
+        case .noReportAnswersAfterTheCutoffWhileTranscribing:
+            #expect(sent == [id("61")], "\(errors)")
+            #expect(await source()?.hasPrefix("Read ") == true)
+        case .noReportClickedAfterReleaseWhileHeld:
+            #expect(sent.isEmpty, "\(errors)")
+            #expect(ContinuousClock.now - settled < waitForLimit / 2)
+            #expect(errors.contains { $0.hasPrefix("Ultimate for app didn\u{2019}t answer in time. \(AgentOutput.nothingSent)") }, "\(errors)")
+        case .noReportClickedWhileSpeakingThenAnswersWhileHeld, .noReportReadExpiresWhileHeldThenAnswers:
+            #expect(sent == [id("61")], "\(errors)")
+            #expect(await source()?.contains(", after holding the take ") == true)
+            #expect(await source()?.contains("again after your click or key") == (read == .noReportClickedWhileSpeakingThenAnswersWhileHeld))
+        case .noReportReadExpiresWhileHeldInputUnseen:
+            #expect(sent.isEmpty, "\(errors)")
+            #expect(!errors.isEmpty)
+        case .noReportPageReportsWhileHeld:
+            #expect(sent.isEmpty, "\(errors)")
+            #expect(errors.contains { $0.hasPrefix("Ultimate for app didn\u{2019}t answer in time. \(AgentOutput.nothingSent)") }, "\(errors)")
+        case .noReportCancelledWhileHeld:
+            #expect(sent.isEmpty, "\(errors)")
+            #expect(errors.isEmpty, "\(errors)")
+            #expect(rig.controller.lastResult == "Run the tests.")
         case .answersAnotherBoxAfterTheCutoff, .neverAnswers, .missesItsDeadline, .neverAnswersAfterAClickAfterRelease:
             #expect(sent == [id("62")], "\(errors)")
             let from = await source()
@@ -3030,10 +3118,14 @@ struct AgentDeliveryWiringTests {
             #expect(errors.contains { $0.hasPrefix("Ultimate for app isn\u{2019}t connected.") }, "\(errors)")
             #expect(actions.contains { if case .openAgents = $0 { true } else { false } })
         case .missesItsDeadlineAfterAClickBeforePress, .neverAnswersAfterAClickBeforePress, .neverAnswersAfterAClickWhileSpeaking,
-             .neverReportedAndNeverAnswers:
+             .neverReportedAndNeverAnswers, .neverAnswersWhileNotConnected:
             #expect(sent.isEmpty)
             #expect(errors.contains { $0.hasPrefix("Ultimate for app didn\u{2019}t answer in time. \(AgentOutput.nothingSent)") && $0.hasSuffix(AgentOutput.keptHint) },
                     "\(errors)")
+            if heldUntilItRunsOut.contains(read) {
+                let from = await source()
+                #expect(from?.hasPrefix("Held the take ") == true && from?.hasSuffix(" s for the page") == true, "\(String(describing: from))")
+            }
         }
     }
 

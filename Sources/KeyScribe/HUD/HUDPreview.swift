@@ -20,7 +20,7 @@ enum HUDPreview {
     }
 
     static let names = [
-        "ready", "recording", "recording-latched", "loading-model", "transcribing", "waiting-check", "waiting-check-stalled",
+        "ready", "recording", "recording-latched", "loading-model", "transcribing", "waiting-front", "waiting-check", "waiting-check-stalled",
         "rewriting", "rewriting-three-badges", "redacted-rewrite", "rewriting-with-local-transcript",
         "inserted", "copied", "copied-long-reason", "no-speech", "nothing-heard", "failed", "rewrite-fallback",
         "rewrite-fallback-reasoning", "rewrite-fallback-copied", "rewrite-fallback-copied-accessibility", "rewrite-skipped",
@@ -137,6 +137,8 @@ enum HUDPreview {
             .loadingModel(mode: "Email")
         case "transcribing":
             .transcribing(mode: "Markdown")
+        case "waiting-front":
+            .waitingForFront(mode: "Agent", host: "Example Agents")
         case "waiting-check":
             .waitingForCheck(mode: "Plain Dictation", stalled: false)
         case "waiting-check-stalled":

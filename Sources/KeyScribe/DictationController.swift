@@ -1760,6 +1760,9 @@ final class DictationController {
     var frontReadingGrace: Duration {
         get { agentTake.frontReadingGrace } set { agentTake.frontReadingGrace = newValue }
     }
+    var frontHoldLimit: Duration {
+        get { agentTake.frontHoldLimit } set { agentTake.frontHoldLimit = newValue }
+    }
     var placeNamesGrace: Duration {
         get { agentTake.placeNamesGrace } set { agentTake.placeNamesGrace = newValue }
     }

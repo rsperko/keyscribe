@@ -8,7 +8,7 @@ import { readFile } from 'node:fs/promises'
 import { request } from 'node:http'
 import { basename, dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { appNameOf, keyscribe, namedByUser, readAloudReply, readAloudToolName, shownIds, traceLimit, waitingFor } from './keyscribe.ts'
+import { appNameOf, keyscribe, namedByUser, readAloudReply, readAloudToolName, readWithin, shownIds, traceLimit, waitingFor } from './keyscribe.ts'
 import type { Config, Exchange, Image, PageReport, Response, Summary, Waiting } from './keyscribe.ts'
 
 const here = dirname(fileURLToPath(import.meta.url))
@@ -487,8 +487,8 @@ export const actions = {
     if (!current) throw new Error('The Ultimate connector is not ready.')
     return current.list()
   },
-  async read() {
-    const answer = current ? await current.connector.readFront() : "declined"
+  async read(value?: unknown, context?: { signal?: AbortSignal }) {
+    const answer = current ? await current.connector.readFront(readWithin(args(value).within), context?.signal) : "declined"
     if (answer === "declined") return { read: false, declined: true }
     return answer ? { read: true, ...answer } : { read: false }
   },

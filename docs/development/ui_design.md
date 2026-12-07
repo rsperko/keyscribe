@@ -409,6 +409,7 @@ or **Discard Dictation** button. There is no new timer, polling, animation, or d
 | Recording, near the limit | Same, plus an orange ring around the level circle that drains to empty | “Stops in 0:SS”, counting down | As Recording |
 | Transcribing | Mode name (the conversation in the Agent mode) | “Transcribing” | Cancel when safe |
 | Waiting for Check Audio (a dictation committed while a check the user started in History holds the speech model) | Mode name | “Waiting for Check Audio to finish…” with the **Esc to discard** hint. After 10 seconds it turns to the error triangle and says Check Audio is taking longer than expected, the recording is held until the check ends, and quitting the app discards it (quitting cancels the take) | **Discard Dictation**; Escape does the same from any app (claimed without taking key focus, so typing elsewhere is not swallowed). Transcription resumes on its own when the check ends |
+| Waiting for a slow agent page (Agent mode: a moment after release the page in front has not said which conversation it shows, while its host is connected and nothing else named the front) | Mode name | “Waiting for [host] to show its conversation…” with the **Esc to cancel** hint, for at most a few seconds | Cancel, as Transcribing (Escape, or click the HUD and press Esc); the words are kept for Paste last dictation. The take goes on to the conversation the page then names, or fails as below |
 | Voice command opening an app | Mode name | “Opening [app]…” only while “open” starts an app, then “Looking in [app]…” while its tabs or sidebar fill; “switch to” never starts one, so never shows it | None; shown only once the command is acting, so it is not cancellable and does not take key focus away from the app being opened |
 | Rewriting | Mode name | “Rewriting with [connection name]”. Boundary badges: `Cloud rewrite`, then `Best-effort redaction` or the exact shared context categories | Insert without rewriting after timeout (the shortcut does the same once it is shown) |
 | Answering (a `speak` mode) | Mode name | “Answering with [connection name]” and the same badges as Rewriting | Escape cancels; nothing is inserted |
@@ -917,8 +918,10 @@ counted. A host that reports what its page shows (Ultimate) gives the take its f
 conversation its last report named before the press is the headline from the start, unless a click or key came
 after that report or comes during the recording (one after release changes nothing), and the page's own answer to
 the press's read replaces it only when it says something else. With nothing focused, an unnamed take is held: “No conversation focused. Nothing
-sent. Open one, or name a conversation in your instruction.” When the host or terminal had not answered by a
-moment after release, or could not answer, the hold, and “check on this conversation” or a rename of it, say so instead: “Ultimate for app didn’t answer in time. Nothing sent.”, or the
+sent. Open one, or name a conversation in your instruction.” When a connected host's page is still answering at that
+moment, with nothing else naming the front, the take waits a few seconds more and the HUD says “Waiting for [host] to show its
+conversation…”; a page that answers then gets the take, if no click or key came after the read was asked and it answers for the
+window the take started in. When the host or terminal had not answered by then, or could not answer, the hold, and “check on this conversation” or a rename of it, say so instead: “Ultimate for app didn’t answer in time. Nothing sent.”, or the
 terminal's name, and the words are kept for Paste last dictation. When input cannot be observed at all (no Accessibility), the hold,
 and “check on this conversation” or a rename of it, say so instead and offer **Accessibility Settings…**. A spoken name or conversation number still
 wins and never waits for the read, and neither does a take that reaches an agent mode only through a spoken

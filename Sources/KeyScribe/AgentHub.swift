@@ -687,6 +687,7 @@ final class AgentHub {
                         var check = await self.shownCheck(of: source, focus: early) ?? HostFrontCheck()
                         check.copyName = early.copy?.name
                         check.readsFront = true
+                        check.copySlot = early.copy.map { Self.slot(source.kind.id, $0.instance) }
                         reported(check)
                     }
                 }
@@ -787,8 +788,7 @@ final class AgentHub {
         guard copy.answering else { return .notAnswering(copy.name) }
         guard copy.setUp else { return .notSetUp(copy.name) }
         guard copy.enrolled else { return .missing(copy.name) }
-        let reported = sessionInstances.keys.filter { AgentSessionID.agent(of: $0) == source.kind.id && Self.instance(of: $0) == copy.instance }
-        let held = pluginHeld(reported)
+        let held = self.held(source, instance: copy.instance)
         guard !held.isEmpty else { return .notConnected(copy.name) }
         guard accessibilityTrusted() else { return .needsAccessibility(copy.name) }
         guard let window = focus.app, window.window != nil, window.instance == copy.instance else {
@@ -803,6 +803,16 @@ final class AgentHub {
             return pluginFeatures(of: page).contains("start") ? nil : .cannotStart(copy.name)
         }
         return focus.pageSilent ? .pageSilent(copy.name) : .nothingShown(copy.name)
+    }
+
+    func copyConnected(_ slot: String) -> Bool {
+        let parts = slot.split(separator: "\n", maxSplits: 1, omittingEmptySubsequences: false).map(String.init)
+        guard parts.count == 2, let source = hosts.first(where: { $0.kind.id == parts[0] }) else { return false }
+        return !held(source, instance: parts[1]).isEmpty
+    }
+
+    private func held(_ source: HostDiscovery, instance: String) -> Set<String> {
+        pluginHeld(sessionInstances.keys.filter { AgentSessionID.agent(of: $0) == source.kind.id && Self.instance(of: $0) == instance })
     }
 
     struct HostReportMark { fileprivate let heard: [String: Int] }

@@ -57,7 +57,7 @@ struct HUDStateTests {
 
     @Test func previewFixturesCoverEveryVisibleHUDState() {
         #expect(HUDPreview.names == [
-            "ready", "recording", "recording-latched", "loading-model", "transcribing", "waiting-check", "waiting-check-stalled",
+            "ready", "recording", "recording-latched", "loading-model", "transcribing", "waiting-front", "waiting-check", "waiting-check-stalled",
             "rewriting", "rewriting-three-badges", "redacted-rewrite", "rewriting-with-local-transcript",
             "inserted", "copied", "copied-long-reason", "no-speech", "nothing-heard", "failed", "rewrite-fallback",
             "rewrite-fallback-reasoning", "rewrite-fallback-copied", "rewrite-fallback-copied-accessibility", "rewrite-skipped",
@@ -935,6 +935,27 @@ struct HUDStateTests {
         let said = try #require(stalled.secondaryText)
         #expect(said == "Check Audio is taking longer than expected. Your recording is held until it ends; quitting \(Branding.appName) discards it.")
         #expect(stalled.voiceOverAnnouncement == [stalled.primaryText, said].compactMap { $0 }.joined(separator: ". "))
+    }
+
+    @Test func waitingForASlowPageSaysSoAndEscCancelsItLikeTranscribing() throws {
+        let waiting = try #require(HUDPreview.state(named: "waiting-front"))
+        #expect(waiting.primaryText == "Agent")
+        #expect(waiting.secondaryText == "Waiting for Example Agents to show its conversation\u{2026}")
+        #expect(waiting.voiceOverAnnouncement == waiting.secondaryText)
+        #expect(waiting.indicator == .processing)
+        #expect(waiting.escapeAction == "Cancel")
+        #expect(waiting.holdsKeyFocus == HUDState.transcribing(mode: "Agent").holdsKeyFocus)
+        #expect(waiting.escapeRecovery == "Click the HUD, then press Esc to cancel.")
+        #expect(!waiting.isPassive)
+        let escape = FakeChordRegistrar()
+        let hud = HUDController(defaults: UserDefaults(suiteName: "hud-\(UUID().uuidString)")!, escape: escape)
+        defer { hud.render(.hidden) }
+        var cancels = 0
+        hud.canCancel = { true }
+        hud.onEscapeCancel = { cancels += 1 }
+        hud.render(waiting)
+        escape.lastRegistrations.first?.onPressed()
+        #expect(cancels == 1)
     }
 
     @Test func waitingForCheckAudioClaimsEscapeFromAnyAppWithoutTakingKeyFocus() throws {

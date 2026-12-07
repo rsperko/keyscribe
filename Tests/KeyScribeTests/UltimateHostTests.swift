@@ -100,6 +100,12 @@ struct UltimateHostTests {
         return (root, project)
     }
 
+    @Test func aPageReadLastsAsLongAsATakeCanWaitForIt() {
+        let longestWait = DictationController.seconds(AgentTake.readingGrace + AgentTake.holdLimit)
+        #expect(UltimateHost.pageReadWithin >= longestWait + 1)
+        #expect(UltimateHost.readArgs["within"] as? Int == Int(UltimateHost.pageReadWithin * 1000))
+    }
+
     @Test func theConnectorsListIsTheListWhileItAnswers() async throws {
         let (root, project) = try projectFolder("[]")
         defer { try? FileManager.default.removeItem(at: root) }

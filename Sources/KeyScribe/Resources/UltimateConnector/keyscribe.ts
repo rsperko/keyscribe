@@ -245,6 +245,11 @@ export const shownLimit = 64
 export const shownPages = 16
 export const shownFor = 150_000
 export const readDeadline = 500
+export const readLongest = 15_000
+
+export function readWithin(within: unknown): number {
+  return typeof within === "number" && Number.isFinite(within) ? Math.min(Math.max(within, readDeadline), readLongest) : readDeadline
+}
 
 export function shownIds(ids: unknown): number[] {
   return Array.isArray(ids) ? [...new Set(ids.filter((id): id is number => Number.isSafeInteger(id) && id > 0))].slice(0, shownLimit) : []
@@ -1232,17 +1237,22 @@ export function keyscribe(ultimate: Ultimate, host: Host, loadConfig: () => Prom
     return choices.length > 1 && report.problem ? severalComposers(choices.map(id => labelOf(id) ?? `ultimate ${id}`)) : report.problem
   }
 
-  function readFront(): Promise<ReadAnswer | null | "declined"> {
+  function readFront(within = readDeadline, signal?: AbortSignal): Promise<ReadAnswer | null | "declined"> {
     const front = frontPage()
     if (stopped || !front || !pages.get(front.page)?.reads) return Promise.resolve("declined")
+    if (signal?.aborted) return Promise.resolve(null)
+    for (const older of [...reads.values()]) if (older.page === front.page) older.answer(null)
     const id = host.random()
     return new Promise((resolve) => {
-      const stop = host.after(readDeadline, () => finish(null))
+      const stop = host.after(within, () => finish(null))
+      const left = () => finish(null)
       const finish = (answer: ReadAnswer | null) => {
         stop()
+        signal?.removeEventListener("abort", left)
         reads.delete(id)
         resolve(answer)
       }
+      signal?.addEventListener("abort", left, { once: true })
       reads.set(id, { page: front.page, answer: finish })
       waiters.get(front.page)?.answer({ id, kind: "read", conversation: 0, text: "" })
     })

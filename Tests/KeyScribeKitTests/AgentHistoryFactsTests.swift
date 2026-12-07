@@ -27,6 +27,14 @@ struct AgentHistoryFactsTests {
         #expect(AgentHistoryFacts.frontUnanswered("Ghostty").label == "Conversation in front")
     }
 
+    @Test func aTakeHeldForASlowPageSaysHowLongItWaited() {
+        #expect(AgentHistoryFacts.frontRead(afterPress: 2.46, rereadAfterInput: false, held: 1.23).value
+            == "Read 2.5 s after the press, after holding the take 1.2 s for the page")
+        #expect(AgentHistoryFacts.frontRead(afterPress: 2.46, rereadAfterInput: true, held: 1.23).value
+            == "Read 2.5 s after the press, again after your click or key, after holding the take 1.2 s for the page")
+        #expect(AgentHistoryFacts.frontHeld(6.04) == .init(label: "Front read", value: "Held the take 6.0 s for the page"))
+    }
+
     @Test func theConversationsATakeWasSentToAreReadBackFromHistory() {
         let roster = [
             AgentConversation(id: "claude:s-backend", agent: "claude", pid: 1, cwd: "/w", handle: "backend", state: .idle, connectorLive: true),

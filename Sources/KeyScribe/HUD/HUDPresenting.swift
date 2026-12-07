@@ -134,6 +134,7 @@ enum HUDState: Equatable {
     case loadingModel(mode: String)
     case transcribing(mode: String, status: String? = nil)
     case waitingForCheck(mode: String, stalled: Bool)
+    case waitingForFront(mode: String, host: String)
     case rewriting(
         connection: String, mode: String, redacted: Bool, contextCategories: [String], offerLocalTranscript: Bool,
         answering: Bool = false)
@@ -176,7 +177,7 @@ extension HUDState {
             return .recording
         case .loadingModel:
             return .preparing
-        case .transcribing, .rewriting, .waitingForCheck(_, false):
+        case .transcribing, .rewriting, .waitingForCheck(_, false), .waitingForFront:
             return .processing
         case .waitingForCheck(_, true):
             return .error
@@ -219,7 +220,7 @@ extension HUDState {
             return mode
         case .loadingModel(let mode):
             return mode
-        case .transcribing(let mode, _), .waitingForCheck(let mode, _):
+        case .transcribing(let mode, _), .waitingForCheck(let mode, _), .waitingForFront(let mode, _):
             return mode
         case .rewriting(_, let mode, _, _, _, _):
             return mode
@@ -266,6 +267,8 @@ extension HUDState {
             return "Loading speech model…"
         case .transcribing(_, let status):
             return status ?? "Transcribing"
+        case .waitingForFront(_, let host):
+            return Self.waitingForFrontLine(host)
         case .waitingForCheck(_, false):
             return "Waiting for Check Audio to finish\u{2026}"
         case .waitingForCheck(_, true):
@@ -455,6 +458,8 @@ extension HUDState {
             return "Loading speech model"
         case .transcribing(_, let status):
             return status ?? "Transcribing"
+        case .waitingForFront(_, let host):
+            return Self.waitingForFrontLine(host)
         case .rewriting(let connection, _, _, _, _, let answering):
             return answering ? "Answering with \(connection)" : "Rewriting with \(connection)"
         case .localFallback, .rewriteSkipped, .complete, .commandDone, .stoppedAtLimit, .error, .advisory, .waitingForCheck:
@@ -484,7 +489,7 @@ extension HUDState {
 
     var isPassive: Bool {
         switch self {
-        case .recording, .loadingModel, .transcribing, .rewriting, .choice, .waitingForCheck: false
+        case .recording, .loadingModel, .transcribing, .rewriting, .choice, .waitingForCheck, .waitingForFront: false
         case .hidden, .ready, .localFallback, .rewriteSkipped, .complete, .commandDone, .stoppedAtLimit,
              .error, .advisory, .help: true
         }
@@ -648,7 +653,7 @@ extension HUDState {
     var holdsKeyFocus: Bool {
         switch self {
         case .transcribing(_, _?): return false
-        case .recording, .loadingModel, .transcribing, .rewriting: return true
+        case .recording, .loadingModel, .transcribing, .rewriting, .waitingForFront: return true
         case .choice(_, .listening, _), .choice(_, .working, _): return true
         default: return false
         }
@@ -656,6 +661,10 @@ extension HUDState {
 
     private static func spokenEditsLine(_ edits: String) -> String {
         "Spoken edits: " + edits
+    }
+
+    static func waitingForFrontLine(_ host: String) -> String {
+        "Waiting for \(host) to show its conversation\u{2026}"
     }
 
     static func skippedLine(_ seconds: Double) -> String {
