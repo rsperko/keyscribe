@@ -580,8 +580,7 @@ final class AgentsSettingsModel: ObservableObject {
 
     func renameIssue(_ id: String, name: String) -> String? {
         let normalized = AgentHandles.normalize(name)
-        if normalized.isEmpty { return Self.problem(.empty, name: normalized) }
-        if AgentHandles.isReserved(normalized) { return Self.problem(.reserved, name: normalized) }
+        if let problem = AgentHandles.problem(normalized) { return Self.problem(problem, name: normalized) }
         if let renameCheck { return renameCheck(id, normalized).map { Self.problem($0, name: normalized) } }
         if rows.contains(where: { $0.id != id && AgentHandles.matchKey($0.name) == AgentHandles.matchKey(normalized) }) {
             return Self.problem(.taken, name: normalized)
@@ -655,7 +654,7 @@ final class AgentsSettingsModel: ObservableObject {
     static func problem(_ error: AgentHandles.RenameError, name: String) -> String {
         switch error {
         case .empty: "Enter a name."
-        case .tooLong: "A name can be at most \(AgentHandles.nameLimit) characters."
+        case .tooLong: "A name can be up to \(AgentHandles.nameLimit) characters."
         case .taken: "Another conversation is already called \u{201C}\(name)\u{201D}. Both names are unchanged."
         case .reserved: "\u{201C}Conversation\u{201D} or \u{201C}session\u{201D} followed by a number is how you say a row, so it cannot be a name."
         }

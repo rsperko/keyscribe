@@ -3564,6 +3564,8 @@ struct AgentDeliveryWiringTests {
     @Test(arguments: [
         ("Rename this session to keyscribe blue", "Another conversation is already called \u{201C}keyscribe blue\u{201D}"),
         ("Rename this session to session 3", "\u{201C}Conversation\u{201D} or \u{201C}session\u{201D} followed by a number is how you say a row, so it cannot be a name"),
+        ("Rename this session to \(Array(repeating: "abcdefghijklmnopq", count: 4).joined(separator: " "))",
+         "A name can be up to \(AgentHandles.nameLimit) characters"),
     ])
     func aRenameThatCannotTakeTheNameKeepsTheOldOne(text: String, message: String) async {
         let rig = await rig(text, focused: "claude:s1")

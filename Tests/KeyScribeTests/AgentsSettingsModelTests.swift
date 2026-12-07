@@ -921,6 +921,16 @@ struct AgentsSettingsModelTests {
         #expect(model.namesNotSaved == nil)
     }
 
+    @Test func theRenameSheetRefusesANameOverTheLimitBeforeAskingTheHub() {
+        let (model, _, _) = makeModel()
+        #expect(model.renameIssue("a", name: String(repeating: "a", count: AgentHandles.nameLimit)) == nil)
+        #expect(model.renameIssue("a", name: String(repeating: "a", count: AgentHandles.nameLimit + 1))
+            == "A name can be up to \(AgentHandles.nameLimit) characters.")
+        model.renameCheck = { _, _ in .reserved }
+        #expect(model.renameIssue("a", name: "session 2 " + String(repeating: "a", count: AgentHandles.nameLimit))
+            == "A name can be up to \(AgentHandles.nameLimit) characters.")
+    }
+
     @Test func aRefusedRenameSaysWhy() {
         let (model, _, _) = makeModel()
         model.onRename = { _, name in

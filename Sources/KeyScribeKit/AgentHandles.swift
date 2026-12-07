@@ -16,6 +16,12 @@ public enum AgentHandles {
 
     public static let nameLimit = 64
 
+    public static func problem(_ normalized: String) -> RenameError? {
+        if normalized.isEmpty { return .empty }
+        if normalized.unicodeScalars.count > nameLimit { return .tooLong }
+        return isReserved(normalized) ? .reserved : nil
+    }
+
     private static let numberWords = ["two", "three", "four", "five", "six", "seven", "eight", "nine", "ten"]
 
     public static func normalize(_ raw: String) -> String {
@@ -115,9 +121,7 @@ public enum AgentHandles {
 
     public static func rename(_ id: String, to raw: String, in current: [String: String]) throws -> [String: String] {
         let handle = normalize(raw)
-        guard !handle.isEmpty else { throw RenameError.empty }
-        guard handle.count <= nameLimit else { throw RenameError.tooLong }
-        guard !isReserved(handle) else { throw RenameError.reserved }
+        if let problem = problem(handle) { throw problem }
         if current.contains(where: { $0.key != id && matchKey($0.value) == matchKey(handle) }) { throw RenameError.taken }
         var updated = current
         updated[id] = handle

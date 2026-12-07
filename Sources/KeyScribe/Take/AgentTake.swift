@@ -999,7 +999,7 @@ final class AgentTake {
     private static func renameProblem(_ error: AgentHandles.RenameError, name: String) -> String {
         switch error {
         case .empty: renameProblem(.noName)
-        case .tooLong: "A name can be at most \(AgentHandles.nameLimit) characters"
+        case .tooLong: "A name can be up to \(AgentHandles.nameLimit) characters"
         case .taken: "Another conversation is already called \u{201C}\(name)\u{201D}"
         case .reserved: "\u{201C}Conversation\u{201D} or \u{201C}session\u{201D} followed by a number is how you say a row, so it cannot be a name"
         }

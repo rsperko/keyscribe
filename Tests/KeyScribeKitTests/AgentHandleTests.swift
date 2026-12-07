@@ -102,6 +102,9 @@ struct AgentHandleTests {
         let directory = AgentDirectory()
         #expect(directory.renameProblem("pi:a", to: longest) == nil)
         #expect(directory.renameProblem("pi:a", to: longest + "b") == .tooLong)
+        let marked = "a" + String(repeating: "\u{0301}", count: 100)
+        #expect(throws: AgentHandles.RenameError.tooLong) { try AgentHandles.rename("a", to: marked, in: [:]) }
+        #expect(directory.renameProblem("pi:a", to: marked) == .tooLong)
     }
 
     @Test func aGeneratedNameNeverMatchesAnExistingOneOnceSpacesAreIgnored() {

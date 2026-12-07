@@ -734,7 +734,7 @@ with the same check Settings' Rename uses, and sends nothing; it
 changes nothing about where later takes go. The feature is rechecked right before the name is saved. Only the
 conversation in front can be renamed by voice, because
 long, changing generated names are hard to say right for one in the background: switch to it first. The
-name has a word limit and is stored as it will be said (“auth 2” becomes “auth
+name has a word limit and a character limit and is stored as it will be said (“auth 2” becomes “auth
 two”). Once a take starts with “rename this conversation” (or session), it is never sent: no name, a longer one, or more words
 after the name's clause ends (“rename this conversation to docs. Run the tests.”) is held with the reason,
 so an instruction never becomes part of a name. “Rename conversation to” and “rename the conversation to” rename
@@ -2796,7 +2796,7 @@ checked the way a take is matched, is never offered when another conversation sh
 ends on a connecting word such as “the”. The available
 conversation title and abbreviated directory provide recognition context above the field, with their full
 text available on hover and selectable for copying. Empty,
-reserved and already-used names are explained beside the field before submission. A save failure
+reserved, too-long and already-used names are explained beside the field before submission. A save failure
 keeps the sheet and draft open for correction or retry, with the diagnostic reason under Technical
 details; Cancel makes no change. Under the field a quiet line says where the name comes from (“This name
 comes from its herdr workspace.”, “from its herdr pane title.”, or “from its bb title.”); when the conversation has a KeyScribe name, it names the name it would
