@@ -162,7 +162,7 @@ struct ModeStoreSeedTests {
 
     static func everyEditorFieldChanged(_ seed: Mode) -> Mode {
         var mode = seed
-        mode.triggerKeys = [.init(key: "f13", pressStyle: "toggle")]
+        mode.triggerKeys = [.init(key: "f13", pressStyle: PressStyle.tapToToggle.rawValue)]
         mode.excludeFromHistory = true
         switch seed.id {
         case Mode.directId:
