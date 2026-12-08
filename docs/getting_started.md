@@ -293,6 +293,19 @@ KeyScribe inserts text; it does not run shell commands for you.
 
 Checkpoint: duplicate a starter mode instead of editing the original if you want to experiment.
 
+### Talk to an agent in a terminal
+
+The Agent mode sends what you say to a coding agent such as Claude Code, Pi, or Codex. Turn on **Talk to
+agents** in Settings > Advanced > Experimental features. Then, in Settings > Modes > Agent, give the mode a
+shortcut (it starts with none) and [connect your agent](../FAQ.md#how-do-i-connect-an-agent-conversation).
+
+A dictation that names no conversation, by name or by number, goes to the conversation in front of you. Some
+terminals, such as Ghostty, Terminal, and iTerm2, need your permission before KeyScribe can see which conversation
+they show. The first time you dictate that way in one macOS hasn't asked about yet, nothing is sent and KeyScribe
+says it needs your permission to read that terminal. Click **Allow Access…**, or say "open" and the name of a
+conversation in that terminal, then click **Allow** when macOS asks and dictate again. Your words are kept for
+**Paste Last Dictation**. A dictation that names its conversation ("tell docs run the tests") is sent either way.
+
 ### Have an agent build a mode
 
 You can describe a mode instead of building it by hand. Open an agent such as Claude Code or Codex

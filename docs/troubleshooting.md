@@ -163,6 +163,18 @@ error dot. Give that mode a different shortcut, or write both the same way. Two 
 shortcut (`hyper` and `control+option+shift+command`) are fine — they are recognized as one shortcut,
 and normal mode routing decides which mode gets the press.
 
+## An agent dictation says KeyScribe needs permission to read the terminal
+
+Some terminals, such as Ghostty, Terminal, and iTerm2, need your permission before KeyScribe can see which
+conversation they show. In one that macOS hasn't asked about yet, an Agent dictation that names no conversation (by
+name or by number) sends nothing and says KeyScribe needs your permission to read that terminal. Click **Allow
+Access…**, or say "open" and the name of a conversation in that terminal, then click **Allow** when macOS asks and
+dictate again. Your words are kept for **Paste Last Dictation**.
+
+If you chose **Don't Allow** when macOS asked, later dictations there say "No conversation focused". Turn
+KeyScribe's access to that terminal back on in System Settings > Privacy & Security > Automation, or name the
+conversation in what you say.
+
 ## An audio interface records nothing, or the wrong input
 
 KeyScribe records inputs 1 and 2 of an audio interface and uses whichever of them is louder, the same inputs a
