@@ -657,6 +657,154 @@ test("a newer read for the page ends the older one, so the page is asked the liv
   assert.equal((await second as { conversation?: number } | null)?.conversation, 61)
 })
 
+test("a read while the reading page reports unfocused waits for it to report focused, then asks it", async () => {
+  const h = harness()
+  await h.connect()
+  const view = { hasFocus: false, visibility: "visible", active: "textarea" }
+  h.connector.page({ page: "p1", seq: 1, focused: false, conversation: null, draft: false, reads: true, view })
+  await h.flush()
+  const reading = h.connector.readFront(readWithin(15_000), undefined, "")
+  let settled = false
+  void reading.then(() => { settled = true })
+  await h.advance(1600)
+  assert.equal(settled, false, "the read is held, not declined")
+  h.connector.page({ page: "p1", seq: 2, focused: true, conversation: 61, draft: false, reads: true })
+  const ask = await h.connector.nextCompose("p1", { asking: false })
+  assert.equal(ask?.kind, "read")
+  h.connector.page({ page: "p1", seq: 3, focused: true, conversation: 61, draft: false, read: ask!.id, reads: true,
+    view: { hasFocus: true, visibility: "visible", active: "textarea" } })
+  const answer = await reading as { focused?: boolean; conversation?: number | null }
+  assert.equal(answer?.focused, true)
+  assert.equal(answer?.conversation, 61)
+})
+
+test("a read held for an unfocused page ends unfocused at its wait, with the page's own view, long after its only report", async () => {
+  const h = harness()
+  await h.connect()
+  const view = { hasFocus: false, visibility: "visible", active: "body" }
+  h.connector.page({ page: "p1", seq: 1, focused: false, conversation: null, draft: false, reads: true, view })
+  await h.advance(20_000)
+  const reading = h.connector.readFront(readWithin(15_000), undefined, "")
+  await h.advance(15_001)
+  assert.deepEqual(await reading, { unfocused: true, view })
+  await h.flush()
+  assert.deepEqual(h.events("shown").at(-1).away, [{ view }], "the app is still told the page is unfocused")
+})
+
+test("a visible unfocused page is forgotten once its renewals stop, and a read then ends silent, not unfocused", async () => {
+  const h = harness()
+  await h.connect()
+  const view = { hasFocus: false, visibility: "visible", active: "body" }
+  h.connector.page({ page: "p1", seq: 1, focused: false, conversation: null, draft: false, reads: true, view })
+  await h.advance(140_000)
+  const reading = h.connector.readFront(readWithin(15_000), undefined, "")
+  await h.advance(15_001)
+  assert.equal(await reading, null)
+  assert.equal(h.events("shown").at(-1).away, undefined)
+  assert.equal(await h.connector.readFront(readWithin(15_000), undefined, ""), "declined")
+})
+
+test("a hidden or closed page is not waited for", async () => {
+  const h = harness()
+  await h.connect()
+  h.connector.page({ page: "p1", seq: 1, focused: false, conversation: null, draft: false, reads: true,
+    view: { hasFocus: false, visibility: "hidden" } })
+  await h.flush()
+  assert.equal(await h.connector.readFront(readWithin(15_000), undefined, ""), "declined")
+  h.connector.page({ page: "p2", seq: 1, focused: false, conversation: null, draft: false, reads: true,
+    view: { hasFocus: false, visibility: "visible" } })
+  await h.flush()
+  const reading = h.connector.readFront(readWithin(15_000), undefined, "")
+  h.connector.page({ page: "p2", seq: 2, focused: false, conversation: null, draft: false, pageConversation: null })
+  await h.advance(15_001)
+  assert.equal(await reading, null, "a page that left is missing, not unfocused")
+})
+
+test("a page that loses focus before answering a read is waited for again and asked when it is back", async () => {
+  const h = harness()
+  await h.connect()
+  h.connector.page({ page: "p1", seq: 1, focused: true, conversation: 61, draft: false, reads: true })
+  await h.flush()
+  const reading = h.connector.readFront(readWithin(15_000))
+  const first = await h.connector.nextCompose("p1", { asking: false })
+  const away = { hasFocus: false, visibility: "visible", active: "textarea" }
+  h.connector.page({ page: "p1", seq: 2, focused: false, conversation: null, draft: false, read: first!.id, reads: true, view: away })
+  let settled = false
+  void reading.then(() => { settled = true })
+  await h.advance(2000)
+  assert.equal(settled, false)
+  h.connector.page({ page: "p1", seq: 3, focused: true, conversation: 61, draft: false, reads: true })
+  const again = await h.connector.nextCompose("p1", { asking: false })
+  assert.equal(again?.id, first!.id)
+  h.connector.page({ page: "p1", seq: 4, focused: true, conversation: 61, draft: false, read: again!.id, reads: true })
+  assert.equal((await reading as { conversation?: number } | null)?.conversation, 61)
+})
+
+test("a newer read ends every older one, so a page coming back is asked the live read", async () => {
+  const h = harness()
+  await h.connect()
+  h.connector.page({ page: "p1", seq: 1, focused: true, conversation: 62, draft: false, reads: true })
+  await h.flush()
+  const first = h.connector.readFront(readWithin(15_000))
+  h.connector.page({ page: "p1", seq: 2, focused: false, conversation: null, draft: false, reads: true,
+    view: { hasFocus: false, visibility: "visible" } })
+  await h.flush()
+  const second = h.connector.readFront(readWithin(15_000), undefined, "")
+  assert.equal(await first, null)
+  h.connector.page({ page: "p1", seq: 3, focused: true, conversation: 61, draft: false, reads: true })
+  const ask = await h.connector.nextCompose("p1", { asking: false })
+  h.connector.page({ page: "p1", seq: 4, focused: true, conversation: 61, draft: false, read: ask!.id, reads: true })
+  assert.equal((await second as { conversation?: number } | null)?.conversation, 61)
+})
+
+test("a read with no page that reads, focused or not, still declines at once", async () => {
+  const h = harness()
+  await h.connect()
+  h.connector.page({ page: "p1", seq: 1, focused: false, conversation: null, draft: false })
+  await h.flush()
+  assert.equal(await h.connector.readFront(readWithin(15_000)), "declined")
+  await h.advance(16_000)
+  h.connector.page({ page: "p2", seq: 1, focused: false, conversation: null, draft: false, reads: true })
+  await h.flush()
+  assert.equal(await h.connector.readFront(readWithin(15_000), undefined, ""), "declined", "a page that gives no view of itself is not waited for")
+})
+
+test("the app is told when the page that reads is reporting but unfocused, with its view, and no longer once it is focused", async () => {
+  const h = harness()
+  await h.connect()
+  const view = { hasFocus: false, visibility: "visible", active: "textarea", role: "textbox" }
+  h.connector.page({ page: "p1", seq: 1, focused: false, conversation: null, draft: false, reads: true, view })
+  await h.flush()
+  const away = h.events("shown").at(-1)
+  assert.equal(away.on, false)
+  assert.deepEqual(away.away, [{ view }])
+  h.connector.page({ page: "p1", seq: 2, focused: true, conversation: 61, draft: false, reads: true })
+  await h.flush()
+  const back = h.events("shown").at(-1)
+  assert.equal(back.on, true)
+  assert.equal(back.away, undefined)
+  h.connector.page({ page: "p1", seq: 3, focused: false, conversation: null, draft: false })
+  await h.flush()
+  assert.equal(h.events("shown").at(-1).away, undefined, "a page that cannot read says nothing about focus")
+})
+
+test("the app is told every visible unfocused page, each with the conversation it shows, so it can match the window in front", async () => {
+  const h = harness()
+  await h.connect()
+  const first = { hasFocus: false, visibility: "visible", active: "textarea", role: "textbox" }
+  const second = { hasFocus: false, visibility: "visible", active: "button" }
+  h.connector.page({ page: "p1", seq: 1, focused: false, conversation: null, draft: false, pageConversation: 61, reads: true, view: first })
+  await h.advance(1000)
+  h.connector.page({ page: "p2", seq: 1, focused: false, conversation: null, draft: false, pageConversation: 62, reads: true, view: second })
+  h.connector.page({ page: "p3", seq: 1, focused: false, conversation: null, draft: false, reads: true, view: second })
+  h.connector.page({ page: "p4", seq: 1, focused: false, conversation: null, draft: false, pageConversation: 64, reads: true,
+    view: { hasFocus: false, visibility: "hidden" } })
+  await h.flush()
+  assert.deepEqual(h.events("shown").at(-1).away, [
+    { view: second }, { pageConversation: "61", view: first }, { pageConversation: "62", view: second },
+  ])
+})
+
 test("a read whose caller left ends at once", async () => {
   const h = harness()
   await h.connect()
@@ -745,18 +893,22 @@ test("a page that has not said it answers reads is not asked, so an older page c
   assert.equal(await held, null)
 })
 
-test("a read answers from the page that answered: a page that lost focus answers unfocused, whatever another page claimed", async () => {
-  const h = harness()
-  await h.connect()
-  h.connector.page({ page: "p2", seq: 1, focused: true, conversation: 62, draft: false, reads: true })
-  h.connector.page({ page: "p1", seq: 1, focused: true, conversation: 61, draft: false, reads: true })
-  await h.flush()
-  const reading = h.connector.readFront()
-  const ask = await h.connector.nextCompose("p1", { asking: false })
-  h.connector.page({ page: "p1", seq: 2, focused: false, conversation: null, draft: false, read: ask!.id, reads: true })
-  const answer = await reading
-  assert.equal(answer?.focused, false)
-  assert.equal(answer?.conversation, null)
+test("a read is never answered from another page's claim: the page it asked losing focus leaves it unanswered while visible, and answers unfocused once hidden", async () => {
+  for (const visibility of ["visible", "hidden"]) {
+    const h = harness()
+    await h.connect()
+    h.connector.page({ page: "p2", seq: 1, focused: true, conversation: 62, draft: false, reads: true })
+    h.connector.page({ page: "p1", seq: 1, focused: true, conversation: 61, draft: false, reads: true })
+    await h.flush()
+    const reading = h.connector.readFront()
+    const ask = await h.connector.nextCompose("p1", { asking: false })
+    h.connector.page({ page: "p1", seq: 2, focused: false, conversation: null, draft: false, read: ask!.id, reads: true,
+      view: { hasFocus: false, visibility } })
+    await h.advance(600)
+    const answer = await reading as { focused?: boolean; conversation?: number | null } | null
+    if (visibility === "visible") assert.equal(answer, null)
+    else assert.deepEqual([answer?.focused, answer?.conversation], [false, null])
+  }
 })
 
 test("a page with several message boxes and none chosen names them in its problem", async () => {
@@ -1725,4 +1877,57 @@ test("a round where some conversations cannot say hello logs it once, and a drop
   for (const r of hellos(dropped).filter((r) => !r.settled)) r.answer(500)
   await dropped.flush()
   assert.equal(dropped.logs.filter((log) => log.startsWith("a conversation could not say hello")).length, 0)
+})
+
+test("a read that ends unfocused gives the view of the page showing the front window's conversation, not the newest report", async () => {
+  const h = harness()
+  await h.connect()
+  const front = { hasFocus: false, visibility: "visible", active: "textarea", role: "textbox" }
+  const behind = { hasFocus: false, visibility: "visible", active: "button" }
+  h.connector.page({ page: "p1", seq: 1, focused: false, conversation: null, draft: false, pageConversation: 61, reads: true, view: front })
+  await h.advance(1000)
+  h.connector.page({ page: "p2", seq: 1, focused: false, conversation: null, draft: false, pageConversation: 62, reads: true, view: behind })
+  await h.flush()
+  const named = h.connector.readFront(readWithin(15_000), undefined, "61")
+  await h.advance(15_001)
+  assert.deepEqual(await named, { unfocused: true, view: front })
+})
+
+test("a read is held only for an unfocused page showing the front window's conversation, never another window's", async () => {
+  const h = harness()
+  await h.connect()
+  const behind = { hasFocus: false, visibility: "visible", active: "button" }
+  h.connector.page({ page: "p2", seq: 1, focused: false, conversation: null, draft: false, pageConversation: 62, reads: true, view: behind })
+  await h.flush()
+  assert.equal(await h.connector.readFront(readWithin(15_000), undefined, "63"), "declined", "the front window's page is not reporting")
+  assert.equal(await h.connector.readFront(readWithin(15_000), undefined, ""), "declined", "the front window shows no conversation")
+  assert.equal(await h.connector.readFront(readWithin(15_000)), "declined", "an older app names no window")
+  const front = { hasFocus: false, visibility: "visible", active: "textarea" }
+  h.connector.page({ page: "p1", seq: 1, focused: false, conversation: null, draft: false, reads: true, view: front })
+  await h.flush()
+  const home = h.connector.readFront(readWithin(15_000), undefined, "")
+  await h.advance(15_001)
+  assert.deepEqual(await home, { unfocused: true, view: front })
+})
+
+test("two unfocused pages showing one conversation are told as one, with the newest view", async () => {
+  const h = harness()
+  await h.connect()
+  const older = { hasFocus: false, visibility: "visible", active: "button" }
+  const newer = { hasFocus: false, visibility: "visible", active: "textarea" }
+  h.connector.page({ page: "p1", seq: 1, focused: false, conversation: null, draft: false, pageConversation: 61, reads: true, view: older })
+  await h.advance(1000)
+  h.connector.page({ page: "p2", seq: 1, focused: false, conversation: null, draft: false, pageConversation: 61, reads: true, view: newer })
+  await h.flush()
+  assert.deepEqual(h.events("shown").at(-1).away, [{ pageConversation: "61", view: newer }])
+})
+
+test("a page whose document has focus is not called unfocused, even when it reports itself unfocused", async () => {
+  const h = harness()
+  await h.connect()
+  h.connector.page({ page: "p1", seq: 1, focused: false, conversation: null, draft: false, reads: true,
+    view: { hasFocus: true, visibility: "visible", active: "textarea" } })
+  await h.flush()
+  assert.equal(h.events("shown").at(-1)?.away, undefined)
+  assert.equal(await h.connector.readFront(readWithin(15_000), undefined, ""), "declined")
 })

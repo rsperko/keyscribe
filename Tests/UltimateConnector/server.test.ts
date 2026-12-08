@@ -315,3 +315,13 @@ test("the host still reports the app's ready file after the watched folder is re
     rmSync(dirname(folder), { recursive: true, force: true })
   }
 })
+
+test("a page's own view keeps only its focus, visibility and the focused element's tag and role, as short words", () => {
+  assert.deepEqual(server.pageViewOf({ hasFocus: false, visibility: "visible", active: "TEXTAREA", role: "textbox" }),
+    { view: { hasFocus: false, visibility: "visible", active: "textarea", role: "textbox" } })
+  assert.deepEqual(server.pageViewOf({ hasFocus: true, visibility: 7, active: "<b onclick=x>" + "a".repeat(80), role: "" }),
+    { view: { hasFocus: true, visibility: "unknown", active: "bonclickx" + "a".repeat(23) } })
+  assert.equal(server.pageViewOf({ visibility: "visible" }), undefined)
+  assert.equal(server.pageViewOf("hidden"), undefined)
+  assert.equal(server.pageViewOf([true]), undefined)
+})

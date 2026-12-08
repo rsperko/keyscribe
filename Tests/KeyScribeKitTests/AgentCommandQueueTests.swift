@@ -902,6 +902,49 @@ struct AgentBridgeCodecTests {
                 == .shown(session: "ultimate:61@/u/project", on: false, problem: "A dialog covers the composer.", pageConversation: "48"))
     }
 
+    @Test func eachVisibleUnfocusedPageKeepsItsOwnViewUnderItsConversationThroughDecodingAndHostRenaming() throws {
+        let wire = Data(#"{"op":"shown","session":"61@/u/p","on":false,"away":[{"pageConversation":"61","view":{"hasFocus":false,"visibility":"visible","active":"TEXTAREA","role":"text box!"}},{"view":{"hasFocus":false,"visibility":"visible","active":"button"}}]}"#.utf8)
+        let view = AgentPageView(hasFocus: false, visibility: "visible", active: "textarea", role: "textbox")
+        let away = [AgentPageAway(pageConversation: "61", view: view), AgentPageAway(pageConversation: nil, view: AgentPageView(hasFocus: false, visibility: "visible", active: "button"))]
+        let event = try AgentBridgeCodec.decodeEvent(wire)
+        #expect(event == .shown(session: "61@/u/p", on: false, away: away))
+        #expect(event.renamingSession { "ultimate:" + $0 } == .shown(session: "ultimate:61@/u/p", on: false, away: away))
+        #expect(view.described == "has focus: no, visibility: visible, focused element: textarea (textbox)")
+    }
+
+    @Test func aReportWithoutTheListSaysNothingAboutUnfocusedPagesAndAnEmptyListSaysThereAreNone() throws {
+        #expect(try AgentBridgeCodec.decodeEvent(Data(#"{"op":"shown","session":"s","on":false}"#.utf8)) == .shown(session: "s", on: false))
+        #expect(try AgentBridgeCodec.decodeEvent(Data(#"{"op":"shown","session":"s","on":true,"away":[]}"#.utf8)) == .shown(session: "s", on: true, away: []))
+    }
+
+    @Test(arguments: [
+        #"{"op":"shown","session":"s","on":false,"away":[{"pageConversation":"61","view":"hidden"}]}"#,
+        #"{"op":"shown","session":"s","on":false,"away":[{"pageConversation":"61","view":{"hasFocus":"no","visibility":7}}]}"#,
+        #"{"op":"shown","session":"s","on":false,"away":[{"pageConversation":"61"}]}"#,
+        #"{"op":"shown","session":"s","on":false,"away":[{"pageConversation":61,"view":{"hasFocus":false}}, 5, "x", {"pageConversation":"61"}]}"#,
+    ])
+    func anUnfocusedPageWithAMalformedOrMissingViewIsStillUnfocused(_ json: String) throws {
+        guard case .shown(_, _, _, _, _, _, _, _, let away) = try AgentBridgeCodec.decodeEvent(Data(json.utf8)) else {
+            Issue.record("not a shown event")
+            return
+        }
+        let last = away?.last
+        #expect(last == AgentPageAway(pageConversation: "61", view: .unknown))
+        let facts = AgentHistoryFacts.pageView(last?.view)
+        #expect(facts.isEmpty, "an unknown view adds no fact")
+    }
+
+    @Test func theListOfUnfocusedPagesIsBoundedAndItsConversationsShort() throws {
+        let entries = (0..<(AgentBridgeCodec.visibleLimit + 5)).map { _ in #"{"pageConversation":"\#(String(repeating: "9", count: 200))","view":{"hasFocus":false,"visibility":"visible"}}"# }
+        let wire = Data(#"{"op":"shown","session":"s","on":false,"away":[\#(entries.joined(separator: ","))]}"#.utf8)
+        guard case .shown(_, _, _, _, _, _, _, _, let away?) = try AgentBridgeCodec.decodeEvent(wire) else {
+            Issue.record("no list")
+            return
+        }
+        #expect(away.count == AgentBridgeCodec.visibleLimit)
+        #expect(away.allSatisfy { $0.pageConversation?.count == 64 })
+    }
+
     @Test func aReportNamingADisconnectedConversationInFrontKeepsItThroughDecodingAndHostRenaming() throws {
         let wire = Data(#"{"op":"shown","session":"61@/u/project","on":false,"disconnected":"53@/u/project"}"#.utf8)
         let event = try AgentBridgeCodec.decodeEvent(wire)

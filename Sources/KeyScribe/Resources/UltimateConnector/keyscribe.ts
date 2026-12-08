@@ -36,7 +36,10 @@ export type PageReport = {
   choices?: number[]
   read?: string
   reads?: boolean
+  view?: PageView
 }
+export type PageView = { hasFocus: boolean; visibility: string; active?: string; role?: string }
+export type Unfocused = { unfocused: true; view: PageView }
 export type ReadAnswer = {
   focused: boolean; conversation: number | null; newConversation?: boolean; pageConversation?: string; problem?: string; disconnected?: number
 }
@@ -111,6 +114,11 @@ const greetingLimit = 8
 const deliveryLimit = 64
 const recentLimit = 64
 const pageSilence = 15000
+
+type Seen = { focused: boolean; reads: boolean; view?: PageView }
+const awayButVisible = (p: Seen) => p.reads && !p.focused && p.view?.visibility === "visible" && p.view.hasFocus === false
+const silenceOf = (p: Seen) => awayButVisible(p) ? shownFor : pageSilence
+const awayLimit = 64
 const labelsAsked = 16
 const shownRetry = 5000
 const readAloudDeadline = 4000
@@ -275,7 +283,7 @@ export function keyscribe(ultimate: Ultimate, host: Host, loadConfig: () => Prom
   const inputs = new Map<number, Placed>()
   const pages = new Map<string, {
     conversation: number | null; draft: boolean; newConversation: boolean; parent?: number; pageConversation?: string
-    focused: boolean; focusedAt: number; seenAt: number; problem?: string; seq?: number; choices: number[]; reads: boolean
+    focused: boolean; focusedAt: number; seenAt: number; problem?: string; seq?: number; choices: number[]; reads: boolean; view?: PageView
   }>()
   const shownBy = new Map<string, { ids: number[]; until: number; seq?: number }>()
   const joins = new Map<string, Join>()
@@ -314,8 +322,9 @@ export function keyscribe(ultimate: Ultimate, host: Host, loadConfig: () => Prom
   let toldProblem: string | undefined
   let toldDisconnected: number | null = null
   let toldVisible = ""
+  let toldUnfocused = ""
   let wantedChoices: number[] = []
-  const reads = new Map<string, { page: string; answer: (answer: ReadAnswer | null) => void }>()
+  const reads = new Map<string, { page: string | null; answer: (answer: ReadAnswer | null) => void }>()
   let telling = false
   let retelling: (() => void) | null = null
   let sweeping: (() => void) | null = null
@@ -998,7 +1007,7 @@ export function keyscribe(ultimate: Ultimate, host: Host, loadConfig: () => Prom
     choices: number[]
   } | null {
     const now = host.now()
-    for (const [page, p] of pages) if (!waiters.has(page) && now - p.seenAt > pageSilence) pages.delete(page)
+    for (const [page, p] of pages) if (!waiters.has(page) && now - p.seenAt > silenceOf(p)) pages.delete(page)
     let best: {
       page: string; conversation: number | null; draft: boolean; newConversation: boolean; parent?: number; pageConversation?: string
       focusedAt: number; problem?: string; choices: number[]
@@ -1049,8 +1058,11 @@ export function keyscribe(ultimate: Ultimate, host: Host, loadConfig: () => Prom
     })
     const shownNow = visible()
     const seen = JSON.stringify(shownNow)
+    const away = target === null && !problem && !newConversation && disconnected === null && !frontPage() ? awayPages() : []
+    const unfocused = away.length ? JSON.stringify(away) : ""
     if (told !== undefined && told === target && toldDraft === draft && toldNew === newConversation
-      && toldPage === pageConversation && toldProblem === problem && toldDisconnected === disconnected && toldVisible === seen) return
+      && toldPage === pageConversation && toldProblem === problem && toldDisconnected === disconnected && toldVisible === seen
+      && toldUnfocused === unfocused) return
     const via = target ?? (reachable(told) ? told : [...members.keys()].find(reachable))
     if (via === undefined || via === null) {
       told = target
@@ -1060,6 +1072,7 @@ export function keyscribe(ultimate: Ultimate, host: Host, loadConfig: () => Prom
       toldProblem = problem
       toldDisconnected = disconnected
       toldVisible = seen
+      toldUnfocused = unfocused
       return
     }
     telling = true
@@ -1071,6 +1084,7 @@ export function keyscribe(ultimate: Ultimate, host: Host, loadConfig: () => Prom
       ...(newConversation ? { newConversation: true } : {}),
       ...(pageConversation ? { pageConversation } : {}),
       ...(disconnected !== null ? { disconnected: sessionOf(disconnected) } : {}),
+      ...(away.length ? { away } : {}),
       session: sessionOf(via), on: target !== null, draft, instance: instanceOf(via), connection,
       visible: shownNow.map(sessionOf),
     }
@@ -1084,6 +1098,7 @@ export function keyscribe(ultimate: Ultimate, host: Host, loadConfig: () => Prom
         toldProblem = problem
         toldDisconnected = disconnected
         toldVisible = seen
+        toldUnfocused = unfocused
         return tell()
       }
       if (response?.status === 409 && members.get(via)) {
@@ -1127,7 +1142,7 @@ export function keyscribe(ultimate: Ultimate, host: Host, loadConfig: () => Prom
     sweeping?.()
     sweeping = null
     if (stopped) return
-    const unheld = [...pages].filter(([page]) => !waiters.has(page)).map(([, p]) => p.seenAt + pageSilence + 1)
+    const unheld = [...pages].filter(([page]) => !waiters.has(page)).map(([, p]) => p.seenAt + silenceOf(p) + 1)
     lapse()
     const expiring = [...shownBy].filter(([page, p]) => !waiters.has(page) && p.ids.length).map(([, p]) => p.until + 1)
     if (!unheld.length && !expiring.length) return
@@ -1172,11 +1187,13 @@ export function keyscribe(ultimate: Ultimate, host: Host, loadConfig: () => Prom
       seq: typeof report.seq === "number" ? report.seq : known?.seq,
       choices: shownIds(report.choices),
       reads: report.reads === true,
+      ...(report.view ? { view: report.view } : {}),
     })
     const asked = typeof report.read === "string" ? reads.get(report.read) : undefined
     noteShown(report.page, typeof report.seq === "number" ? report.seq : known?.seq ?? shownBy.get(report.page)?.seq, shownIds(report.shown))
     settleFront()
-    if (asked?.page === report.page) {
+    if (asked?.page === report.page && awayButVisible({ focused, reads: report.reads === true, view: report.view })) asked.page = null
+    else if (asked?.page === report.page) {
       const shown = shownOf(focused ? { conversation, draft, newConversation, pageConversation, problem: report.problem, choices: shownIds(report.choices) } : null)
       asked.answer({ focused, conversation: shown.target, ...(shown.newConversation ? { newConversation: true } : {}),
         ...(shown.pageConversation ? { pageConversation: shown.pageConversation } : {}), ...(shown.problem ? { problem: shown.problem } : {}),
@@ -1314,29 +1331,59 @@ export function keyscribe(ultimate: Ultimate, host: Host, loadConfig: () => Prom
     return choices.length > 1 && report.problem ? severalComposers(choices.map(id => labelOf(id) ?? `ultimate ${id}`)) : report.problem
   }
 
-  function readFront(within = readDeadline, signal?: AbortSignal): Promise<ReadAnswer | null | "declined"> {
+  function readFront(within = readDeadline, signal?: AbortSignal, window?: string): Promise<ReadAnswer | Unfocused | null | "declined"> {
+    if (stopped) return Promise.resolve("declined")
     const front = frontPage()
-    if (stopped || !front || !pages.get(front.page)?.reads) return Promise.resolve("declined")
+    if (front && !pages.get(front.page)?.reads) return Promise.resolve("declined")
+    const target = front?.page ?? null
+    if (target === null && unfocusedView(window) === undefined) return Promise.resolve("declined")
     if (signal?.aborted) return Promise.resolve(null)
-    for (const older of [...reads.values()]) if (older.page === front.page) older.answer(null)
+    for (const older of [...reads.values()]) older.answer(null)
     const id = host.random()
     return new Promise((resolve) => {
-      const stop = host.after(within, () => finish(null))
+      const stop = host.after(within, () => {
+        const view = unfocusedView(window)
+        finish(null, frontPage() === null && view !== undefined ? { unfocused: true, view } : undefined)
+      })
       const left = () => finish(null)
-      const finish = (answer: ReadAnswer | null) => {
+      const finish = (answer: ReadAnswer | null, instead?: Unfocused) => {
         stop()
         signal?.removeEventListener("abort", left)
         reads.delete(id)
-        resolve(answer)
+        resolve(instead ?? answer)
       }
       signal?.addEventListener("abort", left, { once: true })
-      reads.set(id, { page: front.page, answer: finish })
-      waiters.get(front.page)?.answer({ id, kind: "read", conversation: 0, text: "" })
+      reads.set(id, { page: target, answer: finish })
+      if (target !== null) waiters.get(target)?.answer({ id, kind: "read", conversation: 0, text: "" })
     })
   }
 
+  function awayByWindow(): Map<string, { seenAt: number; view: PageView }> {
+    const now = host.now()
+    const found = new Map<string, { seenAt: number; view: PageView }>()
+    for (const p of pages.values()) {
+      if (!awayButVisible(p) || !p.view || now - p.seenAt > silenceOf(p)) continue
+      const window = p.pageConversation ?? ""
+      const known = found.get(window)
+      if (!known || p.seenAt > known.seenAt) found.set(window, { seenAt: p.seenAt, view: p.view })
+    }
+    return found
+  }
+
+  function awayPages(): { pageConversation?: string; view: PageView }[] {
+    return [...awayByWindow()].sort(([a], [b]) => a.localeCompare(b)).slice(0, awayLimit)
+      .map(([window, p]) => ({ ...(window ? { pageConversation: window } : {}), view: p.view }))
+  }
+
+  function unfocusedView(window?: string): PageView | undefined {
+    return window === undefined ? undefined : awayByWindow().get(window)?.view
+  }
+
   function readFor(page: string): ComposeAsk | null {
-    for (const [id, read] of reads) if (read.page === page) return { id, kind: "read", conversation: 0, text: "" }
+    for (const [id, read] of reads) {
+      if (read.page === null && pages.get(page)?.focused && pages.get(page)?.reads) read.page = page
+      if (read.page === page) return { id, kind: "read", conversation: 0, text: "" }
+    }
     return null
   }
 

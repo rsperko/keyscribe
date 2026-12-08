@@ -746,7 +746,7 @@ whose title shows something else (for example a zellij pane started as `zellij r
 Yes. In **Settings ▸ Modes ▸ Agent**, choose **Connect…** beside **Ultimate** under **Connections** to install the
 extension. KeyScribe writes a small extension into Ultimate's user folder (`~/.ultimate`), and Ultimate loads it at
 once into every project it runs on your Mac; nothing restarts. If you turn it off in Ultimate's Extensions panel,
-Settings says so. The extension works with Ultimate 0.1 and with the versions before it. If Ultimate is running but the extension isn't answering, Settings says the extension isn't working, and a dictation to an Ultimate page that isn't reporting says so instead of sending.
+Settings says so. The extension works with Ultimate 0.1 and with the versions before it. If Ultimate is running but the extension isn't answering, Settings says the extension isn't working, and a dictation to an Ultimate page that isn't reporting says so instead of sending. If the page is in front but doesn't have focus, the dictation waits a few seconds and asks you to click in its message box, then sends once the page has focus; if it never does, the dictation says to click in the message box or say the conversation's name.
 
 KeyScribe lists the Ultimate conversations you can see, in every project whose Ultimate is running: the open
 conversations Ultimate's sidebar lists (@ultimate and your other standing agents, branches, conversations you start,

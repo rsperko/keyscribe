@@ -937,6 +937,13 @@ struct HUDStateTests {
         #expect(stalled.voiceOverAnnouncement == [stalled.primaryText, said].compactMap { $0 }.joined(separator: ". "))
     }
 
+    @Test func waitingForAnUnfocusedPageSaysWhatToClick() {
+        let waiting = HUDState.waitingForFront(mode: "Agent", host: "Ultimate for app", click: true)
+        #expect(waiting.secondaryText == "Click in Ultimate for app\u{2019}s message box to send\u{2026}")
+        #expect(waiting.voiceOverAnnouncement == waiting.secondaryText)
+        #expect(waiting.escapeAction == "Cancel")
+    }
+
     @Test func waitingForASlowPageSaysSoAndEscCancelsItLikeTranscribing() throws {
         let waiting = try #require(HUDPreview.state(named: "waiting-front"))
         #expect(waiting.primaryText == "Agent")

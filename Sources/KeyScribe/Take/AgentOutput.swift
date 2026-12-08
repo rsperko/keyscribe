@@ -323,6 +323,8 @@ final class AgentOutput {
             "\(name) hasn\u{2019}t shown \(Branding.appName) a conversation. \(outcome) Open or click in one in \(name), then try again."
         case .pageSilent(let name):
             "\(name)\u{2019}s page isn\u{2019}t reporting to \(Branding.appName). \(outcome) Reload the page; if that doesn\u{2019}t help, \(name)\u{2019}s status line names the extension problem."
+        case .pageUnfocused(let name, _):
+            "\(name)\u{2019}s page isn\u{2019}t focused. \(outcome) Click in its message box, or say the conversation\u{2019}s name."
         case .notListed(let name):
             "\(name)\u{2019}s conversation in front isn\u{2019}t in its list yet. \(outcome) Try again in a moment."
         case .notAnswering(let name):

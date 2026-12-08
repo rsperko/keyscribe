@@ -195,6 +195,11 @@ struct AgentDeliveryWiringTests {
         }
         func typeNow() { note(at: DispatchTime.now().uptimeNanoseconds) }
         func clickNow() { typeNow() }
+        func clickSeenBeforeItsCallback() -> () -> Void {
+            let time = DispatchTime.now().uptimeNanoseconds
+            latest = max(latest, time)
+            return { [weak self] in self?.onInput?(time) }
+        }
     }
 
     private final class Returns: @unchecked Sendable {
@@ -2633,7 +2638,7 @@ struct AgentDeliveryWiringTests {
         let ultimate = UltimateHost(
             home: "/u", enrolled: { [UltimateNamingTests.setup] }, readProjects: { _ in [project] },
             readConversations: { _, _ in .connector([.init(id: "53", handle: "@ultimate", folder: "/w/app"), .init(id: "61", folder: "/w/61")]) },
-            readFront: { _ in .declined }, show: { _, _ in .unanswered }, retitle: { _, _, _ in false },
+            readFront: { _, _ in .declined }, show: { _, _ in .unanswered }, retitle: { _, _, _ in false },
             frontApp: { browser },
             documentURL: { _ in
                 await MainActor.run {
@@ -2714,7 +2719,7 @@ struct AgentDeliveryWiringTests {
                                + (page.lists70 ? [.init(id: "70", folder: "/w/70")] : []))
                 }
             },
-            readFront: { _ in
+            readFront: { _, _ in
                 await MainActor.run {
                     page.reads += 1
                     guard page.answers else { return .declined }
@@ -2862,6 +2867,126 @@ struct AgentDeliveryWiringTests {
              noReportReadExpiresWhileHeldInputUnseen
     }
 
+    enum UnfocusedPage: CaseIterable {
+        case focusesWhileHeld, neverFocuses, readEndsUnfocusedWithNoReport, readEndsUnfocusedWhileHeldThenFocuses, focusesWhileTheReadStalls,
+             clickedInWhileHeld, clickedInWhileHeldAnsweredBeforeTheClickIsHandled, clickedInBeforeTheCutoff,
+             clickedInAfterTheReadEndedUnfocusedWhileTheNextReadStalls, clickedInThenAnotherAppCameToTheFront
+    }
+
+    @Test(arguments: UnfocusedPage.allCases)
+    func aPageReportingUnfocusedHoldsTheTakeAndSaysItIsNotFocusedIfItNeverFocuses(page kind: UnfocusedPage) async {
+        let home = "/u/.ultimate/projects/app-1234"
+        let browser = AgentHostApp(bundle: "com.google.Chrome.app.x", pid: 40, name: "Ultimate", window: "cg:400")
+        let project = UltimateHost.Running(home: home, project: .init(root: "/w/app", name: "app"), lock: .init(pid: 9, port: 4747))
+        let view = AgentPageView(hasFocus: false, visibility: "visible", active: "textarea")
+        @MainActor final class Page { var answers = false; var endsUnfocused = false; var reads = 0; var front: AgentHostApp? }
+        let page = Page()
+        page.front = browser
+        let ultimate = UltimateHost(
+            home: "/u", enrolled: { [UltimateNamingTests.setup] }, readProjects: { _ in [project] },
+            readConversations: { _, _ in .connector([.init(id: "61", folder: "/w/61")]) },
+            readFront: { _, _ in
+                await MainActor.run { page.reads += 1 }
+                while await MainActor.run(body: { !page.answers && !page.endsUnfocused }) {
+                    try? await Task.sleep(for: .milliseconds(5))
+                    if Task.isCancelled { return .silent }
+                }
+                if await MainActor.run(body: { page.endsUnfocused }) { return .unfocused(view) }
+                return .answered(UltimateHost.Report(conversation: "61", pageConversation: nil, on: true, newConversation: false, problem: nil))
+            },
+            show: { _, _ in .unanswered }, retitle: { _, _, _ in false },
+            frontApp: { page.front },
+            documentURL: { app in app.bundle == browser.bundle ? URL(string: "http://ultimate.localhost:4747/") : nil }, activate: { _, _ in false })
+        let snapshot = TargetSnapshot(bundleId: browser.bundle, pid: Int32(browser.pid), focusedWindowId: browser.window)
+        let engine = BlockedEngine()
+        let rig = await rig("Ping.", front: FrontWindow(snapshot), engine: engine, frontGrace: .milliseconds(300),
+                            hosts: [AgentHostIntegration(kind: UltimateHost.kind, make: { ultimate })])
+        defer { rig.cleanUp() }
+        let readsInRecording: [UnfocusedPage] = [.clickedInAfterTheReadEndedUnfocusedWhileTheNextReadStalls, .clickedInThenAnotherAppCameToTheFront]
+        rig.controller.frontHoldLimit = ([.neverFocuses, .focusesWhileTheReadStalls] + readsInRecording).contains(kind) ? .milliseconds(300) : waitForLimit
+        rig.controller.hostRereadInterval = .milliseconds(50)
+        let id = AgentSessionID.make(agent: "ultimate", native: AgentHostLocation(host: "ultimate", instance: home, native: "61").conversationKey)
+        var hello = AgentHostTests.hello(id)
+        hello.agent = "ultimate"
+        hello.features = ["shown", "readiness"]
+        hello.instance = "ultimate-61"
+        rig.hub.handle(.hello(hello))
+        if kind != .readEndsUnfocusedWithNoReport { rig.hub.handle(.shown(session: id, on: false, away: [.init(pageConversation: nil, view: view)])) }
+        await rig.hub.refreshHostsForPress()
+        rig.controller.setNextModeOverride(id: Mode.agentModeId)
+        rig.controller.handleStart()
+        await rig.controller.captureBringUpTask?.value
+        await waitFor { page.reads > 0 }
+        let saysClick = kind != .readEndsUnfocusedWithNoReport
+        let waiting = { rig.hud.states.contains { if case .waitingForFront(_, "Ultimate for app", saysClick) = $0 { true } else { false } } }
+        if readsInRecording.contains(kind) {
+            page.endsUnfocused = true
+            #expect(await waitFor { if case .pageUnfocused = rig.controller.agentHostCopyNotReady { true } else { false } }, "the read ended unfocused while recording")
+            page.endsUnfocused = false
+            rig.inputs.typeNow()
+            rig.hub.handle(.shown(session: id, on: true, away: []))
+            if kind == .clickedInThenAnotherAppCameToTheFront {
+                page.front = AgentHostApp(bundle: "com.apple.Terminal", pid: 41, name: "Terminal", window: "cg:500")
+            }
+        }
+        rig.controller.handleCommit()
+        if kind == .clickedInBeforeTheCutoff {
+            rig.inputs.clickNow()
+            rig.hub.handle(.shown(session: id, on: true, away: []))
+            page.answers = true
+        }
+        var handleTheClick: (() -> Void)?
+        if kind != .neverFocuses, kind != .clickedInBeforeTheCutoff, !readsInRecording.contains(kind) {
+            engine.release.fire()
+            #expect(await waitFor { waiting() })
+            let readsAtHold = page.reads
+            switch kind {
+            case .focusesWhileHeld: page.answers = true
+            case .readEndsUnfocusedWithNoReport, .readEndsUnfocusedWhileHeldThenFocuses:
+                page.endsUnfocused = true
+                #expect(await waitFor { page.reads >= readsAtHold + 2 }, "a read that ends unfocused is asked again while the take holds")
+                if kind == .readEndsUnfocusedWithNoReport {
+                    rig.controller.frontHoldLimit = .zero
+                } else {
+                    page.endsUnfocused = false
+                    page.answers = true
+                }
+            case .focusesWhileTheReadStalls: rig.hub.handle(.shown(session: id, on: true, away: []))
+            case .clickedInWhileHeld:
+                rig.inputs.clickNow()
+                rig.hub.handle(.shown(session: id, on: true, away: []))
+                page.answers = true
+            case .clickedInWhileHeldAnsweredBeforeTheClickIsHandled:
+                handleTheClick = rig.inputs.clickSeenBeforeItsCallback()
+                rig.hub.handle(.shown(session: id, on: true, away: []))
+                page.answers = true
+                #expect(await waitFor { page.reads > readsAtHold })
+            case .neverFocuses, .clickedInBeforeTheCutoff, .clickedInAfterTheReadEndedUnfocusedWhileTheNextReadStalls,
+                 .clickedInThenAnotherAppCameToTheFront: break
+            }
+        }
+        handleTheClick?()
+        engine.release.fire()
+        await rig.controller.dictationTask?.value
+        let sent = rig.sent.compactMap { if case .submit(_, let session, _, _, _, _, _, _) = $0.0 { session } else { nil } }
+        let errors = rig.hud.states.compactMap { if case .error(let shown, _, _, _) = $0 { shown } else { nil } }
+        if !readsInRecording.contains(kind), kind != .clickedInBeforeTheCutoff { #expect(waiting(), "\(rig.hud.states)") }
+        switch kind {
+        case .focusesWhileHeld, .readEndsUnfocusedWhileHeldThenFocuses, .clickedInWhileHeld, .clickedInWhileHeldAnsweredBeforeTheClickIsHandled,
+             .clickedInBeforeTheCutoff:
+            #expect(sent == [id], "\(errors)")
+        case .focusesWhileTheReadStalls, .clickedInAfterTheReadEndedUnfocusedWhileTheNextReadStalls, .clickedInThenAnotherAppCameToTheFront:
+            #expect(!errors.contains { $0.contains("isn\u{2019}t focused") }, "a page that came back is not called unfocused: \(errors)")
+        case .neverFocuses, .readEndsUnfocusedWithNoReport:
+            #expect(sent.isEmpty)
+            #expect(errors.contains { $0.hasPrefix("Ultimate for app\u{2019}s page isn\u{2019}t focused. \(AgentOutput.nothingSent) Click in its message box") },
+                    "\(errors)")
+            #expect(!errors.contains { $0.contains("reporting") || $0.contains("didn\u{2019}t answer") }, "\(errors)")
+            let facts = await settledEntry(rig)?.facts ?? []
+            #expect(facts.first { $0.label == AgentHistoryFacts.pageViewLabel }?.value == view.described, "\(facts)")
+        }
+    }
+
     @Test(arguments: SlowRead.allCases)
     func theReportAtThePressIsTheFrontUntilAFreshReadSaysOtherwise(read: SlowRead) async {
         let home = "/u/.ultimate/projects/app-1234"
@@ -2893,7 +3018,7 @@ struct AgentDeliveryWiringTests {
         let ultimate = UltimateHost(
             home: "/u", enrolled: { [UltimateNamingTests.setup] }, readProjects: { _ in [project] },
             readConversations: { _, _ in .connector([.init(id: "61", folder: "/w/61"), .init(id: "62", folder: "/w/62")]) },
-            readFront: { _ in
+            readFront: { _, _ in
                 let (declines, misses, held) = await MainActor.run {
                     page.reads += 1
                     return (page.declines, page.misses || page.missesFirst && page.reads == 1, page.holdsFirst && page.reads == 1)
@@ -3016,7 +3141,7 @@ struct AgentDeliveryWiringTests {
         }
         if read == .neverAnswersAfterAClickAfterRelease { rig.inputs.clickNow() }
         let readsAtRelease = page.reads
-        let waiting = { rig.hud.states.contains { if case .waitingForFront(_, "Ultimate for app") = $0 { true } else { false } } }
+        let waiting = { rig.hud.states.contains { if case .waitingForFront(_, "Ultimate for app", false) = $0 { true } else { false } } }
         if held.contains(read) {
             engine.release.fire()
             #expect(await waitFor { waiting() })
@@ -3149,7 +3274,7 @@ struct AgentDeliveryWiringTests {
             readConversations: { _, _ in
                 .connector([.init(id: "53", handle: "@ultimate", folder: "/w/app"), .init(id: "61", folder: "/w/61"), .init(id: "62", folder: "/w/62")])
             },
-            readFront: { _ in .declined }, show: { _, _ in .unanswered }, retitle: { _, _, _ in false },
+            readFront: { _, _ in .declined }, show: { _, _ in .unanswered }, retitle: { _, _, _ in false },
             frontApp: { browser },
             documentURL: { _ in
                 await MainActor.run {
@@ -3335,7 +3460,7 @@ struct AgentDeliveryWiringTests {
         let ultimate = UltimateHost(
             home: "/u", enrolled: { [UltimateNamingTests.setup] }, readProjects: { _ in [project] },
             readConversations: { _, _ in .connector([.init(id: "53", handle: "@ultimate", folder: "/w/app"), .init(id: "61", folder: "/w/61")]) },
-            readFront: { _ in .declined }, show: { _, _ in .unanswered }, retitle: { _, _, _ in false },
+            readFront: { _, _ in .declined }, show: { _, _ in .unanswered }, retitle: { _, _, _ in false },
             frontApp: { browser },
             documentURL: { _ in URL(string: "http://ultimate.localhost:4747/?conversation=61") },
             activate: { _, _ in false })
@@ -3720,7 +3845,7 @@ struct AgentDeliveryWiringTests {
         let ultimate = UltimateHost(
             home: "/u", enrolled: { [UltimateNamingTests.setup] }, readProjects: { _ in [project] },
             readConversations: { _, _ in .connector([.init(id: "53", handle: "@ultimate", folder: "/w/app"), .init(id: "61", folder: "/w/61")]) },
-            readFront: { _ in
+            readFront: { _, _ in
                 reads ? .answered(.init(conversation: nil, pageConversation: pageConversation, on: false, newConversation: false,
                                         problem: problem, disconnected: "53")) : .declined
             },

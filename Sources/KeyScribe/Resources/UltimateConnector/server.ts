@@ -9,7 +9,7 @@ import { request } from 'node:http'
 import { basename, dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { appNameOf, keyscribe, namedByUser, readAloudReply, readAloudToolName, readWithin, shownIds, traceLimit, waitingFor } from './keyscribe.ts'
-import type { Config, Exchange, Image, PageReport, Response, Summary, Waiting } from './keyscribe.ts'
+import type { Config, Exchange, Image, PageReport, PageView, Response, Summary, Waiting } from './keyscribe.ts'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const name = basename(here)
@@ -61,7 +61,7 @@ let traced = 0
 const traceFields = [
   'op', 'session', 'on', 'draft', 'newConversation', 'pageConversation',
   'prompts', 'turn', 'reason', 'request', 'id', 'sent', 'withDraft', 'state', 'protocolVersion',
-  'page', 'seq', 'focused', 'conversation', 'parent',
+  'page', 'seq', 'focused', 'conversation', 'parent', 'view',
 ] as const
 
 export function summarizeTraceRecord(record: Record<string, unknown>, extra: Record<string, unknown> = {}): Record<string, unknown> {
@@ -463,8 +463,19 @@ export async function askNext(serving: Serving | null, value: unknown, signal?: 
   return { ask, labels: serving.connector.labels(labelsOf) }
 }
 
+const viewWord = (value: unknown) => typeof value === 'string' ? value.toLowerCase().replace(/[^a-z0-9-]/g, '').slice(0, 32) : ''
+
+export function pageViewOf(value: unknown): { view: PageView } | undefined {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined
+  const { hasFocus, visibility, active, role } = value as Record<string, unknown>
+  if (typeof hasFocus !== 'boolean') return undefined
+  const activeWord = viewWord(active)
+  const roleWord = viewWord(role)
+  return { view: { hasFocus, visibility: viewWord(visibility) || 'unknown', ...(activeWord ? { active: activeWord } : {}), ...(roleWord ? { role: roleWord } : {}) } }
+}
+
 function pageReport(value: unknown): PageReport {
-  const { page, seq, focused, conversation, draft, newConversation, parent, pageConversation, problem, labelsOf, choices, read, reads } = args(value)
+  const { page, seq, focused, conversation, draft, newConversation, parent, pageConversation, problem, labelsOf, choices, read, reads, view } = args(value)
   if (typeof page !== 'string') throw new Error('Expected a page')
   const report: PageReport = {
     page, focused: focused === true, conversation: typeof conversation === 'number' ? conversation : null, draft: draft === true,
@@ -477,6 +488,7 @@ function pageReport(value: unknown): PageReport {
     ...(Array.isArray(choices) ? { choices: shownIds(choices) } : {}),
     ...(typeof read === 'string' ? { read: read.slice(0, 64) } : {}),
     ...(reads === true ? { reads: true } : {}),
+    ...(pageViewOf(view) ?? {}),
   }
   if (traceTarget) trace('page->ext', summarizeTraceRecord(report as unknown as Record<string, unknown>))
   return report
@@ -488,8 +500,11 @@ export const actions = {
     return current.list()
   },
   async read(value?: unknown, context?: { signal?: AbortSignal }) {
-    const answer = current ? await current.connector.readFront(readWithin(args(value).within), context?.signal) : "declined"
+    const { within, conversation } = args(value)
+    const window = typeof conversation === 'string' && /^\d{0,15}$/.test(conversation) ? conversation : undefined
+    const answer = current ? await current.connector.readFront(readWithin(within), context?.signal, window) : "declined"
     if (answer === "declined") return { read: false, declined: true }
+    if (answer && 'unfocused' in answer) return { read: false, ...answer }
     return answer ? { read: true, ...answer } : { read: false }
   },
   async page(value: unknown) {

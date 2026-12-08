@@ -54,6 +54,7 @@ struct AgentFrontReader: Equatable {
     var copy: String?
     var read: Read = .answered
     var named: String?
+    var unfocused = false
 
     enum Read: Equatable {
         case out
@@ -369,6 +370,7 @@ final class AgentTake {
         if let copy = check.copySlot { host.agentFrontReader.copy = copy }
         if let name = check.copyName { host.agentFrontReader.named = name }
         if check.readsFront { host.agentFrontReader.readable = true }
+        if check.pageUnfocused { host.agentFrontReader.unfocused = true }
         guard !host.agentFrontReader.fresh, inGrace(host) else { return }
         guard host.agentFocus == nil, host.agentNewConversation == nil, let shown = check.shown, let reportedAt = check.reportedAt,
               reportStands(reportedAt, host), admits(shown, starts: check.starts, snapshot: snapshot, through: agents)
@@ -392,7 +394,7 @@ final class AgentTake {
 
     private func answerCounts(askedAt: UInt64, _ host: AgentTakeHost) -> Bool {
         guard inTime(host) else { return false }
-        if let released = host.takeReleasedAt?.uptimeNanoseconds, inputAfter(released) == true { return false }
+        if let released = inputBoundary(host), inputAfter(released) == true { return false }
         return inputAfter(askedAt) == false
     }
 
@@ -428,7 +430,11 @@ final class AgentTake {
         guard host.agentFocus == nil, host.agentNewConversation == nil,
               let copy = host.agentFrontReader.copy, host.agents?.copyConnected(copy) == true
         else { return false }
-        return host.takeReleasedAt.map { inputAfter($0.uptimeNanoseconds) != true } ?? true
+        return inputBoundary(host).map { inputAfter($0) != true } ?? true
+    }
+
+    private func inputBoundary(_ host: AgentTakeHost) -> UInt64? {
+        host.agentFrontReader.unfocused ? nil : host.takeReleasedAt?.uptimeNanoseconds
     }
 
     private func waitsOnSlowPage(_ host: AgentTakeHost) -> Bool {
@@ -476,7 +482,7 @@ final class AgentTake {
     private func mayRereadFront(_ host: AgentTakeHost) -> Bool {
         guard host.takeMode?.output == .agent, host.agentFrontReader.fresh || host.agentFrontReader.readable else { return false }
         guard inTime(host) else { return false }
-        return host.takeReleasedAt.map { inputAfter($0.uptimeNanoseconds) != true } ?? true
+        return inputBoundary(host).map { inputAfter($0) != true } ?? true
     }
 
     private func rereadFront(snapshot: AgentSnapshot, through agents: AgentHub, afterInput: Bool = true) {
@@ -502,7 +508,7 @@ final class AgentTake {
 
     private func accept(_ check: AgentHub.HostFrontCheck, askedAt: UInt64, snapshot: AgentSnapshot, reread: Bool) {
         guard let host, let agents = host.agents, inTime(host) else { return }
-        if let released = host.takeReleasedAt?.uptimeNanoseconds, inputAfter(released) == true { return }
+        if let released = inputBoundary(host), inputAfter(released) == true { return }
         let input = inputAfter(askedAt)
         if input == true {
             if mayRereadFront(host) { host.agentFrontReader.again = true }
@@ -530,6 +536,14 @@ final class AgentTake {
         guard let host, let pressed = host.takePressedAt?.uptimeNanoseconds, time > pressed else { return }
         let duringRecording = host.takeReleasedAt.map { time <= $0.uptimeNanoseconds } ?? true
         if duringRecording { dropReport(host) }
+        if !duringRecording, host.agentFocus == nil, host.agentNewConversation == nil, host.agentFrontReader.unfocused {
+            if host.agentFrontReader.reading {
+                host.agentFrontReader.again = true
+            } else if let agents = host.agents, let snapshot = host.agentSnapshot {
+                rereadFront(snapshot: snapshot, through: agents)
+            }
+            return
+        }
         if !duringRecording, !inGrace(host), host.agentFocus == nil, host.agentNewConversation == nil, host.agentFrontReader.reading {
             host.agentFrontTask?.cancel()
         }
@@ -560,6 +574,21 @@ final class AgentTake {
 
     @discardableResult
     private func settleAgentInFront(keeping words: String? = nil) async -> Double? {
+        let held = await holdForAgentInFront(keeping: words)
+        guard let host, !Task.isCancelled, host.agentFocus == nil, host.agentNewConversation == nil,
+              host.agentFrontReader.readable, host.agentHostCopyNotReady?.isPageWord ?? true, let agents = host.agents
+        else { return held }
+        let now = await agents.checkHostFront()
+        guard !Task.isCancelled else { return held }
+        guard let app = now.shown?.app ?? now.app, inOriginWindow(app) else {
+            if case .pageUnfocused = host.agentHostCopyNotReady { host.agentHostCopyNotReady = nil }
+            return held
+        }
+        host.agentHostCopyNotReady = now.shown == nil && now.notReady?.isPageWord == true ? now.notReady : nil
+        return held
+    }
+
+    private func holdForAgentInFront(keeping words: String?) async -> Double? {
         var heldAt: ContinuousClock.Instant?
         let heldFor = { heldAt.map { DictationController.seconds(ContinuousClock.now - $0) } }
         while let host, let task = host.agentFrontTask {
@@ -570,7 +599,9 @@ final class AgentTake {
                 if heldAt == nil {
                     heldAt = now
                     if let words, !words.isEmpty { host.rememberResult(words) }
-                    hud.present(.waitingForFront(mode: host.takeMode?.name ?? Branding.appName, host: host.agentFrontReader.named ?? "the page"))
+                    hud.present(.waitingForFront(
+                        mode: host.takeMode?.name ?? Branding.appName, host: host.agentFrontReader.named ?? "the page",
+                        click: host.agentFrontReader.unfocused))
                 }
             }
             var ended = false
@@ -731,7 +762,7 @@ final class AgentTake {
             let action = Self.action(for: notReady, mode: mode.id)
             finishAgent(state: .error(message: AgentOutput.kept(line, body: body), action: action, heard: HeardExcerpt(heard: body)),
                         outcome: .failed, heard: heard, body: body, transformed: nil, rewrite: nil, recorded: line,
-                        facts: facts + [.init(label: "Conversation in front", value: line)])
+                        facts: facts + [.init(label: "Conversation in front", value: line)] + AgentHistoryFacts.pageView(notReady.pageView))
             return
         }
         if case .ask(let body, .nothingFocused) = resolution, let pane = host.agentPaneProblem {
@@ -808,7 +839,7 @@ final class AgentTake {
         switch notReady {
         case .missing, .notConnected, .cannotStart: .openAgents(mode)
         case .needsAccessibility: .openAccessibilitySettings
-        case .notSetUp, .windowUnknown, .nothingShown, .pageSilent, .notListed, .unavailable, .notAnswering, .cameBackUnconfirmed: nil
+        case .notSetUp, .windowUnknown, .nothingShown, .pageSilent, .pageUnfocused, .notListed, .unavailable, .notAnswering, .cameBackUnconfirmed: nil
         }
     }
 
@@ -877,10 +908,11 @@ final class AgentTake {
         let target = focused()
         let facts = AgentHistoryFacts.rename(focused: target, to: name, conversations: snapshot.conversations + agents.disconnected)
             + [held.map(AgentHistoryFacts.frontHeld)].compactMap { $0 }
-        func fail(_ message: String, action: HUDErrorAction? = nil, inFront: String? = nil) {
+        func fail(_ message: String, action: HUDErrorAction? = nil, inFront: String? = nil, pageView: AgentPageView? = nil) {
             finishAgent(state: .error(message: message, action: action, heard: HeardExcerpt(heard: heard)),
                         outcome: .failed, heard: heard, body: "", transformed: nil, rewrite: nil, transitioned: true,
-                        facts: facts + [inFront.map { .init(label: AgentHistoryFacts.inFrontLabel, value: $0) }].compactMap { $0 })
+                        facts: facts + [inFront.map { .init(label: AgentHistoryFacts.inFrontLabel, value: $0) }].compactMap { $0 }
+                            + AgentHistoryFacts.pageView(pageView))
         }
         let lease = host.lease(for: .agents, stopsAtPress: nil)
         guard lease.keepActing() else {
@@ -894,7 +926,7 @@ final class AgentTake {
             }
             if let notReady = host.agentHostCopyNotReady {
                 let line = AgentOutput.notReadyLine(notReady, outcome: AgentOutput.nothingRenamed)
-                return fail(line, action: Self.action(for: notReady, mode: mode.id), inFront: line)
+                return fail(line, action: Self.action(for: notReady, mode: mode.id), inFront: line, pageView: notReady.pageView)
             }
             if let pane = host.agentPaneProblem {
                 return fail("\(AgentRecipient.nothingFocused). \(pane) \(AgentOutput.nothingRenamed)", inFront: pane)
@@ -973,11 +1005,12 @@ final class AgentTake {
         }
         let facts = AgentHistoryFacts.status(address: address, resolution: resolution, focused: inFront, conversations: snapshot.conversations + agents.disconnected)
             + [held.map(AgentHistoryFacts.frontHeld)].compactMap { $0 }
-        func fail(_ message: String, action: HUDErrorAction? = nil, keepingWords: Bool = false) {
+        func fail(_ message: String, action: HUDErrorAction? = nil, keepingWords: Bool = false, pageView: AgentPageView? = nil) {
             let body = keepingWords ? heard : ""
             if keepingWords { host.rememberResult(heard) }
             finishAgent(state: .error(message: AgentOutput.kept(message, body: body), action: action, heard: HeardExcerpt(heard: heard)),
-                        outcome: .failed, heard: heard, body: body, transformed: nil, rewrite: nil, transitioned: true, facts: facts)
+                        outcome: .failed, heard: heard, body: body, transformed: nil, rewrite: nil, transitioned: true,
+                        facts: facts + AgentHistoryFacts.pageView(pageView))
         }
         let lease = host.lease(for: .agents, stopsAtPress: nil)
         guard lease.keepActing() else { return stopQuietly() }
@@ -993,7 +1026,9 @@ final class AgentTake {
             if let unanswered = unansweredLine(host) {
                 return fail("\(unanswered.line) \(AgentOutput.nothingSent)", action: unanswered.action, keepingWords: true)
             }
-            if let notReady = host.agentHostCopyNotReady { return fail(AgentOutput.notReadyLine(notReady), action: Self.action(for: notReady, mode: mode.id)) }
+            if let notReady = host.agentHostCopyNotReady {
+                return fail(AgentOutput.notReadyLine(notReady), action: Self.action(for: notReady, mode: mode.id), pageView: notReady.pageView)
+            }
             let pane = host.agentPaneProblem.map { " \($0)" } ?? ""
             return fail("\(AgentRecipient.nothingFocused).\(pane) \(AgentOutput.nothingSent) Say \u{201C}check on\u{201D} and a conversation\u{2019}s name.")
         }

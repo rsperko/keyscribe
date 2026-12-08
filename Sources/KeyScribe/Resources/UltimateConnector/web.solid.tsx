@@ -1,7 +1,7 @@
 import { createEffect, createMemo, createSignal, onSettled, Show } from 'solid-js'
 import { joined, runsAsCommand } from './keyscribe.ts'
 import {
-  draftOf, editorOf, keepReporting, labelOf, pageNow, reportOf, subscribe, subscribeLabels, type PageNow, type Shown,
+  draftOf, editorOf, keepReporting, labelOf, pageNow, reportOf, subscribe, subscribeLabels, viewNow, type PageNow, type Shown,
 } from './page.ts'
 import { actionRef, api, defineWebExtension, fillComposer, setUiState, useConversationId, useSurface } from '@/sdk/solid'
 
@@ -10,7 +10,7 @@ type Ask = { id: string; kind?: 'start' | 'read'; conversation: number; text: st
 const PageAction = actionRef<{
   page: string; seq?: number; focused: boolean; conversation: number | null; draft: boolean
   newConversation?: boolean; parent?: number; pageConversation?: number | null; problem?: string
-  labelsOf?: number[]; choices?: number[]; read?: string; reads?: boolean
+  labelsOf?: number[]; choices?: number[]; read?: string; reads?: boolean; view?: Shown['view']
 }, { labels?: Record<string, string> }>(extension, 'page')
 const NextAction = actionRef<
   Shown & { page: string; seq: number; asking: boolean; labelsOf: number[]; labels: Record<string, string> },
@@ -72,14 +72,14 @@ function Reporter() {
       report,
       labelsOf,
       signal,
-      tell: (labelsOf, current) => api.action(PageAction, { page, seq: ++reportSeq, ...current, labelsOf }, { signal }),
+      tell: (labelsOf, current) => api.action(PageAction, { page, seq: ++reportSeq, ...current, view: viewNow(), labelsOf }, { signal }),
       ask: (asking, labelsOf, labels, current) =>
-        api.action(NextAction, { page, seq: ++reportSeq, ...current, asking, labelsOf, labels }, { signal }),
+        api.action(NextAction, { page, seq: ++reportSeq, ...current, view: viewNow(), asking, labelsOf, labels }, { signal }),
       handle: async (ask) => {
         if (ask.kind === 'read') {
           const fresh = pageNow(conversationShown(), surface() === 'agent')
           const now = reportOf(fresh)
-          await api.action(PageAction, { page, seq: ++reportSeq, ...now, labelsOf: fresh.labelsOf, read: ask.id }).catch(() => undefined)
+          await api.action(PageAction, { page, seq: ++reportSeq, ...now, view: viewNow(), labelsOf: fresh.labelsOf, read: ask.id }).catch(() => undefined)
           return now
         }
         if (ask.kind === 'start') {

@@ -1,4 +1,4 @@
-import { automatedBrowser, composerProblem, typesText, typingTarget } from './keyscribe.ts'
+import { automatedBrowser, composerProblem, typesText, typingTarget, type PageView } from './keyscribe.ts'
 
 export const heartbeat = 5000
 export const shownRenew = 60_000
@@ -121,9 +121,28 @@ export function subscribe(listener: () => void) {
 }
 const automated = automatedBrowser(navigator)
 export const focusedNow = () => !automated && document.visibilityState === 'visible' && document.hasFocus()
+const roles = new Set([
+  'alertdialog', 'application', 'button', 'checkbox', 'combobox', 'dialog', 'document', 'grid', 'gridcell', 'link', 'listbox',
+  'main', 'menu', 'menuitem', 'navigation', 'option', 'radio', 'region', 'searchbox', 'slider', 'switch', 'tab', 'tabpanel',
+  'textbox', 'toolbar', 'tree', 'treeitem',
+])
+const tagShape = /^[a-z][a-z0-9-]{0,31}$/
+
+export const viewNow = (): PageView => viewOf(document.activeElement, document.hasFocus(), document.visibilityState)
+
+export function viewOf(active: Element | null, hasFocus: boolean, visibility: string): PageView {
+  const tag = active?.tagName.toLowerCase()
+  const role = active?.getAttribute('role')?.trim().toLowerCase()
+  return {
+    hasFocus, visibility: visibility === 'visible' || visibility === 'hidden' ? visibility : 'unknown',
+    ...(tag && tagShape.test(tag) ? { active: tag } : {}),
+    ...(role ? { role: roles.has(role) ? role : 'other' } : {}),
+  }
+}
+
 export type Shown = {
   conversation: number | null; draft: boolean; newConversation?: boolean; parent?: number; pageConversation: number | null; problem?: string; focused: boolean
-  choices?: number[]; reads?: boolean
+  choices?: number[]; reads?: boolean; view?: PageView
 }
 
 export function labelsWanted(shown: number | null, drawn = shownEditors()): number[] {
@@ -131,17 +150,17 @@ export function labelsWanted(shown: number | null, drawn = shownEditors()): numb
   return [...new Set(shown === null ? ids : [shown, ...ids])]
 }
 
-export type PageNow = Shown & { labelsOf: number[]; lease?: number }
+export type PageNow = Shown & { labelsOf: number[]; lease?: number; hidden?: boolean }
 
-export const leaseOf = (focused: boolean, now: number): { lease?: number } =>
-  focused ? {} : { lease: Math.floor(now / shownRenew) }
+export const leaseOf = (focused: boolean, now: number, visible = true): { lease?: number; hidden?: boolean } =>
+  focused ? {} : { lease: Math.floor(now / shownRenew), ...(visible ? {} : { hidden: true }) }
 
 export function pageNow(shown: number | null, home: boolean): PageNow {
   const drawn = shownEditors()
   const focused = focusedNow()
   return {
     ...composerNow(shown, home, drawn), focused, labelsOf: labelsWanted(shown, drawn), reads: true,
-    ...leaseOf(focused, Date.now()),
+    ...leaseOf(focused, Date.now(), document.visibilityState === 'visible'),
   }
 }
 

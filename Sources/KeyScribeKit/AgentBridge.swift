@@ -144,7 +144,79 @@ public enum AgentEvent: Equatable, Sendable {
     case notify(session: String, turn: String, on: Bool)
     case shown(
         session: String, on: Bool, draft: Bool = false, newConversation: Bool = false, problem: String? = nil, pageConversation: String? = nil,
-        visible: [String]? = nil, disconnected: String? = nil)
+        visible: [String]? = nil, disconnected: String? = nil, away: [AgentPageAway]? = nil)
+}
+
+public struct AgentPageAway: Codable, Equatable, Sendable {
+    public var pageConversation: String?
+    public var view: AgentPageView
+
+    public init(pageConversation: String?, view: AgentPageView) {
+        self.pageConversation = pageConversation
+        self.view = view
+    }
+
+    public init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(
+            pageConversation: (try? values.decode(String.self, forKey: .pageConversation)).map { String($0.prefix(64)) },
+            view: (try? values.decode(AgentPageView.Lenient.self, forKey: .view))?.value ?? .unknown)
+    }
+
+    struct List: Codable {
+        var value: [AgentPageAway]?
+        func encode(to encoder: Encoder) throws { try value.encode(to: encoder) }
+        init(from decoder: Decoder) throws {
+            guard var items = try? decoder.unkeyedContainer() else { return }
+            var found: [AgentPageAway] = []
+            while !items.isAtEnd, found.count < AgentBridgeCodec.visibleLimit {
+                if let item = try? items.decode(AgentPageAway.self) { found.append(item) } else { _ = try? items.decode(Skipped.self) }
+            }
+            value = found
+        }
+        private struct Skipped: Decodable { init(from decoder: Decoder) {} }
+    }
+}
+
+public struct AgentPageView: Codable, Equatable, Sendable {
+    public static let unknown = AgentPageView(hasFocus: false, visibility: "")
+
+    public struct Lenient: Codable, Sendable {
+        public var value: AgentPageView?
+        public init(from decoder: Decoder) throws { value = try? AgentPageView(from: decoder) }
+        public func encode(to encoder: Encoder) throws { try value.encode(to: encoder) }
+    }
+
+    public var hasFocus: Bool
+    public var visibility: String
+    public var active: String?
+    public var role: String?
+
+    public init(hasFocus: Bool, visibility: String, active: String? = nil, role: String? = nil) {
+        self.hasFocus = hasFocus
+        self.visibility = Self.word(visibility) ?? "unknown"
+        self.active = active.flatMap(Self.word)
+        self.role = role.flatMap(Self.word)
+    }
+
+    public init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(
+            hasFocus: (try? values.decode(Bool.self, forKey: .hasFocus)) ?? false,
+            visibility: (try? values.decode(String.self, forKey: .visibility)) ?? "",
+            active: try? values.decode(String.self, forKey: .active),
+            role: try? values.decode(String.self, forKey: .role))
+    }
+
+    public var described: String {
+        let element = active.map { tag in role.map { "\(tag) (\($0))" } ?? tag } ?? "none"
+        return "has focus: \(hasFocus ? "yes" : "no"), visibility: \(visibility), focused element: \(element)"
+    }
+
+    private static func word(_ text: String) -> String? {
+        let kept = String(text.lowercased().unicodeScalars.filter { CharacterSet.alphanumerics.contains($0) && $0.isASCII || $0 == "-" }.prefix(32))
+        return kept.isEmpty ? nil : kept
+    }
 }
 
 extension AgentEvent {
@@ -152,7 +224,7 @@ extension AgentEvent {
         switch self {
         case .hello(let hello): hello.session
         case .typed(let session, _), .turnStarted(let session, _, _), .turnInput(let session, _, _), .absorbed(let session, _, _, _), .turnComplete(let session, _, _, _, _),
-             .title(let session, _), .waiting(let session, _), .notify(let session, _, _), .shown(let session, _, _, _, _, _, _, _): session
+             .title(let session, _), .waiting(let session, _), .notify(let session, _, _), .shown(let session, _, _, _, _, _, _, _, _): session
         case .ack, .submitted, .checked, .refused, .undelivered, .focused: nil
         }
     }
@@ -171,10 +243,10 @@ extension AgentEvent {
         case .title(let session, let text): return .title(session: rename(session), text: text)
         case .waiting(let session, let prompt): return .waiting(session: rename(session), prompt: prompt)
         case .notify(let session, let turn, let on): return .notify(session: rename(session), turn: turn, on: on)
-        case .shown(let session, let on, let draft, let newConversation, let problem, let pageConversation, let visible, let disconnected):
+        case .shown(let session, let on, let draft, let newConversation, let problem, let pageConversation, let visible, let disconnected, let away):
             return .shown(
                 session: rename(session), on: on, draft: draft, newConversation: newConversation, problem: problem,
-                pageConversation: pageConversation, visible: visible?.map(rename), disconnected: disconnected.map(rename))
+                pageConversation: pageConversation, visible: visible?.map(rename), disconnected: disconnected.map(rename), away: away)
         case .ack, .submitted, .checked, .refused, .undelivered, .focused: return self
         }
     }
@@ -322,6 +394,7 @@ public enum AgentBridgeCodec {
         var pageConversation: String?
         var disconnected: String?
         var visible: [String]?
+        var away: AgentPageAway.List?
         var state: String?
         var check: String?
         var handedAt: Double?
@@ -402,7 +475,8 @@ public enum AgentBridgeCodec {
                           problem: w.problem.map { String($0.prefix(300)) },
                           pageConversation: w.pageConversation.map { String($0.prefix(64)) },
                           visible: w.visible.map { $0.prefix(visibleLimit).map { String($0.prefix(512)) } },
-                          disconnected: w.disconnected.map { String($0.prefix(512)) })
+                          disconnected: w.disconnected.map { String($0.prefix(512)) },
+                          away: w.away?.value)
         case "turnComplete":
             let from = w.from.flatMap(AgentTurnInput.Sender.init(rawValue:))
             let accepted = w.accepted.map {

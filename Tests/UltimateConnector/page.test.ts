@@ -33,7 +33,7 @@ Object.assign(globalThis, {
     disconnect() {}
   },
 })
-const { keepReporting, labelOf, labelsFor, labelsWanted, leaseOf, readsTheFront, showLabels, shownRenew, subscribe, subscribeLabels } = await import("../../Sources/KeyScribe/Resources/UltimateConnector/page.ts")
+const { keepReporting, labelOf, labelsFor, labelsWanted, leaseOf, readsTheFront, showLabels, shownRenew, subscribe, subscribeLabels, viewOf } = await import("../../Sources/KeyScribe/Resources/UltimateConnector/page.ts")
 
 const fire = (name: string) => { for (const listener of listeners.get(name) ?? []) listener() }
 const removed = (node: unknown) => [{ type: "childList", addedNodes: [], removedNodes: [node] }]
@@ -129,6 +129,11 @@ test("a page without focus changes its report once a renewal period, so the serv
   assert.notDeepEqual(leaseOf(false, shownRenew - 1), leaseOf(false, shownRenew))
 })
 
+test("a page without focus reports again when it is hidden or shown, so a tab switched away from is never waited for", () => {
+  assert.notDeepEqual(leaseOf(false, 10, false), leaseOf(false, 10, true))
+  assert.deepEqual(leaseOf(true, 10, false), {}, "a focused page's report is unchanged")
+})
+
 test("losing focus is read a moment later, so focus moving from one box to another is read once, after it lands", async () => {
   let reads = 0
   const stop = subscribe(() => { reads += 1 })
@@ -171,4 +176,12 @@ test("a focused page that is not asking for a dictation still answers a request 
   assert.deepEqual(reported, [61, 62], "the request after a read carries what the read found")
   assert.deepEqual(askingSeen, [false, true], "and asks for a dictation to join when the read found a draft")
   assert.equal(readsTheFront({ kind: "start" }), false)
+})
+
+test("a page's view names the focused element by its tag and a known role only, never other attribute text", () => {
+  const element = (tagName: string, role: string | null) => ({ tagName, getAttribute: (name: string) => name === "role" ? role : null }) as unknown as Element
+  assert.deepEqual(viewOf(element("TEXTAREA", "textbox"), false, "visible"), { hasFocus: false, visibility: "visible", active: "textarea", role: "textbox" })
+  assert.deepEqual(viewOf(element("DIV", "my secret plan"), false, "visible"), { hasFocus: false, visibility: "visible", active: "div", role: "other" })
+  assert.deepEqual(viewOf(element("X-" + "A".repeat(40), null), true, "prerender"), { hasFocus: true, visibility: "unknown" })
+  assert.deepEqual(viewOf(null, false, "hidden"), { hasFocus: false, visibility: "hidden" })
 })

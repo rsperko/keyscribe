@@ -626,16 +626,28 @@ final class AgentHub {
         case windowUnknown(String)
         case nothingShown(String)
         case pageSilent(String)
+        case pageUnfocused(String, AgentPageView)
         case notListed(String)
         case cannotStart(String)
         case unavailable(String)
         case notAnswering(String)
         case cameBackUnconfirmed(String)
 
+        var pageView: AgentPageView? {
+            if case .pageUnfocused(_, let view) = self { view } else { nil }
+        }
+
         var isSpecific: Bool {
             switch self {
             case .nothingShown, .pageSilent: false
             default: true
+            }
+        }
+
+        var isPageWord: Bool {
+            switch self {
+            case .nothingShown, .pageSilent, .pageUnfocused: true
+            default: false
             }
         }
     }
@@ -667,6 +679,7 @@ final class AgentHub {
         var copyName: String?
         var unanswered = false
         var readsFront = false
+        var pageUnfocused = false
     }
 
     private enum FreshRead: Sendable {
@@ -692,6 +705,7 @@ final class AgentHub {
                         var check = await self.shownCheck(of: source, focus: early) ?? HostFrontCheck()
                         check.copyName = early.copy?.name
                         check.readsFront = true
+                        check.pageUnfocused = early.pageUnfocused != nil
                         check.copySlot = early.copy.map { Self.slot(source.kind.id, $0.instance) }
                         reported(check)
                     }
@@ -807,6 +821,7 @@ final class AgentHub {
         if focus.allowsNewConversation, let page = newConversationShown[slot], held.contains(page) {
             return pluginFeatures(of: page).contains("start") ? nil : .cannotStart(copy.name)
         }
+        if let view = focus.pageUnfocused { return .pageUnfocused(copy.name, view) }
         return focus.pageSilent ? .pageSilent(copy.name) : .nothingShown(copy.name)
     }
 
@@ -2501,7 +2516,7 @@ final class AgentHub {
             if changed, directory.revision == revision { onChange?() }
         case .notify(let session, let turn, let on):
             _ = notify(session: session, turn: turn, on: on)
-        case .shown(let session, let on, let draft, let newConversation, _, _, let visible, let disconnected):
+        case .shown(let session, let on, let draft, let newConversation, _, _, let visible, let disconnected, _):
             guard let host = AgentSessionID.split(session)?.agent, hosts.contains(where: { $0.kind.id == host }) else { break }
             let slot = Self.slot(host, Self.instance(of: session))
             if let visible, visibleByHost[slot] != Set(visible) {

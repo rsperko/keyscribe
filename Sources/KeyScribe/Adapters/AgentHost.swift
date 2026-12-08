@@ -65,6 +65,7 @@ public struct AgentHostFocus: Equatable, Sendable {
     public var resolvesConversation: Bool
     public var allowsNewConversation: Bool
     public var pageSilent: Bool
+    public var pageUnfocused: AgentPageView?
     public var addressed: AgentHostLocation?
     public var addressedNumber: String?
     public var pagePort: Int?
@@ -77,8 +78,10 @@ public struct AgentHostFocus: Equatable, Sendable {
         app: AgentHostApp? = nil, copy: AgentHostCopy? = nil, problem: String? = nil,
         conversation: AgentHostLocation? = nil, resolvesConversation: Bool = false, allowsNewConversation: Bool = true,
         pageSilent: Bool = false, addressed: AgentHostLocation? = nil, fresh: Bool = false, addressedNumber: String? = nil,
-        pagePort: Int? = nil, reportedAt: UInt64? = nil, unanswered: Bool = false, disconnected: AgentHostLocation? = nil
+        pagePort: Int? = nil, reportedAt: UInt64? = nil, unanswered: Bool = false, disconnected: AgentHostLocation? = nil,
+        pageUnfocused: AgentPageView? = nil
     ) {
+        self.pageUnfocused = pageUnfocused
         self.disconnected = disconnected
         self.reportedAt = reportedAt
         self.unanswered = unanswered

@@ -122,7 +122,7 @@ struct UltimateNamingTests {
                 let found = Self.conversations(ids, home: home, root: roots[home]!)
                 return .connector(order.reversed ? found.reversed() : found)
             },
-            readFront: { _ in .declined }, show: { _, _ in .unanswered }, retitle: { _, _, _ in false }, frontApp: { nil }, activate: { _, _ in false })
+            readFront: { _, _ in .declined }, show: { _, _ in .unanswered }, retitle: { _, _, _ in false }, frontApp: { nil }, activate: { _, _ in false })
         let transport = AgentHubTests.FakeTransport()
         let hub = AgentHub(
             transport: transport, discovery: [AgentHubTests.FakeDiscovery(kind: .claude)], names: nil, focus: nil, front: nil,
@@ -177,7 +177,7 @@ struct UltimateNamingTests {
                 .init(id: "70", handle: "reviews old", folder: "/w/b"),
                 .init(id: "80", handle: "reviews worker", folder: "/w/c", prominence: .hidden),
             ]) },
-            readFront: { _ in .declined }, show: { _, _ in .unanswered }, retitle: { _, _, _ in false }, frontApp: { nil }, activate: { _, _ in false })
+            readFront: { _, _ in .declined }, show: { _, _ in .unanswered }, retitle: { _, _, _ in false }, frontApp: { nil }, activate: { _, _ in false })
         let transport = AgentHubTests.FakeTransport()
         transport.live = [id("61"), id("70"), id("80")]
         let hub = AgentHub(
@@ -212,7 +212,7 @@ struct UltimateNamingTests {
         let host = UltimateHost(
             home: "/u", enrolled: { [Self.setup] }, readProjects: { _ in running },
             readConversations: { _, _ in .connector([.init(id: "80", handle: "feather", folder: "/w/c", prominence: .hidden)]) },
-            readFront: { _ in .declined }, show: { _, _ in .unanswered }, retitle: { _, _, _ in false }, frontApp: { nil }, activate: { _, _ in false })
+            readFront: { _, _ in .declined }, show: { _, _ in .unanswered }, retitle: { _, _, _ in false }, frontApp: { nil }, activate: { _, _ in false })
         let transport = AgentHubTests.FakeTransport()
         let app = id("80", in: .twoNamedApart, at: 0)
         let web = id("80", in: .twoNamedApart, at: 1)

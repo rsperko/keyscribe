@@ -1,6 +1,13 @@
 import Foundation
 
 public enum AgentHistoryFacts {
+    public static let pageViewLabel = "Page focus"
+
+    public static func pageView(_ view: AgentPageView?) -> [HistoryEntry.Fact] {
+        guard let view, view != .unknown else { return [] }
+        return [.init(label: pageViewLabel, value: view.described)]
+    }
+
     public static func spokenReplyEntry(id: String, mode: String, reply: HistoryEntry.SpokenReply) -> HistoryEntry {
         var entry = HistoryEntry(
             id: id, timestamp: reply.at, modeName: mode, heard: "", result: "", outcome: .command,

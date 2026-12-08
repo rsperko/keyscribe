@@ -45,9 +45,10 @@ final class UltimateHost: AgentHost {
         case answered(Report)
         case declined
         case silent
+        case unfocused(AgentPageView)
     }
 
-    typealias ReadFront = @Sendable (_ port: Int) async -> PageRead
+    typealias ReadFront = @Sendable (_ port: Int, _ conversation: String?) async -> PageRead
 
     enum PageChange: Equatable, Sendable {
         case changed
@@ -75,6 +76,7 @@ final class UltimateHost: AgentHost {
     private var listedByConnector: Set<String> = []
     private var reports: [String: Report] = [:]
     private var lastClaim: [String: Date] = [:]
+    private var away: [String: [String: AgentPageView]] = [:]
     private var reportedAt: [String: UInt64] = [:]
     private let now: @MainActor () -> Date
     static let pageReportsWithin: TimeInterval = 15
@@ -87,7 +89,7 @@ final class UltimateHost: AgentHost {
         enrolled: (@MainActor () -> [String])? = nil,
         readProjects: @escaping ReadProjects = UltimateHost.readProjects,
         readConversations: @escaping ReadConversations = { await UltimateHost.readConversations($0, port: $1) },
-        readFront: @escaping ReadFront = UltimateHost.readFront,
+        readFront: @escaping ReadFront = { await UltimateHost.readFront(port: $0, conversation: $1) },
         show: @escaping ShowConversation = UltimateHost.show,
         retitle: @escaping Retitle = UltimateHost.retitle,
         frontApp: @escaping @MainActor () -> AgentHostApp? = UltimateHost.frontApp,
@@ -179,6 +181,7 @@ final class UltimateHost: AgentHost {
         let reportedSince = Set(lastClaim.filter { $0.value >= started }.keys)
         reports = reports.filter { running[$0.key] != nil || reportedSince.contains($0.key) }
         lastClaim = lastClaim.filter { running[$0.key] != nil || reportedSince.contains($0.key) }
+        away = away.filter { running[$0.key] != nil || reportedSince.contains($0.key) }
         reportedAt = reportedAt.filter { reports[$0.key] != nil }
         lastWindow = lastWindow.filter { running[$0.key] != nil }
         lastShown = lastShown.filter { running[$0.key] != nil }
@@ -198,7 +201,8 @@ final class UltimateHost: AgentHost {
     }
 
     func observe(_ event: AgentEvent) {
-        guard case .shown(let session, let on, _, let newConversation, let problem, let pageConversation, _, let disconnected) = event else { return }
+        guard case .shown(let session, let on, _, let newConversation, let problem, let pageConversation, _, let disconnected, let away) = event
+        else { return }
         guard let location = Self.location(of: session) else {
             Log.agents.info("\(Self.kind.displayName, privacy: .public) page report was not recorded: invalid conversation identity")
             return
@@ -210,6 +214,7 @@ final class UltimateHost: AgentHost {
             disconnected: on ? nil : disconnected.flatMap(Self.location(of:)).flatMap { $0.instance == location.instance ? $0.native : nil })
         reports[location.instance] = report.claimsFocus ? report : nil
         reportedAt[location.instance] = report.claimsFocus ? DispatchTime.now().uptimeNanoseconds : nil
+        self.away[location.instance] = away.map { Dictionary($0.map { (Self.pageKey($0.pageConversation), $0.view) }, uniquingKeysWith: { first, _ in first }) }
         if report.claimsFocus {
             lastClaim[location.instance] = now()
             lastFocused[location.instance] = report
@@ -240,6 +245,8 @@ final class UltimateHost: AgentHost {
         else { return nil }
         return value
     }
+
+    private static func pageKey(_ conversation: String?) -> String { conversation ?? "" }
 
     private static func matches(_ report: Report, urlConversation: String?) -> Bool {
         guard report.claimsFocus else { return false }
@@ -291,8 +298,15 @@ final class UltimateHost: AgentHost {
         guard let page = await verifiedPage(requireClaim: false) else { return nil }
         guard page.answering else { return focus(on: page) }
         reporting(focus(on: page))
-        let read = await readPage(page.project.lock.port)
-        if read == .declined { return focus(on: page) }
+        let claimed = lastClaim[page.project.home]
+        let read = await readPage(page.project.lock.port, page.urlConversation)
+        if read == .declined {
+            if !Task.isCancelled { away[page.project.home]?[Self.pageKey(page.urlConversation)] = nil }
+            return focus(on: page)
+        }
+        if case .unfocused(let view) = read, !Task.isCancelled, running[page.project.home] != nil, lastClaim[page.project.home] == claimed {
+            away[page.project.home, default: [:]][Self.pageKey(page.urlConversation)] = view
+        }
         guard case .answered(let report) = read, !Task.isCancelled, running[page.project.home] != nil else {
             var cached = focus(on: page)
             cached.unanswered = true
@@ -317,6 +331,7 @@ final class UltimateHost: AgentHost {
         reports[instance] = report.claimsFocus ? report : nil
         reportedAt[instance] = report.claimsFocus ? DispatchTime.now().uptimeNanoseconds : nil
         if report.claimsFocus {
+            away[instance]?[Self.pageKey(page.urlConversation)] = nil
             lastClaim[instance] = now()
             lastFocused[instance] = report
         }
@@ -329,11 +344,13 @@ final class UltimateHost: AgentHost {
     }
 
     nonisolated static let pageReadWithin: TimeInterval = 15
-    nonisolated static var readArgs: [String: Any] { ["within": Int(pageReadWithin * 1000)] }
+    nonisolated static func readArgs(conversation: String?) -> [String: Any] {
+        ["within": Int(pageReadWithin * 1000), "conversation": conversation ?? ""]
+    }
 
-    nonisolated static func readFront(port: Int) async -> PageRead {
+    nonisolated static func readFront(port: Int, conversation: String?) async -> PageRead {
         guard let answer = await post(
-            port: port, path: "/api/extensions/\(KeyScribePaths.variant.connectorSlug)/actions/read", body: ["args": readArgs],
+            port: port, path: "/api/extensions/\(KeyScribePaths.variant.connectorSlug)/actions/read", body: ["args": readArgs(conversation: conversation)],
             timeout: pageReadWithin + requestTimeout)
         else { return .silent }
         return freshRead(answer)
@@ -350,11 +367,16 @@ final class UltimateHost: AgentHost {
                 var pageConversation: String?
                 var problem: String?
                 var disconnected: Int?
+                var unfocused: Bool?
+                var view: AgentPageView.Lenient?
             }
             var result: Result
         }
         guard let result = (try? JSONDecoder().decode(Answer.self, from: answer))?.result else { return .silent }
-        guard result.read else { return result.declined == true ? .declined : .silent }
+        guard result.read else {
+            if result.unfocused == true { return .unfocused(result.view?.value ?? .unknown) }
+            return result.declined == true ? .declined : .silent
+        }
         let focused = result.focused == true
         return .answered(Report(
             conversation: result.conversation.map(String.init), pageConversation: result.pageConversation.map { String($0.prefix(64)) },
@@ -387,6 +409,9 @@ final class UltimateHost: AgentHost {
         }
         let copy = AgentHostCopy(name: name(page.project), instance: page.project.home, enrolled: true)
         guard let report = reports[page.project.home], Self.matches(report, urlConversation: page.urlConversation) else {
+            if let view = away[page.project.home]?[Self.pageKey(page.urlConversation)] {
+                return AgentHostFocus(app: page.app, copy: copy, resolvesConversation: true, allowsNewConversation: false, pageUnfocused: view)
+            }
             let silent = lastClaim[page.project.home].map { now().timeIntervalSince($0) > Self.pageReportsWithin } ?? true
             return AgentHostFocus(app: page.app, copy: copy, resolvesConversation: true, allowsNewConversation: false, pageSilent: silent)
         }

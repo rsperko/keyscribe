@@ -35,12 +35,13 @@ struct UltimateHostTests {
             [.init(id: "53", handle: "@ultimate", folder: "/w/app"), .init(id: "61", folder: "/h/wt/61")]
         },
         listing: (@Sendable (String) -> UltimateHost.Listing)? = nil,
-        documentURL: (@Sendable (AgentHostApp) async -> URL?)? = nil
+        documentURL: (@Sendable (AgentHostApp) async -> URL?)? = nil,
+        readFront: @escaping UltimateHost.ReadFront = { _, _ in .declined }
     ) -> UltimateHost {
         UltimateHost(
             home: "/u", enrolled: { [UltimateNamingTests.setup] }, readProjects: { _ in projects },
             readConversations: { home, _ in listing?(home) ?? conversations(home).map { .connector($0) } ?? .file(nil, connectorFailed: false) },
-            readFront: { _ in .declined }, show: { [front] port, id in
+            readFront: readFront, show: { [front] port, id in
                 await MainActor.run { front.shown.append((port, id)) }
                 return await MainActor.run { front.showRefusal.map { .refused($0) } ?? (front.showWorks ? .changed : .unanswered) }
             },
@@ -103,7 +104,9 @@ struct UltimateHostTests {
     @Test func aPageReadLastsAsLongAsATakeCanWaitForIt() {
         let longestWait = DictationController.seconds(AgentTake.readingGrace + AgentTake.holdLimit)
         #expect(UltimateHost.pageReadWithin >= longestWait + 1)
-        #expect(UltimateHost.readArgs["within"] as? Int == Int(UltimateHost.pageReadWithin * 1000))
+        #expect(UltimateHost.readArgs(conversation: nil)["within"] as? Int == Int(UltimateHost.pageReadWithin * 1000))
+        #expect(UltimateHost.readArgs(conversation: nil)["conversation"] as? String == "", "a window with no conversation in its address is named as such, unlike an older app that names none")
+        #expect(UltimateHost.readArgs(conversation: "61")["conversation"] as? String == "61")
     }
 
     @Test func theConnectorsListIsTheListWhileItAnswers() async throws {
@@ -165,6 +168,110 @@ struct UltimateHostTests {
         #expect(UltimateHost.freshRead(Data(#"{"result":{"read":false,"declined":true}}"#.utf8)) == .declined)
         #expect(UltimateHost.freshRead(Data(#"{"result":{"read":false}}"#.utf8)) == .silent)
         #expect(UltimateHost.freshRead(Data(#"{"ok":false}"#.utf8)) == .silent)
+        #expect(UltimateHost.freshRead(Data(#"{"result":{"read":false,"unfocused":true,"view":{"hasFocus":false,"visibility":"visible","active":"body"}}}"#.utf8))
+                == .unfocused(AgentPageView(hasFocus: false, visibility: "visible", active: "body")))
+        #expect(UltimateHost.freshRead(Data(#"{"result":{"read":false,"unfocused":true}}"#.utf8)) == .unfocused(.unknown))
+        #expect(UltimateHost.freshRead(Data(#"{"result":{"read":false,"unfocused":true,"view":"x"}}"#.utf8)) == .unfocused(.unknown))
+    }
+
+    @Test func aPageWhoseLastReportWasUnfocusedSaysSoRatherThanThatItIsNotReporting() async {
+        let front = Front()
+        front.app = Self.browser
+        front.pages["cg:400"] = "http://127.0.0.1:4747/?conversation=61"
+        let ultimate = host(front)
+        _ = await ultimate.scan()
+        let view = AgentPageView(hasFocus: false, visibility: "visible", active: "textarea")
+        ultimate.observe(.shown(session: "61@\(Self.home)", on: false, away: [.init(pageConversation: "61", view: view)]))
+        front.now = front.now.addingTimeInterval(UltimateHost.pageReportsWithin + 1)
+        let unfocused = await ultimate.focusInFront(requireClaim: false)
+        #expect(unfocused?.pageUnfocused == view)
+        #expect(unfocused?.pageSilent == false)
+        let line = AgentOutput.notReadyLine(.pageUnfocused("Ultimate for app", view))
+        #expect(line == "Ultimate for app\u{2019}s page isn\u{2019}t focused. Nothing sent. Click in its message box, or say the conversation\u{2019}s name.")
+        #expect(!line.contains("reporting"))
+        ultimate.observe(.shown(session: "61@\(Self.home)", on: true, pageConversation: "61"))
+        let claimed = await ultimate.focusInFront(requireClaim: false)
+        #expect(claimed?.pageUnfocused == nil)
+        #expect(claimed?.conversation == location("61"))
+        ultimate.observe(.shown(session: "61@\(Self.home)", on: false))
+        #expect(await ultimate.focusInFront(requireClaim: false)?.pageUnfocused == nil)
+    }
+
+    @Test func theUnfocusedViewIsThatOfThePageInFrontNotTheNewestReport() async {
+        let front = Front()
+        front.app = Self.browser
+        front.pages["cg:400"] = "http://127.0.0.1:4747/?conversation=61"
+        let ultimate = host(front)
+        _ = await ultimate.scan()
+        let inFront = AgentPageView(hasFocus: false, visibility: "visible", active: "textarea", role: "textbox")
+        let behind = AgentPageView(hasFocus: false, visibility: "visible", active: "button")
+        ultimate.observe(.shown(session: "61@\(Self.home)", on: false, away: [
+            .init(pageConversation: "62", view: behind), .init(pageConversation: "61", view: inFront), .init(pageConversation: nil, view: behind),
+        ]))
+        #expect(await ultimate.focusInFront(requireClaim: false)?.pageUnfocused == inFront)
+        front.pages["cg:400"] = "http://127.0.0.1:4747/?conversation=63"
+        let elsewhere = await ultimate.focusInFront(requireClaim: false)
+        #expect(elsewhere?.pageUnfocused == nil, "no page showing the front window's conversation reported unfocused")
+        #expect(elsewhere?.pageSilent == true)
+        front.pages["cg:400"] = "http://127.0.0.1:4747/"
+        #expect(await ultimate.focusInFront(requireClaim: false)?.pageUnfocused == behind, "a page with no conversation in its address is matched by that")
+    }
+
+    @Test func eachReportReplacesTheListOfUnfocusedPages() async {
+        let front = Front()
+        front.app = Self.browser
+        front.pages["cg:400"] = "http://127.0.0.1:4747/?conversation=61"
+        let ultimate = host(front)
+        _ = await ultimate.scan()
+        let view = AgentPageView(hasFocus: false, visibility: "visible", active: "textarea")
+        ultimate.observe(.shown(session: "61@\(Self.home)", on: false, away: [.init(pageConversation: "61", view: view)]))
+        #expect(await ultimate.focusInFront(requireClaim: false)?.pageUnfocused == view)
+        ultimate.observe(.shown(session: "61@\(Self.home)", on: false, away: [.init(pageConversation: "62", view: view)]))
+        #expect(await ultimate.focusInFront(requireClaim: false)?.pageUnfocused == nil)
+        ultimate.observe(.shown(session: "61@\(Self.home)", on: false, away: [.init(pageConversation: "61", view: view)]))
+        ultimate.observe(.shown(session: "61@\(Self.home)", on: false))
+        #expect(await ultimate.focusInFront(requireClaim: false)?.pageUnfocused == nil, "a connector that sends no list says nothing about unfocused pages")
+    }
+
+    @Test func aFrontReadThatEndsUnfocusedIsUnansweredAndNamesTheReason() async {
+        let front = Front()
+        front.app = Self.browser
+        front.pages["cg:400"] = "http://127.0.0.1:4747/?conversation=61"
+        let view = AgentPageView(hasFocus: false, visibility: "visible", active: "body")
+        let ultimate = host(front, readFront: { _, _ in .unfocused(view) })
+        _ = await ultimate.scan()
+        let read = await ultimate.freshFocusInFront(reporting: { _ in })
+        #expect(read?.fresh == false)
+        #expect(read?.unanswered == true, "a page that never focused did not answer, so the take keeps asking while it holds")
+        #expect(read?.pageUnfocused == view)
+        #expect(await ultimate.focusInFront(requireClaim: false)?.pageUnfocused == view)
+    }
+
+    @Test func aFrontReadThatEndsUnfocusedNeverReplacesANewerFocusedReport() async {
+        let front = Front()
+        front.app = Self.browser
+        front.pages["cg:400"] = "http://127.0.0.1:4747/?conversation=61"
+        let view = AgentPageView(hasFocus: false, visibility: "visible", active: "body")
+        let ultimate = host(front, readFront: { _, _ in .unfocused(view) })
+        _ = await ultimate.scan()
+        ultimate.observe(.shown(session: "61@\(Self.home)", on: true, pageConversation: "61"))
+        let read = await ultimate.freshFocusInFront(reporting: { _ in })
+        #expect(read?.fresh == false)
+        #expect(read?.pageUnfocused == nil)
+        #expect(read?.conversation == location("61"), "the focused report that came first is the answer")
+        #expect(await ultimate.focusInFront(requireClaim: false)?.conversation == location("61"))
+    }
+
+    @Test func aDeclinedFrontReadForgetsThatThePageWasUnfocused() async {
+        let front = Front()
+        front.app = Self.browser
+        front.pages["cg:400"] = "http://127.0.0.1:4747/?conversation=61"
+        let ultimate = host(front)
+        _ = await ultimate.scan()
+        ultimate.observe(.shown(session: "61@\(Self.home)", on: false, away: [.init(pageConversation: "61", view: AgentPageView(hasFocus: false, visibility: "visible"))]))
+        let read = await ultimate.freshFocusInFront(reporting: { _ in })
+        #expect(read?.pageUnfocused == nil)
+        #expect(read?.pageSilent == true)
     }
 
     @Test func aRunningProjectListsItsConversationsUnderItsHomeWithStandingHandlesAsTitles() async {
@@ -354,7 +461,7 @@ struct UltimateHostTests {
         let ultimate = UltimateHost(
             home: "/u", enrolled: { [UltimateNamingTests.setup] }, readProjects: { _ in await MainActor.run { server.up ? [project] : [] } },
             readConversations: { _, _ in .connector([.init(id: "61", folder: "/h/wt/61")]) },
-            readFront: { _ in .declined }, show: { _, _ in .unanswered }, retitle: { _, _, _ in false },
+            readFront: { _, _ in .declined }, show: { _, _ in .unanswered }, retitle: { _, _, _ in false },
             frontApp: { Self.browser },
             documentURL: { _ in URL(string: "http://ultimate.localhost:\(port)/?conversation=61") },
             activate: { _, _ in false })
@@ -381,7 +488,7 @@ struct UltimateHostTests {
         let ultimate = UltimateHost(
             home: "/u", enrolled: { [UltimateNamingTests.setup] }, readProjects: { _ in [] },
             readConversations: { _, _ in .connector([]) },
-            readFront: { _ in .declined }, show: { _, _ in .unanswered }, retitle: { _, _, _ in false },
+            readFront: { _, _ in .declined }, show: { _, _ in .unanswered }, retitle: { _, _, _ in false },
             frontApp: { Self.browser },
             documentURL: { _ in URL(string: "http://localhost:3000/") },
             activate: { _, _ in false })
@@ -397,7 +504,7 @@ struct UltimateHostTests {
         let ultimate = UltimateHost(
             home: "/u", enrolled: { [UltimateNamingTests.setup] }, readProjects: { _ in await MainActor.run { server.up ? [project] : [] } },
             readConversations: { _, _ in .connector([.init(id: "61", folder: "/h/wt/61")]) },
-            readFront: { _ in .declined }, show: { _, _ in .unanswered }, retitle: { _, _, _ in false },
+            readFront: { _, _ in .declined }, show: { _, _ in .unanswered }, retitle: { _, _, _ in false },
             frontApp: { Self.browser },
             documentURL: { _ in URL(string: "http://ultimate.localhost:4747/?conversation=61") },
             activate: { _, _ in false })
@@ -421,7 +528,7 @@ struct UltimateHostTests {
         let ultimate = UltimateHost(
             home: "/u", enrolled: { [UltimateNamingTests.setup] }, readProjects: { _ in await MainActor.run { clock.up ? [project] : [] } },
             readConversations: { _, _ in .connector([.init(id: "61", folder: "/h/wt/61")]) },
-            readFront: { _ in .declined }, show: { _, _ in .unanswered }, retitle: { _, _, _ in false },
+            readFront: { _, _ in .declined }, show: { _, _ in .unanswered }, retitle: { _, _, _ in false },
             frontApp: { Self.browser },
             documentURL: { _ in URL(string: "http://ultimate.localhost:4747/?conversation=61") },
             activate: { _, _ in false }, now: { clock.now })

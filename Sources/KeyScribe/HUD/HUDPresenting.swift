@@ -134,7 +134,7 @@ enum HUDState: Equatable {
     case loadingModel(mode: String)
     case transcribing(mode: String, status: String? = nil)
     case waitingForCheck(mode: String, stalled: Bool)
-    case waitingForFront(mode: String, host: String)
+    case waitingForFront(mode: String, host: String, click: Bool = false)
     case rewriting(
         connection: String, mode: String, redacted: Bool, contextCategories: [String], offerLocalTranscript: Bool,
         answering: Bool = false)
@@ -220,7 +220,7 @@ extension HUDState {
             return mode
         case .loadingModel(let mode):
             return mode
-        case .transcribing(let mode, _), .waitingForCheck(let mode, _), .waitingForFront(let mode, _):
+        case .transcribing(let mode, _), .waitingForCheck(let mode, _), .waitingForFront(let mode, _, _):
             return mode
         case .rewriting(_, let mode, _, _, _, _):
             return mode
@@ -267,8 +267,8 @@ extension HUDState {
             return "Loading speech model…"
         case .transcribing(_, let status):
             return status ?? "Transcribing"
-        case .waitingForFront(_, let host):
-            return Self.waitingForFrontLine(host)
+        case .waitingForFront(_, let host, let click):
+            return Self.waitingForFrontLine(host, click: click)
         case .waitingForCheck(_, false):
             return "Waiting for Check Audio to finish\u{2026}"
         case .waitingForCheck(_, true):
@@ -458,8 +458,8 @@ extension HUDState {
             return "Loading speech model"
         case .transcribing(_, let status):
             return status ?? "Transcribing"
-        case .waitingForFront(_, let host):
-            return Self.waitingForFrontLine(host)
+        case .waitingForFront(_, let host, let click):
+            return Self.waitingForFrontLine(host, click: click)
         case .rewriting(let connection, _, _, _, _, let answering):
             return answering ? "Answering with \(connection)" : "Rewriting with \(connection)"
         case .localFallback, .rewriteSkipped, .complete, .commandDone, .stoppedAtLimit, .error, .advisory, .waitingForCheck:
@@ -663,8 +663,8 @@ extension HUDState {
         "Spoken edits: " + edits
     }
 
-    static func waitingForFrontLine(_ host: String) -> String {
-        "Waiting for \(host) to show its conversation\u{2026}"
+    static func waitingForFrontLine(_ host: String, click: Bool) -> String {
+        click ? "Click in \(host)\u{2019}s message box to send\u{2026}" : "Waiting for \(host) to show its conversation\u{2026}"
     }
 
     static func skippedLine(_ seconds: Double) -> String {

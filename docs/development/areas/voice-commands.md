@@ -61,24 +61,46 @@ review keeps finding the same few of them.
   `read` action), and that read only catches a change: a verified fresh answer in the take's window replaces the
   report. A read has three outcomes: answered; declined, when the page cannot read (an older page, or none
   reporting), which leaves the report as the answer; and silent, when it did not answer in time (as is a failed
-  terminal read), which never clears the report. A host that can read is asked again after input during the
+  terminal read), which never clears the report. A visible page that reports but does not hold focus (its window in front
+  while the document lacks focus, as observed downstream for 10 to 90 s at a time, 2026-12-08) is not a decline: the
+  read waits for it to report focused and asks it then, within the read's own wait, and the take holds for it as for a
+  slow page. Such a page reports again only when its shown-conversation lease renews, so the connector keeps it for that
+  lease's lifetime rather than the short silence after which a hidden or closed page is forgotten; a read that runs out
+  with no such page left is silent, not unfocused, and one that runs out with the page still unfocused counts as silent
+  too, so the take asks again while it holds. The read names the conversation in the front window's address (an empty
+  one when the address names none; an older app names nothing and is never held), and only an unfocused page showing
+  that conversation holds it or gives its view, so another window's page never stands in for a front page that is not
+  reporting. When a take settles with no recipient, the host's latest word on the page in its window replaces any
+  page-level reason the take saw earlier (nothing shown, not reporting, not focused), so a page that reported focused
+  after a read ended unfocused is not called unfocused; if another window is in front by then, a not-focused reason is
+  dropped, since it can no longer be confirmed. Each connector report
+  lists every visible page that reports but lacks focus, by the conversation its address shows (the newest page when two show one), with that page's own
+  view (whether the document has focus, its visibility, the focused element's tag and role, never its text). The app
+  replaces the list with each report and uses only the entry for the conversation in the front window's address, so
+  with several windows open the view is never another window's. A take that runs out says the page is not focused,
+  with how to fix it, rather than that the page is not reporting; while it holds, the HUD says to click in the page's
+  message box; History's "Page focus" fact shows the view. A host that can read is asked again after input during the
   recording even when its first read was silent. The take waits for an answer while the user speaks and through the
   release cutoff. A page read still out at the cutoff holds the take a few seconds more, to a deadline fixed from that
   cutoff, with the HUD saying so and Escape cancelling. It holds only while the copy the read went to is connected at
   that moment, nothing else (a standing report, a new-conversation page) gave the take its front, and no click or key
-  came after release, which ends the hold at once: a slow page under load answers late, and every other take keeps its
+  came after release, which ends the hold at once, unless the page said during the take that it is not focused: then a click or key after
+  release (the click in its message box the HUD asks for) asks the page again once the read out ends, and the take
+  still holds to its deadline: a slow page under load answers late, and every other take keeps its
   one cutoff. A fresh answer that lands before that deadline counts whether or not transcription has finished; past
   the cutoff a passive report never does. The read itself is asked to wait (Ultimate's `read` action takes how long
   to wait, and a newer read or a caller that left ends an older one; a connector that ignores it answers within half a
   second, as before). During the hold the take asks again after input that came while the user spoke, and, paced,
   when a read comes back silent, so a read that ran out still gets its page's answer. History's
   "Front read" says how long the take was held, beside the read when one landed. When a take, `check on` or rename ends with no front, input that could not be observed speaks
-  first, then a specific problem with the host's copy (not connected, not set up, and the like), then a read still
+  first, then a specific problem with the host's copy (not connected, not set up, a page reporting but not focused, and
+  the like), then a read still
   out or silent: "<host or app> didn't answer in time", with the words kept, and only then the page's own state or
   nothing focused. Input during the recording while a read is out asks again once that read ends, if the host can
   read the front. A page says in its report that it answers reads, so an older page is never asked. At the press the
   take asks the focused page to read its boxes again, and the answer is resolved the same way as the page's own
-  report, so an unlisted conversation is a problem and a page that lost focus answers unfocused. A fresh recipient is
+  report, so an unlisted conversation is a problem, and a page that lost focus before answering is waited for again
+  like any unfocused page. A fresh recipient is
   final. A fresh answer without one (a composer not ready yet, a conversation not listed yet) waits as the last
   report did, for the page's next report or the press's own refresh, and asks the page again each time, so no older
   report ever replaces a fresh answer. Every answer, at the press or later, is accepted by one rule: it is dropped
