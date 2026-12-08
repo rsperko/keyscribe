@@ -59,7 +59,7 @@ final class AgentHub {
         var check: Check?
         var keepsRecords: Set<String> = []
         var turnDuringHandOff: TurnDuringHandOff?
-        var followsNextTurn = false
+        var awaitedTurn: AwaitedTurn?
 
         var answered: Bool { phase != .handing }
 
@@ -80,6 +80,11 @@ final class AgentHub {
     private enum TurnDuringHandOff {
         case started(String, prompt: String?)
         case ended
+    }
+
+    private enum AwaitedTurn: Equatable {
+        case next
+        case inputOf(String)
     }
 
     private struct Traced {
@@ -2408,7 +2413,7 @@ final class AgentHub {
     private static func readsRoster(_ event: AgentEvent) -> Bool {
         switch event {
         case .hello, .title, .shown, .waiting: false
-        case .ack, .submitted, .checked, .refused, .undelivered, .focused, .typed, .turnStarted, .absorbed, .turnComplete, .notify: true
+        case .ack, .submitted, .checked, .refused, .undelivered, .focused, .typed, .turnStarted, .turnInput, .absorbed, .turnComplete, .notify: true
         }
     }
 
@@ -2595,18 +2600,23 @@ final class AgentHub {
                 follow(turn, of: session, for: pending.request, stamp: Self.opening)
             }
             if let pending = handingOff[session], requests[pending] != nil { requests[pending]?.turnDuringHandOff = .started(turn, prompt: prompt) }
-            if let (request, _) = requests.first(where: {
-                $0.value.message.conversation == session && $0.value.followsNextTurn && Self.carries(prompt, $0.value)
-            }) {
-                requests[request]?.followsNextTurn = false
-                follow(turn, of: session, for: request, stamp: Self.opening)
-            }
+            stopAwaitingInput(in: session, except: turn)
+            followAwaiting(turn, of: session, prompt: prompt, awaited: .next)
             handingOff[session] = nil
             running[session] = now()
             turns[session] = turn
             let sessions = Set([session] + [filed[session]?.session].compactMap { $0 })
             if relist(sessions) { refresh(rows: sessions) }
+        case .turnInput(let session, let turn, let prompt):
+            guard turns[session] == turn else { break }
+            for (id, entry) in requests where entry.message.conversation == session {
+                if case .started(turn, nil)? = entry.turnDuringHandOff { requests[id]?.turnDuringHandOff = .started(turn, prompt: prompt) }
+            }
+            followAwaiting(turn, of: session, prompt: prompt, awaited: .inputOf(turn))
+            stopAwaitingInput(in: session)
+            followAwaiting(turn, of: session, prompt: prompt, awaited: .next)
         case .turnComplete(let session, let reason, let answer, let after, let turn):
+            stopAwaitingInput(in: session)
             let hosted = hosts.contains { $0.kind.id == AgentSessionID.agent(of: session) }
             let ended = turn ?? (hosted ? turns[session] : nil)
             if let turn { lastEndedTurn[session] = turn }
@@ -3680,8 +3690,23 @@ final class AgentHub {
         switch entry.turnDuringHandOff {
         case .started(let turn, let prompt)? where follows && Self.carries(prompt, entry):
             follow(turn, of: entry.message.conversation, for: request, stamp: Self.opening)
-        case nil where follows: requests[request]?.followsNextTurn = true
+        case .started(let turn, nil)? where follows: requests[request]?.awaitedTurn = .inputOf(turn)
+        case nil where follows: requests[request]?.awaitedTurn = .next
         default: break
+        }
+    }
+
+    private func followAwaiting(_ turn: String, of session: String, prompt: String?, awaited: AwaitedTurn) {
+        guard let (request, _) = requests.first(where: {
+            $0.value.message.conversation == session && $0.value.awaitedTurn == awaited && Self.carries(prompt, $0.value)
+        }) else { return }
+        requests[request]?.awaitedTurn = nil
+        follow(turn, of: session, for: request, stamp: Self.opening)
+    }
+
+    private func stopAwaitingInput(in session: String, except turn: String? = nil) {
+        for (id, entry) in requests where entry.message.conversation == session {
+            if case .inputOf(let awaited)? = entry.awaitedTurn, awaited != turn { requests[id]?.awaitedTurn = nil }
         }
     }
 
@@ -3724,7 +3749,7 @@ final class AgentHub {
 
     private func stopFollowing(_ request: String) {
         guard let entry = requests[request] else { return }
-        requests[request]?.followsNextTurn = false
+        requests[request]?.awaitedTurn = nil
         let conversation = entry.message.conversation
         guard awaitedRequests[conversation] == request else { return }
         trace(request) { $0.followedTurn = nil }

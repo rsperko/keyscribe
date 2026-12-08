@@ -445,8 +445,10 @@ a hello on any other protocol is refused with `426` and is never registered or s
   A different instance is not asked. A take left uncertain with no answer from its
   connector still follows a turn: the one that started while it awaited its receipt, or else the next one in
   that conversation, only when that turn's `turnStarted` carries the take's own prompt digest, and never once
-  a turn that started during the hand-off has already ended. A turn with no digest or another prompt's is
-  never followed. A connector that answered `handed`, `holding` or
+  a turn that started during the hand-off has already ended. A connector that learns the turn's input only after
+  it started sends `turnStarted` again for the same turn with the digest and `"opening": true`, once, for the input
+  that opened the turn; the hub reads it as that turn's prompt, never as a new turn, and only for the turn running
+  now. A turn with no digest or another prompt's is never followed. A connector that answered `handed`, `holding` or
   `unknown`, even after the take was left uncertain, vouches that no turn so far is the take's: the hub stops
   following on the take's behalf (keeping a reply the user asked to hear) and only a late receipt counts. A
   late refusal, direct or found by a check, stops following the same way.

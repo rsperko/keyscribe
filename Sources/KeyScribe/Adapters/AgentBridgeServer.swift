@@ -520,7 +520,7 @@ final class AgentBridgeServer: @unchecked Sendable {
                 self?.queue.async { [weak self] in self?.respond(fd, body: Data(#"{"ok":true,"spoken":\#(spoken)}"#.utf8)) }
             }
             return
-        case .typed, .turnStarted, .absorbed, .turnComplete, .undelivered, .title, .waiting, .checked, .shown:
+        case .typed, .turnStarted, .turnInput, .absorbed, .turnComplete, .undelivered, .title, .waiting, .checked, .shown:
             break
         }
         onEvent(event)

@@ -955,7 +955,10 @@ connectors) delivers dictated text to another program, so every rule above appli
   asked and the take stays uncertain. Pi loads its extensions again on every session change (`/new`, `/resume`),
   so its instance changes with the session; omp keeps one instance across them (Pi 1.5.0 and omp 19.0.1). A
   take left uncertain follows a turn's reply only
-  when the turn reports the take's own prompt digest: never a turn whose digest is another prompt's, never a turn
+  when the turn reports the take's own prompt digest, at its start or, where the connector learns a turn's words
+  only after it starts (Pi and omp), in the opening-input report it sends once the input that opened the turn
+  arrives (never for a message added while the turn runs): never a turn whose
+  digest is another prompt's, never a turn
   that reports no digest (the order of turn and typing reports cannot show whose words started it), never a
   turn that ended before the doubt, and never once a check (even a late one) said the message had not entered
   the conversation. A retried hand-off goes out under its own wire id, since a

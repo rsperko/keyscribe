@@ -134,6 +134,7 @@ public enum AgentEvent: Equatable, Sendable {
     case refused(request: String, reason: String, detail: String? = nil)
     case typed(session: String, prompts: Int? = nil)
     case turnStarted(session: String, turn: String, prompt: String? = nil)
+    case turnInput(session: String, turn: String, prompt: String)
     case absorbed(session: String, turn: String, prompt: String, request: String? = nil)
     case turnComplete(session: String, reason: String, answer: String, after: AgentTurnInput? = nil, turn: String? = nil)
     case undelivered(request: String, reason: String, handedOff: Bool, instance: String? = nil)
@@ -150,7 +151,7 @@ extension AgentEvent {
     public var session: String? {
         switch self {
         case .hello(let hello): hello.session
-        case .typed(let session, _), .turnStarted(let session, _, _), .absorbed(let session, _, _, _), .turnComplete(let session, _, _, _, _),
+        case .typed(let session, _), .turnStarted(let session, _, _), .turnInput(let session, _, _), .absorbed(let session, _, _, _), .turnComplete(let session, _, _, _, _),
              .title(let session, _), .waiting(let session, _), .notify(let session, _, _), .shown(let session, _, _, _, _, _, _, _): session
         case .ack, .submitted, .checked, .refused, .undelivered, .focused: nil
         }
@@ -163,6 +164,7 @@ extension AgentEvent {
             return .hello(hello)
         case .typed(let session, let prompts): return .typed(session: rename(session), prompts: prompts)
         case .turnStarted(let session, let turn, let prompt): return .turnStarted(session: rename(session), turn: turn, prompt: prompt)
+        case .turnInput(let session, let turn, let prompt): return .turnInput(session: rename(session), turn: turn, prompt: prompt)
         case .absorbed(let session, let turn, let prompt, let request): return .absorbed(session: rename(session), turn: turn, prompt: prompt, request: request)
         case .turnComplete(let session, let reason, let answer, let after, let turn):
             return .turnComplete(session: rename(session), reason: reason, answer: answer, after: after, turn: turn)
@@ -298,6 +300,7 @@ public enum AgentBridgeCodec {
         var title: String?
         var label: String?
         var prompts: Int?
+        var opening: Bool?
         var expectedPrompts: Int?
         var gap: Bool?
         var idle: Bool?
@@ -384,6 +387,8 @@ public enum AgentBridgeCodec {
             return .focused(request: try required(w.request))
         case "title":
             return .title(session: try required(w.session), text: try required(w.text))
+        case "turnStarted" where w.opening == true:
+            return .turnInput(session: try required(w.session), turn: try required(w.turn), prompt: try required(w.prompt))
         case "turnStarted":
             return .turnStarted(session: try required(w.session), turn: try required(w.turn), prompt: w.prompt)
         case "waiting":

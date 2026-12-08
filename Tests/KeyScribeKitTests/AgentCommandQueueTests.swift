@@ -949,6 +949,16 @@ struct AgentBridgeCodecTests {
             == .turnStarted(session: "claude:s1", turn: "t1", prompt: "p"))
     }
 
+    @Test func aTurnStartMarkedOpeningIsTheInputOfATurnAlreadyStarted() throws {
+        let opening = #"{"op":"turnStarted","session":"s1","turn":"t1","prompt":"af63dc4c8601ec8c","opening":true}"#
+        #expect(try AgentBridgeCodec.decodeEvent(Data(opening.utf8)) == .turnInput(session: "s1", turn: "t1", prompt: "af63dc4c8601ec8c"))
+        let bare = #"{"op":"turnStarted","session":"s1","turn":"t1","opening":true}"#
+        #expect(throws: (any Error).self) { try AgentBridgeCodec.decodeEvent(Data(bare.utf8)) }
+        #expect(AgentEvent.turnInput(session: "s1", turn: "t1", prompt: "p").renamingSession { "pi:" + $0 }
+            == .turnInput(session: "pi:s1", turn: "t1", prompt: "p"))
+        #expect(AgentEvent.turnInput(session: "s1", turn: "t1", prompt: "p").session == "s1")
+    }
+
     @Test func aPromptDigestIsFNV1a64OfThePromptAsTheAgentStartedIt() {
         #expect(AgentPromptDigest.of("") == "cbf29ce484222325")
         #expect(AgentPromptDigest.of("a") == "af63dc4c8601ec8c")

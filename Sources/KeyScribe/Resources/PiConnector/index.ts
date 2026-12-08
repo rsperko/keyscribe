@@ -179,6 +179,7 @@ function core(pi: ExtensionAPI, host: Host, settings: Settings, adapter: Adapter
   const receipts: Receipt[] = []
   let lastAnswer = ""
   let lastPrompt: string | null = null
+  let opened = false
   let repliedThisRun = false
   let answered = false
   let lastFrom: "other" | null = null
@@ -869,6 +870,7 @@ function core(pi: ExtensionAPI, host: Host, settings: Settings, adapter: Adapter
     said = ""
     lastFailed = false
     lastPrompt = null
+    opened = false
     lastFrom = null
     repliedThisRun = false
     answered = false
@@ -899,12 +901,15 @@ function core(pi: ExtensionAPI, host: Host, settings: Settings, adapter: Adapter
     if (taken >= 0) {
       const [item] = steered.splice(taken, 1)
       lastPrompt = item.prompt
+      opened = true
       if (session) observe({ op: "absorbed", session, turn: currentTurn || "", prompt: item.prompt, request: item.id })
       return
     }
     const item = take(text, serialIn)
     lastPrompt = item ? item.prompt : promptDigest(text)
     if (item) settleSeen(item, text, currentTurn || "")
+    if (session && currentTurn !== null && !opened) observe({ op: "turnStarted", session, turn: currentTurn, prompt: lastPrompt, opening: true })
+    opened = true
   }
 
   function accepted(text: string): void {
@@ -1227,6 +1232,7 @@ function core(pi: ExtensionAPI, host: Host, settings: Settings, adapter: Adapter
         beginTurn()
       }
       if (role === "custom") {
+        opened = true
         if (after) lastFrom = "other"
         else if (repliedThisRun) lastPrompt = null
         return

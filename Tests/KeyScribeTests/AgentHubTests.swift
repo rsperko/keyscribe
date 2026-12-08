@@ -2061,6 +2061,80 @@ struct AgentHubTests {
         }
     }
 
+    enum InputOrder: CaseIterable, Sendable { case startInputDoubt, startDoubtInput, doubtStartInput, startDoubtEnd, startDoubtNextStart }
+
+    @Test(arguments: InputOrder.allCases, TurnPrompt.allCases)
+    func anUnconfirmedTakeFollowsATurnWhoseOpeningInputIsReportedAfterItStarts(order: InputOrder, input: TurnPrompt) async {
+        let (hub, transport, _, sleeps) = await gated()
+        var origins: [String?] = []
+        hub.onResult = { _, _, _, _, origin, _ in origins.append(origin) }
+        let digest: String? = switch input {
+        case .theTake: AgentPromptDigest.of("run the tests")
+        case .another: AgentPromptDigest.of("why did the last dictation fail?")
+        case .unreported: nil
+        }
+        let started = { hub.handle(.turnStarted(session: "claude:s1", turn: "t1")) }
+        let opened = { if let digest { hub.handle(.turnInput(session: "claude:s1", turn: "t1", prompt: digest)) } }
+        async let receipt = hub.deliver("run the tests", to: "claude:s1")
+        await untilSent(transport, 1)
+        switch order {
+        case .startInputDoubt: started(); opened()
+        case .startDoubtInput, .startDoubtEnd, .startDoubtNextStart: started()
+        case .doubtStartInput: break
+        }
+        await pass(sleeps, .seconds(8))
+        #expect(await receipt == .waiting("keyscribe", busy: order != .doubtStartInput))
+        switch order {
+        case .startInputDoubt: break
+        case .startDoubtInput: opened()
+        case .doubtStartInput: started(); opened()
+        case .startDoubtEnd: hub.handle(.turnComplete(session: "claude:s1", reason: "answer", answer: "Done.")); opened()
+        case .startDoubtNextStart:
+            hub.handle(.turnStarted(session: "claude:s1", turn: "t9"))
+            if let digest { hub.handle(.turnInput(session: "claude:s1", turn: "t9", prompt: digest)) }
+        }
+        hub.handle(.turnComplete(session: "claude:s1", reason: "answer", answer: "Done."))
+        let followedFirst = input == .theTake && order != .startDoubtEnd && order != .startDoubtNextStart
+        #expect(origins == (followedFirst ? ["r1"] : []), "order \(order), input \(input)")
+        hub.handle(.turnStarted(session: "claude:s1", turn: "t2", prompt: AgentPromptDigest.of("run the tests")))
+        hub.handle(.turnComplete(session: "claude:s1", reason: "answer", answer: "Again."))
+        let followedLater = !followedFirst && order == .doubtStartInput
+        #expect(origins.count == (followedFirst || followedLater ? 1 : 0), "order \(order), input \(input)")
+    }
+
+    @Test(arguments: [true, false])
+    func anUnconfirmedTakeToPiFollowsTheTurnItsWordsOpenedWhileTheTurnStaysWorking(theTake: Bool) async {
+        let pi = ExtensionDiscovery(kind: .pi, processStart: { _ in .started(milliseconds: 1) }, isRunning: { _ in true }, processes: { _ in AgentProcesses.Found() })
+        let transport = FakeTransport()
+        let sleeps = Sleeps()
+        var counter = 0
+        let hub = AgentHub(
+            transport: transport, discovery: [pi], receiptTimeout: .seconds(8), handOffLimit: .seconds(60), scanDeadline: .seconds(30),
+            makeId: {
+                counter += 1
+                return "r\(counter)"
+            })
+        hub.handOffSleep = { await sleeps.sleep($0) }
+        var origins: [String?] = []
+        hub.onResult = { _, _, _, _, origin, _ in origins.append(origin) }
+        transport.live.insert("pi:s1")
+        hub.handle(.hello(.init(
+            protocolVersion: 2, agent: "pi", agentVersion: "", instance: "i1", session: "pi:s1", pid: 10, features: ["readiness"],
+            idle: true, gap: false, cwd: "/src/api")))
+        await hub.rescan()
+        async let receipt = hub.deliver("run the tests", to: "pi:s1")
+        await untilSent(transport, 1)
+        hub.handle(.turnStarted(session: "pi:s1", turn: "i1.1"))
+        await pass(sleeps, .seconds(8))
+        guard case .waiting = await receipt else { Issue.record("the take was not left waiting"); return }
+        let digest = AgentPromptDigest.of(theTake ? "run the tests" : "why did the last dictation fail?")
+        hub.handle(.turnInput(session: "pi:s1", turn: "i1.1", prompt: digest))
+        await waitFor { hub.directory.conversations.first?.state == .working }
+        #expect(hub.directory.conversations.first?.state == .working)
+        hub.handle(.turnComplete(session: "pi:s1", reason: "complete", answer: "Done."))
+        #expect(origins == (theTake ? ["r1"] : []))
+    }
+
     @Test func aTurnThatStartedBeforeTheDoubtIsTheOneFollowed() async {
         let (hub, transport, registry, _) = makeHub(receiptTimeout: .milliseconds(20))
         await connected(hub, transport, registry)

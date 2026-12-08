@@ -801,6 +801,42 @@ test("an answer full of characters JSON must escape still fits the event queue a
   assert.equal(h.events().filter((b) => b.op === "hello").length, 1)
 })
 
+test("a turn a submitted command started reports the command's digest as its opening input once its words arrive, and a typed prompt reports its own", async () => {
+  const h = harness()
+  await h.connect()
+  await h.deliver([h.submit("r1", "run the tests")])
+  await h.accepted()
+  h.emit("message_end", { message: { role: "assistant", stopReason: "stop", content: [{ type: "text", text: "All green." }] } })
+  await h.finished()
+  h.emit("agent_start")
+  h.emit("message_start", { message: { role: "user", content: "why did it fail?" } })
+  h.emit("message_end", { message: { role: "assistant", stopReason: "stop", content: [{ type: "text", text: "It did not." }] } })
+  await h.finished()
+  assert.deepEqual(
+    h.events().filter((b) => b.op === "turnStarted").map((b) => [b.turn, b.prompt, b.opening]),
+    [[h.turn(1), undefined, undefined], [h.turn(1), digest("run the tests"), true], [h.turn(2), undefined, undefined], [h.turn(2), digest("why did it fail?"), true]],
+  )
+})
+
+test("only the input that opened a turn is reported as its opening, never a message added while it runs or after an extension's message opened it", async () => {
+  const h = harness()
+  await h.connect()
+  h.emit("agent_start")
+  h.emit("message_start", { message: { role: "user", content: "why did it fail?" } })
+  h.emit("message_start", { message: { role: "user", content: "run the tests" } })
+  h.emit("message_end", { message: { role: "assistant", stopReason: "stop", content: [{ type: "text", text: "Done." }] } })
+  await h.finished()
+  h.emit("agent_start")
+  h.emit("message_start", { message: { role: "custom", content: "Found a race in the cache." } })
+  h.emit("message_start", { message: { role: "user", content: "run the tests" } })
+  h.emit("message_end", { message: { role: "assistant", stopReason: "stop", content: [{ type: "text", text: "Fixed." }] } })
+  await h.finished()
+  assert.deepEqual(
+    h.events().filter((b) => b.op === "turnStarted" && b.opening).map((b) => [b.turn, b.prompt]),
+    [[h.turn(1), digest("why did it fail?")]],
+  )
+})
+
 test("a run Pi retries before it settles stays one turn, and its recovered answer is reported once", async () => {
   const h = harness()
   await h.connect()
@@ -810,7 +846,7 @@ test("a run Pi retries before it settles stays one turn, and its recovered answe
   h.emit("agent_start")
   h.emit("message_end", { message: { role: "assistant", stopReason: "stop", content: [{ type: "text", text: "All green." }] } })
   await h.finished()
-  assert.deepEqual(h.ops().filter((op) => op === "turnStarted").length, 1)
+  assert.deepEqual(new Set(h.events().filter((b) => b.op === "turnStarted").map((b) => b.turn)).size, 1)
   assert.deepEqual(h.events().filter((b) => b.op === "turnComplete").map((b) => [b.reason, b.answer]), [["complete", "All green."]])
   assert.deepEqual(h.replies().filter((b) => b.op === "submitted").map((b) => b.turn), [h.turn(1)])
 })
@@ -2240,6 +2276,7 @@ test("a message an extension adds once the agent has answered a dictation ends t
     h.events().filter((b) => b.op === "turnStarted" || b.op === "turnComplete").map((b) => [b.op, b.turn, b.answer, b.prompt, b.from]),
     [
       ["turnStarted", h.turn(1), undefined, undefined, undefined],
+      ["turnStarted", h.turn(1), undefined, digest("Yes to all four."), undefined],
       ["turnComplete", undefined, "All four are in.", digest("Yes to all four."), undefined],
       ["turnStarted", h.turn(2), undefined, undefined, undefined],
       ["turnComplete", undefined, "The disk writer is a software update.", undefined, "other"],
@@ -2259,7 +2296,7 @@ test("a message added while the agent is still working on a dictation keeps one 
   h.emit("message_end", { message: { role: "assistant", stopReason: "stop", content: [{ type: "text", text: "All four are in." }] } })
   await h.finished()
   await h.answerEvents()
-  assert.equal(h.ops().filter((op) => op === "turnStarted").length, 1)
+  assert.equal(new Set(h.events().filter((b) => b.op === "turnStarted").map((b) => b.turn)).size, 1)
   assert.deepEqual(
     h.events().filter((b) => b.op === "turnComplete").map((b) => [b.answer, b.prompt, b.from]),
     [["All four are in.", undefined, undefined]],
