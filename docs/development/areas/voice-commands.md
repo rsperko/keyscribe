@@ -971,6 +971,14 @@ connectors) delivers dictated text to another program, so every rule above appli
   that failed and how: the status it was answered, no answer, a host error, or an answer it could not read.
   Downstream once lost an Ultimate connection for about two and a half minutes after its extension was rewritten,
   each retry failing within 50 ms, and neither log said why (2026-12-01).
+- **One conversation's failure never drops the others.** A connector keeps its connection while any of its
+  conversations has said hello or is still saying it, and retries only the ones whose hello failed, each on its own
+  clock: a second later, then on its backoff. A retry that fails leaves the others' poll as it is, and a hello still out
+  when the connection drops is ignored when it answers and said again once the connection is back. A connection lost within moments of becoming usable is tried
+  again after about a second, once; the quick retry, and the backoff's first step, come back only after a connection
+  has stayed up or the app starts anew, so an app that keeps refusing is never retried in a tight loop and its retries climb the backoff. The
+  Ultimate connector follows this; a new app launch, or a connector starting fresh after its extension is rewritten,
+  says hello again for every live conversation.
 - **A bridge answer arrives whole or not at all.** The bridge's sockets are non-blocking and a Unix socket's send
   buffer is small (8 KB here), so an answer larger than that is finished as the reader drains it, on the bridge's
   queue without blocking other clients, and closed unfinished after a deadline; the client

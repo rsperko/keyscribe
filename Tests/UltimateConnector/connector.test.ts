@@ -13,6 +13,7 @@ const session = (id: number) => `${id}@${home}`
 
 function harness(options: {
   conversations?: Summary[]; ready?: boolean; holdShown?: boolean; watches?: boolean; acks?: boolean; holdReadyRead?: boolean
+  eventStatus?: (op: string) => number
   submit?: (id: number, text: string, images: Image[], requestId: string, stillWanted: () => boolean) => Promise<number | null>
 } = {}) {
   const requests: Request[] = []
@@ -95,7 +96,9 @@ function harness(options: {
         },
       }
       requests.push(request)
-      if (path === "/event" && request.body.op !== "hello" && request.body.op !== "notify" && !(options.holdShown && request.body.op === "shown")) request.answer(200, "{}")
+      if (path === "/event" && request.body.op !== "hello" && request.body.op !== "notify" && !(options.holdShown && request.body.op === "shown")) {
+        request.answer(options.eventStatus?.(request.body.op) ?? 200, "{}")
+      }
       return { response, cancel: () => request.fail("cancelled") }
     },
     random: () => "rnd",
@@ -1444,4 +1447,282 @@ test("a lost connection says which call failed and how", async () => {
     await act(h)
     assert.deepEqual(h.logs.filter((log) => log.startsWith("lost")), [`lost the connection to the app (${why}); trying again later`], name)
   }
+})
+
+const hellos = (h: ReturnType<typeof harness>) => h.requests.filter((r) => r.body.op === "hello")
+const pending = (h: ReturnType<typeof harness>, id: number) => hellos(h).filter((r) => !r.settled && r.body.session === session(id))
+const polled = (h: ReturnType<typeof harness>) => (h.poll()?.body.members ?? []).map((m: { session: string }) => m.session).sort()
+const connects = (h: ReturnType<typeof harness>) => h.logs.filter((log) => log === "connected to the app").length
+const roster = (ids: number[]): Summary[] => ids.map((id) => ({ id, title: `c${id}`, named: false, cwd: `/h/wt/${id}`, busy: false }))
+const threeConversations = roster([53, 61, 70])
+
+test("one conversation's failed hello keeps the others connected, polling on the same request, and is retried on its own", async () => {
+  const h = harness({ conversations: threeConversations })
+  await h.flush()
+  for (const r of hellos(h).filter((r) => !r.settled)) r.answer(r.body.session === session(61) ? 500 : 200, "{}")
+  await h.flush()
+  assert.deepEqual(h.logs.filter((log) => log.startsWith("lost")), [], "the connection is kept")
+  assert.deepEqual(polled(h), [session(53), session(70)])
+  const live = h.poll()
+  for (const wait of [1_000, 10_000, 30_000, 60_000, 60_000]) {
+    await h.advance(wait - 1)
+    await h.flush()
+    assert.equal(pending(h, 61).length, 0, `no hello before ${wait} ms`)
+    await h.advance(1)
+    await h.flush()
+    assert.equal(pending(h, 61).length, 1, `one hello at ${wait} ms`)
+    pending(h, 61)[0].answer(500)
+    await h.flush()
+    assert.equal(h.poll(), live, "a failed retry leaves the healthy poll alone")
+  }
+  await h.advance(60_000)
+  await h.flush()
+  pending(h, 61)[0].answer(200, "{}")
+  await h.flush()
+  assert.deepEqual(polled(h), [session(53), session(61), session(70)])
+  assert.equal(hellos(h).filter((r) => r.body.session !== session(61)).length, 2, "only the failed conversation said hello again")
+})
+
+test("a failing conversation keeps its retry whichever way an overlapping greeting for a new conversation ends", async () => {
+  for (const order of ["fails first", "succeeds first"]) {
+    const h = harness({ conversations: roster([53, 61]) })
+    await h.flush()
+    pending(h, 53)[0].answer(200, "{}")
+    await h.flush()
+    h.state.conversations = roster([53, 61, 80])
+    h.connector.changed()
+    await h.flush()
+    const answers = [() => pending(h, 61)[0].answer(500), () => pending(h, 80)[0].answer(200, "{}")]
+    for (const answer of order === "fails first" ? answers : answers.reverse()) {
+      answer()
+      await h.flush()
+    }
+    assert.deepEqual(h.logs.filter((log) => log.startsWith("lost")), [], order)
+    assert.deepEqual(polled(h), [session(53), session(80)], order)
+    assert.equal(h.requests.filter((r) => r.path === "/poll").length, order === "fails first" ? 2 : 1,
+      `the poll changes only when who is registered changes, never for 61's failure (${order})`)
+    await h.advance(1_000)
+    await h.flush()
+    assert.equal(pending(h, 61).length, 1, `61 is retried a second later (${order})`)
+  }
+})
+
+test("a roster change during a conversation's backoff greets the newcomer without retrying the failing one early", async () => {
+  const h = harness({ conversations: roster([53, 61]) })
+  await h.flush()
+  pending(h, 53)[0].answer(200, "{}")
+  pending(h, 61)[0].answer(500)
+  await h.flush()
+  await h.advance(1_000)
+  await h.flush()
+  pending(h, 61)[0].answer(500)
+  await h.flush()
+  h.state.conversations = roster([53, 61, 80])
+  h.connector.changed()
+  await h.flush()
+  assert.equal(pending(h, 80).length, 1)
+  assert.equal(pending(h, 61).length, 0, "61 waits out its 10 s")
+})
+
+test("a newcomer failing while the first conversations' hellos are still out does not drop the connection", async () => {
+  const h = harness({ conversations: roster([53, 61]) })
+  await h.flush()
+  h.state.conversations = roster([53, 61, 80])
+  h.connector.changed()
+  await h.flush()
+  pending(h, 80)[0].answer(500)
+  await h.flush()
+  assert.deepEqual(h.logs.filter((log) => log.startsWith("lost")), [])
+  pending(h, 53)[0].answer(200, "{}")
+  pending(h, 61)[0].answer(200, "{}")
+  await h.flush()
+  assert.deepEqual(polled(h), [session(53), session(61)])
+  await h.advance(1_000)
+  await h.flush()
+  assert.equal(pending(h, 80).length, 1)
+})
+
+test("when no conversation's hello succeeds, the connection is dropped as before", async () => {
+  const h = harness({ conversations: threeConversations })
+  await h.flush()
+  for (const r of hellos(h).filter((r) => !r.settled)) r.answer(500)
+  await h.flush()
+  assert.equal(h.logs.filter((log) => log.startsWith("lost")).length, 1)
+})
+
+test("a hello still out when the connection drops is ignored when it answers, and the new launch is greeted", async () => {
+  const h = harness({ conversations: roster([53, 61]) })
+  await h.connect()
+  h.state.conversations = roster([53, 61, 80])
+  h.connector.changed()
+  await h.flush()
+  const stale = pending(h, 80)[0]
+  h.poll()!.fail("connect ECONNREFUSED")
+  await h.flush()
+  h.files["/s/ready.json"] = JSON.stringify({ launch: "L2", protocol: 3 })
+  await h.advance(1_000)
+  await h.flush()
+  stale.answer(200, "{}")
+  await h.flush()
+  assert.deepEqual(hellos(h).filter((r) => !r.settled).map((r) => r.body.session).sort(), [session(53), session(61), session(80)])
+  assert.equal(h.poll(), undefined, "the stale answer registers nothing on the new launch")
+  for (const r of hellos(h).filter((r) => !r.settled)) r.answer(200, "{}")
+  await h.flush()
+  assert.deepEqual(polled(h), [session(53), session(61), session(80)])
+})
+
+test("a failure right after connecting retries within a second, once, then climbs the backoff while it keeps failing", async () => {
+  const h = harness()
+  await h.connect()
+  for (const wait of [1_000, 10_000, 30_000, 60_000, 60_000]) {
+    const before = connects(h)
+    h.poll()!.fail("connect ECONNREFUSED")
+    await h.flush()
+    await h.advance(wait - 1)
+    await h.flush()
+    assert.equal(connects(h), before, `not before ${wait} ms`)
+    await h.advance(1)
+    await h.flush()
+    assert.equal(connects(h), before + 1, `again at ${wait} ms`)
+  }
+})
+
+test("a connection that stayed up earns its quick retry back and starts its backoff over", async () => {
+  const h = harness()
+  await h.connect()
+  h.poll()!.fail("connect ECONNREFUSED")
+  await h.flush()
+  await h.advance(1_000)
+  await h.flush()
+  await h.advance(20_000)
+  await h.flush()
+  h.poll()!.fail("connect ECONNREFUSED")
+  await h.flush()
+  await h.advance(10_000)
+  await h.flush()
+  assert.equal(connects(h), 3)
+  h.poll()!.fail("connect ECONNREFUSED")
+  await h.flush()
+  await h.advance(1_000)
+  await h.flush()
+  assert.equal(connects(h), 4, "quick again after a connection that lasted")
+})
+
+test("a connection that never got a hello through does not earn its quick retry back, however long the hellos took", async () => {
+  const h = harness({ conversations: roster([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17]) })
+  await h.flush()
+  for (let wave = 0; wave < 3; wave++) {
+    await h.advance(2_000)
+    await h.flush()
+  }
+  assert.equal(h.logs.filter((log) => log.startsWith("lost")).length, 1)
+  await h.advance(1_000)
+  await h.flush()
+  assert.equal(connects(h), 2, "the first failure retries within a second")
+  for (let wave = 0; wave < 3; wave++) {
+    await h.advance(2_000)
+    await h.flush()
+  }
+  await h.advance(9_999)
+  await h.flush()
+  assert.equal(connects(h), 2, "the second waits for the backoff")
+})
+
+test("a host restart says hello again for every live conversation and polls for all of them", async () => {
+  const h = harness({ conversations: threeConversations })
+  await h.connect()
+  h.poll()!.fail("connect ECONNREFUSED")
+  await h.flush()
+  h.files["/s/ready.json"] = JSON.stringify({ launch: "L2", protocol: 3 })
+  const before = hellos(h).length
+  await h.advance(1_000)
+  await h.flush()
+  assert.deepEqual(hellos(h).slice(before).map((r) => r.body.session).sort(), threeConversations.map((c) => session(c.id)).sort())
+  for (const r of hellos(h).filter((r) => !r.settled)) r.answer(200, "{}")
+  await h.flush()
+  assert.deepEqual(polled(h), threeConversations.map((c) => session(c.id)).sort())
+  const connected = connects(h)
+  h.poll()!.fail("connect ECONNREFUSED")
+  await h.flush()
+  await h.advance(1_000)
+  await h.flush()
+  assert.equal(connects(h), connected + 1, "the new launch gets its own quick retry")
+})
+
+test("a connector stopped for an extension rewrite leaves no retry behind, and its replacement greets and polls every live conversation", async () => {
+  const old = harness({ conversations: threeConversations })
+  await old.flush()
+  for (const r of hellos(old).filter((r) => !r.settled)) r.answer(r.body.session === session(61) ? 500 : 200, "{}")
+  await old.flush()
+  old.connector.stop()
+  const sent = old.requests.length
+  await old.advance(120_000)
+  await old.flush()
+  assert.equal(old.requests.length, sent, "the stopped connector sends nothing more")
+  assert.equal(old.timers.length, 0, "and keeps no timer")
+  const fresh = harness({ conversations: threeConversations })
+  await fresh.connect()
+  assert.deepEqual(polled(fresh), threeConversations.map((c) => session(c.id)).sort())
+})
+
+test("a hello that a failed report asked for, still out when the connection drops, is said again on the same launch", async () => {
+  let failWaiting = true
+  const h = harness({ conversations: roster([53]), eventStatus: (op) => op === "waiting" && failWaiting ? 500 : 200 })
+  await h.connect()
+  h.connector.waiting(new Map([[53, { kind: "question", title: "Confirm" }]]))
+  await h.flush()
+  const rehello = pending(h, 53)
+  assert.equal(rehello.length, 1, "the failed report asks for a hello")
+  failWaiting = false
+  h.poll()!.fail("connect ECONNREFUSED")
+  await h.flush()
+  rehello[0].answer(500)
+  await h.flush()
+  await h.advance(1_000)
+  await h.flush()
+  assert.equal(pending(h, 53).length, 1, "the owed hello is said again after reconnecting")
+  assert.equal(pending(h, 53)[0].body.waiting?.title, "Confirm")
+})
+
+test("a conversation queued behind a full greeting round is never greeted twice nor ahead of its retry", async () => {
+  for (const outcome of [200, 500]) {
+    const h = harness({ conversations: roster([1, 2, 3, 4, 5, 6, 7, 8, 9]) })
+    await h.flush()
+    assert.equal(pending(h, 9).length, 0, "the ninth waits behind the first eight")
+    h.state.conversations = roster([1, 2, 3, 4, 5, 6, 7, 8, 9, 10])
+    h.connector.changed()
+    await h.flush()
+    assert.equal(pending(h, 9).length, 1, "another round greets the ninth")
+    pending(h, 9)[0].answer(outcome, "{}")
+    pending(h, 10)[0].answer(200, "{}")
+    await h.flush()
+    pending(h, 1)[0].answer(200, "{}")
+    await h.flush()
+    assert.equal(hellos(h).filter((r) => r.body.session === session(9)).length, 1, `one hello for the ninth after ${outcome}`)
+  }
+})
+
+test("a roster change that adds and removes at once drops the removed conversation from the poll even if the newcomer's hello fails", async () => {
+  const h = harness({ conversations: roster([53, 61]) })
+  await h.connect()
+  assert.deepEqual(polled(h), [session(53), session(61)])
+  h.state.conversations = roster([53, 80])
+  h.connector.changed()
+  await h.flush()
+  pending(h, 80)[0].answer(500)
+  await h.flush()
+  assert.deepEqual(polled(h), [session(53)])
+})
+
+test("a round where some conversations cannot say hello logs it once, and a dropped connection logs only that", async () => {
+  const kept = harness({ conversations: threeConversations })
+  await kept.flush()
+  for (const r of hellos(kept).filter((r) => !r.settled)) r.answer(r.body.session === session(53) ? 200 : 500, "{}")
+  await kept.flush()
+  assert.equal(kept.logs.filter((log) => log.startsWith("a conversation could not say hello")).length, 1)
+  const dropped = harness({ conversations: threeConversations })
+  await dropped.flush()
+  for (const r of hellos(dropped).filter((r) => !r.settled)) r.answer(500)
+  await dropped.flush()
+  assert.equal(dropped.logs.filter((log) => log.startsWith("a conversation could not say hello")).length, 0)
 })

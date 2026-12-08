@@ -60,6 +60,8 @@ type Turn = { id: string; input?: { entry: number; from?: string; prompt?: strin
 type Member = {
   helloed: boolean
   greeting: boolean
+  helloFailures?: number
+  retryAt?: number
   resay: boolean
   quiet: boolean
   unsaid: boolean
@@ -103,6 +105,8 @@ const answerLimit = 8 * 1024
 const eventDeadline = 2000
 const pollDeadline = 310000
 const backoff = [10000, 30000, 60000]
+const quickRetry = 1000
+const freshFor = 5000
 const greetingLimit = 8
 const deliveryLimit = 64
 const recentLimit = 64
@@ -285,6 +289,11 @@ export function keyscribe(ultimate: Ultimate, host: Host, loadConfig: () => Prom
   let stopped = false
   let failures = 0
   let retry: (() => void) | null = null
+  let epoch = 0
+  let upSince: number | undefined
+  let quickSpent = false
+  let regreet: (() => void) | null = null
+  let polledKey = ""
   let unwatch: (() => void) | null = null
   let watchBroken = false
   let recheck = false
@@ -330,10 +339,10 @@ export function keyscribe(ultimate: Ultimate, host: Host, loadConfig: () => Prom
       (error) => { clear(); return late ? `no answer in ${deadline} ms` : said(error) })
   }
 
-  function schedule() {
+  function schedule(quick = false) {
     if (stopped || retry) return
-    const delay = backoff[Math.min(failures, backoff.length - 1)]
-    failures += 1
+    const delay = quick ? quickRetry : backoff[Math.min(failures, backoff.length - 1)]
+    if (!quick) failures += 1
     retry = host.after(delay, () => {
       retry = null
       void connect()
@@ -362,13 +371,34 @@ export function keyscribe(ultimate: Ultimate, host: Host, loadConfig: () => Prom
   }
 
   function fail(why: string) {
+    const lasted = connected && upSince !== undefined && host.now() - upSince >= freshFor
+    if (lasted) {
+      quickSpent = false
+      failures = 0
+    }
+    const quick = connected && !lasted && !quickSpent
+    if (quick) quickSpent = true
     if (connected) host.log(`lost the connection to the app (${why}); trying again later`)
     connected = false
     acked = []
     polling?.cancel()
     polling = null
+    forgetGreetings()
     relabel()
-    schedule()
+    schedule(quick)
+  }
+
+  function forgetGreetings() {
+    epoch += 1
+    upSince = undefined
+    regreet?.()
+    regreet = null
+    for (const m of members.values()) {
+      if (m.greeting) m.resay = true
+      m.greeting = false
+      m.helloFailures = undefined
+      m.retryAt = undefined
+    }
   }
 
   function stop(reason?: string) {
@@ -382,6 +412,7 @@ export function keyscribe(ultimate: Ultimate, host: Host, loadConfig: () => Prom
     polling = null
     retry?.()
     retry = null
+    forgetGreetings()
     unwatch?.()
     unwatch = null
     sweeping?.()
@@ -423,7 +454,11 @@ export function keyscribe(ultimate: Ultimate, host: Host, loadConfig: () => Prom
       }
       if (ready.protocol !== config.protocol) return stop("the app speaks another protocol; update the extension from the app's settings")
       token = (await host.read(config.tokenPath)).trim()
-      if (ready.launch !== launch) for (const m of members.values()) m.helloed = false
+      if (ready.launch !== launch) {
+        for (const m of members.values()) m.helloed = false
+        failures = 0
+        quickSpent = false
+      }
       launch = ready.launch
       proceeding = true
     } catch {
@@ -444,30 +479,64 @@ export function keyscribe(ultimate: Ultimate, host: Host, loadConfig: () => Prom
     await greetAll()
   }
 
+  const owes = (m: Member) => (!m.helloed || m.resay) && !m.greeting
+
   async function greetAll() {
+    const run = epoch
+    const now = host.now()
     const due = [...members.keys()].filter((id) => {
       const m = members.get(id)!
-      return (!m.helloed || m.resay) && !m.greeting
+      return owes(m) && (m.retryAt === undefined || m.retryAt <= now)
     })
-    const results: Array<"ok" | "gone" | number | { failed: string }> = []
+    const results: Array<"ok" | "gone" | number | { failed: string; first: boolean }> = []
     const cwds = new Map(ultimate.list().map((s) => [s.id, s.cwd]))
     let next = 0
     const worker = async () => {
-      while (next < due.length && !stopped) results.push(await greet(due[next++], cwds))
+      while (next < due.length && !stopped && epoch === run) {
+        const id = due[next++]
+        const m = members.get(id)
+        if (!m || !owes(m) || (m.retryAt !== undefined && m.retryAt > host.now())) continue
+        results.push(await greet(id, cwds, run))
+      }
     }
     await Promise.all(Array.from({ length: Math.min(greetingLimit, due.length) }, worker))
-    if (!connected || stopped) return
+    if (!connected || stopped || epoch !== run) return
     const refused = results.find((r) => typeof r === "number")
     if (refused !== undefined) return stop(`the app refused this extension (${refused}); install it again from the app's settings`)
-    const failed = results.find((r): r is { failed: string } => typeof r === "object")
-    if (failed) return fail(failed.failed)
-    failures = 0
-    told = undefined
-    tell()
+    const failed = results.find((r): r is { failed: string; first: boolean } => typeof r === "object")
+    const all = [...members.values()]
+    if (failed && !all.some((m) => m.helloed || m.greeting)) return fail(failed.failed)
+    const first = results.find((r): r is { failed: string; first: boolean } => typeof r === "object" && r.first)
+    if (first) host.log(`a conversation could not say hello (${first.failed}); trying it again`)
+    if (upSince === undefined && all.some((m) => m.helloed)) upSince = host.now()
+    if (results.includes("ok")) {
+      told = undefined
+      tell()
+    }
     repoll()
+    greetLater()
   }
 
-  async function greet(id: number, cwds: Map<number, string>): Promise<"ok" | "gone" | number | { failed: string }> {
+  function greetLater() {
+    regreet?.()
+    regreet = null
+    if (!connected || stopped) return
+    const waiting = [...members.values()].filter((m) => owes(m) && m.retryAt !== undefined).map((m) => m.retryAt!)
+    if (!waiting.length) return
+    regreet = host.after(Math.max(0, Math.min(...waiting) - host.now()), () => {
+      regreet = null
+      if (connected && !stopped) void greetAll()
+    })
+  }
+
+  function retryLater(m: Member): boolean {
+    const tries = (m.helloFailures ?? 0) + 1
+    m.helloFailures = tries
+    m.retryAt = host.now() + (tries === 1 ? quickRetry : backoff[Math.min(tries - 2, backoff.length - 1)])
+    return tries === 1
+  }
+
+  async function greet(id: number, cwds: Map<number, string>, run: number): Promise<"ok" | "gone" | number | { failed: string; first: boolean }> {
     const m = members.get(id)
     if (!m || !config) return "gone"
     m.greeting = true
@@ -483,22 +552,20 @@ export function keyscribe(ultimate: Ultimate, host: Host, loadConfig: () => Prom
       ...(m.waiting ? { waiting: m.waiting } : {}),
       ...(m.turn ? { turn: m.turn.id } : {}),
     }, eventDeadline)
+    if (epoch !== run) return "gone"
     m.greeting = false
     if (members.get(id) !== m) return "gone"
-    if (typeof answer === "string") {
+    const failed = (why: string) => {
       m.resay = true
-      return { failed: answer ? `hello failed: ${answer}` : "hello got no answer" }
+      return { failed: why, first: retryLater(m) }
     }
+    if (typeof answer === "string") return failed(answer ? `hello failed: ${answer}` : "hello got no answer")
     const response = answer
-    if (response.status === 0) {
-      m.resay = true
-      return { failed: "hello got no answer" }
-    }
+    if (response.status === 0) return failed("hello got no answer")
     if (response.status === 403 || response.status === 426) return response.status
-    if (!response.ok) {
-      m.resay = true
-      return { failed: `hello answered ${response.status}` }
-    }
+    if (!response.ok) return failed(`hello answered ${response.status}`)
+    m.helloFailures = undefined
+    m.retryAt = undefined
     try {
       const answer = JSON.parse(response.text)
       m.quiet = answer?.quiet === true
@@ -528,11 +595,21 @@ export function keyscribe(ultimate: Ultimate, host: Host, loadConfig: () => Prom
     return "ok"
   }
 
+  function pollList() {
+    return [...members.entries()].filter(([, m]) => m.helloed).map(([id]) => ({ session: sessionOf(id), instance: instanceOf(id) }))
+  }
+
+  function pollKey(list: Array<{ session: string }>) {
+    return list.map((m) => m.session).join("\n")
+  }
+
   function repoll() {
+    const list = pollList()
+    if (polling && connected && !stopped && pollKey(list) === polledKey) return
     polling?.cancel()
     polling = null
     if (!connected || stopped || !config) return
-    const list = [...members.entries()].filter(([, m]) => m.helloed).map(([id]) => ({ session: sessionOf(id), instance: instanceOf(id) }))
+    polledKey = pollKey(list)
     if (!list.length) return
     let cancelled = false
     const acks = acked.slice()
