@@ -187,6 +187,8 @@ connectors) delivers dictated text to another program, so every rule above appli
   read, and forgotten with the conversation. An app with no icon is not kept, from any source. The press and the
   HUD's draw never look an icon up: an icon not cached yet is looked up just after and shows on a later redraw.
   Unknown shows no icon, never a guess.
+- **What a bridge message may cause is a contract.** `docs/reference/agent_bridge.md` states it for reviewers. A new
+  message kind, or a new effect of an existing one, updates that page in the same change.
 - **Minimal agent impact is a release requirement** (`docs/development/principles.md` §10).
   Observation hooks never await bridge work or perform I/O. The one wait is a request the user or the model makes
   explicitly (the read-aloud tool and command): it waits for the app's answer within a bounded deadline, never for

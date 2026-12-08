@@ -2,7 +2,7 @@
 # The scripts under ./ and scripts/ stay the implementation; this just makes them
 # discoverable and gives a uniform interface. Full detail: BUILD.md.
 .DEFAULT_GOAL := help
-.PHONY: help build run release publish ship cask test test-kit test-release-tools test-connector test-pi-connector test-omp-connector test-bb-plugin check-bb-sdk check-upstream test-ultimate-connector test-ultimate-live test-ultimate-page-smoke test-agents test-codex-connector check-deps check-catalog-contract check-min-xcode fix-deps preflight preflight-pre setup reset-permissions verify icon clean patch minor major beta cheatsheet test-cheatsheet voice-kit publish-voice-kit test-voice-kit
+.PHONY: help build run release publish ship cask test test-kit test-kit-asan test-release-tools test-connector test-pi-connector test-omp-connector test-bb-plugin check-bb-sdk check-upstream test-ultimate-connector test-ultimate-live test-ultimate-page-smoke test-agents test-codex-connector check-deps check-catalog-contract check-min-xcode fix-deps preflight preflight-pre setup reset-permissions verify icon clean patch minor major beta cheatsheet test-cheatsheet voice-kit publish-voice-kit test-voice-kit
 
 help: ## List available targets
 	@grep -hE '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | \
@@ -59,6 +59,9 @@ check-diff: ## Check uncommitted diff for stray code comments, AI attributions a
 
 test-kit: ## Run only the KeyScribeKit tests, without building the engine stack (FILTER=<regex> narrows)
 	swift test --package-path "$$(./scripts/kit-package.sh)" $(BUILD_SYSTEM) $(if $(FILTER),--filter '$(FILTER)')
+
+test-kit-asan: ## Run the KeyScribeKit tests under AddressSanitizer, in their own build folder (FILTER=<regex> narrows)
+	swift test --package-path "$$(./scripts/kit-package.sh)" --scratch-path .build/kit-asan --sanitize=address $(BUILD_SYSTEM) $(if $(FILTER),--filter '$(FILTER)')
 
 test-release-tools: ## Check the release version math and the update feed
 	python3 -B scripts/test_release_tools.py
