@@ -134,4 +134,82 @@ struct UntrustedInputFuzzTests {
             #expect((try? AgentBridgeCodec.decodeCommands(input)) == nil)
         }
     }
+
+    static func configSeeds() throws -> [ConfigSeed] {
+        let mode = try #require(ModeStore.starterModes().first)
+        let connections = """
+            schema_version = 1
+
+            [[connection]]
+            id = "local"
+            name = "Local"
+            provider = "openai_compatible"
+            model = "m"
+            key_ref = "k"
+            base_url = "http://127.0.0.1:1/v1"
+            """
+        return [
+            ("settings", try SettingsStore.encode(.defaults), { _ = try SettingsStore.decode(from: $0) }, { _ = SettingsStore.unknownKeys(in: $0) }),
+            ("mode", try ModeStore.encode(mode), { _ = try ModeStore.decode(from: $0, id: mode.id) }, { _ = ModeStore.unknownKeys(in: $0) }),
+            ("connections", connections, { _ = try ConnectionStore.decode(from: $0) }, { _ = ConnectionStore.unknownKeys(in: $0) }),
+        ]
+    }
+
+    static let badTableHeaders = ["[é]\n", "[[é]]\n", "[=]\n", "[.a]\n", "[ é]\n", "[a]\n[é.b]\n", "[\n]\n"]
+
+    typealias ConfigSeed = (name: String, text: String, decode: (String) throws -> Void, keys: (String) -> Void)
+
+    static func decodesOrFailsAsAConfigError(_ seed: ConfigSeed, _ text: String) {
+        seed.keys(text)
+        do { try seed.decode(text) } catch is ConfigError {} catch {
+            Issue.record("\(seed.name) threw \(type(of: error)), not a ConfigError, for \(text.debugDescription)")
+        }
+    }
+
+    @Test func everyCutAndMangleOfAConfigFileFailsAsAConfigErrorOrDecodesWithoutCrashing() throws {
+        var rng = Seeded(state: 0xC0F1_6000)
+        for seed in try Self.configSeeds() {
+            try seed.decode(seed.text)
+            let whole = Data(seed.text.utf8)
+            for input in (0..<whole.count).map({ whole.prefix($0) }) + Self.mutations(of: whole, count: 800, using: &rng) {
+                Self.decodesOrFailsAsAConfigError(seed, String(decoding: input, as: UTF8.self))
+            }
+        }
+    }
+
+    @Test func aConfigFileWithABadTableHeaderFailsAsAConfigError() throws {
+        for seed in try Self.configSeeds() {
+            for header in Self.badTableHeaders {
+                let text = seed.text + "\n" + header
+                seed.keys(text)
+                #expect(throws: ConfigError.self, "\(seed.name): \(text.debugDescription)") { try seed.decode(text) }
+            }
+        }
+    }
+
+    @Test func randomBytesAsAConfigFileFailAsAConfigErrorOrDecodeWithoutCrashing() throws {
+        var rng = Seeded(state: 0xC0F1_6001)
+        let seeds = try Self.configSeeds()
+        for input in Self.noise(count: 1500, using: &rng) {
+            for seed in seeds { Self.decodesOrFailsAsAConfigError(seed, String(decoding: input, as: UTF8.self)) }
+        }
+    }
+
+    @Test func aCodexConfigWithABadTableHeaderIsUnreadableAndNothingIsAdded() {
+        for header in Self.badTableHeaders {
+            let text = "model = \"gpt-6\"\n" + header
+            #expect(CodexTitleItem.inspect(text) == .unreadable, "\(text.debugDescription)")
+            #expect(CodexTitleItem.adding(to: text) == nil, "\(text.debugDescription)")
+        }
+    }
+
+    @Test func mangledCodexConfigsNeverCrash() {
+        var rng = Seeded(state: 0xC0DE_C0F1)
+        let seed = Data("# mine\nmodel = \"gpt-6\"\n\n[profiles.fast]\nmodel = \"x\"\n\n[tui]\nterminal_title = [\"spinner\", \"project\"]\n".utf8)
+        for input in Self.cuts(of: seed) + Self.mutations(of: seed, count: 1500, using: &rng) + Self.noise(count: 500, using: &rng) {
+            let text = String(decoding: input, as: UTF8.self)
+            _ = CodexTitleItem.inspect(text)
+            if let added = CodexTitleItem.adding(to: text) { _ = CodexTitleItem.removing(from: added.text, record: added.record) }
+        }
+    }
 }

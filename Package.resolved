@@ -1,5 +1,5 @@
 {
-  "originHash": "4d1dc011af49e6fadee55d9d179c6577abafe52e5b01f6209a56067ffac5c883",
+  "originHash": "c2393d0dec2a3981ece10070621171acbc34ba145b2560f0c26b8231005a5f68",
   "pins": [
     {
       "identity": "argmax-oss-swift",
@@ -157,7 +157,7 @@
       "kind": "remoteSourceControl",
       "location": "https://github.com/rsperko/TOMLKit.git",
       "state": {
-        "revision": "055df96add833f31569a4ab72de5ded63b8c6e84"
+        "revision": "6f35401dfcc971becdbe671d2db4ba16c1498c50"
       }
     },
     {

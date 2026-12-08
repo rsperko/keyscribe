@@ -13,7 +13,7 @@ public struct UnknownConfigKey: Equatable, Sendable {
 
 // A key the decoder never read is a key whose edit silently does nothing — most often a typo. Leans on
 // TOMLKit's strict mode, which tracks reads per keyed container, so a type must read each table through
-// ONE container or every key the other container skipped is reported.
+// ONE container, or the keys it reports are wrong.
 enum ConfigKeyCheck {
     static func unknownKeys<T: Codable>(
         _ type: T.Type, in toml: String, supportedVersion: Int, migrations: [MigrationStep] = [],

@@ -120,16 +120,25 @@ means upstreaming the patch (it no longer cherry-picks — upstream restructured
 
 ## TOMLKit fork
 
-**TOMLKit** → `rsperko/TOMLKit`, a **one-commit fork** of `LebJe/TOMLKit` 0.6.0: upstream frees nothing it
-parses (no wrapper deletes its toml++ node, and the key, value and string buffers it hands Swift are never freed), so
-every config read leaked its whole tree, about 12 KB per read of `settings.toml` alone and 41,272 objects over four
-hours of a running app (2026-11-26). The fork gives each parsed or created tree one owner that deletes it when the
-last wrapper into it goes, and frees each buffer once Swift has copied it; no public API changed, so
-`MigrationStep` and `ConfigDecode.table(..., migrations:)` are untouched. The fork's own tests count the nodes it
-allocates and fail on stock TOMLKit; an in-app malloc check proved too noisy inside the parallel suite. A wrapper for
-a child the code itself removes or replaces in its parent still points at freed memory, as in upstream: never keep one
-across such a write (`ConfigKeyCheck` walks from the root for each removal). Retire the fork when upstream frees what
-it parses.
+**TOMLKit** → `rsperko/TOMLKit` `main`, a fork of `LebJe/TOMLKit` `main`.
+
+It embeds **toml++ 3.5.1** in place of upstream's 3.4.0. Under 3.4.0 a table header whose first character cannot begin
+a key (`[é]`, `[=]`, `[.a]`) hit an assertion and aborted the app, from any config file and from Codex's
+`config.toml`; 3.5.1 reports it as a parse error. `UntrustedInputFuzzTests` feeds config decoders and the Codex title
+reader truncated, mangled and random files and fails on an abort. Update toml++ by replacing the single header
+`Sources/CTOML/Sources/toml.hpp` with the release's, then run the fork's tests and `make test-kit`. A bump must leave
+the frozen starter-mode fingerprints in `ModeSeedReconcileTests` unchanged: they hash the bytes the formatter writes,
+and a changed fingerprint makes every unedited starter mode look hand-edited, so it stops receiving updates.
+
+It also fixes a leak: upstream frees nothing it parses (no wrapper deletes its toml++ node, and the key, value and
+string buffers it hands Swift are never freed), so every config read leaked its whole tree, about 12 KB per read of
+`settings.toml` alone and 41,272 objects over four hours of a running app (2026-11-26). The fork gives each parsed or
+created tree one owner that deletes it when the last wrapper into it goes, and frees each buffer once Swift has copied
+it; no public API changed, so `MigrationStep` and `ConfigDecode.table(..., migrations:)` are untouched. The fork's own
+tests count the nodes it allocates and fail on stock TOMLKit; an in-app malloc check proved too noisy inside the
+parallel suite. A wrapper for a child the code itself removes or replaces in its parent still points at freed memory,
+as in upstream: never keep one across such a write (`ConfigKeyCheck` walks from the root for each removal). Retire the
+fork when upstream frees what it parses and embeds a toml++ that reports a bad table header as an error.
 
 ## Upstream dependency mutation
 
