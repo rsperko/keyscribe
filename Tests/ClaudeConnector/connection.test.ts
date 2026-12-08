@@ -316,10 +316,15 @@ const reconnects: Record<string, { meet: (h: any, hello: Request) => Promise<voi
   'the app retires the connector': { meet: (h, hello) => hello.answer(403), keeps: false },
 }
 
+const hostFetchCutoffSeconds = 30
+
 async function nextHello(h: any) {
   for (let i = 0; i < 200 && !h.open('/event').some((r: Request) => r.body.op === 'hello'); i++) {
     await h.settle()
     await h.clock.advance(1000)
+    if (i === hostFetchCutoffSeconds) {
+      for (const poll of h.open('/poll')) poll.fail('$.http.fetch(http://keyscribe/poll) aborted: no complete answer within 30000ms')
+    }
   }
   await h.settle()
   return h.open('/event').find((r: Request) => r.body.op === 'hello')
