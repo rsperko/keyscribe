@@ -93,12 +93,12 @@ struct EngineKeeperTests {
         func loadIfNeeded() async throws {
             guard holdsLoad else { return }
             loading.fire()
-            await finishLoad.wait()
+            await finishLoad.wait(within: 120)
         }
         func transcribe(wavURL: URL, biasTerms: [String]) async throws -> String {
             heard.append(wavURL)
             started.fire()
-            if holds { await finish.wait() }
+            if holds { await finish.wait(within: 120) }
             return "the whole reply"
         }
         func transcribe(samples: [Float], sampleRate: Int, biasTerms: [String]) async throws -> String { "" }
@@ -165,7 +165,7 @@ struct EngineKeeperTests {
         let gate = SingleFlightDeadline()
         let wedge = Signal("wedge")
         defer { wedge.fire() }
-        let wedged = Task { try? await gate.run(seconds: 0.05) { await wedge.wait() } }
+        let wedged = Task { try? await gate.run(seconds: 0.05) { await wedge.wait(within: 120) } }
         _ = await wedged.value
         #expect(await gate.isBusy)
         #expect(await keeper.listen(engine, wav: wav, gate: gate) == .busy)

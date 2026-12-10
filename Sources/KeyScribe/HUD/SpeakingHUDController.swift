@@ -26,7 +26,7 @@ struct SpeakingSource: Equatable {
     let title: String
 
     var label: String { "Open conversation \u{201C}\(title)\u{201D}" }
-    var help: String { "Open this conversation. If it can\u{2019}t be selected, \(Branding.appName) may bring its app forward." }
+    var help: String { "Open \u{201C}\(title)\u{201D}. If it can\u{2019}t be selected, \(Branding.appName) may bring its app forward." }
     static let opening = "Opening conversation\u{2026}"
 }
 
@@ -361,6 +361,8 @@ final class SpeakingHUDController {
 @MainActor
 enum SpeakingHUDLayout {
     static let width: CGFloat = 280
+    static let titleLines = 2
+    static let arrowJoiner = "\u{2060}\u{202F}"
     static let padding: CGFloat = 14
     static let verticalPadding: CGFloat = 10
     static let spacing: CGFloat = 12
@@ -454,19 +456,25 @@ struct SpeakingRow: View {
                     SpeakingSourceButton(name: model.name, source: source, action: onOpenSource)
                 } else if model.awaitingSource {
                     SpeakingSourceTitle(name: model.name, underlined: false, arrow: AnyShapeStyle(Color.clear))
+                        .help(model.name)
                         .accessibilityLabel(model.name)
                 } else {
                     Text(model.name)
                         .font(Font(HUDState.titleFont))
+                        .lineLimit(SpeakingHUDLayout.titleLines)
+                        .truncationMode(.middle)
                         .fixedSize(horizontal: false, vertical: true)
+                        .help(model.name)
                 }
                 ZStack(alignment: .topLeading) {
                     if model.reservesSourceLines {
                         Text(" \n ").hidden().accessibilityHidden(true)
                     }
                     Text(model.line)
+                        .lineLimit(model.reservesSourceLines ? 2 : nil)
                         .fixedSize(horizontal: false, vertical: true)
                         .foregroundStyle(HUDContentForeground.secondary)
+                        .help(model.note ?? "")
                 }
                 .font(Font(HUDState.statusFont))
             }
@@ -511,9 +519,11 @@ private struct SpeakingSourceTitle: View {
 
     var body: some View {
         (Text(name).underline(underlined)
-            + Text("\u{2009}")
+            + Text(SpeakingHUDLayout.arrowJoiner)
             + Text(Image(systemName: "arrow.up.right")).font(.system(size: 10, weight: .semibold)).foregroundStyle(arrow))
             .font(Font(HUDState.titleFont))
+            .lineLimit(SpeakingHUDLayout.titleLines)
+            .truncationMode(.middle)
             .multilineTextAlignment(.leading)
             .fixedSize(horizontal: false, vertical: true)
     }

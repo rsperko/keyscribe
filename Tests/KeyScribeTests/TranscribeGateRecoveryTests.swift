@@ -17,7 +17,7 @@ private final class WedgeableEngine: SpeechEngine, @unchecked Sendable {
     func loadIfNeeded() async throws {}
     func transcribe(wavURL: URL, biasTerms: [String]) async throws -> String {
         started.fire()
-        await release.wait()
+        await release.wait(within: 120)
         return "unreachable — release only fires at test teardown"
     }
     func evict() async {}
@@ -37,7 +37,7 @@ private final class StuckOnceEngine: SpeechEngine, @unchecked Sendable {
     func transcribe(wavURL: URL, biasTerms: [String]) async throws -> String {
         guard wavURL.lastPathComponent == "reply.wav" else { return "hello world" }
         started.fire()
-        await release.wait()
+        await release.wait(within: 120)
         return "the reply"
     }
     func evict() async {}

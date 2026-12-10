@@ -27,7 +27,7 @@ struct SpeakingSourceTests {
         }
     }
 
-    private static let partial = "Brought Ghostty forward"
+    private static let partial = "Couldn\u{2019}t select its tab in Ghostty"
 
     @Test func aPanelWithoutADestinationHasAPlainTitle() {
         let hud = panel()
@@ -39,7 +39,7 @@ struct SpeakingSourceTests {
     @Test func theTitleSaysWhatAClickDoes() {
         let source = SpeakingSource(title: "keyscribe blue")
         #expect(source.label == "Open conversation \u{201C}keyscribe blue\u{201D}")
-        #expect(source.help.hasPrefix("Open this conversation. If it can\u{2019}t be selected, "))
+        #expect(source.help.hasPrefix("Open \u{201C}keyscribe blue\u{201D}. If it can\u{2019}t be selected, "))
         #expect(source.help.hasSuffix(" may bring its app forward."))
     }
 
@@ -144,7 +144,9 @@ struct SpeakingSourceTests {
 
     @Test(arguments: [false, true], [
         "No access to select it in Visual Studio Code",
-        "Brought Visual Studio Code forward",
+        "Couldn\u{2019}t select its tab in Visual Studio Code",
+        "Couldn\u{2019}t select its tab in Visual Studio Code - Insiders",
+        "The page could not be changed because another window is holding it open right now, so try again shortly.",
         "Couldn\u{2019}t confirm its tmux pane",
         "Asked Ultimate to open it",
         "Couldn\u{2019}t confirm it opened",
@@ -194,6 +196,47 @@ struct SpeakingSourceTests {
             if hud.rowHeight != before { moved.append(name) }
         }
         #expect(moved.isEmpty)
+    }
+
+    @Test(arguments: [140.0, 182.0], ["", "-", " \u{2014}", "\u{2013}", " "])
+    func theArrowNeverTakesALineOfItsOwn(_ width: Double, _ ending: String) {
+        var alone: [String] = []
+        for length in 1...60 {
+            let name = String(String(repeating: "release notes ", count: 6).prefix(length)) + ending
+            let text = NSTextStorage(
+                string: name + SpeakingHUDLayout.arrowJoiner + "\u{2197}",
+                attributes: [.font: HUDState.titleFont])
+            let layout = NSLayoutManager()
+            let container = NSTextContainer(size: NSSize(width: width, height: .greatestFiniteMagnitude))
+            container.lineFragmentPadding = 0
+            layout.addTextContainer(container)
+            text.addLayoutManager(layout)
+            layout.ensureLayout(for: container)
+            var lastLine = NSRange()
+            layout.enumerateLineFragments(forGlyphRange: NSRange(location: 0, length: layout.numberOfGlyphs)) { _, _, _, range, _ in
+                lastLine = layout.characterRange(forGlyphRange: range, actualGlyphRange: nil)
+            }
+            let last = (text.string as NSString).substring(with: lastLine)
+            if last.trimmingCharacters(in: .whitespaces.union(CharacterSet(charactersIn: SpeakingHUDLayout.arrowJoiner + "\u{2197}"))).isEmpty {
+                alone.append(name)
+            }
+        }
+        #expect(alone.isEmpty)
+    }
+
+    @Test(arguments: [false, true])
+    func aLongTitleTakesAtMostTwoLines(_ linked: Bool) {
+        let hud = panel()
+        defer { hud.hide() }
+        let long = "Speaking HUD: verify source navigation for agent replies across terminals and desktop hosts"
+        var heights: [CGFloat] = []
+        for name in ["release", "release notes release", long] {
+            hud.showText(name: name, text: "Done.", awaitingSource: linked)
+            if linked { hud.offer(SpeakingSource(title: name), for: hud.shown) { _ in .opened } }
+            heights.append(hud.rowHeight)
+        }
+        #expect(heights[0] < heights[1])
+        #expect(heights[1] == heights[2])
     }
 
     @Test func aResultWithNoPossibleSourceKeepsItsOwnStatusHeight() {
@@ -329,11 +372,14 @@ struct SpeakingSourceRoutesTests {
     @Test(arguments: [
         (AgentFocusResult.exact, true, SpeakingSourceOpen.opened),
         (.requested("bb"), true, .reported("Asked bb to open it")),
-        (.app("Ghostty"), true, .reported("Brought Ghostty forward")),
+        (.app("Ghostty"), true, .reported("Couldn\u{2019}t select its tab in Ghostty")),
+        (.app("WezTerm", noun: "pane"), true, .reported("Couldn\u{2019}t select its pane in WezTerm")),
         (.pane(app: "Ghostty", multiplexer: "tmux", uncertain: false), true, .reported("Couldn\u{2019}t select its tmux pane")),
         (.pane(app: "Ghostty", multiplexer: "tmux", uncertain: true), true, .reported("Couldn\u{2019}t confirm its tmux pane")),
-        (.unsupported("Ghostty"), true, .reported("Brought Ghostty forward")),
-        (.connectorOutdated("Ghostty"), true, .reported("Brought Ghostty forward")),
+        (.unsupported("Ghostty"), true, .reported("Couldn\u{2019}t select its tab in Ghostty")),
+        (.app("Rex", noun: "session"), true, .reported("Couldn\u{2019}t select its session in Rex")),
+        (.unsupported("WezTerm", noun: "pane"), true, .reported("Couldn\u{2019}t select its pane in WezTerm")),
+        (.connectorOutdated("WezTerm", noun: "pane"), true, .reported("Couldn\u{2019}t select its pane in WezTerm")),
         (.notAllowed("Terminal"), true, .reported("No access to select it in Terminal")),
         (.refused("bb no longer lists this thread."), true, .reported("bb no longer lists this thread.")),
         (.none, true, .reported("Couldn\u{2019}t confirm it opened")),

@@ -1151,7 +1151,7 @@ governs it (KeyScribe does not currently distinguish a "polishing on this Mac" s
 A spoken reply (§7 Agent) has its own small panel, separate from the dictation HUD and drawn with the
 same card, appearance and anchor, at the dictation HUD's normal width whether or
 not the summary is shown. Its header shows a stop button, the exact name of the conversation being read with
-"Speaking · Esc stops playback" beneath it, and a small trailing chevron; a long name wraps within that width. The
+"Speaking · Esc stops playback" beneath it, and a small trailing chevron; a long name wraps onto at most two lines. The
 stop button is a steady 16-point rounded square on a 26-point rounded-square halo, the same filled-halo
 language as the listening indicator; while audio plays the halo's opacity gently rises and falls,
 never its size, and under Reduce Motion it is static. The button's 30-point hit target never changes, and its
@@ -1161,21 +1161,26 @@ the voice.
 
 **The title opens the conversation.** When KeyScribe knows how to open the reply's conversation, the title is a
 plain button: the name followed by a small secondary up-right arrow (`arrow.up.right`), in the title's own font,
-with a pointing-hand cursor and an underline on hover. Its accessible label is "Open conversation “<name>”", its
-tooltip "Open this conversation. If it can't be selected, KeyScribe may bring its app forward.", and VoiceOver
+with a pointing-hand cursor and an underline on hover. The arrow stays on the name's last line, never on a line of
+its own. The title takes at most two lines, linked or not; a longer name is shortened in the middle, keeping its
+end, so conversations with similar names stay apart. Its accessible label is "Open conversation “<name>”", its
+tooltip "Open “<name>”. If it can't be selected, KeyScribe may bring its app forward.", and VoiceOver
 reads it after the stop or close button and before copy and the chevron. Clicking it does what saying "open" and
 the conversation's name does, and changes nothing else: playback continues, the text stays open or closed, the
 panel keeps its place and dismissal rules and never takes key focus. Repeat clicks while it opens count once. When
 opening takes longer than a moment the status line reads "Opening conversation…" until it ends; a confirmed open
 shows nothing, since the conversation coming forward is the confirmation. Anything else is said once on the status
-line and announced to VoiceOver: "Brought <app> forward" when the app came forward but its tab could not be
-selected (a pane inside it may have been), "Couldn't select its <multiplexer> pane" (or "Couldn't confirm its
+line and announced to VoiceOver. "Couldn't select its tab in <app>" means the app came forward but its tab could not
+be selected, though a pane inside it may have been; a terminal that calls the conversation's place something else
+names it ("its pane in WezTerm", "its session in Rex"). The
+other lines are "Couldn't select its <multiplexer> pane" (or "Couldn't confirm its
 <multiplexer> pane") when the tab was selected but not the pane inside it, "No access to select it in <app>",
 "Asked <host> to open it" when a host took the request without confirming it, the host's own reason, "This
 conversation has ended", or "Couldn't confirm it opened". The line returns to the playback status after a few
 seconds, and the title can be clicked again. While the title can open the conversation, or the conversation is
-still being checked, the status line keeps room for two lines, so neither the button appearing nor this feedback
-moves the controls. The room stays until the reply leaves the panel, even when the check finds no way to open the
+still being checked, the status line keeps room for two lines and never takes more, so neither the button appearing
+nor this feedback moves the controls; a longer line, such as a host's reason, ends in an ellipsis and shows in full
+in its tooltip and to VoiceOver. The room stays until the reply leaves the panel, even when the check finds no way to open the
 conversation, so the controls never move under the pointer.
 
 Stop, Close and Escape withdraw the shown reply's open still pending, and starting a dictation (from the moment its

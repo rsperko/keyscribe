@@ -7,7 +7,7 @@ enum AgentFocusResult: Equatable, Sendable {
     case requested(String)
     case app(String, noun: String = "tab")
     case pane(app: String, multiplexer: String, uncertain: Bool)
-    case unsupported(String)
+    case unsupported(String, noun: String = "tab")
     case connectorOutdated(String, noun: String = "tab")
     case notAllowed(String, noun: String = "tab")
     case refused(String)
@@ -27,7 +27,7 @@ enum AgentFocusResult: Equatable, Sendable {
         case .app(let app, let noun): .advisory(message: "Brought \(app) forward. Couldn\u{2019}t find \(handle)\u{2019}s \(noun).")
         case .pane(let app, let multiplexer, let uncertain):
             .advisory(message: "Brought \(app) forward. Couldn\u{2019}t \(uncertain ? "confirm" : "select") \(handle)\u{2019}s \(multiplexer) pane.")
-        case .unsupported(let app):
+        case .unsupported(let app, _):
             .advisory(message: "Brought \(app) forward. Select \(handle)\u{2019}s terminal yourself.")
         case .notAllowed(let app, let noun):
             .error(
@@ -48,7 +48,7 @@ enum AgentFocusResult: Equatable, Sendable {
         case .app(let app, let noun): forward(app, "\(handle)\u{2019}s \(noun) not found")
         case .pane(let app, let multiplexer, let uncertain):
             forward(app, "\(handle)\u{2019}s \(multiplexer) pane not \(uncertain ? "confirmed" : "selected")")
-        case .unsupported(let app): forward(app, "\(handle)\u{2019}s terminal not selected")
+        case .unsupported(let app, _): forward(app, "\(handle)\u{2019}s terminal not selected")
         case .notAllowed(let app, let noun): forward(app, "no access to select \(handle)\u{2019}s \(noun)")
         case .connectorOutdated(let app, _): forward(app, "the \(agent?.connectorName ?? "connector") needs an update")
         case .refused(let why): "Couldn\u{2019}t open \(handle). \(why)"
@@ -198,7 +198,7 @@ struct AgentTerminalFocus: AgentTerminalFocusing {
         case .requested: return .requested(shown)
         case .notFound: return .app(shown, noun: shownApp.map(noun) ?? "tab")
         case .notAllowed: return .notAllowed(shown, noun: shownApp.map(noun) ?? "tab")
-        case .unsupported: return .unsupported(shown)
+        case .unsupported: return .unsupported(shown, noun: shownApp.map(noun) ?? "tab")
         case .outdated: return .connectorOutdated(shown, noun: shownApp.map(noun) ?? "tab")
         }
     }

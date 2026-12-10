@@ -109,6 +109,11 @@ struct AgentTerminalFocusTests {
         #expect(await focus.focus(session: "s1", pid: 30, environment: [:], asking: { _ in }) == .app("WezTerm", noun: "pane"))
     }
 
+    @Test func aTerminalWithNoWayToSelectNamesWhatItsRouteCallsItsPlace() async {
+        let focus = focuser([.unsupported(app: Self.wezterm, pid: 10)], apps: [10: "WezTerm"], calls: Calls())
+        #expect(await focus.focus(session: "s1", pid: 30, environment: [:], asking: { _ in }) == .unsupported("WezTerm", noun: "pane"))
+    }
+
     @Test func theOpenIsPlannedWithTheEnvironmentTheConnectorReported() async {
         let calls = Calls()
         _ = await focuser(Self.ghostty, calls: calls).focus(session: "s1", pid: 30, environment: ["ZELLIJ_PANE_ID": "3"], asking: { _ in })
