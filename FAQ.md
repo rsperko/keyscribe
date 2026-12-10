@@ -929,7 +929,9 @@ reply takes a moment longer to start. The instruction the service gets is under 
 Default** to get the original back.
 
 While a summary plays, a small panel shows which conversation it is from, and the chevron beside the name adds
-the text being read; it remembers that choice. Click its stop button or press Esc
+the text being read; it remembers that choice. When KeyScribe knows how to open that conversation, its name has a small
+arrow: click the name to open it while it keeps reading, the same as saying "open" and its name. If only the app
+can be brought forward, the panel says so. Click its stop button or press Esc
 to stop it and drop any summaries still waiting; summaries stay on for the next result. While a summary is
 audible, Esc goes to KeyScribe instead of the app you're in, and reaches your app again the moment it stops. If
 another app already holds Esc, the panel says only "Speaking" and the stop button is the way to stop it.

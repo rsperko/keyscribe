@@ -303,6 +303,7 @@ final class DictationController {
 
     var onBecameIdle: (() -> Void)?
     var onPress: (() -> Void)?
+    var onEngage: (() -> Void)?
 
     var onHistoryUpdated: (() -> Void)?
 
@@ -662,7 +663,9 @@ final class DictationController {
     }
 
     func handleEngage(triggerKey: String?) {
-        guard !isSessionLocked(), machine.state == .idle, micStatus() != .denied, !audio.inputIsBluetooth else { return }
+        guard !isSessionLocked() else { return }
+        onEngage?()
+        guard machine.state == .idle, micStatus() != .denied, !audio.inputIsBluetooth else { return }
         let engine = provider.active
         guard activeEngineUsable(engine), machine.beginArming() else { return }
         engines.cancelIdleEviction()

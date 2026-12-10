@@ -538,6 +538,7 @@ enum AccessibilityID {
         static let stopSpeaking = "hud.action.stopSpeaking"
         static let closeSpeaking = "hud.action.closeSpeaking"
         static let copySpeaking = "hud.action.copySpeaking"
+        static let speakingSource = "hud.action.speakingSource"
         static let insertWithoutRewriting = "hud.action.insertWithoutRewriting"
         static let pasteLast = "hud.action.pasteLast"
         static let repairAction = "hud.action.repair"

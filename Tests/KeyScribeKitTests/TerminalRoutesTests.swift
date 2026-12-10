@@ -581,3 +581,25 @@ struct TerminalRoutesTests {
         ])
     }
 }
+
+struct TerminalRoutesSelectionTests {
+    private static let activate = OpenAction.activate(app: "com.mitchellh.ghostty", pid: 40)
+    private static let script = OpenAction.select(.script(app: "com.apple.Terminal", pid: 40, body: "select tab"))
+    private static let tmux = OpenAction.layer(PaneLayer("tmux", commands: [PaneCommand(["tmux", "select-pane", "-t", "%4"])]))
+
+    @Test(arguments: [
+        ([script, activate], true),
+        ([OpenAction.select(.connector("ghostty-tab")), activate], true),
+        ([OpenAction.select(.command(PaneCommand(["kitty", "@", "focus-window"]))), activate], true),
+        ([OpenAction.select(.url("warp://focus/1")), activate], true),
+        ([tmux, script, activate], true),
+        ([activate], false),
+        ([tmux, activate], true),
+        ([OpenAction.layer(.unresolved("tmux")), activate], false),
+        ([OpenAction.unsupported(app: "com.example.term", pid: 40)], false),
+        ([], false),
+    ])
+    func aRouteSelectsWhenItHasAStepThatPicksTheTabOrPane(_ actions: [OpenAction], _ selects: Bool) {
+        #expect(TerminalRoutes.selects(actions) == selects)
+    }
+}

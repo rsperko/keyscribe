@@ -429,6 +429,8 @@ final class UltimateHost: AgentHost {
         return .shown(shown, in: app)
     }
 
+    var opensConversations: Bool { true }
+
     func open(_ location: AgentHostLocation, stillWanted: @escaping @MainActor () -> Bool) async -> AgentHostOpen {
         guard location.host == Self.kind.id, let project = running[location.instance], let conversation = Int(location.native) else { return .failed }
         guard stillWanted() else { return .failed }

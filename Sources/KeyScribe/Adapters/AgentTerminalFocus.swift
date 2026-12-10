@@ -72,9 +72,12 @@ protocol AgentTerminalFocusing: Sendable {
         session: String, pid: Int, environment: [String: String], stillWanted: @escaping @MainActor @Sendable () -> Bool,
         asking: @escaping @MainActor @Sendable (String) -> Void
     ) async -> AgentFocusResult
+    func selects(pid: Int, environment: [String: String]) async -> Bool
 }
 
 extension AgentTerminalFocusing {
+    func selects(pid: Int, environment: [String: String]) async -> Bool { false }
+
     func focus(
         session: String, pid: Int, environment: [String: String], asking: @escaping @MainActor @Sendable (String) -> Void
     ) async -> AgentFocusResult {
@@ -115,6 +118,11 @@ struct AgentTerminalFocus: AgentTerminalFocusing {
 
     private enum Terminal {
         case selected, requested, notFound, notAllowed, unsupported, outdated
+    }
+
+    func selects(pid: Int, environment: [String: String]) async -> Bool {
+        let plan = plan
+        return TerminalRoutes.selects(await Task.detached { plan(pid, environment) }.value)
     }
 
     func focus(

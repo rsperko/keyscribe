@@ -24,6 +24,7 @@ struct AgentHostTests {
         var answers = true
         var hangs = false
         var opening = AgentHostOpen.opened
+        var opensConversations = false
         var front = AgentHostFront.unknown
         var identityKeys = ["EXAMPLE_THREAD"]
         var delivery = AgentHostDelivery.accepted
@@ -340,6 +341,21 @@ struct AgentHostTests {
         #expect(hub.lastSeen == [Self.id("t2", instance: "/other")])
         #expect(hub.discoveryProblems["example"] == "Other isn\u{2019}t open.")
         #expect(hub.names["release notes"] == Self.id("t2", instance: "/other"))
+    }
+
+    @Test func aHostedConversationOffersToOpenOnlyWhenItsHostCanOpenOne() async {
+        let host = FakeHost()
+        host.conversations = [Self.thread("t1")]
+        let hub = makeHub(host)
+        await hub.rescan()
+        #expect(!(await hub.opensConversation(Self.id("t1"))))
+        host.opensConversations = true
+        #expect(await hub.opensConversation(Self.id("t1")))
+        #expect(!(await hub.opensConversation(Self.id("t9"))))
+        host.isEnabled = false
+        await hub.rescan()
+        #expect(!(await hub.opensConversation(Self.id("t1"))))
+        #expect(host.opened.isEmpty)
     }
 
     @Test func aHostIsCalledOnlyWhileTheUserHasItTurnedOn() async {

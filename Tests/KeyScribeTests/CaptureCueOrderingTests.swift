@@ -281,6 +281,34 @@ struct CaptureCueOrderingTests {
         controller.cancel()
     }
 
+    @Test func anEngagedKeyIsAnnouncedBeforeTheMicStarts() async {
+        let ready = SignalLatch()
+        let audio = GatedAudio(url: URL(fileURLWithPath: "/dev/null"), ready: ready)
+        let controller = makeController(audio: audio, hud: RecordingHUD(), cueSeconds: 0.05)
+        controller.pressConfirmationBackstop = .seconds(60)
+        var startsAtEngage: [Int] = []
+        controller.onEngage = { startsAtEngage.append(audio.startCalls) }
+        controller.handleEngage(triggerKey: "right_option")
+        #expect(startsAtEngage == [0])
+        await poll { audio.startCalls == 1 }
+        ready.signal()
+        controller.handleEngageDropped(triggerKey: "right_option")
+        await poll { !controller.isBusy }
+        #expect(startsAtEngage == [0])
+    }
+
+    @Test func aBluetoothKeyDownIsAnnouncedThoughItOpensNoMic() {
+        let audio = GatedAudio(url: URL(fileURLWithPath: "/dev/null"), ready: SignalLatch())
+        audio.bluetooth = true
+        let controller = makeController(audio: audio, hud: RecordingHUD(), cueSeconds: 0.05)
+        var engaged = 0
+        controller.onEngage = { engaged += 1 }
+        controller.handleEngage(triggerKey: "right_option")
+        #expect(engaged == 1)
+        #expect(audio.startCalls == 0)
+        controller.handleEngageDropped(triggerKey: "right_option")
+    }
+
     @Test func aPressThatBecomesAChordStopsTheMicWithoutACueOrHUD() async {
         let ready = SignalLatch()
         let audio = GatedAudio(url: URL(fileURLWithPath: "/dev/null"), ready: ready)

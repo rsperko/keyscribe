@@ -1159,6 +1159,37 @@ accessible label is "Stop speaking". The chevron's tooltip and accessible label 
 spoken text", and VoiceOver hears whether it is collapsed or expanded. The halo does not follow the audio level or
 the voice.
 
+**The title opens the conversation.** When KeyScribe knows how to open the reply's conversation, the title is a
+plain button: the name followed by a small secondary up-right arrow (`arrow.up.right`), in the title's own font,
+with a pointing-hand cursor and an underline on hover. Its accessible label is "Open conversation “<name>”", its
+tooltip "Open this conversation. If it can't be selected, KeyScribe may bring its app forward.", and VoiceOver
+reads it after the stop or close button and before copy and the chevron. Clicking it does what saying "open" and
+the conversation's name does, and changes nothing else: playback continues, the text stays open or closed, the
+panel keeps its place and dismissal rules and never takes key focus. Repeat clicks while it opens count once. When
+opening takes longer than a moment the status line reads "Opening conversation…" until it ends; a confirmed open
+shows nothing, since the conversation coming forward is the confirmation. Anything else is said once on the status
+line and announced to VoiceOver: "Brought <app> forward" when the app came forward but its tab could not be
+selected (a pane inside it may have been), "Couldn't select its <multiplexer> pane" (or "Couldn't confirm its
+<multiplexer> pane") when the tab was selected but not the pane inside it, "No access to select it in <app>",
+"Asked <host> to open it" when a host took the request without confirming it, the host's own reason, "This
+conversation has ended", or "Couldn't confirm it opened". The line returns to the playback status after a few
+seconds, and the title can be clicked again. While the title can open the conversation, or the conversation is
+still being checked, the status line keeps room for two lines, so neither the button appearing nor this feedback
+moves the controls. The room stays until the reply leaves the panel, even when the check finds no way to open the
+conversation, so the controls never move under the pointer.
+
+Stop, Close and Escape withdraw the shown reply's open still pending, and starting a dictation (from the moment its
+key goes down, even if that key turns out to be part of a shortcut) withdraws any open still pending, before any
+step KeyScribe still controls; a request already handed to a host or terminal cannot be recalled. A reply finishing
+on its own (including a text-only reply closing after its reading time), or another result taking the panel, leaves
+a click to finish, and drops only its feedback. Clicking the next reply's title while an earlier open is still
+pending replaces it: only the latest click is carried out.
+
+The title is a button when the conversation's host can open conversations, or its terminal route has a step that
+selects the conversation's tab, or a multiplexer pane inside it. A route that can only bring the terminal app
+forward leaves the title plain, and so does a line that is not about one conversation (unavailable summaries merged
+across conversations, a refusal, an answer about selected text).
+
 Showing the spoken text adds the complete text the moment playback starts: exactly the words handed to speech,
 after redaction and cleanup, without the spoken conversation-name prefix the header already shows. The text
 wraps at the panel's width and is never truncated or highlighted word by word.

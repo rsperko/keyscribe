@@ -313,7 +313,10 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         hud.canCancel = { [weak self] in self?.controller.isCancellable ?? false }
         hud.onKeyTaken = { [weak self] event in self?.controller.noteKeyReceivedByHUD(event) }
         hud.onVisibilityChange = { [weak self] visible in
-            if visible { self?.positionPicker.cancel() }
+            if visible {
+                self?.positionPicker.cancel()
+                self?.speakingHUD.withdrawSourceOpen()
+            }
             SpeechSilencer.shared.dictationHUD(visible: visible)
         }
         hud.onEscapeCancel = { [weak self] in
@@ -380,7 +383,11 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
             self?.menu.setDictating(active)
             if !active { self?.updater?.dictationDidFinish() }
         }
-        controller.onPress = { [weak self] in self?.positionPicker.cancel() }
+        controller.onPress = { [weak self] in
+            self?.positionPicker.cancel()
+            self?.speakingHUD.withdrawSourceOpen()
+        }
+        controller.onEngage = { [weak self] in self?.speakingHUD.withdrawSourceOpen() }
         controller.onBecameIdle = { [weak self] in
             guard let self else { return }
             // Resync gesture state on every return to idle. A controller-side end (the recording limit, a mic error,
@@ -1186,9 +1193,26 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         guard let speaking else { return speakingHUD.hide() }
         positionPicker.cancel()
         speakingHUD.appearance = settings.hud.appearance
-        guard speaking.textOnly else { return speakingHUD.show(name: speaking.name, summary: speaking.text) }
-        shownText = speaking.text
-        speakingHUD.showText(name: speaking.name, text: speaking.text)
+        let hub = speaking.conversation == nil ? nil : agentRuntime?.hub
+        if speaking.textOnly {
+            shownText = speaking.text
+            speakingHUD.showText(name: speaking.name, text: speaking.text, awaitingSource: hub != nil)
+        } else {
+            speakingHUD.show(name: speaking.name, summary: speaking.text, awaitingSource: hub != nil)
+        }
+        if let hub, let id = speaking.conversation { offerConversation(id, named: speaking.name, in: hub) }
+    }
+
+    private func offerConversation(_ id: String, named name: String, in hub: AgentHub) {
+        let shown = speakingHUD.shown
+        Task { @MainActor [weak self, weak hub] in
+            guard let hub, await hub.opensConversation(id), let self else { return }
+            self.speakingHUD.offer(SpeakingSource(title: name), for: shown) { [weak hub] stillWanted in
+                guard let hub else { return .reported(SpeakingSources.gone) }
+                let result = await hub.open(id, stillWanted: stillWanted)
+                return SpeakingSources.conversation(result, listed: hub.directory.conversations.contains { $0.id == id })
+            }
+        }
     }
 
     private func toggleSpokenUpdates() {

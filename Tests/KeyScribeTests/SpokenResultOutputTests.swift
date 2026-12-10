@@ -1560,6 +1560,26 @@ struct SpokenResultOutputTests {
         #expect(speech.spoken.map(\.text) == ["api and web: No summaries of the long replies. Open the conversations for the results.", "docs: Docs done.", "cli: Cli done."])
     }
 
+    @Test func aMergedNoticeShownAgainAsTextStillNamesNoOneConversation() async {
+        let silencer = SpeechSilencer()
+        let failing = FakeLLM()
+        failing.fails = true
+        let box = SettingsBox(SpokenResultSettings(enabled: true, connection: "omlx"))
+        let (output, speech, _) = make(llm: failing, silencer: silencer, liveSettings: { box.value })
+        var shown: [SpokenResultOutput.Speaking] = []
+        output.onSpeaking = { if let line = $0 { shown.append(line) } }
+        silencer.recordingStarted()
+        output.finished(conversation: "pi:s1", handle: "api", answer: long)
+        output.finished(conversation: "pi:s3", handle: "web", answer: long)
+        await settled()
+        silencer.recordingEnded()
+        speech.start()
+        box.value.textOnly = true
+        output.settingsChanged()
+        #expect(shown.map(\.name) == ["api and web", "api and web"])
+        #expect(shown.map(\.conversation) == [nil, nil])
+    }
+
     @Test func mergedUnavailableNoticesAreReportedForEachTakeThatAskedAndNeverOnTheirOwn() async {
         let silencer = SpeechSilencer()
         let failing = FakeLLM()
@@ -2085,7 +2105,35 @@ struct SpokenResultOutputTests {
         await settled()
         speech.start()
         #expect(speech.spoken.map(\.text) == ["keyscribe blue: It set the token to a hidden value and went on."])
-        #expect(shown == [SpokenResultOutput.Speaking(name: "keyscribe blue", text: "It set the token to a hidden value and went on.")])
+        #expect(shown == [SpokenResultOutput.Speaking(
+            name: "keyscribe blue", text: "It set the token to a hidden value and went on.", conversation: "pi:s1")])
+    }
+
+    @Test func eachLineNamesTheOneConversationItCameFromOrNone() async {
+        let (output, speech, _) = make(settings: SpokenResultSettings(enabled: true))
+        var shown: [String?] = []
+        output.onSpeaking = { if let line = $0 { shown.append(line.conversation) } }
+        output.attention(conversation: "pi:s1", handle: "api", .approval)
+        await settled()
+        speech.start()
+        speech.finish()
+        #expect(output.answer(conversation: "pi:s2", handle: "docs", "docs is working.", whileTrue: { true }))
+        speech.start()
+        speech.finish()
+        output.refused(conversation: "pi:s3", "Not sent to web: its prompt box already has text.")
+        await settled()
+        speech.start()
+        speech.finish()
+        #expect(output.answer(conversation: "", handle: "", "Nothing is working.", whileTrue: { true }))
+        speech.start()
+        speech.finish()
+        output.finished(conversation: "pi:s4", handle: "cli", answer: "Cli done.")
+        await settled()
+        speech.start()
+        speech.finish()
+        #expect(output.repeatLast() == .repeating("cli"))
+        speech.start()
+        #expect(shown == ["pi:s1", "pi:s2", nil, nil, "pi:s4", "pi:s4"])
     }
 
     @Test func eachSummaryShowsItsOwnText() async {

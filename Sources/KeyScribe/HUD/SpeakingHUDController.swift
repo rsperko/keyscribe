@@ -15,6 +15,24 @@ final class SpeakingHUDModel: ObservableObject {
     @Published var status = SpeakingHUDLayout.withEscape
     @Published var captionAbove = false
     @Published var captionLimit: CGFloat?
+    @Published var source: SpeakingSource?
+    @Published var note: String?
+    @Published var awaitingSource = false
+    var line: String { note ?? status }
+    var reservesSourceLines: Bool { source != nil || awaitingSource }
+}
+
+struct SpeakingSource: Equatable {
+    let title: String
+
+    var label: String { "Open conversation \u{201C}\(title)\u{201D}" }
+    var help: String { "Open this conversation. If it can\u{2019}t be selected, \(Branding.appName) may bring its app forward." }
+    static let opening = "Opening conversation\u{2026}"
+}
+
+enum SpeakingSourceOpen: Equatable, Sendable {
+    case opened
+    case reported(String)
 }
 
 @MainActor
@@ -37,6 +55,16 @@ final class SpeakingHUDController {
     var onCopy: (() -> Bool)?
     var onAnchorChange: ((HUDAnchor) -> Void)?
     var appearance: HUDAppearance = .system
+    var openingFeedbackDelay: Duration = .milliseconds(400)
+    var feedbackTimeout: Duration = .seconds(6)
+    var announce: ((String) -> Void)?
+    typealias Opening = @MainActor (_ stillWanted: @escaping @MainActor @Sendable () -> Bool) async -> SpeakingSourceOpen
+    private(set) var shown = 0
+    private var opening: Opening?
+    private var pendingOpen: (result: Int, attempt: Int)?
+    private var attempt = 0
+    private var feedback: Task<Void, Never>?
+    private(set) var openTask: Task<Void, Never>?
 
     private let displays: HUDDisplays
     private var pinned: CGDirectDisplayID?
@@ -56,23 +84,28 @@ final class SpeakingHUDController {
     var panelFrame: NSRect? { panel?.frame }
     var panelContentView: NSView? { panel?.contentView }
     var showsSummary: Bool { model.showsCaption }
-    var status: String { model.status }
+    var status: String { model.line }
     var shownSummary: String? { shownName == nil ? nil : model.caption }
     var isFinished: Bool { model.finished }
     var offersCopy: Bool { model.answerMode }
+    var source: SpeakingSource? { model.source }
+    var rowHeight: CGFloat { NSHostingView(rootView: SpeakingRow(model: model, onStop: {}, onToggleSummary: {})).fittingSize.height }
+    var isOpeningSource: Bool { pendingOpen != nil }
 
-    func showText(name: String, text: String) {
-        show(name: name, summary: text, answer: true, textOnly: true)
+    func showText(name: String, text: String, awaitingSource: Bool = false) {
+        show(name: name, summary: text, answer: true, textOnly: true, awaitingSource: awaitingSource)
     }
 
-    func show(name: String, summary: String, answer: Bool = false, preparing: Bool = false) {
-        show(name: name, summary: summary, answer: answer, preparing: preparing, textOnly: false)
+    func show(name: String, summary: String, answer: Bool = false, preparing: Bool = false, awaitingSource: Bool = false) {
+        show(name: name, summary: summary, answer: answer, preparing: preparing, textOnly: false, awaitingSource: awaitingSource)
     }
 
-    private func show(name: String, summary: String, answer: Bool, preparing: Bool = false, textOnly: Bool) {
+    private func show(name: String, summary: String, answer: Bool, preparing: Bool = false, textOnly: Bool, awaitingSource: Bool) {
         let wasHidden = shownName == nil
+        retireResult()
         shownName = name
         model.name = name
+        model.awaitingSource = awaitingSource
         model.caption = summary
         autoClose?.cancel()
         autoClose = nil
@@ -136,16 +169,107 @@ final class SpeakingHUDController {
             try? await Task.sleep(for: delay)
             guard !Task.isCancelled, let self, self.model.finished, !self.hovering else { return }
             self.autoClose = nil
-            self.close()
+            self.onClose?()
         }
     }
 
-    func close() { onClose?() }
+    func offer(_ source: SpeakingSource, for result: Int, opening: @escaping Opening) {
+        guard result == shown, shownName != nil, model.source == nil else { return }
+        model.source = source
+        self.opening = opening
+        if let panel { place(panel) }
+    }
+
+    func openSource() {
+        guard pendingOpen?.result != shown, model.source != nil, let opening else { return }
+        let result = shown
+        attempt += 1
+        let current = attempt
+        pendingOpen = (result, current)
+        let stillWanted: @MainActor @Sendable () -> Bool = { [weak self] in self?.attempt == current }
+        let onScreen: @MainActor () -> Bool = { [weak self] in self?.shown == result && self?.attempt == current }
+        clearNote()
+        let delay = openingFeedbackDelay
+        feedback = Task { [weak self] in
+            try? await Task.sleep(for: delay)
+            guard !Task.isCancelled, let self, onScreen() else { return }
+            self.setNote(SpeakingSource.opening)
+        }
+        openTask = Task { [weak self] in
+            let outcome = await opening(stillWanted)
+            guard let self else { return }
+            if self.pendingOpen?.attempt == current { self.pendingOpen = nil }
+            guard onScreen() else { return }
+            guard case .reported(let line) = outcome else { return self.clearNote() }
+            self.feedback?.cancel()
+            self.setNote(line)
+            self.announceOutcome(line)
+            let timeout = self.feedbackTimeout
+            self.feedback = Task { [weak self] in
+                try? await Task.sleep(for: timeout)
+                guard !Task.isCancelled, let self, onScreen(), self.model.note == line else { return }
+                self.clearNote()
+            }
+        }
+    }
+
+    private func announceOutcome(_ line: String) {
+        if let announce { return announce(line) }
+        guard let panel else { return }
+        NSAccessibility.post(
+            element: panel, notification: .announcementRequested,
+            userInfo: [.announcement: line, .priority: NSAccessibilityPriorityLevel.high.rawValue])
+    }
+
+    func withdrawSourceOpen() {
+        guard pendingOpen != nil else { return }
+        attempt += 1
+        pendingOpen = nil
+        clearNote()
+    }
+
+    private func retireResult() {
+        shown += 1
+        opening = nil
+        model.source = nil
+        model.awaitingSource = false
+        feedback?.cancel()
+        feedback = nil
+        model.note = nil
+    }
+
+    private func setNote(_ line: String) {
+        model.note = line
+        if let panel, shownName != nil { place(panel) }
+    }
+
+    private func clearNote() {
+        feedback?.cancel()
+        feedback = nil
+        guard model.note != nil else { return }
+        model.note = nil
+        if let panel, shownName != nil { place(panel) }
+    }
+
+    private func withdrawShownOpen() {
+        guard pendingOpen?.result == shown else { return }
+        withdrawSourceOpen()
+    }
+
+    func stop() {
+        withdrawShownOpen()
+        onStop?()
+    }
+
+    func close() {
+        withdrawShownOpen()
+        onClose?()
+    }
 
     func copy() -> Bool { onCopy?() ?? false }
 
     private func escapePressed() {
-        if model.finished { close() } else { onStop?() }
+        if model.finished { close() } else { stop() }
     }
 
     func toggleSummary() {
@@ -161,6 +285,7 @@ final class SpeakingHUDController {
 
     func hide() {
         guard shownName != nil else { return }
+        retireResult()
         shownName = nil
         if escapeClaimed { escape.release() }
         escapeClaimed = false
@@ -175,8 +300,9 @@ final class SpeakingHUDController {
 
     private func makePanel() -> NSPanel {
         let hosting = NSHostingView(rootView: SpeakingHUDView(
-            model: model, onStop: { [weak self] in self?.onStop?() }, onToggleSummary: { [weak self] in self?.toggleSummary() },
+            model: model, onStop: { [weak self] in self?.stop() }, onToggleSummary: { [weak self] in self?.toggleSummary() },
             onClose: { [weak self] in self?.close() }, onCopy: { [weak self] in self?.copy() ?? false },
+            onOpenSource: { [weak self] in self?.openSource() },
             onHover: { [weak self] in self?.hover($0) }))
         hosting.sizingOptions = [.intrinsicContentSize]
         let panel = HUDPanel.make(content: hosting, size: NSSize(width: SpeakingHUDLayout.width, height: 56))
@@ -276,11 +402,13 @@ private struct SpeakingHUDView: View {
     let onToggleSummary: () -> Void
     let onClose: () -> Void
     let onCopy: () -> Bool
+    let onOpenSource: () -> Void
     let onHover: (Bool) -> Void
 
     var body: some View {
         HUDDrawer(opensAbove: model.captionAbove, width: SpeakingHUDLayout.width, showsDrawer: model.showsCaption) {
-            SpeakingRow(model: model, onStop: onStop, onToggleSummary: onToggleSummary, onClose: onClose, onCopy: onCopy)
+            SpeakingRow(
+                model: model, onStop: onStop, onToggleSummary: onToggleSummary, onClose: onClose, onCopy: onCopy, onOpenSource: onOpenSource)
         } content: {
             SpeakingCaption(text: model.caption, limit: model.captionLimit)
         }
@@ -312,6 +440,7 @@ struct SpeakingRow: View {
     let onToggleSummary: () -> Void
     var onClose: () -> Void = {}
     var onCopy: () -> Bool = { false }
+    var onOpenSource: () -> Void = {}
 
     var body: some View {
         HStack(alignment: .center, spacing: SpeakingHUDLayout.spacing) {
@@ -321,13 +450,25 @@ struct SpeakingRow: View {
                 SpeakingStopButton(action: onStop)
             }
             VStack(alignment: .leading, spacing: 2) {
-                Text(model.name)
-                    .font(Font(HUDState.titleFont))
-                    .fixedSize(horizontal: false, vertical: true)
-                Text(model.status)
-                    .font(Font(HUDState.statusFont))
-                    .fixedSize(horizontal: false, vertical: true)
-                    .foregroundStyle(HUDContentForeground.secondary)
+                if let source = model.source {
+                    SpeakingSourceButton(name: model.name, source: source, action: onOpenSource)
+                } else if model.awaitingSource {
+                    SpeakingSourceTitle(name: model.name, underlined: false, arrow: AnyShapeStyle(Color.clear))
+                        .accessibilityLabel(model.name)
+                } else {
+                    Text(model.name)
+                        .font(Font(HUDState.titleFont))
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                ZStack(alignment: .topLeading) {
+                    if model.reservesSourceLines {
+                        Text(" \n ").hidden().accessibilityHidden(true)
+                    }
+                    Text(model.line)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .foregroundStyle(HUDContentForeground.secondary)
+                }
+                .font(Font(HUDState.statusFont))
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             if model.answerMode {
@@ -360,6 +501,42 @@ struct SpeakingRow: View {
         .accessibilityLabel(label)
         .accessibilityValue(SpeakingHUDLayout.disclosureValue(showsSummary: model.showsCaption))
         .accessibilityIdentifier(AccessibilityID.HUD.speakingSummaryToggle)
+    }
+}
+
+private struct SpeakingSourceTitle: View {
+    let name: String
+    let underlined: Bool
+    let arrow: AnyShapeStyle
+
+    var body: some View {
+        (Text(name).underline(underlined)
+            + Text("\u{2009}")
+            + Text(Image(systemName: "arrow.up.right")).font(.system(size: 10, weight: .semibold)).foregroundStyle(arrow))
+            .font(Font(HUDState.titleFont))
+            .multilineTextAlignment(.leading)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+private struct SpeakingSourceButton: View {
+    let name: String
+    let source: SpeakingSource
+    let action: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: action) {
+            SpeakingSourceTitle(name: name, underlined: hovering, arrow: AnyShapeStyle(HUDContentForeground.secondary))
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .pointerStyle(.link)
+        .onHover { hovering = $0 }
+        .help(source.help)
+        .accessibilityLabel(source.label)
+        .accessibilityIdentifier(AccessibilityID.HUD.speakingSource)
     }
 }
 

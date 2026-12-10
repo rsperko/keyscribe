@@ -249,6 +249,16 @@ public enum TerminalRoutes {
     public static let maxAncestors = 64
     public static let maxLayers = 4
 
+    public static func selects(_ actions: [OpenAction]) -> Bool {
+        actions.contains {
+            switch $0 {
+            case .select: true
+            case .layer(let layer): !layer.commands.isEmpty
+            case .activate, .unsupported: false
+            }
+        }
+    }
+
     public static func plan(agent pid: Int, facts: TerminalFacts, routes: [any Route]) -> [OpenAction] {
         var actions: [OpenAction] = []
         var start = pid

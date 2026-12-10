@@ -262,6 +262,8 @@ final class BBHost: AgentHost {
         return .threads(threads)
     }
 
+    var opensConversations: Bool { true }
+
     func open(_ location: AgentHostLocation, stillWanted: @escaping @MainActor () -> Bool) async -> AgentHostOpen {
         guard let (build, thread) = await target(location) else { return .refused("bb no longer lists this thread.") }
         guard !Task.isCancelled, stillWanted() else { return .failed }

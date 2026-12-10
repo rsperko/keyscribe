@@ -3104,7 +3104,13 @@ struct AgentHubTests {
         var focused: [(String, Int)] = []
         var environments: [[String: String]] = []
         var result = AgentFocusResult.exact
+        var selecting = false
+        var checked: [(Int, [String: String])] = []
         private(set) var wanted: [Bool] = []
+        func selects(pid: Int, environment: [String: String]) async -> Bool {
+            checked.append((pid, environment))
+            return selecting
+        }
         func focus(
             session: String, pid: Int, environment: [String: String], stillWanted: @escaping @MainActor @Sendable () -> Bool,
             asking: @escaping @MainActor @Sendable (String) -> Void
@@ -3114,6 +3120,23 @@ struct AgentHubTests {
             environments.append(environment)
             return result
         }
+    }
+
+    @Test func aTerminalConversationOffersToOpenOnlyWhenItsRouteSelectsATab() async {
+        let focus = FakeFocus()
+        let registry = Registry()
+        registry.set("s1", pid: 42)
+        let hub = AgentHub(transport: FakeTransport(), scan: { registry.entries }, focus: focus, scanDeadline: .seconds(30))
+        await hub.rescan()
+        hub.handle(.hello(.init(
+            protocolVersion: 1, agent: "claude", agentVersion: "", instance: "i1", session: "claude:s1", pid: 0, environment: ["TMUX": "/t,1,0"])))
+        #expect(!(await hub.opensConversation("claude:s1")))
+        focus.selecting = true
+        #expect(await hub.opensConversation("claude:s1"))
+        #expect(focus.checked.map(\.0) == [42, 42])
+        #expect(focus.checked.last?.1 == ["TMUX": "/t,1,0"])
+        #expect(!(await hub.opensConversation("claude:s9")))
+        #expect(focus.focused.isEmpty)
     }
 
     @Test func openingUsesTheTerminalEnvironmentTheConversationsConnectorReported() async {

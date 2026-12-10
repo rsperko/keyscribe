@@ -583,6 +583,13 @@ final class AgentHub {
             session: id, pid: pid, environment: environments[id] ?? [:], stillWanted: stillWanted, asking: asking) ?? .none
     }
 
+    func opensConversation(_ id: String) async -> Bool {
+        guard let conversation = directory.conversations.first(where: { $0.id == id }) else { return false }
+        if let (source, _) = host(of: conversation), source.host.opensConversations { return true }
+        guard let pid = conversation.pid, let focus else { return false }
+        return await focus.selects(pid: pid, environment: environments[id] ?? [:])
+    }
+
     func sessionInFront(asking: @escaping @MainActor @Sendable (String) -> Void = { _ in }) async -> FrontSession? {
         if let front, let shown = await front.shown(among: frontCandidates, asking: asking) { return shown }
         return await hostInFront()

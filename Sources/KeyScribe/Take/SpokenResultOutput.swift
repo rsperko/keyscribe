@@ -27,6 +27,8 @@ final class SpokenResultOutput {
         var reply: String?
         var mergedReplies: [Queued] = []
         var progress = false
+        var spansConversations = false
+        var destination: String? { spansConversations || refusal || conversation.isEmpty || name.isEmpty ? nil : conversation }
         var line: SpokenLine { standalone ? SpokenLine(lead: nil, body: body) : SpokenResult.line(body, name: name, cause: cause) }
         var text: String { line.text }
         var unheard: [Source] {
@@ -103,6 +105,7 @@ final class SpokenResultOutput {
         let name: String
         let text: String
         var textOnly = false
+        var conversation: String? = nil
     }
 
     enum Replay: Equatable {
@@ -613,7 +616,7 @@ final class SpokenResultOutput {
 
     var displayed: Speaking? {
         guard let playing, playing.shownOnly, announced else { return nil }
-        return Speaking(name: playing.name, text: playing.body, textOnly: true)
+        return Speaking(name: playing.name, text: playing.body, textOnly: true, conversation: playing.destination)
     }
 
     func panelFreed() { playNext() }
@@ -700,7 +703,7 @@ final class SpokenResultOutput {
             if let latest = playing.mergedReplies.last { lastReply = latest } else if playing.reply != nil { lastReply = playing }
         }
         syncDuck()
-        onSpeaking?(Speaking(name: playing.name, text: playing.body, textOnly: playing.shownOnly))
+        onSpeaking?(Speaking(name: playing.name, text: playing.body, textOnly: playing.shownOnly, conversation: playing.destination))
         if !playing.replayed, !playing.standalone, !playing.notice, !playing.heardAlready {
             let sources = playing.merged.isEmpty ? [Source(origin: playing.origin, failure: playing.failure, agent: playing.agent)] : playing.merged
             for source in sources {
@@ -788,15 +791,15 @@ final class SpokenResultOutput {
         }
         guard !queued.isEmpty else { return settle() }
         var next = queued.removeFirst()
-        if next.unavailable && !next.requested {
-            let merged = queued.filter { $0.unavailable && !$0.requested }
+        let merged = next.unavailable && !next.requested ? queued.filter { $0.unavailable && !$0.requested } : []
+        if !merged.isEmpty {
             let notice = SpokenResult.unavailable(names: [next.name] + merged.map(\.name))
             queued.removeAll { $0.unavailable && !$0.requested }
             next = Queued(
                 conversation: next.conversation, name: notice.name, body: notice.body, unavailable: true, origin: next.origin, agent: next.agent,
-                merged: merged.isEmpty ? [] : ([next] + merged).map { Source(origin: $0.origin, failure: $0.failure, agent: $0.agent) },
-                failure: next.failure, cause: merged.isEmpty ? next.cause : nil, reply: merged.isEmpty ? next.reply : nil,
-                mergedReplies: merged.isEmpty ? [] : ([next] + merged).filter { $0.reply != nil })
+                merged: ([next] + merged).map { Source(origin: $0.origin, failure: $0.failure, agent: $0.agent) },
+                failure: next.failure, mergedReplies: ([next] + merged).filter { $0.reply != nil },
+                spansConversations: next.spansConversations || Set(([next] + merged).map(\.conversation)).count > 1)
         }
         play(next, requested: next.requested ? [next.conversation] : [])
     }

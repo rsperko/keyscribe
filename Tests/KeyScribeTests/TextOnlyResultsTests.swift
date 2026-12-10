@@ -52,7 +52,7 @@ struct TextOnlyResultsTests {
         output.attention(conversation: "pi:s3", handle: "web", .approval)
         await settled()
         #expect(log.events.filter { !$0.hasPrefix("heard") } == ["text api: First."])
-        #expect(output.displayed == .init(name: "api", text: "First.", textOnly: true))
+        #expect(output.displayed == .init(name: "api", text: "First.", textOnly: true, conversation: "pi:s1"))
         output.dismissed()
         await settled()
         output.dismissed()
@@ -130,11 +130,11 @@ struct TextOnlyResultsTests {
         await settled()
         #expect(!speech.isSpeaking)
         #expect(speech.spoken.count == 1)
-        #expect(output.displayed == .init(name: "api", text: "Spoken.", textOnly: true))
+        #expect(output.displayed == .init(name: "api", text: "Spoken.", textOnly: true, conversation: "pi:s1"))
         #expect(log.events.filter { $0.hasPrefix("heard") }.count == 1)
         output.dismissed()
         await settled()
-        #expect(output.displayed == .init(name: "docs", text: "Shown.", textOnly: true))
+        #expect(output.displayed == .init(name: "docs", text: "Shown.", textOnly: true, conversation: "pi:s2"))
         output.finished(conversation: "pi:s3", handle: "web", answer: "Spoken again.")
         await settled()
         box.value.textOnly = false
@@ -153,7 +153,7 @@ struct TextOnlyResultsTests {
         output.settingsChanged()
         await settled()
         #expect(!speech.isSpeaking)
-        #expect(output.displayed == .init(name: "api", text: "Preparing.", textOnly: true))
+        #expect(output.displayed == .init(name: "api", text: "Preparing.", textOnly: true, conversation: "pi:s1"))
         #expect(log.events.filter { $0.hasPrefix("heard") } == ["heard api: Preparing. reader:-"])
     }
 
