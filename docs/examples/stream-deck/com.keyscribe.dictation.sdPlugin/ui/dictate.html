@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Dictate</title>
+<style>
+  body { margin: 0; padding: 12px 16px; background: #2d2d2d; color: #d8d8d8; font: 12px -apple-system, "Segoe UI", sans-serif; }
+  label { display: block; margin: 0 0 12px; }
+  label span { display: block; margin-bottom: 4px; color: #969696; }
+  select, input { box-sizing: border-box; width: 100%; padding: 6px 8px; border: 1px solid #555; border-radius: 3px; background: #3d3d3d; color: #d8d8d8; font: inherit; }
+  [hidden] { display: none; }
+  #problem { margin: 0 0 12px; color: #ffb74d; }
+  #help { margin: 0; color: #969696; line-height: 1.4; }
+  code { color: #d8d8d8; }
+</style>
+</head>
+<body>
+<label><span>When pressed</span>
+  <select id="press">
+    <option value="toggle">Tap to start, tap again to stop</option>
+    <option value="hold">Hold to talk</option>
+  </select>
+</label>
+<label id="shortcut-row"><span>Shortcut</span><input id="shortcut" placeholder="control+option+f18" spellcheck="false" autocapitalize="off"></label>
+<label id="start-row" hidden><span>Start shortcut</span><input id="start" placeholder="control+option+f18" spellcheck="false" autocapitalize="off"></label>
+<label id="stop-row" hidden><span>Stop shortcut</span><input id="stop" placeholder="control+option+f19" spellcheck="false" autocapitalize="off"></label>
+<p id="problem" hidden></p>
+<p id="help">Type the shortcut exactly as it is written in the mode's file. Use a function key such as <code>f18</code>, with or without modifiers.</p>
+<script>
+  const fields = ["press", "shortcut", "start", "stop"].map((id) => document.getElementById(id));
+  const problem = document.getElementById("problem");
+  let socket;
+  let context;
+  let action;
+  let unsaved = false;
+
+  function layout() {
+    const hold = document.getElementById("press").value === "hold";
+    document.getElementById("shortcut-row").hidden = hold;
+    document.getElementById("start-row").hidden = !hold;
+    document.getElementById("stop-row").hidden = !hold;
+  }
+
+  function post(event, payload) {
+    socket.send(JSON.stringify({ event, action, context, payload }));
+  }
+
+  function sync() {
+    if (socket?.readyState !== WebSocket.OPEN) return;
+    const settings = Object.fromEntries(fields.map((field) => [field.id, field.value]));
+    if (unsaved) post("setSettings", settings);
+    unsaved = false;
+    post("sendToPlugin", settings);
+  }
+
+  function edited() {
+    layout();
+    unsaved = true;
+    sync();
+  }
+
+  function connectElgatoStreamDeckSocket(port, uuid, registerEvent, info, actionInfo) {
+    const about = JSON.parse(actionInfo);
+    context = uuid;
+    action = about.action;
+    const settings = about.payload?.settings ?? {};
+    for (const field of fields) {
+      if (typeof settings[field.id] === "string" && settings[field.id] !== "") field.value = settings[field.id];
+      field.addEventListener(field.tagName === "SELECT" ? "change" : "input", edited);
+    }
+    layout();
+    socket = new WebSocket(`ws://127.0.0.1:${port}`);
+    socket.onopen = () => {
+      socket.send(JSON.stringify({ event: registerEvent, uuid }));
+      sync();
+    };
+    socket.onmessage = (message) => {
+      const data = JSON.parse(message.data);
+      if (data.event !== "sendToPropertyInspector") return;
+      problem.textContent = data.payload?.problem ?? "";
+      problem.hidden = !data.payload?.problem;
+    };
+  }
+</script>
+</body>
+</html>

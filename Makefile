@@ -2,7 +2,7 @@
 # The scripts under ./ and scripts/ stay the implementation; this just makes them
 # discoverable and gives a uniform interface. Full detail: BUILD.md.
 .DEFAULT_GOAL := help
-.PHONY: help build run release publish ship cask test test-kit test-kit-asan test-release-tools test-connector test-pi-connector test-omp-connector test-bb-plugin check-bb-sdk check-upstream test-ultimate-connector test-ultimate-live test-ultimate-page-smoke test-agents test-codex-connector check-deps check-catalog-contract check-min-xcode fix-deps preflight preflight-pre setup reset-permissions verify icon clean patch minor major beta cheatsheet test-cheatsheet voice-kit publish-voice-kit test-voice-kit
+.PHONY: help build run release publish ship cask test test-kit test-kit-asan test-release-tools test-connector test-pi-connector test-omp-connector test-bb-plugin test-stream-deck-example check-bb-sdk check-upstream test-ultimate-connector test-ultimate-live test-ultimate-page-smoke test-agents test-codex-connector check-deps check-catalog-contract check-min-xcode fix-deps preflight preflight-pre setup reset-permissions verify icon clean patch minor major beta cheatsheet test-cheatsheet voice-kit publish-voice-kit test-voice-kit
 
 help: ## List available targets
 	@grep -hE '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | \
@@ -77,6 +77,9 @@ test-omp-connector: ## Run the omp connector's behavior tests (needs Node 22.18 
 
 test-bb-plugin: ## Run the bb plugin's behavior tests (needs Node 22.18 or later; never needed to build)
 	./scripts/test-bb-plugin.sh
+
+test-stream-deck-example: ## Run the Stream Deck example plugin's tests (needs Node 20.5.1 or later; never needed to build)
+	./scripts/test-stream-deck-example.sh
 
 check-bb-sdk: ## Type-check the bb plugin against bb's published plugin SDK ([VERSION=<version>|latest]; default the pinned one; needs npm and network)
 	./scripts/check-bb-plugin-sdk.sh $(VERSION)

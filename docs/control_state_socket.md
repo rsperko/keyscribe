@@ -43,9 +43,9 @@ nc -U ~/Library/Application\ Support/KeyScribe/control/control.sock
   A closed connection does not prove KeyScribe quit: it also disconnects a program that stops reading, and
   serves at most eight at once, so a ninth is turned away until one leaves.
 
-A sample Stream Deck plugin that shows a red key while you dictate is in
-[examples/stream-deck-recording-key](examples/stream-deck-recording-key/README.md). It is not installed with
-KeyScribe.
+A sample Stream Deck plugin is in [examples/stream-deck](examples/stream-deck/README.md): its key starts and
+stops a dictation by pressing your shortcut, and turns red from this socket while you dictate. It is not
+installed with KeyScribe.
 
 ## Who can connect
 

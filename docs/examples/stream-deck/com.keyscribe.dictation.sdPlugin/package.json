@@ -1,5 +1,5 @@
 {
-  "name": "keyscribe-recording-key",
+  "name": "keyscribe-stream-deck-example",
   "private": true,
   "type": "module",
   "dependencies": {

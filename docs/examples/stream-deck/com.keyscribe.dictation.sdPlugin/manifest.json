@@ -1,0 +1,42 @@
+{
+  "$schema": "https://schemas.elgato.com/streamdeck/plugins/manifest.json",
+  "UUID": "com.keyscribe.dictation",
+  "Name": "KeyScribe Dictation",
+  "Version": "0.2.0.0",
+  "Author": "KeyScribe",
+  "Description": "Starts and stops a KeyScribe dictation from a key that turns red while KeyScribe is recording.",
+  "Category": "KeyScribe",
+  "CategoryIcon": "imgs/icon-category",
+  "Icon": "imgs/plugin",
+  "CodePath": "plugin.js",
+  "SDKVersion": 2,
+  "Software": { "MinimumVersion": "6.5" },
+  "OS": [{ "Platform": "mac", "MinimumVersion": "13" }],
+  "Nodejs": { "Version": "20" },
+  "Actions": [
+    {
+      "UUID": "com.keyscribe.dictation.dictate",
+      "Name": "Dictate",
+      "Tooltip": "Starts and stops a dictation. Red while KeyScribe is recording.",
+      "Icon": "imgs/icon",
+      "Controllers": ["Keypad"],
+      "PropertyInspectorPath": "ui/dictate.html",
+      "DisableAutomaticStates": true,
+      "SupportedInMultiActions": false,
+      "States": [{ "Image": "imgs/idle" }, { "Image": "imgs/recording" }]
+    },
+    {
+      "UUID": "com.keyscribe.dictation.state",
+      "Name": "Recording state",
+      "Tooltip": "Red while KeyScribe is recording. Pressing it does nothing.",
+      "Icon": "imgs/icon",
+      "Controllers": ["Keypad"],
+      "DisableAutomaticStates": true,
+      "SupportedInMultiActions": false,
+      "States": [
+        { "Image": "imgs/idle", "ShowTitle": false },
+        { "Image": "imgs/recording", "ShowTitle": false }
+      ]
+    }
+  ]
+}
