@@ -449,6 +449,53 @@ struct ControlStateServerTests {
         #expect(try await next(client) == .line(Self.idle))
     }
 
+    @Test func aWaitingCopyNeverServesOnALockFileThatWasErased() async throws {
+        let (owner, dir) = try makeServer()
+        defer { owner.stop(); remove(dir) }
+        let waiter = ControlStateServer(directory: dir)
+        try waiter.start()
+        defer { waiter.stop() }
+        #expect(!waiter.isServing)
+
+        remove(dir)
+        let (successor, _) = try makeServer(in: dir)
+        defer { successor.stop() }
+        successor.publish(recording: true)
+        let successors = inode(socketPath(dir))
+        owner.stop()
+
+        #expect(!(await waitFor(within: .seconds(1)) { waiter.isServing }))
+        #expect(inode(socketPath(dir)) == successors)
+        let client = try connectClient(dir)
+        defer { client.close() }
+        #expect(try await next(client) == .line(Self.live))
+
+        successor.stop()
+        #expect(await waitFor { waiter.isServing })
+        let afterTakeover = try connectClient(dir)
+        defer { afterTakeover.close() }
+        #expect(try await next(afterTakeover) == .line(Self.idle))
+    }
+
+    @Test func aWaitingCopyKeepsWaitingThroughAFolderItCannotUseYet() async throws {
+        let (owner, dir) = try makeServer()
+        defer { owner.stop(); remove(dir) }
+        let waiter = ControlStateServer(directory: dir)
+        try waiter.start()
+        defer { waiter.stop() }
+
+        remove(dir)
+        #expect(FileManager.default.createFile(atPath: dir.path, contents: Data()))
+        owner.stop()
+        #expect(!(await waitFor(within: .seconds(1)) { waiter.isServing }))
+
+        remove(dir)
+        #expect(await waitFor { waiter.isServing })
+        let client = try connectClient(dir)
+        defer { client.close() }
+        #expect(try await next(client) == .line(Self.idle))
+    }
+
     @Test func stopRemovesTheSocketAndTheNextServerServesAtOnce() throws {
         let (server, dir) = try makeServer()
         defer { remove(dir) }

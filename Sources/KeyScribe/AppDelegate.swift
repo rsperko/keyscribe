@@ -1395,8 +1395,6 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         Task { @MainActor in
             await RequestAdaptationCache.shared.reset()
             await WireAPIOverrideCache.shared.reset()
-            controlState?.stop()
-            controlState = nil
             ResetTool(supportDir: KeyScribePaths.supportDir, defaults: .standard).run(.eraseAll)
             let configuration = NSWorkspace.OpenConfiguration()
             configuration.createsNewApplicationInstance = true

@@ -49,14 +49,11 @@ final class ControlStateServer: @unchecked Sendable {
     func start() throws {
         try queue.sync {
             guard Self.address(socketURL.path) != nil, Self.address(stagingPath) != nil else { throw StartError.pathTooLong }
-            try prepareDirectory()
-            let fd = open(directory.appendingPathComponent(Self.lockName).path, O_RDWR | O_CREAT | O_NOFOLLOW | O_CLOEXEC, 0o600)
-            guard fd >= 0 else { throw StartError.posix("lock", errno) }
-            lockFD = fd
+            try openLock()
             do {
                 guard try serveIfOwnerLeft() else { return waitForOwnership() }
             } catch {
-                close(fd)
+                if lockFD >= 0 { close(lockFD) }
                 lockFD = -1
                 throw error
             }
@@ -98,9 +95,21 @@ final class ControlStateServer: @unchecked Sendable {
             && held.st_dev == named.st_dev && held.st_ino == named.st_ino
     }
 
+    private func openLock() throws {
+        try prepareDirectory()
+        let fd = open(directory.appendingPathComponent(Self.lockName).path, O_RDWR | O_CREAT | O_NOFOLLOW | O_CLOEXEC, 0o600)
+        guard fd >= 0 else { throw StartError.posix("lock", errno) }
+        lockFD = fd
+    }
+
     private func serveIfOwnerLeft() throws -> Bool {
         guard flock(lockFD, LOCK_EX | LOCK_NB) == 0 else {
             guard errno == EWOULDBLOCK || errno == EINTR else { throw StartError.posix("lock", errno) }
+            return false
+        }
+        guard holdsTheLockAtItsPath() else {
+            close(lockFD)
+            lockFD = -1
             return false
         }
         do {
@@ -116,8 +125,11 @@ final class ControlStateServer: @unchecked Sendable {
         let timer = DispatchSource.makeTimerSource(queue: queue)
         timer.schedule(deadline: .now() + Self.ownershipRetry, repeating: Self.ownershipRetry)
         timer.setEventHandler { [weak self] in
-            guard let self, self.lockFD >= 0 else { return }
+            guard let self else { return }
             do {
+                if self.lockFD < 0 {
+                    guard (try? self.openLock()) != nil else { return }
+                }
                 guard try self.serveIfOwnerLeft() else { return }
             } catch {
                 Log.control.error("control-state socket not started: \(String(describing: error), privacy: .public)")
