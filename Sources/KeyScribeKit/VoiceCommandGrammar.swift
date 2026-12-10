@@ -175,6 +175,27 @@ public enum VoiceCommandGrammar {
         return (answersQuestions ? [helpCommand] : help).contains { $0.lowercased() == words }
     }
 
+    public static func endsWithCancel(_ transcript: String) -> Bool {
+        textBeforeCancel(transcript) != nil
+    }
+
+    public static func textBeforeCancel(_ transcript: String) -> String? {
+        let body = transcript.trimmingCharacters(in: textEdges)
+        guard let stop = body.lastIndex(where: { sentenceEnds.contains($0) }) else { return nil }
+        let before = body[...stop]
+        let after = body[body.index(after: stop)...]
+        guard before.contains(where: { $0.isLetter || $0.isNumber }),
+              body[stop] == "\u{2026}" || after.first?.isWhitespace == true,
+              after.allSatisfy({ $0.isLetter || $0.isWhitespace || cancelJoiners.contains($0) }),
+              cancel.contains(politeStripped(String(after)).words)
+        else { return nil }
+        return String(before)
+    }
+
+    private static let cancelJoiners: Set<Character> = [",", "-"]
+
+    private static let sentenceEnds: Set<Character> = [".", "!", "?", "\u{2026}"]
+
     private static func politeStripped(_ transcript: String) -> (words: String, leading: Int, trailing: Bool) {
         var said = VoiceCommandText.key(transcript).split(separator: " ").map(String.init)
         let leading = said.prefix { $0 == polite }.count

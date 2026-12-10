@@ -156,6 +156,12 @@ and repeat at least two of the words you scratched, only the part from there is 
 `meet me at the gym at noon, scratch that, at the park` inserts `meet me at the park`. Otherwise the
 whole sentence so far is removed, so say it again in full: `I have 3 things, scratch that, I have 2 things`.
 
+To throw a whole dictation away, pause and end it with `cancel` or `never mind` as its own sentence:
+`meet me at the park. Cancel.` inserts nothing, in any mode and whether or not spoken edits are on, and
+Paste Last Dictation still has your words. Said alone, or after a comma (`if that fails, cancel`), the
+word is typed like any other. It depends on the pause being heard as the end of a sentence, so a speech
+model that adds no punctuation types the word instead.
+
 Use verbatim spans when the words sound like commands but should stay literal:
 
 ```text

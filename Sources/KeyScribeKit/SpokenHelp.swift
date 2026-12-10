@@ -116,7 +116,7 @@ public struct SpokenHelp: Equatable, Sendable {
         rows.append(renameRow(inFront: inFront))
         rows += replyRows(readsReplies: readsReplies)
         rows.append(Row(said: VoiceCommandGrammar.goBack, effect: "Returns to where you were."))
-        rows.append(Row(said: VoiceCommandGrammar.cancel[0], effect: "Stops this recording. Nothing is sent."))
+        rows.append(cancelRow(nothing: "Nothing is sent."))
         return rows
     }
 
@@ -155,7 +155,7 @@ public struct SpokenHelp: Equatable, Sendable {
         }
         rows += replyRows(readsReplies: readsReplies)
         rows.append(Row(said: VoiceCommandGrammar.goBack, effect: "Returns to where you were."))
-        rows.append(Row(said: VoiceCommandGrammar.cancel[0], effect: "Stops this recording. Nothing runs."))
+        rows.append(Row(said: VoiceCommandGrammar.cancel[0], effect: "Alone, or last after a pause. Nothing runs."))
         return rows
     }
 
@@ -185,12 +185,16 @@ public struct SpokenHelp: Equatable, Sendable {
         title: String, stages: [any PipelineStage], current: String? = nil, eligible: [Mode] = [], context: RoutingContext = .init()
     ) -> SpokenHelp {
         let groups = [
+            Group(heading: Heading.commands, rows: [cancelRow(nothing: "Nothing is inserted.")]),
             Group(heading: Heading.edits, rows: editRows(stages, forMessage: false)),
             Group(heading: Heading.replacements, rows: ruleRows(stages)),
             Group(heading: Heading.suffixes, rows: sorted(suffixRows(current: current, eligible: eligible, context: context))),
         ]
-        let help = SpokenHelp(title: title, groups: groups)
-        return help.groups.isEmpty ? SpokenHelp(title: title, status: noCommands, groups: []) : help
+        return SpokenHelp(title: title, groups: groups)
+    }
+
+    static func cancelRow(nothing: String) -> Row {
+        Row(said: "\u{2026}. \(VoiceCommandGrammar.cancel[0])", effect: "Said last, after a pause. Drops what you said. \(nothing)")
     }
 
     static func editRows(_ stages: [any PipelineStage], forMessage: Bool) -> [Row] {
@@ -227,14 +231,14 @@ public struct SpokenHelp: Equatable, Sendable {
         }
     }
 
-    public static let noCommands = "No spoken commands in this mode. Turn on spoken edits in its settings to add some."
-
     public static let selectionGuidance = "Select text first, then say how to change it, such as \u{201C}make this shorter\u{201D}."
 
     public static let answerGuidance = "Select text first, then ask about it, such as \u{201C}summarize this\u{201D} or \u{201C}what do I need to do?\u{201D} The answer appears here, and is read aloud unless the voice is off."
 
     public static func selection(title: String, answers: Bool = false) -> SpokenHelp {
-        SpokenHelp(title: title, status: answers ? answerGuidance : selectionGuidance, groups: [])
+        SpokenHelp(
+            title: title, status: answers ? answerGuidance : selectionGuidance,
+            groups: [Group(heading: Heading.commands, rows: [cancelRow(nothing: answers ? "Nothing is asked." : "Nothing is changed.")])])
     }
 
     static func ruleRows(_ stages: [any PipelineStage]) -> [Row] {

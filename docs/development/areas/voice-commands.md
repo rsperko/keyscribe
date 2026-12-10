@@ -123,10 +123,13 @@ review keeps finding the same few of them.
   unknown target after `check on` holds like any unknown name when it is no longer than a name can be,
   or when, longer, it begins a known name or a title shown only after a verb, such as an
   Ultimate sidebar title; any other longer target is a message.
-- **Local controls are whole utterances.** `cancel`/`never mind`, `go back`, and `repeat that` act only as the
+- **Local controls are whole utterances.** `go back` and `repeat that` act only as the
   whole take, with an optional `please` around them; inside a longer take they
-  are text. A closing `please` is part of the words a text-taking script receives, and is dropped everywhere
-  else. A standalone cancel records a Cancelled History entry in either action mode, so it never looks lost.
+  are text. `cancel`/`never mind` is the other way round: it discards a take, in every mode, only as the take's last
+  sentence after other words (`VoiceCommandGrammar.endsWithCancel`), and alone it is ordinary text, except as the
+  answer to a waiting choice and in Voice Commands, where nothing is ever typed. A closing `please` is part of the words a text-taking script receives, and is dropped everywhere
+  else. A cancel records a Cancelled History entry with what was heard and keeps the words for Paste Last Dictation, so
+  it never looks lost.
 - **`conversation` and `session` are one word** wherever the grammar takes either.
 
 ## One rule, one function

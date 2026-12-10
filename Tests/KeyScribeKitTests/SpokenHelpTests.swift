@@ -35,7 +35,7 @@ struct SpokenHelpTests {
         #expect(help.group(Heading.commands).map(\.said) == [
             "tell backend run the unit tests", "run the unit tests", "ask backend what changed", "tell conversation one \u{2026}",
             "open backend", "check on backend", "check on all conversations", "rename this conversation to \u{2026}",
-            "repeat that", "read the whole reply", "that sounded wrong", "go back", "cancel",
+            "repeat that", "read the whole reply", "that sounded wrong", "go back", "\u{2026}. cancel",
         ])
         #expect(!help.rows.contains { $0.effect.localizedCaseInsensitiveContains("recipient") || $0.effect.contains("Later instructions") })
         for row in help.rows { #expect(!row.effect.isEmpty) }
@@ -66,7 +66,7 @@ struct SpokenHelpTests {
     @Test func agentHelpWithNoConversationInventsNoNameAndNoNumber() {
         let help = agent(focused: nil, example: nil)
         #expect(help.rows.map(\.said) == [
-            "run the unit tests", "check on all conversations", "rename this conversation to \u{2026}", "go back", "cancel",
+            "run the unit tests", "check on all conversations", "rename this conversation to \u{2026}", "go back", "\u{2026}. cancel",
         ])
     }
 
@@ -113,10 +113,10 @@ struct SpokenHelpTests {
         return mode
     }
 
-    @Test func dictationGroupsSpokenEditsThenReplacementsThenSuffixes() {
+    @Test func dictationGroupsCancelThenSpokenEditsThenReplacementsThenSuffixes() {
         let prompt = mode("ai-prompt", "AI Prompt", phrases: ["as a prompt", "as prompt"])
         let help = SpokenHelp.dictation(title: "Email", stages: [LiveEditsStage(), rules], current: "email", eligible: [prompt])
-        #expect(help.groups.map(\.heading) == [Heading.edits, Heading.replacements, Heading.suffixes])
+        #expect(help.groups.map(\.heading) == [Heading.commands, Heading.edits, Heading.replacements, Heading.suffixes])
         #expect(help.group(Heading.edits).map(\.said) == [
             "insert new line", "insert new paragraph", "insert tab character", "scratch that", "insert clipboard contents",
             "insert clipboard as code", "begin verbatim \u{2026} end verbatim",
@@ -130,24 +130,27 @@ struct SpokenHelpTests {
         #expect(help.status == nil)
     }
 
-    @Test func dictationWithoutSpokenEditsShowsOnlyItsReplacements() {
+    @Test func dictationWithoutSpokenEditsShowsOnlyCancelAndItsReplacements() {
         let help = SpokenHelp.dictation(title: "Plain Dictation", stages: [rules])
-        #expect(help.groups.map(\.heading) == [Heading.replacements])
-        #expect(help.rows.map(\.said) == ["my sign off", "slash resume"])
+        #expect(help.groups.map(\.heading) == [Heading.commands, Heading.replacements])
+        #expect(help.rows.map(\.said) == ["\u{2026}. cancel", "my sign off", "slash resume"])
         #expect(help.status == nil)
     }
 
-    @Test func aModeWithNothingToSayExplainsInsteadOfShowingAnEmptyList() {
+    @Test func everyDictationModeCanThrowATakeAway() {
         let help = SpokenHelp.dictation(title: "Plain Dictation", stages: [])
-        #expect(help.groups.isEmpty)
-        #expect(help.status == SpokenHelp.noCommands)
+        #expect(help.groups.map(\.heading) == [Heading.commands])
+        #expect(help.rows.map(\.said) == ["\u{2026}. cancel"])
+        #expect(help.rows.first?.effect.hasSuffix("Nothing is inserted.") == true)
+        #expect(VoiceCommandGrammar.endsWithCancel("Meet me at the park. Cancel."))
+        #expect(help.status == nil)
     }
 
     @Test func aModeWithOnlySuffixesIsNotEmpty() {
         let help = SpokenHelp.dictation(title: "Plain Dictation", stages: [], eligible: [mode("markdown", "Markdown", phrases: ["markdown"])])
         #expect(help.status == nil)
-        #expect(help.groups.map(\.heading) == [Heading.suffixes])
-        #expect(help.rows.map(\.said) == ["\u{2026} markdown"])
+        #expect(help.groups.map(\.heading) == [Heading.commands, Heading.suffixes])
+        #expect(help.rows.map(\.said) == ["\u{2026}. cancel", "\u{2026} markdown"])
     }
 
     @Test func emptyGroupsAreDropped() {
@@ -260,13 +263,15 @@ struct SpokenHelpTests {
 
     @Test func selectionHelpPromisesNoEditsOrRules() {
         let help = SpokenHelp.selection(title: "Edit Selection")
-        #expect(help.groups.isEmpty)
+        #expect(help.rows.map(\.said) == ["\u{2026}. cancel"])
+        #expect(help.rows.first?.effect.hasSuffix("Nothing is changed.") == true)
         #expect(help.status == SpokenHelp.selectionGuidance)
     }
 
     @Test func answerHelpSaysToAskAboutTheSelection() {
         let help = SpokenHelp.selection(title: "Ask About Selection", answers: true)
-        #expect(help.groups.isEmpty)
+        #expect(help.rows.map(\.said) == ["\u{2026}. cancel"])
+        #expect(help.rows.first?.effect.hasSuffix("Nothing is asked.") == true)
         #expect(help.status == SpokenHelp.answerGuidance)
         #expect(SpokenHelp.answerGuidance.contains("what do I need to do"))
         #expect(SpokenHelp.answerGuidance.hasSuffix("The answer appears here, and is read aloud unless the voice is off."))
@@ -339,9 +344,11 @@ struct SpokenHelpTests {
         #expect(AgentStatusQuery.parse("check on backend", names: ["backend"]) == .check(.name("backend", body: "")))
         #expect(AgentStatusQuery.parse("check on all conversations", names: ["backend"]) == .all)
         #expect(AgentRename.parse("rename this conversation to api") == .rename("api"))
-        for (phrase, intent) in [("repeat that", VoiceCommandIntent.repeatSummary), ("go back", .goBack), ("cancel", .cancel)] {
+        for (phrase, intent) in [("repeat that", VoiceCommandIntent.repeatSummary), ("go back", .goBack)] {
             #expect(said.contains(phrase))
             #expect(VoiceCommandGrammar.parse(phrase) == intent)
         }
+        #expect(said.contains("\u{2026}. cancel"))
+        #expect(VoiceCommandGrammar.endsWithCancel("Run the unit tests. Cancel."))
     }
 }

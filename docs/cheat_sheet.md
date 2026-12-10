@@ -28,6 +28,10 @@ to replace from there; otherwise, say the whole segment again. It cannot undo an
 
 **Say a command as text:** "begin verbatim scratch that end verbatim" keeps the words "scratch that."
 
+**Throw a take away:** pause, then say "cancel" or "never mind" as its own last sentence ("Meet me at
+the park. Cancel."). Nothing is typed, in any mode, and Paste Last Dictation still has your words.
+"Cancel" alone, or after a comma, is typed like any other word.
+
 **Remember:** After insertion, **Cmd-Z** undoes the whole dictation. "Scratch that" needs a recognized
 pause or the end of the take; running it into the next words can leave it as text.
 
@@ -75,7 +79,7 @@ Say one command per recording. A saved command's name works only after its verb.
 | `repeat that` | Replies read aloud | Replays the last spoken reply. |
 | `read the whole reply` | Replies read aloud | Reads the last reply in full. |
 | `that sounded wrong` | Replies read aloud | Keeps the reply you just heard, with its audio and a report, alongside its History entry. |
-| `cancel`<br>Also: `never mind` | Said alone | Runs nothing. |
+| `cancel`<br>Also: `never mind` | Said alone, or last after a pause | Runs nothing. |
 | `what can I say?` | Said alone | Shows your apps and saved commands with their verbs. |
 
 ### When a numbered choice is showing
@@ -112,13 +116,13 @@ the agent in Settings > Modes > Agent). [Name] is a conversation name shown ther
 | `read the whole reply` | Replies read aloud | Reads the last reply in full. |
 | `that sounded wrong` | Replies read aloud | Keeps the reply you just heard in History, with its audio. |
 | `go back` | After `open` | Returns to the window or app you were in before. Sends nothing. |
-| `cancel`<br>Also: `never mind` | Said alone | Sends nothing. To send the word, say `tell [name] cancel`. |
+| `[instruction]. Cancel`<br>Also: `[instruction]. Never mind` | Said last, after a pause | Sends nothing. Your words stay in History and in Paste Last Dictation. Said alone, `cancel` is sent as a message. |
 | `what can I say?` | Said alone | Shows these phrases with your conversation names. |
 
 ### Practice without sending anything
 
 These send nothing: “open backend” brings its terminal forward; “check on backend” answers locally;
-“backend” alone asks for the instruction to go with it; “cancel” shows **Cancelled. Nothing sent.** Any question you ask, such as “what are you waiting for?”, is a
+“backend” alone asks for the instruction to go with it; ending with “… Cancel.” shows **Cancelled. Nothing sent.** Any question you ask, such as “what are you waiting for?”, is a
 message. “Tell” and “ask” always send, so check the **To …** line on
 the recording panel before you stop recording.
 

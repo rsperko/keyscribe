@@ -1731,6 +1731,7 @@ func outcomeLabel(_ entry: HistoryEntry) -> String {
     case .commandStarted: "Command started"
     case .commandNeedsChoice: "Needs a choice"
     case .commandCancelled: "Cancelled"
+    case .cancelled: "Cancelled"
     case .rewrittenLater: "Rewritten later, not inserted"
     case .answered: "Answered"
     }

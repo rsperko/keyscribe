@@ -24,6 +24,7 @@ struct CheatSheetPhraseTests {
         case status(AgentStatusQuery)
         case rename(String)
         case intent(VoiceCommandIntent)
+        case discards
     }
 
     private static let mail = VoiceCommandCatalog.App(name: "Mail", bundleId: "com.apple.mail")
@@ -115,8 +116,8 @@ struct CheatSheetPhraseTests {
             "read the whole reply": .intent(.readReply),
             "that sounded wrong": .intent(.keepReply),
             "go back": .intent(.goBack),
-            "cancel": .intent(.cancel),
-            "never mind": .intent(.cancel),
+            "run the tests. Cancel": .discards,
+            "run the tests. Never mind": .discards,
             "what can I say?": .help,
         ],
     ]
@@ -168,6 +169,7 @@ struct CheatSheetPhraseTests {
         case .status(let query): #expect(AgentStatusQuery.parse(phrase.said, names: ["backend"]) == query)
         case .rename(let name): #expect(AgentRename.parse(phrase.said) == .rename(name))
         case .intent(let intent): #expect(VoiceCommandGrammar.parse(phrase.said) == intent)
+        case .discards: #expect(VoiceCommandGrammar.endsWithCancel(phrase.said))
         }
     }
 
@@ -186,12 +188,13 @@ struct CheatSheetPhraseTests {
             case let other: return "unresolved:\(caseName(other))"
             }
         case "Talk to agents":
+            if VoiceCommandGrammar.endsWithCancel(said) { return "discard" }
             if case .rename = AgentRename.parse(said) { return "rename" }
             if let query = AgentStatusQuery.parse(said, names: ["backend"]) {
                 if case .check(let address?) = query { return "status:check:\(caseName(address))" }
                 return "status:\(String(describing: query))"
             }
-            if let intent = VoiceCommandGrammar.parse(said), [.repeatSummary, .readReply, .keepReply, .cancel, .goBack].contains(intent) {
+            if let intent = VoiceCommandGrammar.parse(said), [.repeatSummary, .readReply, .keepReply, .goBack].contains(intent) {
                 return "intent:\(intent)"
             }
             let address = AgentAddress.parse(said, names: ["backend"])

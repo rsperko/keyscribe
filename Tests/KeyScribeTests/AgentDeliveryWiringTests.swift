@@ -4158,8 +4158,8 @@ struct AgentDeliveryWiringTests {
         #expect(await lastHistoryEntry(rig)?.failureReason?.contains(AgentOutput.keptHint) == false)
     }
 
-    @Test(arguments: ["Cancel.", "never mind", "Please cancel"])
-    func cancelAloneSendsNothingAndLeavesACancelledEntry(text: String) async {
+    @Test(arguments: ["Run the tests. Cancel.", "Run the tests. Never mind.", "Run the tests! Please cancel"])
+    func cancelAsTheLastSentenceSendsNothingAndKeepsTheWords(text: String) async {
         let rig = await rig(text, focused: "claude:s1")
         defer { rig.cleanUp() }
         await take(rig)
@@ -4167,11 +4167,28 @@ struct AgentDeliveryWiringTests {
         #expect(rig.sent.isEmpty)
         #expect(rig.captured.insertedText == nil)
         #expect(rig.hud.states.contains(.advisory(message: "Cancelled. Nothing sent.")))
-        #expect(entry?.outcome == .commandCancelled)
+        #expect(entry?.outcome == .cancelled)
         #expect(entry?.heard == text)
         #expect(entry?.summary == "Cancelled. Nothing sent.")
         #expect(fact(entry, "Command") == "Cancel")
         #expect(fact(entry, "Conversation in front") == "keyscribe")
+        #expect(rig.controller.lastResult == text)
+    }
+
+    @Test(arguments: ["Cancel.", "never mind"])
+    func cancelAloneIsSentLikeAnyMessage(text: String) async {
+        let rig = await rig(text, focused: "claude:s1")
+        defer { rig.cleanUp() }
+        await take(rig)
+        #expect(rig.sent.count == 1)
+        #expect(await lastHistoryEntry(rig)?.outcome != .cancelled)
+    }
+
+    @Test func cancelAfterACommaIsStillAMessage() async {
+        let rig = await rig("If the build fails, cancel.", focused: "claude:s1")
+        defer { rig.cleanUp() }
+        await take(rig)
+        #expect(rig.sent.count == 1)
     }
 
     @Test func cancelInsideAMessageIsStillAMessage() async {

@@ -117,7 +117,8 @@
   action still running, later rewritten to one of the first two). A command that matched more than one
   destination writes `"command_needs_choice"`, its `result` listing the numbered choices; a spoken answer
   is a separate entry whose `result` starts `Selected <name> for “<command>”:`, and a cancelled choice
-  writes `"command_cancelled"`. A choice answered by clicking rewrites the question's own entry. Its `heard` is the
+  writes `"command_cancelled"`, as does any Voice Commands take that ends in a cancel. A take in another mode
+  that ends in a cancel writes `"cancelled"`. A choice answered by clicking rewrites the question's own entry. Its `heard` is the
   transcript, `transformed` the text after the Voice Commands vocabulary, and `result` what ran: a
   script's command line, quoted the way a shell would, or the description of a switch. A command that
   matched nothing has an empty `result`. A failed command adds the optional `failure_reason` — the
@@ -1198,7 +1199,8 @@ runs, and is reported like any other config file. Replacement use counts are kep
 Read only while the `voice_commands` flag is on. The Voice Commands mode understands
 an app-switching verb followed by a target (`VoiceCommandGrammar.focusVerbs`), `run <action> [words]`, `go back`,
 `repeat that` or `say that again` (`VoiceCommandGrammar.repeatSummary`, which replays the last spoken reply of the
-Agent feature), and `cancel` or `never mind` (`VoiceCommandGrammar.cancel`, which runs nothing), matched against
+Agent feature), and `cancel` or `never mind` (`VoiceCommandGrammar.cancel`, which runs nothing, alone or as the last sentence after
+other words, `VoiceCommandGrammar.endsWithCancel`), matched against
 the whole utterance (case and punctuation ignored, and a leading or trailing `please` ignored around a recognized
 command, though not before a sound-alike prefix; a leading "the" is dropped from an app-switching target, so
 `switch to the browser` looks for `browser`, but not from a `run` action name). The app-switching prefixes also accept

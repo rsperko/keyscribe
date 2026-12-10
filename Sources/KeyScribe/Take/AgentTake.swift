@@ -114,7 +114,6 @@ protocol AgentTakeHost: AnyObject {
     func clearRewriteEscapeHatch()
     func finishError(_ message: String, action: HUDErrorAction?)
     func finishNoSpeech()
-    func finishCancelled(message: String, heard: String, facts: [HistoryEntry.Fact])
     func finishCommandCaptureLost()
     func finishTruncatedCapture(transcript: String)
     func cancelQuietly()
@@ -647,12 +646,6 @@ final class AgentTake {
             host.agentFrontTask?.cancel()
             await builtInFromAgent(
                 VoiceCommandGrammar.goBack, heard: heard, facts: AgentHistoryFacts.goBack(focused: focused(), conversations: pressed.conversations))
-            return
-        case .cancel:
-            host.agentFrontTask?.cancel()
-            host.finishCancelled(
-                message: AgentOutput.cancelledLine, heard: heard,
-                facts: AgentHistoryFacts.cancel(focused: focused(), conversations: pressed.conversations))
             return
         case .repeatSummary:
             host.agentFrontTask?.cancel()

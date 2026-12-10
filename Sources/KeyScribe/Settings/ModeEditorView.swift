@@ -252,7 +252,7 @@ struct ModeEditorView: View {
 
     static var editingPhrasesHelp: HelpTopic {
         let stages = TakeStages.text(liveEdits: true, rules: [], numbers: false, dictionary: [])
-        let rows = SpokenHelp.dictation(title: "", stages: stages).rows
+        let rows = SpokenHelp.dictation(title: "", stages: stages).group(SpokenHelp.Heading.edits)
         return HelpTopic("What can I say?", title: "Editing phrases", id: AccessibilityID.Mode.Editor.editingPhrases, parts: [
             .init(paragraphs: ["With this on, these phrases become edits instead of words in what you dictate."]),
             .init(heading: "Phrases", phrases: rows.map { HelpPhrase(said: $0.said, meaning: $0.effect, note: $0.note) }),

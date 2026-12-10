@@ -44,6 +44,30 @@ struct VoiceCommandWiringTests {
             transcript: String, places: [VoiceCommandPlace], scripts: [VoiceCommandScript], origin: VoiceCommandOrigin?
         )] = []
         private(set) var lateResult: (@MainActor (VoiceCommandOutcome) -> Void)?
+        var waitingChoice: Int?
+        private(set) var dismissed: [Int?] = []
+        private(set) var answered: [String] = []
+        var pendingChoice: VoiceCommandPendingChoice? {
+            waitingChoice.map {
+                VoiceCommandPendingChoice(
+                    id: $0, choice: VoiceCommandChoice(family: .navigation, target: "x", matches: []), request: "open x",
+                    origin: nil, rows: [], places: [], scripts: [])
+            }
+        }
+        func claimChoice() -> Int? { waitingChoice }
+        func resumeChoice(_ id: Int) -> Bool { waitingChoice == id }
+        func dismissChoice(_ id: Int?) {
+            dismissed.append(id)
+            waitingChoice = nil
+        }
+        func answer(
+            _ transcript: String, choice id: Int, places: [VoiceCommandPlace], scripts: [VoiceCommandScript],
+            origin: VoiceCommandOrigin?, stillWanted: @escaping @MainActor () -> Bool,
+            onLateResult: @escaping @MainActor (VoiceCommandOutcome) -> Void
+        ) async -> VoiceCommandAnswer {
+            answered.append(transcript)
+            return .retry(message: "Choose 1\u{2013}2", reason: .unrecognizedAnswer)
+        }
         func run(
             transcript: String, places: [VoiceCommandPlace], scripts: [VoiceCommandScript], origin: VoiceCommandOrigin?,
             stillWanted: @escaping @MainActor () -> Bool, onLateResult: @escaping @MainActor (VoiceCommandOutcome) -> Void
@@ -77,7 +101,7 @@ struct VoiceCommandWiringTests {
         places: [VoiceCommandPlace] = [], scripts: [VoiceCommandScript] = [], otherModes: [Mode] = [], useVoiceCommands: Bool = true,
         flagOn: Bool = true, historyEnabled: Bool = true, secureField: Bool = false, focusMoves: Bool = false,
         loss: Loss = .none, late: VoiceCommandOutcome? = nil, nextMode: String? = nil,
-        duringLookup: DuringLookup = .nothing,
+        duringLookup: DuringLookup = .nothing, choiceWaiting: Int? = nil,
         vocabulary: (inout Mode) -> Void = { _ in }
     ) async throws -> Run {
         let supportDir = FileManager.default.temporaryDirectory
@@ -105,6 +129,7 @@ struct VoiceCommandWiringTests {
         let hud = HUDSpy()
         let runner = RunnerSpy()
         runner.outcome = outcome
+        runner.waitingChoice = choiceWaiting
         let captured = Captured()
         let audio = FakeAudio(url: supportDir.appendingPathComponent("capture.wav"))
         if loss == .whileResolving { runner.whileResolving = { audio.loseCapture() } }
@@ -185,6 +210,25 @@ struct VoiceCommandWiringTests {
         #expect(result.history.map(\.outcome) == [.commandCancelled])
         #expect(result.history.first?.heard == "cancel")
         #expect(result.history.first?.summary == "Cancelled. Nothing ran.")
+    }
+
+    @Test func cancelAsTheLastSentenceRunsNothingAndLeavesACancelledEntry() async throws {
+        let result = try await run(transcript: "Switch to Ghostty. Never mind.")
+        #expect(result.runner.calls.isEmpty)
+        #expect(result.inserted == nil)
+        #expect(result.hud.states.contains(.advisory(message: "Cancelled. Nothing ran.")))
+        #expect(result.history.map(\.outcome) == [.commandCancelled])
+        #expect(result.history.first?.heard == "Switch to Ghostty. Never mind.")
+    }
+
+    @Test func cancelAsTheLastSentenceClosesAWaitingChoice() async throws {
+        let result = try await run(transcript: "The second one. Never mind.", choiceWaiting: 7)
+        #expect(result.runner.answered.isEmpty)
+        #expect(result.runner.calls.isEmpty)
+        #expect(result.runner.dismissed.contains(7))
+        #expect(result.hud.states.last == .advisory(message: "Cancelled. Nothing ran."))
+        #expect(result.history.map(\.outcome) == [.commandCancelled])
+        #expect(result.history.first?.heard == "The second one. Never mind.")
     }
 
     @Test func aScriptStillRunningIsShownAndRecordedAsStarted() async throws {

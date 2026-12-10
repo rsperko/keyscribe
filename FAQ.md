@@ -259,7 +259,7 @@ These also work without saving anything:
   still held, otherwise only its text and a report. They last until you delete the entry or History's
   retention removes it. In Agent mode it is a command only while Read Agent Replies Aloud is on and a reply
   has been heard; otherwise it is sent to the agent.
-- **“cancel”** or **“never mind”** on its own runs nothing. A “please” before or after a command is fine
+- **“cancel”** or **“never mind”**, on its own or as the last sentence of a command, runs nothing. A “please” before or after a command is fine
   (“please open Mail”), except that for a script or shortcut that takes your words, a closing “please” is
   passed along as one of them.
 
@@ -594,8 +594,9 @@ forward and sends nothing. While recording, conversations are numbered, so “te
 “open conversation two” work too, and “session” means the same as “conversation”. A name said on its own sends
 nothing and the panel asks for the instruction to go with it. If a message can't be delivered (an unknown or ambiguous name, a conversation that
 isn't connected), nothing is sent and your words are kept: **Paste Last Dictation** pastes them.
-**“Cancel”** or **“never mind”** on its own sends nothing; to send that word to an
-agent, for example to answer its prompt, say “tell docs cancel”.
+To drop a message you've started, pause and end it with **“cancel”** or **“never mind”** as its own
+sentence: nothing is sent, and Paste Last Dictation still has your words. Said on its own, “cancel” is
+sent like any other message.
 
 ### What happens if I talk to an agent while it's working?
 

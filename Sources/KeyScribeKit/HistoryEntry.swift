@@ -17,11 +17,12 @@ public struct HistoryEntry: Codable, Equatable, Sendable {
         case commandCancelled = "command_cancelled"
         case rewrittenLater = "rewritten_later"
         case answered
+        case cancelled
 
         public var isCommand: Bool {
             switch self {
             case .command, .commandFailed, .commandStarted, .commandNeedsChoice, .commandCancelled: true
-            case .inserted, .copied, .localFallback, .failed, .rewrittenLater, .answered: false
+            case .inserted, .copied, .localFallback, .failed, .rewrittenLater, .answered, .cancelled: false
             }
         }
     }

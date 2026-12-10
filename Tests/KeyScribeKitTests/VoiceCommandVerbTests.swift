@@ -45,6 +45,37 @@ struct VoiceCommandVerbTests {
         #expect(VoiceCommandGrammar.parse(transcript) != .cancel)
     }
 
+    @Test(arguments: [
+        "I want to see if this works at all. Cancel.", "I have three things. Never mind.", "Wait! nevermind",
+        "Really? Never mind!", "Fix the tests. Please cancel.", "Fix the tests. Cancel please.", "Send it\u{2026} cancel",
+        "Cancel. Cancel.",
+    ])
+    func cancelAsTheLastSentenceDiscards(transcript: String) {
+        #expect(VoiceCommandGrammar.endsWithCancel(transcript))
+    }
+
+    @Test(arguments: ["Switch to Ghostty. Cancel.", "run new note buy milk. Never mind."])
+    func previewsResolveATrailingCancelAsCancelled(transcript: String) {
+        #expect(resolve(transcript, scripts: [note]) == .cancelled)
+    }
+
+    @Test func theWordsBeforeACancelAreKeptForRouting() {
+        #expect(VoiceCommandGrammar.textBeforeCancel("Tell Sam the amount as an email. Cancel.") == "Tell Sam the amount as an email.")
+        #expect(VoiceCommandGrammar.textBeforeCancel("Send it\u{2026} cancel") == "Send it\u{2026}")
+        #expect(VoiceCommandGrammar.textBeforeCancel("cancel") == nil)
+    }
+
+    @Test(arguments: [
+        "", "cancel", "Cancel.", "never mind", "please cancel", "If that fails, cancel.", "Okay, never mind.", "Plan B; cancel.",
+        "Fine: never mind", "Do it. Cancel the deployment.", "Do it. Then cancel.", "Cancel the deployment. Then rerun it.",
+        "Ship it. Please.", "Call task.cancel", "Call context.cancel()", "Use ctx.cancel();", "Return .cancel",
+        "Click the button. (Cancel)", "He said wait. \"Cancel\"", "The label is on the next line. 'Cancel'",
+        "He said wait. \u{2018}Cancel\u{2019}",
+    ])
+    func cancelAloneOrInsideASentenceDoesNotDiscard(transcript: String) {
+        #expect(!VoiceCommandGrammar.endsWithCancel(transcript))
+    }
+
     @Test func aSavedActionNeedsRun() {
         #expect(resolve("new note buy milk", scripts: [note]) == .needsVerb(open: nil, run: "run new note buy milk"))
         #expect(resolve("run new note buy milk", scripts: [note]) == .action(.script(note, arguments: ["buy milk"])))

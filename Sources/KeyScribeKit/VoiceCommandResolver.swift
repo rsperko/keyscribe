@@ -271,6 +271,7 @@ public enum VoiceCommandResolver {
     }
 
     public static func route(_ transcript: String, catalog: VoiceCommandCatalog) -> Route {
+        if VoiceCommandGrammar.endsWithCancel(transcript) { return .cancel }
         switch VoiceCommandGrammar.parse(transcript) {
         case nil:
             let bare = savedMatch(

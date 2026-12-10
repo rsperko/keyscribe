@@ -1264,7 +1264,19 @@ final class DictationController {
                hideAfter: 2, record: (.noSpeech, nil), completion: completion)
     }
 
-    func finishCancelled(message: String, heard: String, facts: [HistoryEntry.Fact]) {
+    static func cancelledLine(for mode: Mode?) -> String {
+        if mode?.runsVoiceCommands == true { return VoiceCommandRunner.cancelledMessage }
+        if mode?.output == .agent { return AgentOutput.cancelledLine }
+        if mode?.answersAloud == true { return "Cancelled. Nothing asked." }
+        if mode?.source == .selection { return "Cancelled. Nothing changed." }
+        return "Cancelled. Nothing inserted."
+    }
+
+    private func finishCancelled(heard: String) {
+        let message = Self.cancelledLine(for: activeMode)
+        let commands = activeMode?.runsVoiceCommands == true
+        let facts = activeMode?.output == .agent
+            ? AgentHistoryFacts.cancel(focused: agentFocus?.id, conversations: agentSnapshot?.conversations ?? []) : nil
         guard machine.beginInserting() else { return }
         hud.relinquishKeyFocus()
         let completion = DictationCompletion(
@@ -1273,7 +1285,7 @@ final class DictationController {
                state: .advisory(message: message),
                hideAfter: 2, record: (.noSpeech, nil),
                history: HistoryWrite(heard: heard, transformed: nil, result: "", insertion: .inserted, rewrite: nil,
-                                     outcome: .commandCancelled, summary: message, facts: facts),
+                                     outcome: commands ? .commandCancelled : .cancelled, summary: message, facts: facts),
                completion: completion)
     }
 
@@ -1680,6 +1692,26 @@ final class DictationController {
             let keepsWords = activeMode?.runsVoiceCommands != true
             if keepsWords { lastResult = said }
             await finishHelp(mode: activeMode, keptWords: keepsWords)
+            return
+        }
+        if let kept = VoiceCommandGrammar.textBeforeCancel(raw) {
+            lastResult = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            if activeMode?.runsVoiceCommands == true {
+                if let id = session?.choiceId {
+                    voiceCommands.dismissChoice(id)
+                    commandOutput.clear()
+                }
+            } else {
+                let route = TakeRouting.phaseB(
+                    raw: kept, eligible: session?.eligibleModes ?? [], context: session?.routingContext ?? RoutingContext(),
+                    pressMode: activeMode)
+                if route.routedByPhrase {
+                    session?.modeChoice = .spokenPhrase
+                    session?.routedPhrase = route.result.matchedPhrase
+                }
+                activeMode = securePolicyApplied(route.mode)
+            }
+            finishCancelled(heard: raw)
             return
         }
         if activeMode?.runsVoiceCommands == true {
