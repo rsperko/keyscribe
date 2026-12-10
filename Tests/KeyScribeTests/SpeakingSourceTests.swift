@@ -27,7 +27,7 @@ struct SpeakingSourceTests {
         }
     }
 
-    private static let partial = "Couldn\u{2019}t select its tab in Ghostty"
+    private static let partial = "Couldn\u{2019}t select its tmux pane"
 
     @Test func aPanelWithoutADestinationHasAPlainTitle() {
         let hud = panel()
@@ -111,7 +111,7 @@ struct SpeakingSourceTests {
         hud.offer(SpeakingSource(title: "keyscribe blue"), for: hud.shown, opening: { await opener.open($0) })
         hud.openSource()
         await waitFor { opener.calls == 1 }
-        opener.finish(.reported(Self.partial))
+        opener.finish(.reported(.init(Self.partial)))
         await waitFor { !hud.isOpeningSource }
         #expect(hud.status == Self.partial)
         #expect(announced == [Self.partial])
@@ -125,11 +125,29 @@ struct SpeakingSourceTests {
         #expect(announced == [Self.partial])
     }
 
+    @Test func anAppThatCameForwardIsNamedOnItsOwnLineAndAnnouncedInFull() async {
+        let hud = panel()
+        defer { hud.hide() }
+        var announced: [String] = []
+        hud.announce = { announced.append($0) }
+        hud.show(name: "keyscribe blue", summary: "Done.")
+        announced = []
+        hud.offer(SpeakingSource(title: "keyscribe blue"), for: hud.shown) { _ in
+            SpeakingSources.conversation(.app("Visual Studio Code - Insiders"), listed: true)
+        }
+        hud.openSource()
+        await waitFor { !hud.isOpeningSource }
+        #expect(hud.status == "Tab not selected")
+        #expect(hud.note?.app == "Visual Studio Code - Insiders")
+        #expect(announced == ["Brought Visual Studio Code - Insiders forward. Couldn\u{2019}t select the tab."])
+        #expect(hud.statusHelp == "Brought Visual Studio Code - Insiders forward. Couldn\u{2019}t select the tab.")
+    }
+
     @Test func playbackChangesKeepAReportReadableUntilItClears() async {
         let hud = panel()
         defer { hud.hide() }
         hud.show(name: "keyscribe blue", summary: "Done.", answer: true, preparing: true)
-        hud.offer(SpeakingSource(title: "keyscribe blue"), for: hud.shown) { _ in .reported(Self.partial) }
+        hud.offer(SpeakingSource(title: "keyscribe blue"), for: hud.shown) { _ in .reported(.init(Self.partial)) }
         hud.openSource()
         await waitFor { !hud.isOpeningSource }
         hud.speaking()
@@ -143,24 +161,25 @@ struct SpeakingSourceTests {
     }
 
     @Test(arguments: [false, true], [
-        "No access to select it in Visual Studio Code",
-        "Couldn\u{2019}t select its tab in Visual Studio Code",
-        "Couldn\u{2019}t select its tab in Visual Studio Code - Insiders",
-        "The page could not be changed because another window is holding it open right now, so try again shortly.",
-        "Couldn\u{2019}t confirm its tmux pane",
-        "Asked Ultimate to open it",
-        "Couldn\u{2019}t confirm it opened",
+        SpeakingNote("No access to select it in Visual Studio Code"),
+        SpeakingSources.conversation(.app("Visual Studio Code"), listed: true).note!,
+        SpeakingSources.conversation(.app("Visual Studio Code - Insiders"), listed: true).note!,
+        SpeakingSources.conversation(.unsupported("Visual Studio Code - Insiders Preview Edition for Teams"), listed: true).note!,
+        SpeakingNote("The page could not be changed because another window is holding it open right now, so try again shortly."),
+        SpeakingNote("Couldn\u{2019}t confirm its tmux pane"),
+        SpeakingNote("Asked Ultimate to open it"),
+        SpeakingNote("Couldn\u{2019}t confirm it opened"),
     ])
-    func feedbackNeverMovesTheControls(_ answer: Bool, _ line: String) async throws {
+    func feedbackNeverMovesTheControls(_ answer: Bool, _ note: SpeakingNote) async throws {
         let hud = panel()
         defer { hud.hide() }
         hud.show(name: "keyscribe blue", summary: "Done.", answer: answer)
-        hud.offer(SpeakingSource(title: "keyscribe blue"), for: hud.shown) { _ in .reported(line) }
+        hud.offer(SpeakingSource(title: "keyscribe blue"), for: hud.shown) { _ in .reported(note) }
         let before = try #require(hud.panelFrame)
         let rowBefore = hud.rowHeight
         hud.openSource()
         await waitFor { !hud.isOpeningSource }
-        #expect(hud.status == line)
+        #expect(hud.note == note)
         #expect(hud.rowHeight == rowBefore)
         #expect(hud.panelFrame == before)
     }
@@ -275,7 +294,7 @@ struct SpeakingSourceTests {
         }
         if stage == .slow { await waitFor { hud.status == SpeakingSource.opening } }
         if stage == .reported {
-            opener.finish(.reported(Self.partial))
+            opener.finish(.reported(.init(Self.partial)))
             await waitFor { hud.status == Self.partial }
             hud.openingFeedbackDelay = .seconds(30)
         }
@@ -318,7 +337,7 @@ struct SpeakingSourceTests {
             if pending { #expect(wanted?() == true) }
         }
         if pending, event != .click {
-            opener.finish(.reported(Self.partial))
+            opener.finish(.reported(.init(Self.partial)))
             await hud.openTask?.value
             #expect(hud.status != Self.partial)
             #expect(hud.status != SpeakingSource.opening)
@@ -361,7 +380,7 @@ struct SpeakingSourceTests {
         #expect(second.wanted[0]())
         first.finish(.opened)
         #expect(hud.isOpeningSource)
-        second.finish(.reported(Self.partial))
+        second.finish(.reported(.init(Self.partial)))
         await waitFor { hud.status == Self.partial }
         #expect(hud.status == Self.partial)
     }
@@ -371,19 +390,19 @@ struct SpeakingSourceTests {
 struct SpeakingSourceRoutesTests {
     @Test(arguments: [
         (AgentFocusResult.exact, true, SpeakingSourceOpen.opened),
-        (.requested("bb"), true, .reported("Asked bb to open it")),
-        (.app("Ghostty"), true, .reported("Couldn\u{2019}t select its tab in Ghostty")),
-        (.app("WezTerm", noun: "pane"), true, .reported("Couldn\u{2019}t select its pane in WezTerm")),
-        (.pane(app: "Ghostty", multiplexer: "tmux", uncertain: false), true, .reported("Couldn\u{2019}t select its tmux pane")),
-        (.pane(app: "Ghostty", multiplexer: "tmux", uncertain: true), true, .reported("Couldn\u{2019}t confirm its tmux pane")),
-        (.unsupported("Ghostty"), true, .reported("Couldn\u{2019}t select its tab in Ghostty")),
-        (.app("Rex", noun: "session"), true, .reported("Couldn\u{2019}t select its session in Rex")),
-        (.unsupported("WezTerm", noun: "pane"), true, .reported("Couldn\u{2019}t select its pane in WezTerm")),
-        (.connectorOutdated("WezTerm", noun: "pane"), true, .reported("Couldn\u{2019}t select its pane in WezTerm")),
-        (.notAllowed("Terminal"), true, .reported("No access to select it in Terminal")),
-        (.refused("bb no longer lists this thread."), true, .reported("bb no longer lists this thread.")),
-        (.none, true, .reported("Couldn\u{2019}t confirm it opened")),
-        (.none, false, .reported("This conversation has ended")),
+        (.requested("bb"), true, .reported(.init("Asked bb to open it"))),
+        (.app("Ghostty"), true, .reported(SpeakingNote(text: "Tab not selected", app: "Ghostty", spoken: "Brought Ghostty forward. Couldn\u{2019}t select the tab."))),
+        (.app("WezTerm", noun: "pane"), true, .reported(SpeakingNote(text: "Pane not selected", app: "WezTerm", spoken: "Brought WezTerm forward. Couldn\u{2019}t select the pane."))),
+        (.pane(app: "Ghostty", multiplexer: "tmux", uncertain: false), true, .reported(.init("Couldn\u{2019}t select its tmux pane"))),
+        (.pane(app: "Ghostty", multiplexer: "tmux", uncertain: true), true, .reported(.init("Couldn\u{2019}t confirm its tmux pane"))),
+        (.unsupported("Ghostty"), true, .reported(SpeakingNote(text: "Tab not selected", app: "Ghostty", spoken: "Brought Ghostty forward. Couldn\u{2019}t select the tab."))),
+        (.app("Rex", noun: "session"), true, .reported(SpeakingNote(text: "Session not selected", app: "Rex", spoken: "Brought Rex forward. Couldn\u{2019}t select the session."))),
+        (.unsupported("WezTerm", noun: "pane"), true, .reported(SpeakingNote(text: "Pane not selected", app: "WezTerm", spoken: "Brought WezTerm forward. Couldn\u{2019}t select the pane."))),
+        (.connectorOutdated("WezTerm", noun: "pane"), true, .reported(SpeakingNote(text: "Pane not selected", app: "WezTerm", spoken: "Brought WezTerm forward. Couldn\u{2019}t select the pane."))),
+        (.notAllowed("Terminal"), true, .reported(.init("No access to select it in Terminal"))),
+        (.refused("bb no longer lists this thread."), true, .reported(.init("bb no longer lists this thread."))),
+        (.none, true, .reported(.init("Couldn\u{2019}t confirm it opened"))),
+        (.none, false, .reported(.init("This conversation has ended"))),
     ])
     func eachOutcomeSaysWhatHappened(_ result: AgentFocusResult, _ listed: Bool, _ expected: SpeakingSourceOpen) {
         #expect(SpeakingSources.conversation(result, listed: listed) == expected)

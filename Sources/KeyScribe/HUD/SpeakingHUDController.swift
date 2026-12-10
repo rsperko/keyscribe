@@ -16,9 +16,10 @@ final class SpeakingHUDModel: ObservableObject {
     @Published var captionAbove = false
     @Published var captionLimit: CGFloat?
     @Published var source: SpeakingSource?
-    @Published var note: String?
+    @Published var note: SpeakingNote?
     @Published var awaitingSource = false
-    var line: String { note ?? status }
+    var line: String { note?.text ?? status }
+    var noteHelp: String { note?.spoken ?? "" }
     var reservesSourceLines: Bool { source != nil || awaitingSource }
 }
 
@@ -30,9 +31,24 @@ struct SpeakingSource: Equatable {
     static let opening = "Opening conversation\u{2026}"
 }
 
+struct SpeakingNote: Equatable, Sendable {
+    let text: String
+    let app: String?
+    let spoken: String
+}
+
+extension SpeakingNote {
+    init(_ text: String) { self.init(text: text, app: nil, spoken: text) }
+}
+
 enum SpeakingSourceOpen: Equatable, Sendable {
     case opened
-    case reported(String)
+    case reported(SpeakingNote)
+
+    var note: SpeakingNote? {
+        guard case .reported(let note) = self else { return nil }
+        return note
+    }
 }
 
 @MainActor
@@ -85,6 +101,8 @@ final class SpeakingHUDController {
     var panelContentView: NSView? { panel?.contentView }
     var showsSummary: Bool { model.showsCaption }
     var status: String { model.line }
+    var note: SpeakingNote? { model.note }
+    var statusHelp: String { model.noteHelp }
     var shownSummary: String? { shownName == nil ? nil : model.caption }
     var isFinished: Bool { model.finished }
     var offersCopy: Bool { model.answerMode }
@@ -193,21 +211,21 @@ final class SpeakingHUDController {
         feedback = Task { [weak self] in
             try? await Task.sleep(for: delay)
             guard !Task.isCancelled, let self, onScreen() else { return }
-            self.setNote(SpeakingSource.opening)
+            self.setNote(SpeakingNote(SpeakingSource.opening))
         }
         openTask = Task { [weak self] in
             let outcome = await opening(stillWanted)
             guard let self else { return }
             if self.pendingOpen?.attempt == current { self.pendingOpen = nil }
             guard onScreen() else { return }
-            guard case .reported(let line) = outcome else { return self.clearNote() }
+            guard let note = outcome.note else { return self.clearNote() }
             self.feedback?.cancel()
-            self.setNote(line)
-            self.announceOutcome(line)
+            self.setNote(note)
+            self.announceOutcome(note.spoken)
             let timeout = self.feedbackTimeout
             self.feedback = Task { [weak self] in
                 try? await Task.sleep(for: timeout)
-                guard !Task.isCancelled, let self, onScreen(), self.model.note == line else { return }
+                guard !Task.isCancelled, let self, onScreen(), self.model.note == note else { return }
                 self.clearNote()
             }
         }
@@ -238,8 +256,8 @@ final class SpeakingHUDController {
         model.note = nil
     }
 
-    private func setNote(_ line: String) {
-        model.note = line
+    private func setNote(_ note: SpeakingNote) {
+        model.note = note
         if let panel, shownName != nil { place(panel) }
     }
 
@@ -470,11 +488,9 @@ struct SpeakingRow: View {
                     if model.reservesSourceLines {
                         Text(" \n ").hidden().accessibilityHidden(true)
                     }
-                    Text(model.line)
-                        .lineLimit(model.reservesSourceLines ? 2 : nil)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .foregroundStyle(HUDContentForeground.secondary)
-                        .help(model.note ?? "")
+                    SpeakingStatusLine(
+                        line: model.line, app: model.note?.app, help: model.noteHelp,
+                        reservesLines: model.reservesSourceLines)
                 }
                 .font(Font(HUDState.statusFont))
             }
@@ -628,5 +644,32 @@ private struct SpeakingStopButton: View {
 
     private var haloOpacity: Double {
         reduceMotion ? 0.24 : (bright ? 0.34 : 0.14)
+    }
+}
+
+private struct SpeakingStatusLine: View {
+    let line: String
+    let app: String?
+    let help: String
+    let reservesLines: Bool
+
+    var body: some View {
+        Group {
+            if let app {
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(line).lineLimit(1)
+                    Text(app).lineLimit(1).truncationMode(.middle)
+                }
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(help)
+                .accessibilityAddTraits(.isStaticText)
+            } else {
+                Text(line)
+                    .lineLimit(reservesLines ? 2 : nil)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .foregroundStyle(HUDContentForeground.secondary)
+        .help(help)
     }
 }

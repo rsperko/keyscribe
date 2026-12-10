@@ -1208,7 +1208,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         Task { @MainActor [weak self, weak hub] in
             guard let hub, await hub.opensConversation(id), let self else { return }
             self.speakingHUD.offer(SpeakingSource(title: name), for: shown) { [weak hub] stillWanted in
-                guard let hub else { return .reported(SpeakingSources.gone) }
+                guard let hub else { return .reported(.init(SpeakingSources.gone)) }
                 let result = await hub.open(id, stillWanted: stillWanted)
                 return SpeakingSources.conversation(result, listed: hub.directory.conversations.contains { $0.id == id })
             }

@@ -1170,9 +1170,11 @@ the conversation's name does, and changes nothing else: playback continues, the 
 panel keeps its place and dismissal rules and never takes key focus. Repeat clicks while it opens count once. When
 opening takes longer than a moment the status line reads "Opening conversation…" until it ends; a confirmed open
 shows nothing, since the conversation coming forward is the confirmation. Anything else is said once on the status
-line and announced to VoiceOver. "Couldn't select its tab in <app>" means the app came forward but its tab could not
-be selected, though a pane inside it may have been; a terminal that calls the conversation's place something else
-names it ("its pane in WezTerm", "its session in Rex"). The
+line and announced to VoiceOver. When the app came forward but its tab could not be selected (though a pane inside
+it may have been), the status reads "Tab not selected" with the app's name on the line below, shortened in the
+middle when too wide so a distinguishing end such as "Insiders" stays; its tooltip and VoiceOver say it in full,
+"Brought <app> forward. Couldn't select the tab." A terminal that calls the conversation's place something else
+names it ("Pane not selected" in WezTerm, "Session not selected" in Rex). The
 other lines are "Couldn't select its <multiplexer> pane" (or "Couldn't confirm its
 <multiplexer> pane") when the tab was selected but not the pane inside it, "No access to select it in <app>",
 "Asked <host> to open it" when a host took the request without confirming it, the host's own reason, "This
