@@ -36,6 +36,7 @@
       2026-06-20/<id>/     #     reply.wav, reply report.txt, render 2.wav, render 2 report.txt, …
   spoken-voice/            # the natural voice's own measurements; no text
     baseline.json          #   recent stage timings per second of audio, for "usual" in reports
+  control/                 # the recording-state socket (control.sock) and its lock file; no data
   usage/                   # replacement use counts (see "Replacement usage")
     replacements.json
   agents/                  # agent bridge (experimental; see "Agent names")

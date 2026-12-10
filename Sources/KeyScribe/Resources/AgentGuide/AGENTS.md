@@ -26,7 +26,7 @@ precedence over this file.
 
 Work only with the files in the table above. The rest of this folder holds the user's private data and app
 state: `history/` (everything the user has dictated, and kept audio), `usage/`, `agents/` (including an access
-token), `lkg/`, `models/`, `spoken-voice/`, and backup files and folders (names containing `.bak`). **Do not
+token), `lkg/`, `models/`, `spoken-voice/`, `control/`, and backup files and folders (names containing `.bak`). **Do not
 read, list, search, or summarize them**, and keep them out of any search you run here: whatever you read is sent
 to your AI provider. If a task seems to need them, ask the user first.
 

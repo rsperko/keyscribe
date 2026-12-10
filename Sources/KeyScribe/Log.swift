@@ -10,6 +10,7 @@ enum Log {
     static let config = Logger(subsystem: "com.keyscribe.app", category: "config")
     static let agents = Logger(subsystem: "com.keyscribe.app", category: "agents")
     static let history = Logger(subsystem: "com.keyscribe.app", category: "history")
+    static let control = Logger(subsystem: "com.keyscribe.app", category: "control")
 }
 
 extension HistoryStore.RetentionSweep {

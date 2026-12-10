@@ -47,6 +47,19 @@ struct SourceInvariantsTests {
         }
     }
 
+    @Test func theControlStateRuleCatchesAReadOrACallIntoDictation() {
+        let path = SourceInvariants.controlStateServerPath
+        let rule = SourceInvariants.controlStateOnlyPublishes
+        for line in [
+            "let n = read(fd, &buffer, 64)", "let n = recv(fd, &byte, 1, MSG_PEEK | MSG_DONTWAIT)", "let n = readv(fd, &vectors, 1)",
+            "let handle = FileHandle(fileDescriptor: fd)", "let channel = DispatchIO(type: .stream, fileDescriptor: fd, queue: queue) { _ in }", "controller.cancel()",
+            "weak var owner: DictationController?", "NSApp.delegate",
+        ] {
+            #expect(rule.violations(in: [path: line]) == ["\(path):1: \(line)"], "\(line)")
+        }
+        #expect(rule.violations(in: ["Sources/Other.swift": "read(fd, &buffer, 64)"]).isEmpty)
+    }
+
     @Test func aMatchInAFileOffTheAllowlistIsAViolation() {
         let rule = SourceRule(pattern: #"\bforbidden\("#, allowed: ["Sources/A.swift": 1], reason: "r")
         let found = rule.violations(in: ["Sources/A.swift": "forbidden()", "Sources/B.swift": "x = forbidden()"])

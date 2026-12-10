@@ -36,6 +36,11 @@ final class ConfigWatchFilterTests: XCTestCase {
             changedPath: base + "/spoken-voice/baseline.json", supportDir: base))
     }
 
+    func testControlStateSocketIsIgnored() {
+        XCTAssertFalse(ConfigWatchFilter.isConfigRelevant(
+            changedPath: base + "/control/control.sock", supportDir: base))
+    }
+
     func testModeWriteInvalidates() {
         XCTAssertTrue(ConfigWatchFilter.isConfigRelevant(
             changedPath: base + "/modes/x.toml", supportDir: base))

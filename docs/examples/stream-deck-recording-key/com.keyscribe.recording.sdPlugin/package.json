@@ -1,0 +1,8 @@
+{
+  "name": "keyscribe-recording-key",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@elgato/streamdeck": "^1.4.1"
+  }
+}

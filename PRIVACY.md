@@ -208,6 +208,9 @@ in the same `Application Support` folder:
   model took, so KeyScribe does not have to find out again after a restart. An update starts them over. Each entry names the connection,
   its model and its address as written in your connections. They hold no prompt or reply and no saved key or
   generated token.
+- **The recording-state socket** under `control/`: a socket file and an empty lock file, no data. While KeyScribe runs, it tells
+  programs on your Mac whether you are dictating right now, and nothing else (see
+  [Recording-state socket](docs/control_state_socket.md)).
 - **Replacement use counts** under `usage/`: for each of your replacements, how many dictations it
   changed and the day it was last used. No dictation text is stored there, and it is kept whether or
   not History is on.
@@ -373,6 +376,10 @@ what KeyScribe runs on your behalf:
 - **Voice commands** run the script or shortcut a command names, with the words you said.
 
 So protect that folder as you would your shell profile.
+
+Any program running as you can learn when you dictate, and nothing more: KeyScribe publishes only
+whether it is recording on a socket in that folder, and the socket takes no commands
+([Recording-state socket](docs/control_state_socket.md)).
 
 A voice command acts on whatever the microphone hears while you are recording, not only your own voice.
 Anyone audible during a dictation, especially one you have left running, can supply the words a script

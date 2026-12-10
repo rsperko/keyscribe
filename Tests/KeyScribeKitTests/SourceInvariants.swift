@@ -223,7 +223,24 @@ enum SourceInvariants {
                 + "(docs/development/areas/voice-commands.md). The composition root lists the agents.",
             own: SourceInvariants.integrationTool
         ),
+        SourceInvariants.controlStateOnlyPublishes,
+        SourceRule(
+            pattern: #"\bControlStateServer\("#,
+            allowed: ["Sources/KeyScribe/AppDelegate.swift": 1],
+            reason: "The control-state socket has one owner, the app delegate, which feeds it the recording state; a second "
+                + "server or a caller elsewhere would be a new path into it (docs/control_state_socket.md)."
+        ),
     ]
+
+    static let controlStateServerPath = "Sources/KeyScribe/Adapters/ControlStateServer.swift"
+
+    static let controlStateOnlyPublishes = SourceRule(
+        pattern: #"DictationController|AppDelegate|\bcontroller\b|handleStart|handleCommit|beginCapture|TakeRecorder|"#
+            + #"onRecordingChanged|NSApp\b|Hotkey|\bread\(|\breadv\(|\brecvmsg\(|\brecvfrom\(|\brecv\(|FileHandle\(fileDescriptor|DispatchIO"#,
+        allowed: [:],
+        reason: "The control-state socket only publishes: it never reads what a client sends and cannot reach anything that "
+            + "starts or stops a dictation. A command path needs a setting and a client check first (docs/control_state_socket.md).",
+        exempt: { $0 != SourceInvariants.controlStateServerPath })
 
     @Sendable static func integrationTool(_ path: String) -> String? {
         let parts = path.split(separator: "/")

@@ -50,6 +50,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
     private var replacementUsage: ReplacementUsageStore!
     private var correctionPanel: CorrectionPanelController!
     private var agentRuntime: AgentRuntime?
+    private var controlState: ControlStateServer?
     private var observingTools = false
     private var spokenResult: SpokenResultOutput?
     private var answers: SpokenAnswerOutput?
@@ -87,9 +88,20 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
     public func applicationWillTerminate(_: Notification) {
         controller?.cancel()
         agentRuntime?.stop()
+        controlState?.stop()
     }
 
     private var launched = false
+
+    private func startControlState() {
+        let server = ControlStateServer(directory: KeyScribePaths.supportDir.appendingPathComponent("control", isDirectory: true))
+        do {
+            try server.start()
+            controlState = server
+        } catch {
+            Log.control.error("control-state socket not started: \(String(describing: error), privacy: .public)")
+        }
+    }
 
     enum ReopenAction: Equatable {
         case ignore
@@ -379,8 +391,10 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         menu.onUpdate = { [weak self] in self?.updater?.performUpdate() }
         updater?.setReceivesBetaUpdates(settings.updates.beta)
         updater?.onUpdateAvailable = { [weak self] in self?.menu.setUpdateAvailable(true) }
+        startControlState()
         controller.onRecordingChanged = { [weak self] active in
             self?.menu.setDictating(active)
+            self?.controlState?.publish(recording: active)
             if !active { self?.updater?.dictationDidFinish() }
         }
         controller.onPress = { [weak self] in
@@ -1381,6 +1395,8 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         Task { @MainActor in
             await RequestAdaptationCache.shared.reset()
             await WireAPIOverrideCache.shared.reset()
+            controlState?.stop()
+            controlState = nil
             ResetTool(supportDir: KeyScribePaths.supportDir, defaults: .standard).run(.eraseAll)
             let configuration = NSWorkspace.OpenConfiguration()
             configuration.createsNewApplicationInstance = true

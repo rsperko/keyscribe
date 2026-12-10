@@ -18,6 +18,8 @@ Start with the shortest path that matches what you are trying to do.
 
 - [Advanced Configuration](reference/advanced_configuration.md) — practical file-level examples for
   routing, submit keys, guest clipboards, mouse triggers, and mode-local vocabulary.
+- [Recording-state socket](control_state_socket.md) — let a Stream Deck key, menu-bar tool or script
+  show whether KeyScribe is recording.
 - [Config Schema](reference/config_schema.md) — complete TOML schema for settings, connections,
   modes, fragments, dictionary, replacements, history, and model storage.
 
