@@ -1,3 +1,4 @@
+import { watch as fsWatch } from "node:fs";
 import { readdir, stat } from "node:fs/promises";
 import { createConnection } from "node:net";
 import { join } from "node:path";
@@ -33,12 +34,19 @@ async function folders(root) {
 }
 
 export function followRecordingSockets({
-  root, onChange, scanMs = 2000, retryMs = 10_000, greetMs = 5000, list = folders, probe = socketIdentity,
+  root, onChange, scanMs = 2000, retryMs = 10_000, greetMs = 5000, reconnectMs = 500, list = folders, probe = socketIdentity,
+  watch = fsWatch,
 }) {
   const followed = new Map();
   const setAside = new Map();
+  const retries = new Map();
+  const backoff = new Map();
+  const queued = new Set();
   let reported = { connected: false, recording: false };
   let stopped = false;
+  let watching = false;
+  let draining = false;
+  let watcher;
   let timer;
 
   function report() {
@@ -52,8 +60,41 @@ export function followRecordingSockets({
 
   const socketPath = (name) => join(root, name, "control", "control.sock");
 
+  function later(name, delay, { clearsAside = false } = {}) {
+    clearTimeout(retries.get(name));
+    const retry = setTimeout(() => {
+      if (retries.get(name) === retry) retries.delete(name);
+      if (clearsAside) setAside.delete(name);
+      look(name);
+    }, delay);
+    retries.set(name, retry);
+  }
+
   function putAside(name, identity) {
     setAside.set(name, { identity, until: Date.now() + retryMs });
+    if (watching) later(name, retryMs, { clearsAside: true });
+  }
+
+  function reconnect(name) {
+    if (!watching || stopped) return;
+    const delay = backoff.get(name) ?? reconnectMs;
+    backoff.set(name, Math.min(delay * 2, retryMs));
+    later(name, delay);
+  }
+
+  function look(name) {
+    queued.add(name);
+    if (!draining) drain();
+  }
+
+  async function drain() {
+    draining = true;
+    while (queued.size > 0 && !stopped) {
+      const names = [...queued];
+      queued.clear();
+      await check(names);
+    }
+    draining = false;
   }
 
   async function identityOf(name) {
@@ -99,20 +140,21 @@ export function followRecordingSockets({
         clearTimeout(entry.greeting);
         entry.isBuild = true;
         entry.recording = message.recording;
+        backoff.delete(name);
+        clearTimeout(retries.get(name));
+        retries.delete(name);
       }
       report();
     });
     entry.socket.on("error", () => {});
-    entry.socket.on("close", () => letGo(name, entry));
+    entry.socket.on("close", () => {
+      const dropped = followed.get(name) === entry;
+      letGo(name, entry);
+      if (dropped) reconnect(name);
+    });
   }
 
-  async function scan() {
-    let names = [];
-    try {
-      names = await list(root);
-    } catch {
-      names = [];
-    }
+  async function check(names) {
     const waiting = (name) => {
       const aside = setAside.get(name);
       return aside !== undefined && aside.identity === null && aside.until > Date.now();
@@ -130,14 +172,55 @@ export function followRecordingSockets({
       if (aside !== undefined && aside.identity === identity && aside.until > Date.now()) return;
       follow(name, identity);
     });
+  }
+
+  async function scan() {
+    if (!watching && timer !== undefined) startWatching();
+    let names = [];
+    try {
+      names = await list(root);
+    } catch {
+      names = [];
+    }
+    if (stopped) return;
+    for (const name of [...followed.keys()]) if (!names.includes(name)) names.push(name);
+    names.forEach(look);
+    if (!watching) timer = setTimeout(scan, scanMs);
+  }
+
+  function fallBackToScanning() {
+    if (stopped || !watching) return;
+    watching = false;
+    watcher.close();
+    for (const retry of retries.values()) clearTimeout(retry);
+    retries.clear();
     timer = setTimeout(scan, scanMs);
   }
 
+  function startWatching() {
+    try {
+      const started = watch(root, { recursive: true }, (_event, path) => {
+        if (!path) return void scan();
+        const parts = String(path).split("/");
+        if (parts.length === 1 || (parts[1] === "control" && parts.length <= 3)) look(parts[0]);
+      });
+      started.on("error", fallBackToScanning);
+      watcher = started;
+      watching = true;
+      setAside.clear();
+    } catch {
+      watching = false;
+    }
+  }
+
+  startWatching();
   scan();
   return {
     stop() {
       stopped = true;
       clearTimeout(timer);
+      for (const retry of retries.values()) clearTimeout(retry);
+      watcher?.close();
       for (const entry of followed.values()) {
         clearTimeout(entry.greeting);
         entry.socket.destroy();

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, renameSync, rmSync, statSync, watch, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -55,6 +55,7 @@ function setup(t, options = {}) {
       clients,
       counts,
       say: (text) => clients.forEach((client) => client.write(text)),
+      drop: () => clients.forEach((client) => client.destroy()),
       quit: close,
     };
   }
@@ -212,11 +213,16 @@ test("a look that fails does not drop a build that is still connected", async (t
     const info = statSync(path);
     return info.isSocket() ? `${info.dev}:${info.ino}` : null;
   };
-  const { app, settled, seen } = setup(t, { probe, retryMs: 20 });
+  const { app, settled, seen, root } = setup(t, { probe, retryMs: 20 });
   const build = await app("KeyScribe", line(true));
   await settled("the build to be found recording", true, true);
   look.failing = true;
-  await waitFor("several failed looks", () => look.failures >= 3);
+  const deadline = Date.now() + 20_000;
+  for (let poke = 0; look.failures < 3; poke += 1) {
+    if (Date.now() > deadline) assert.fail("changes in the build's folder never led to a look");
+    writeFileSync(join(root, "KeyScribe", "control", "poke"), String(poke));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
   assert.deepEqual(seen.at(-1), { connected: true, recording: true });
   build.say(line(false));
   await settled("the still-connected build to report idle", true, false);
@@ -267,4 +273,90 @@ test("a missing root folder is not an error", async (t) => {
   t.after(() => follower.stop());
   await new Promise((resolve) => setTimeout(resolve, 40));
   assert.deepEqual(seen, []);
+});
+
+test("a socket that appears, and one that replaces it, each change the key without a timed scan", async (t) => {
+  const { app, settled } = setup(t, { scanMs: 3_600_000 });
+  await new Promise((resolve) => setTimeout(resolve, 40));
+  const first = await app("KeyScribe", line(true));
+  await settled("the new socket to be found recording", true, true);
+  await app("KeyScribe", line(false), { replacing: true });
+  await settled("the replacement to be followed and the old socket let go", true, false);
+  await waitFor("the old socket to be let go", () => first.clients.size === 0);
+  await first.quit();
+  await settled("the replacement still connected", true, false);
+});
+
+test("a build that starts later is still found by the timed scan when the folder cannot be watched", async (t) => {
+  const { app, settled } = setup(t, { watch: () => { throw new Error("no watch here"); } });
+  await new Promise((resolve) => setTimeout(resolve, 40));
+  await app("KeyScribe");
+  await settled("the build to be found", true, false);
+});
+
+test("a build that drops the plugin's connection but keeps its socket is connected again without a timed scan", async (t) => {
+  const { app, settled } = setup(t, { scanMs: 3_600_000, reconnectMs: 20 });
+  const build = await app("KeyScribe", line(true));
+  await settled("the build to be found recording", true, true);
+  build.drop();
+  await waitFor("the plugin to connect again", () => build.counts.connections === 2 && build.clients.size === 1);
+  await settled("the build connected again", true, true);
+});
+
+test("after the folder could not be watched at first, watching starts again and the timed scan stops", async (t) => {
+  const tries = { watch: 0, list: 0 };
+  const flaky = (...args) => {
+    tries.watch += 1;
+    if (tries.watch === 1) throw new Error("not yet");
+    return watch(...args);
+  };
+  const list = async (root) => {
+    tries.list += 1;
+    const { readdir } = await import("node:fs/promises");
+    return (await readdir(root, { withFileTypes: true })).filter((entry) => entry.isDirectory()).map((entry) => entry.name);
+  };
+  const { app, settled } = setup(t, { watch: flaky, list });
+  await waitFor("watching to start again", () => tries.watch >= 2);
+  await new Promise((resolve) => setTimeout(resolve, 40));
+  const scans = tries.list;
+  await new Promise((resolve) => setTimeout(resolve, 60));
+  assert.equal(tries.list, scans, "no timed scan once watching");
+  await app("KeyScribe", line(true));
+  await settled("the build to be found through the watch", true, true);
+  await app("KeyScribe", line(false), { replacing: true });
+  await settled("the replacement to be found through the watch", true, false);
+});
+
+test("a build refused while the folder could not be watched is looked at again once watching starts", async (t) => {
+  const tries = { watch: 0 };
+  const flaky = (...args) => {
+    tries.watch += 1;
+    if (tries.watch === 1) throw new Error("not yet");
+    return watch(...args);
+  };
+  const probe = async (path) => {
+    if (tries.watch < 2) {
+      const error = new Error("denied");
+      error.code = "EACCES";
+      throw error;
+    }
+    const info = statSync(path);
+    return info.isSocket() ? `${info.dev}:${info.ino}` : null;
+  };
+  const root = mkdtempSync("/tmp/sd-");
+  mkdirSync(join(root, "KeyScribe", "control"), { recursive: true });
+  const server = createServer((client) => {
+    client.on("error", () => {});
+    client.write(line(true));
+  });
+  await new Promise((resolve) => server.listen(join(root, "KeyScribe", "control", "control.sock"), resolve));
+  const seen = [];
+  const follower = followRecordingSockets({ root, scanMs: 30, watch: flaky, probe, onChange: (state) => seen.push(state) });
+  t.after(async () => {
+    follower.stop();
+    await new Promise((resolve) => server.close(resolve));
+    rmSync(root, { recursive: true, force: true });
+  });
+  await waitFor("the build to be found after watching starts", () => seen.at(-1)?.recording === true);
+  assert.ok(tries.watch >= 2);
 });

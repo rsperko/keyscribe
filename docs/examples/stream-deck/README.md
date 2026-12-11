@@ -15,7 +15,9 @@ sees an ordinary shortcut press. The red light comes from the
 The plugin never sends KeyScribe a command, and KeyScribe has none to receive.
 
 There is no app name to set. The plugin looks under `~/Library/Application Support` for a running build's
-socket, so it follows KeyScribe, the development build, or a renamed build without any change. With more than
+socket, so it follows KeyScribe, the development build, or a renamed build without any change. It watches those
+folders rather than reading them over and over, so a build that starts, quits or restarts shows on the key as it
+happens; only where macOS will not let it watch does it look again every two seconds. With more than
 one running, a key is red while any of them is recording.
 
 ## Give the mode a shortcut the key can press
@@ -57,8 +59,20 @@ own `tap-to-toggle` or `start` shortcut. [Config Schema](../../reference/config_
 
 ## Install
 
-You need Elgato's Stream Deck CLI; its [install page](https://docs.elgato.com/streamdeck/cli/intro/) lists the
-Node.js and Stream Deck versions it requires.
+From the repository, build the plugin as one file, then open it:
+
+```sh
+make stream-deck-plugin
+open .build/stream-deck/com.keyscribe.dictation.streamDeckPlugin
+```
+
+Stream Deck asks whether to install it. Building the file needs npm and a network connection; the Mac it is
+installed on needs neither, nor Elgato's CLI, so you can copy the file to another Mac and double-click it there.
+`OUT=<path>` writes it somewhere else.
+
+To work on the plugin instead, link the folder with Elgato's Stream Deck CLI; its
+[install page](https://docs.elgato.com/streamdeck/cli/intro/) lists the Node.js and Stream Deck versions it
+requires.
 
 ```sh
 cd com.keyscribe.dictation.sdPlugin
@@ -67,7 +81,7 @@ streamdeck link .
 streamdeck restart com.keyscribe.dictation
 ```
 
-Then drag **KeyScribe → Dictate** onto a key, select it, and fill in:
+Either way, drag **KeyScribe → Dictate** onto a key, select it, and fill in:
 
 - **When pressed**: tap to start and stop, or hold to talk.
 - **Shortcut** (or **Start shortcut** and **Stop shortcut**): typed exactly as in the mode's file, for example
@@ -103,6 +117,9 @@ From the repository, `make test-stream-deck-example` runs the plugin's own tests
 later and GNU `timeout` (`brew install coreutils`), and no Stream Deck.
 
 ## Remove
+
+Installed from the file: remove KeyScribe Dictation from the plugins list in Stream Deck's settings. Linked with
+the CLI:
 
 ```sh
 streamdeck unlink com.keyscribe.dictation
