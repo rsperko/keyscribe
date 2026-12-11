@@ -370,13 +370,20 @@ final class UltimateHost: AgentHost {
         }
         if !Self.matches(report, urlConversation: page.urlConversation), report.claimsFocus {
             let again = await verifiedPage(requireClaim: false)
-            guard let again, !Task.isCancelled, again.answering,
-                  again.project.home == page.project.home, again.app.pid == page.app.pid, again.app.window == page.app.window,
-                  Self.matches(report, urlConversation: again.urlConversation)
-            else {
-                let address = again.map { "\($0.urlConversation ?? "none") on recheck" } ?? "no page on recheck"
+            if Task.isCancelled { return traced(unconfirmed(in: page.app), dropped: "recheck: cancelled") }
+            guard let again else {
+                return traced(unconfirmed(in: page.app), dropped: "recheck: no Ultimate page in front when the address was read again")
+            }
+            guard again.answering, again.project.home == page.project.home else {
+                return traced(unconfirmed(in: page.app), dropped: "recheck: the page in front belongs to a project that is not answering")
+            }
+            guard again.app.pid == page.app.pid, again.app.window == page.app.window else {
                 return traced(unconfirmed(in: page.app), dropped:
-                    "matches: the page reports page \(report.pageConversation ?? "none"), the window's address names \(page.urlConversation ?? "none") (\(address))")
+                    "window: \(FrontReadTrace.describe(again.app)) in front on recheck, \(FrontReadTrace.describe(page.app)) before it")
+            }
+            guard Self.matches(report, urlConversation: again.urlConversation) else {
+                return traced(unconfirmed(in: page.app), dropped:
+                    "matches: the page reports page \(report.pageConversation ?? "none"), the window's address names \(page.urlConversation ?? "none") (\(again.urlConversation ?? "none") on recheck)")
             }
         }
         reports[instance] = report.claimsFocus ? report : nil

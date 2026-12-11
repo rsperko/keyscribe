@@ -2854,7 +2854,7 @@ struct AgentDeliveryWiringTests {
     }
 
     enum PressOrigin: String, CaseIterable, Sendable { case sameWindow, anotherWindow, anotherPid, none, addressNamesAnotherConversation, anotherWindowThenAClickAndAnUnansweredRead
-        case anotherWindowThenAClickAndSeveralBoxes, addressRecheckOutlastsTheWait, sameWindowThenAClickAndSeveralBoxes
+        case anotherWindowThenAClickAndSeveralBoxes, addressRecheckOutlastsTheWait, sameWindowThenAClickAndSeveralBoxes, recheckFindsNoPage
     }
 
     @Test(arguments: PressOrigin.allCases)
@@ -2862,7 +2862,7 @@ struct AgentDeliveryWiringTests {
         let home = "/u/.ultimate/projects/app-1234"
         let browser = AgentHostApp(bundle: "com.google.Chrome.app.x", pid: 40, name: "Ultimate", window: "cg:1")
         let project = UltimateHost.Running(home: home, project: .init(root: "/w/app", name: "app"), lock: .init(pid: 9, port: 4747))
-        let page = [.addressNamesAnotherConversation, .addressRecheckOutlastsTheWait].contains(origin) ? "77" : "93"
+        let page = [.addressNamesAnotherConversation, .addressRecheckOutlastsTheWait, .recheckFindsNoPage].contains(origin) ? "77" : "93"
         let answer = Data(#"{"result":{"read":true,"focused":true,"conversation":77,"pageConversation":"\#(page)"}}"#.utf8)
         @MainActor final class Reads {
             var count = 0, addressReads = 0, stalled = false, released = false
@@ -2893,11 +2893,12 @@ struct AgentDeliveryWiringTests {
                     return first
                 }
                 if stalls { await withCheckedContinuation { waiter in Task { @MainActor in reads.hold(waiter) } } }
+                if origin == .recheckFindsNoPage, await MainActor.run(body: { reads.count >= 1 }) { return nil }
                 return app.bundle == browser.bundle ? URL(string: "http://ultimate.localhost:4747/?conversation=93") : nil
             },
             activate: { _, _ in false })
         let snapshot = switch origin {
-        case .sameWindow, .addressNamesAnotherConversation, .addressRecheckOutlastsTheWait, .sameWindowThenAClickAndSeveralBoxes: TargetSnapshot(bundleId: browser.bundle, pid: Int32(browser.pid), focusedWindowId: "cg:1")
+        case .sameWindow, .addressNamesAnotherConversation, .addressRecheckOutlastsTheWait, .sameWindowThenAClickAndSeveralBoxes, .recheckFindsNoPage: TargetSnapshot(bundleId: browser.bundle, pid: Int32(browser.pid), focusedWindowId: "cg:1")
         case .anotherWindow, .anotherWindowThenAClickAndAnUnansweredRead, .anotherWindowThenAClickAndSeveralBoxes:
             TargetSnapshot(bundleId: browser.bundle, pid: Int32(browser.pid), focusedWindowId: "cg:2")
         case .anotherPid: TargetSnapshot(bundleId: browser.bundle, pid: 41, focusedWindowId: "cg:1")
@@ -2950,6 +2951,10 @@ struct AgentDeliveryWiringTests {
         #expect(facts.first { $0.label == FrontReadTrace.readLabel }?.value.hasPrefix("conversation 77, page \(page), focused") == true, "\(facts)")
         if origin == .addressNamesAnotherConversation {
             #expect(dropped == "matches: the page reports page 77, the window's address names 93 (93 on recheck)", "\(facts)")
+            return
+        }
+        if origin == .recheckFindsNoPage {
+            #expect(dropped == "recheck: no Ultimate page in front when the address was read again", "\(facts)")
             return
         }
         if origin == .addressRecheckOutlastsTheWait {
