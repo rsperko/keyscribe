@@ -22,8 +22,9 @@ function isForeign(message) {
   return message.event === "recording" && typeof message.recording !== "boolean";
 }
 
-async function isSocket(path) {
-  return (await stat(path)).isSocket();
+async function socketIdentity(path) {
+  const info = await stat(path);
+  return info.isSocket() ? `${info.dev}:${info.ino}` : null;
 }
 
 async function folders(root) {
@@ -31,7 +32,9 @@ async function folders(root) {
   return entries.filter((entry) => entry.isDirectory()).map((entry) => entry.name);
 }
 
-export function followRecordingSockets({ root, onChange, scanMs = 2000, retryMs = 60_000, list = folders, probe = isSocket }) {
+export function followRecordingSockets({
+  root, onChange, scanMs = 2000, retryMs = 10_000, greetMs = 5000, list = folders, probe = socketIdentity,
+}) {
   const followed = new Map();
   const setAside = new Map();
   let reported = { connected: false, recording: false };
@@ -49,17 +52,35 @@ export function followRecordingSockets({ root, onChange, scanMs = 2000, retryMs 
 
   const socketPath = (name) => join(root, name, "control", "control.sock");
 
-  async function hasSocket(name) {
+  function putAside(name, identity) {
+    setAside.set(name, { identity, until: Date.now() + retryMs });
+  }
+
+  async function identityOf(name) {
     try {
       return await probe(socketPath(name));
     } catch (error) {
-      if (error?.code !== "ENOENT" && error?.code !== "ENOTDIR") setAside.set(name, Date.now() + retryMs);
-      return false;
+      if (error?.code === "ENOENT" || error?.code === "ENOTDIR") return null;
+      if (!followed.has(name)) putAside(name, null);
+      return undefined;
     }
   }
 
-  function follow(name) {
-    const entry = { isBuild: false, recording: false, socket: createConnection(socketPath(name)) };
+  function letGo(name, entry) {
+    clearTimeout(entry.greeting);
+    entry.socket.destroy();
+    if (followed.get(name) !== entry) return;
+    followed.delete(name);
+    report();
+  }
+
+  function follow(name, identity) {
+    const entry = { identity, isBuild: false, recording: false, socket: createConnection(socketPath(name)) };
+    const giveUp = () => {
+      putAside(name, identity);
+      letGo(name, entry);
+    };
+    entry.greeting = setTimeout(giveUp, greetMs);
     followed.set(name, entry);
     let pending = "";
     entry.socket.setEncoding("utf8");
@@ -67,26 +88,22 @@ export function followRecordingSockets({ root, onChange, scanMs = 2000, retryMs 
       pending += chunk;
       let newline;
       while ((newline = pending.indexOf("\n")) >= 0) {
-        const line = pending.slice(0, newline);
+        const message = parse(pending.slice(0, newline));
         pending = pending.slice(newline + 1);
-        const message = parse(line);
         if (isForeign(message)) {
           if (entry.isBuild) continue;
-          setAside.set(name, Date.now() + retryMs);
-          entry.socket.destroy();
+          giveUp();
           return;
         }
         if (!isRecordingLine(message)) continue;
+        clearTimeout(entry.greeting);
         entry.isBuild = true;
         entry.recording = message.recording;
       }
       report();
     });
     entry.socket.on("error", () => {});
-    entry.socket.on("close", () => {
-      followed.delete(name);
-      report();
-    });
+    entry.socket.on("close", () => letGo(name, entry));
   }
 
   async function scan() {
@@ -96,11 +113,22 @@ export function followRecordingSockets({ root, onChange, scanMs = 2000, retryMs 
     } catch {
       names = [];
     }
-    const candidates = names.filter((name) => !followed.has(name) && !(setAside.get(name) > Date.now()));
-    const present = await Promise.all(candidates.map(hasSocket));
+    const waiting = (name) => {
+      const aside = setAside.get(name);
+      return aside !== undefined && aside.identity === null && aside.until > Date.now();
+    };
+    const candidates = names.filter((name) => !waiting(name));
+    const identities = await Promise.all(candidates.map(identityOf));
     if (stopped) return;
     candidates.forEach((name, index) => {
-      if (present[index] && !followed.has(name)) follow(name);
+      const identity = identities[index];
+      if (identity === undefined) return;
+      const entry = followed.get(name);
+      if (entry !== undefined && entry.identity !== identity) letGo(name, entry);
+      if (identity === null || followed.has(name)) return;
+      const aside = setAside.get(name);
+      if (aside !== undefined && aside.identity === identity && aside.until > Date.now()) return;
+      follow(name, identity);
     });
     timer = setTimeout(scan, scanMs);
   }
@@ -110,7 +138,10 @@ export function followRecordingSockets({ root, onChange, scanMs = 2000, retryMs 
     stop() {
       stopped = true;
       clearTimeout(timer);
-      for (const entry of followed.values()) entry.socket.destroy();
+      for (const entry of followed.values()) {
+        clearTimeout(entry.greeting);
+        entry.socket.destroy();
+      }
     },
   };
 }

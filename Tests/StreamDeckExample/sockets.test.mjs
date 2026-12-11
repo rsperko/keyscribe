@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -30,9 +30,10 @@ function setup(t, options = {}) {
   const settled = (what, connected, recording) =>
     waitFor(what, () => last().connected === connected && last().recording === recording);
 
-  async function app(name, greeting = line(false)) {
+  async function app(name, greeting = line(false), { replacing = false } = {}) {
     const folder = join(root, name, "control");
     mkdirSync(folder, { recursive: true });
+    const listenAt = join(folder, replacing ? "staged.sock" : "control.sock");
     const clients = new Set();
     const counts = { connections: 0 };
     const server = createServer((client) => {
@@ -42,7 +43,8 @@ function setup(t, options = {}) {
       client.on("error", () => {});
       if (greeting) client.write(greeting);
     });
-    await new Promise((resolve) => server.listen(join(folder, "control.sock"), resolve));
+    await new Promise((resolve) => server.listen(listenAt, resolve));
+    if (replacing) renameSync(listenAt, join(folder, "control.sock"));
     const close = () =>
       new Promise((resolve) => {
         for (const client of clients) client.destroy();
@@ -171,6 +173,54 @@ test("a path that was another program's is tried again later, and a build there 
   await stranger.quit();
   await app("Scribe");
   await settled("the build to be found", true, false);
+});
+
+test("a socket that never says it is a build is let go", async (t) => {
+  const { app, seen } = setup(t, { greetMs: 40 });
+  const silent = await app("Silent", "");
+  const chatty = await app("Chatty", '{"protocol":1,"event":"hello"}\n');
+  await waitFor("both to be tried", () => silent.counts.connections === 1 && chatty.counts.connections === 1);
+  await waitFor("both to be let go", () => silent.clients.size === 0 && chatty.clients.size === 0);
+  assert.deepEqual(seen, []);
+});
+
+test("a build that replaces the socket at a path is found, whatever held that path before", async (t) => {
+  const before = [
+    { name: "a silent program still holding its connection", greeting: "" },
+    { name: "a program set aside for speaking another protocol", greeting: "hello there\n" },
+    { name: "an older build still holding its connection and reporting a recording", greeting: line(true) },
+  ];
+  for (const { name, greeting } of before) {
+    const { app, settled } = setup(t);
+    const old = await app("KeyScribe", greeting);
+    await waitFor(`${name} to be tried`, () => old.counts.connections >= 1);
+    if (greeting === line(true)) await settled(`${name} to be followed`, true, true);
+    await app("KeyScribe", line(false), { replacing: true });
+    await settled(`the new build to be found after ${name}`, true, false);
+  }
+});
+
+test("a look that fails does not drop a build that is still connected", async (t) => {
+  const look = { failing: false, failures: 0 };
+  const probe = async (path) => {
+    if (look.failing) {
+      look.failures += 1;
+      const error = new Error("denied");
+      error.code = "EACCES";
+      throw error;
+    }
+    const info = statSync(path);
+    return info.isSocket() ? `${info.dev}:${info.ino}` : null;
+  };
+  const { app, settled, seen } = setup(t, { probe, retryMs: 20 });
+  const build = await app("KeyScribe", line(true));
+  await settled("the build to be found recording", true, true);
+  look.failing = true;
+  await waitFor("several failed looks", () => look.failures >= 3);
+  assert.deepEqual(seen.at(-1), { connected: true, recording: true });
+  build.say(line(false));
+  await settled("the still-connected build to report idle", true, false);
+  assert.equal(build.counts.connections, 1);
 });
 
 test("a folder that refused a look is asked again later", async (t) => {

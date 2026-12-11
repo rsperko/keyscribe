@@ -251,6 +251,44 @@ test("the claim runs from when the key was pressed, not from when its shortcut w
   await settle();
 });
 
+test("which key a recording lights, for each fate of the press before it and each moment the recording is reported", async () => {
+  const fates = [
+    { name: "delivered", outcome: "delivered", connected: true, early: [1, 0], earlySettled: [1, 0], late: [1, 0] },
+    { name: "refused by macOS", outcome: "refused", connected: true, early: [1, 0], earlySettled: [1, 1], late: [1, 1] },
+    { name: "timed out", outcome: "maybe", connected: true, early: [1, 0], earlySettled: [1, 0], late: [1, 0] },
+    { name: "app gone when it came to be sent", outcome: "delivered", connected: false, early: [1, 0], earlySettled: [0, 0], late: [1, 1] },
+  ];
+  for (const fate of fates) {
+    for (const moment of ["before the shortcut is sent", "after the shortcut's fate is known"]) {
+      const name = `${fate.name}, recording reported ${moment}`;
+      const { deck, key, clock, settle } = harness({ outcomes: ["delivered", fate.outcome] });
+      deck.connected(true);
+      key("stalled", "dictate", { shortcut: "f17" });
+      const a = key("a", "dictate", { shortcut: "f18" });
+      const b = key("b", "dictate", { shortcut: "f19" });
+      const lights = () => [a.state, b.state];
+      deck.keyDown("stalled");
+      await tick();
+      clock.now += 4000;
+      deck.keyDown("a");
+      await tick();
+      if (moment === "before the shortcut is sent") {
+        deck.recording(true);
+        assert.deepEqual(lights(), fate.early, name);
+        if (!fate.connected) deck.connected(false);
+        await settle();
+        assert.deepEqual(lights(), fate.earlySettled, `${name}, once the shortcut's fate is known`);
+        continue;
+      }
+      if (!fate.connected) deck.connected(false);
+      await settle();
+      deck.connected(true);
+      deck.recording(true);
+      assert.deepEqual(lights(), fate.late, name);
+    }
+  }
+});
+
 test("a press that sent nothing does not claim the recording that follows", async () => {
   const cases = [
     { name: "no shortcut", settings: {}, outcomes: [] },

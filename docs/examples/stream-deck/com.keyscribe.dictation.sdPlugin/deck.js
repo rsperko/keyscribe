@@ -36,7 +36,8 @@ export function createDeck({ send, now }) {
   let lastPress = null;
   let queue = Promise.resolve();
 
-  const isLit = (id, key) => isRecording && (key.kind === "state" || owner === null || owner === id);
+  const claims = (press) => press !== null && !press.sentNothing;
+  const isLit = (id, key) => isRecording && (key.kind === "state" || !claims(owner) || owner.id === id);
 
   function show() {
     for (const [id, key] of keys) key.handle.setState(isLit(id, key) ? 1 : 0);
@@ -49,29 +50,28 @@ export function createDeck({ send, now }) {
   }
 
   function press(id, script) {
-    const outcome = { maySend: true };
-    const mine = { id, at: now() };
+    const mine = { id, at: now(), sentNothing: false };
+    lastPress = mine;
+    const refuse = () => {
+      mine.sentNothing = true;
+      alert(id);
+      show();
+    };
     enqueue(async () => {
-      if (!isConnected) {
-        outcome.maySend = false;
-        alert(id);
-        return;
-      }
-      lastPress = mine;
+      if (!isConnected) return refuse();
       try {
         await send(script);
       } catch (error) {
-        outcome.maySend = error?.maybeSent === true;
-        if (!outcome.maySend && lastPress === mine) lastPress = null;
-        alert(id);
+        if (error?.maybeSent === true) alert(id);
+        else refuse();
       }
     });
-    return outcome;
+    return mine;
   }
 
   function claimant() {
-    if (!lastPress || now() - lastPress.at > claimWindowMs) return null;
-    return keys.get(lastPress.id)?.kind === "dictate" ? lastPress.id : null;
+    if (!claims(lastPress) || now() - lastPress.at > claimWindowMs) return null;
+    return keys.get(lastPress.id)?.kind === "dictate" ? lastPress : null;
   }
 
   function release(id) {
@@ -79,7 +79,7 @@ export function createDeck({ send, now }) {
     if (hold === undefined) return;
     held.delete(id);
     enqueue(async () => {
-      if (!hold.start.maySend) return;
+      if (hold.start.sentNothing) return;
       try {
         await send(hold.up);
       } catch {
@@ -97,7 +97,7 @@ export function createDeck({ send, now }) {
     disappear(id) {
       release(id);
       keys.delete(id);
-      if (owner === id) owner = null;
+      if (owner?.id === id) owner = null;
       show();
     },
     settings(id, settings) {
