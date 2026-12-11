@@ -213,6 +213,50 @@ connectors) delivers dictated text to another program, so every rule above appli
   cannot see the page. Once the connector has listed a project, a list call that fails keeps that list and says the
   project did not list, rather than swapping to the file's names for a scan. A conversation the page shows before the
   file has it is listed by the connector, bounded and expiring, so the app keeps no copy of it.
+- **Every way of reading the conversation in front keeps one contract.** It holds for each terminal, multiplexer
+  and agent app, and a surface that breaks a part of it is a defect in that surface, not an accepted difference:
+  - *Ask what draws the screen.* The answer comes from whatever draws the screen the user is looking at, read at the
+    press. A server's focus, a remembered report, or a last-focused pane may describe a view nobody is looking at
+    (another client, another window, another machine) and never stands in for that answer.
+  - *Unknown is not a guess.* A read that fails, times out, or finds more than one candidate is unknown, and the
+    take sends nothing. It never falls through to the current, first or last conversation, and no later read
+    from another source turns it into one.
+  - *Say why, and what to do.* An unknown front ends in “Nothing sent.” after a line that names the app or
+    multiplexer and the cause, and History keeps the same line under “Conversation in front”.
+  - *Recheck before sending.* A window change or input after the press drops the take rather than redirecting it.
+  - *Bound the read.* Every read has a time limit, and running out of it is unknown.
+  `RouteConformance` checks the parts a fake process table can show for every terminal and multiplexer route;
+  the rest are each surface's own tests.
+- **herdr's server cannot see what its window shows, so ask it which window it draws.** herdr's multi-machine view
+  selects another machine inside the client: the local server's `pane list` and snapshot still report the last
+  local pane as focused, and herdr's own guide says selecting a machine does not retarget commands. The client
+  records the selection in `$XDG_STATE_HOME/herdr/client/endpoint-selection.json` (`selected_profile`, the id of a
+  profile in `endpoints.json` beside it), but every client shares that file and it changes before the switch
+  completes, so it only names the machine; it never decides. What decides is herdr's own published
+  `client.window_title.set`: the server sends an API title only to the client drawing its panes, and answers
+  `no_foreground_client` when none is. While a remote bridge (an `ssh … remote-client-bridge` child of the client)
+  runs, the client's children cannot be read, or the selection names a machine (herdr keeps showing a machine whose
+  connection dropped, with no bridge left), the read sets this window's own title plus an invisible code
+  (zero-width characters, so the title looks unchanged), waits briefly for the code in the focused terminal
+  window's title, and clears it whatever the answer: herdr stores the API title even when no client takes it. One
+  check runs at a time per herdr server, because the API title is one server-wide value and a second check would
+  overwrite the first one's code; waiting for another check counts against the same time limit as the
+  check itself, and a check that cannot start in time is unconfirmed, never a reason to trust herdr's focused pane. herdr keeps the first 200 Unicode scalars of a title, so the title is cut to leave room for
+  the whole code. Match the code by its Unicode scalars, not by characters: a zero-width
+  character joins the letter before it into one character, so a character search missed the code about half the
+  time. Remove any code still at the end of the title before adding a new one: a press reads twice, and a check that
+  copied the previous check's code before it was cleared never saw its own. Remove only that trailing code: a
+  zero-width non-joiner inside the title is part of its text (Persian uses it). `no_foreground_client` is another machine, named from the
+  selection when it names one; a code that never appears in this window is unconfirmed, not another machine, since a
+  slow or fixed terminal title looks the same, and its line names the selected machine as the one this window may
+  show instead; both send nothing. The code in this window lets herdr's focused pane
+  stand. When the socket or the window title
+  cannot be read, only a selection naming a machine refuses. Measured on herdr 0.9.3 in Ghostty, 2026-12-11: the
+  code appeared in the drawing window on every try (89 to 213 ms with `osascript` reads), never while the window
+  showed a remote machine, herdr answered `no_foreground_client` there in under 1 ms, and the invisible code left
+  the visible title unchanged. In the app the same day, with a machine connected, a press on this Mac's panes took
+  about 280 ms (two checks) and found the pane every time, and a press on the remote machine refused in 32 to
+  196 ms, naming it. The API title is server-wide, so the clear also drops a title a herdr plugin set.
 - **Confirm the intended session has focus, not a particular view of it.** A session visible in
   several places counts as focused when every view that could be in front shows it; when the front
   view could belong to another session, the answer is unknown, never a guess.

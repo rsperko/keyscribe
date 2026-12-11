@@ -246,7 +246,14 @@ in the same `Application Support` folder:
   its connector off in omp, KeyScribe runs omp's own `omp config get disabledExtensions` for that folder. When you start an
   Agent dictation, KeyScribe asks the terminal in front which tab or pane is selected and reads the same
   process details, so what you say goes to the conversation you are looking at; it never asks for permission to
-  do so, and the answer stays on your Mac and is not stored. To tell whether you moved to another
+  do so, and the answer stays on your Mac. When nothing is sent because of it, History records why (for example, the
+  program in the focused pane, or the machine a herdr window is showing). To tell whether herdr is
+  showing another machine, KeyScribe reads herdr's own files on your Mac that record the selected machine and
+  your saved machines, and uses only the selected machine's id and name. While herdr is connected to or has selected another machine,
+  each time KeyScribe checks which conversation is in front it asks your Mac's herdr which window shows its panes:
+  through herdr's own socket on your Mac, it sets that terminal window's title to its current title plus an invisible
+  marker, reads the window's title to look for the marker, then clears the title. Clearing returns herdr to its
+  configured title, so a title a herdr plugin set is dropped. To tell whether you moved to another
   conversation before that answer arrived, KeyScribe notes the time of your latest key press or click in any
   app, never which key or where; it keeps only that one time, in memory, and never stores or logs it. To bring a
   conversation's terminal forward, KeyScribe reads a few terminal and multiplexer variables (such as a

@@ -252,6 +252,10 @@ final class AgentTake {
             } else {
                 host.agentFrontReader.read = glanced.isUnread ? .silent : .answered
             }
+            if case .refused(let problem) = glanced {
+                host.agentPaneProblem = problem
+                return
+            }
             var shownReportedAt: UInt64?
             var starts = false
             var notReady: AgentHub.HostCopyNotReady?

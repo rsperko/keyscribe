@@ -105,6 +105,12 @@ public final class CachedTerminalFacts: TerminalFacts, @unchecked Sendable {
     }
     private var owners: [String: [String: Int]?] = [:]
     public func listeningSockets(of pid: Int) -> Set<String>? { base.listeningSockets(of: pid) }
+    public var homeDirectory: String? { base.homeDirectory }
+    public func request(socket: String, line: String) -> String? { base.request(socket: socket, line: line) }
+    public func windowTitle(appPid: Int) -> String? { base.windowTitle(appPid: appPid) }
+    public func waitForWindowTitle(appPid: Int, containing text: String, within limit: Duration) -> Bool? {
+        base.waitForWindowTitle(appPid: appPid, containing: text, within: limit)
+    }
     public func run(_ argv: [String]) -> (status: Int32, output: String) {
         if let earlier = ran[argv] { return earlier }
         let result = base.run(argv)

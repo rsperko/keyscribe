@@ -58,9 +58,9 @@ final class Signal: @unchecked Sendable {
         for waiter in pending.values { waiter.resume(returning: false) }
     }
 
-    // Thirty seconds is ~2x the entire suite's wall time, so it cannot flake on a loaded machine, while still
-    // failing fast enough to be usable interactively.
-    func wait(within seconds: Double = 30, sourceLocation: SourceLocation = #_sourceLocation) async {
+    // The same backstop as `waitFor`: a loaded suite has stalled every test for over 30 s at once, so a shorter
+    // default fails a test whose event was only late.
+    func wait(within seconds: Double = Double(waitForLimit.components.seconds), sourceLocation: SourceLocation = #_sourceLocation) async {
         let token = lock.withLock { () -> Int in
             nextToken += 1
             return nextToken

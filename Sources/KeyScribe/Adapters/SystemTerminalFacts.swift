@@ -183,6 +183,73 @@ struct SystemTerminalFacts: TerminalFacts {
         return Int(pid)
     }
 
+    var homeDirectory: String? { NSHomeDirectory() }
+
+    func request(socket path: String, line: String) -> String? {
+        var address = sockaddr_un()
+        address.sun_family = sa_family_t(AF_UNIX)
+        guard path.utf8.count < MemoryLayout.size(ofValue: address.sun_path) else { return nil }
+        withUnsafeMutableBytes(of: &address.sun_path) { buffer in
+            buffer.copyBytes(from: path.utf8)
+            buffer[path.utf8.count] = 0
+        }
+        let fd = socket(AF_UNIX, SOCK_STREAM, 0)
+        guard fd >= 0 else { return nil }
+        defer { close(fd) }
+        var noSignal: Int32 = 1
+        setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &noSignal, socklen_t(MemoryLayout<Int32>.size))
+        var limit = timeval(tv_sec: 0, tv_usec: 500_000)
+        setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &limit, socklen_t(MemoryLayout<timeval>.size))
+        setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &limit, socklen_t(MemoryLayout<timeval>.size))
+        let connected = withUnsafePointer(to: &address) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { connect(fd, $0, socklen_t(MemoryLayout<sockaddr_un>.size)) }
+        }
+        guard connected == 0 else { return nil }
+        let out = Array((line + "\n").utf8)
+        guard out.withUnsafeBytes({ write(fd, $0.baseAddress, $0.count) }) == out.count else { return nil }
+        var reply: [UInt8] = []
+        var chunk = [UInt8](repeating: 0, count: 4096)
+        while !reply.contains(UInt8(ascii: "\n")), reply.count < 65536 {
+            let count = chunk.withUnsafeMutableBytes { read(fd, $0.baseAddress, $0.count) }
+            guard count > 0 else { break }
+            reply += chunk.prefix(count)
+        }
+        guard let end = reply.firstIndex(of: UInt8(ascii: "\n")) else { return nil }
+        return String(decoding: reply[..<end], as: UTF8.self)
+    }
+
+    static func title(_ title: String, shows code: String) -> Bool {
+        (title as NSString).range(of: code, options: .literal).location != NSNotFound
+    }
+
+    func windowTitle(appPid: Int) -> String? {
+        guard let app = AXApplication.element(pid_t(appPid)) else { return nil }
+        AXUIElementSetMessagingTimeout(app, 0.1)
+        var focused: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(app, kAXFocusedWindowAttribute as CFString, &focused) == .success,
+              let focused, CFGetTypeID(focused) == AXUIElementGetTypeID()
+        else { return nil }
+        let window = focused as! AXUIElement
+        AXUIElementSetMessagingTimeout(window, 0.1)
+        var title: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(window, kAXTitleAttribute as CFString, &title) == .success else { return nil }
+        return title as? String
+    }
+
+    func waitForWindowTitle(appPid: Int, containing text: String, within limit: Duration) -> Bool? {
+        let deadline = ContinuousClock.now + limit
+        var read = false
+        while true {
+            if let title = windowTitle(appPid: appPid) {
+                read = true
+                if Self.title(title, shows: text) { return true }
+            }
+            guard ContinuousClock.now < deadline else { break }
+            usleep(10_000)
+        }
+        return read ? false : nil
+    }
+
     func run(_ argv: [String]) -> (status: Int32, output: String) {
         let (status, output) = ToolCLI.run(argv, timeout: 3)
         return (status, output)

@@ -46,6 +46,8 @@ public enum FrontUnknown: Error, Equatable, Sendable {
     case ambiguous
     case multiplexer(String)
     case severalViews(String)
+    case otherMachine(String, machine: String?)
+    case otherWindow(String, machine: String?)
     case unreported(String)
     case nested(String)
     case processesUnreadable

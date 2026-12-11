@@ -9,6 +9,7 @@ struct AgentFrontTests {
         var table: [Int: TerminalProcess] = [:]
         var outputs: [[String]: String] = [:]
         var listening: [Int: Set<String>] = [:]
+        var homeDirectory: String? { "/Users/me" }
 
         func add(_ pid: Int, parent: Int?, tty: String?, _ name: String) -> Facts {
             table[pid] = TerminalProcess(pid: pid, parent: parent, tty: tty, arguments: [name], environment: [:], executable: name, app: nil)
@@ -22,6 +23,14 @@ struct AgentFrontTests {
         func socketOwners(in directory: String) -> [String: Int]? { nil }
         func listeningSockets(of pid: Int) -> Set<String>? { listening[pid] ?? [] }
         func run(_ argv: [String]) -> (status: Int32, output: String) { outputs[argv].map { (0, $0) } ?? (1, "") }
+        var title: String?
+        func request(socket: String, line: String) -> String? {
+            #"{"result":{"type":"client_window_title","changed":true,"reason":"\#(line.contains("window_title.set") ? "set" : "cleared")"}}"#
+        }
+        func windowTitle(appPid: Int) -> String? { title }
+        func waitForWindowTitle(appPid: Int, containing text: String, within limit: Duration) -> Bool? {
+            title.map { SystemTerminalFacts.title($0, shows: text) }
+        }
 
         func showing(tmuxPane tty: String) -> Facts {
             outputs[["tmux", "list-clients", "-F", "#{client_tty}\t#{pane_tty}"]] = "/dev/ttys001\t\(tty)"
@@ -87,6 +96,47 @@ struct AgentFrontTests {
             .add(51, parent: 50, tty: "/dev/ttys006", "/usr/local/bin/dashboard")
         let reader = front(Front(Self.ghosttyApp), reply: .value("/dev/ttys001"), facts: [facts])
         #expect(await reader.focusProblem() == "The focused pane runs dashboard.")
+        #expect(await reader.refusal() == nil)
+    }
+
+    @Test(arguments: [
+        (#"{"version":1,"ssh":[{"id":"a1","label":"cloud box"}]}"#, "herdr is showing cloud box, and \(Branding.appName) can only send to conversations on this Mac."),
+        ("", "herdr is showing another machine, and \(Branding.appName) can only send to conversations on this Mac."),
+    ])
+    func herdrShowingAnotherMachineAnswersWhyNothingIsInFront(machines: String, line: String) async {
+        let facts = Facts()
+            .add(12, parent: 1, tty: "/dev/ttys001", "herdr")
+            .add(13, parent: 12, tty: "/dev/ttys001", "ssh herdr remote-client-bridge")
+        facts.outputs[["/bin/cat", "/Users/me/.local/state/herdr/client/endpoint-selection.json"]] = #"{"version":1,"selected_profile":"a1"}"#
+        if !machines.isEmpty { facts.outputs[["/bin/cat", "/Users/me/.local/state/herdr/client/endpoints.json"]] = machines }
+        let reader = front(Front(Self.ghosttyApp), reply: .value("/dev/ttys001"), facts: [facts])
+        #expect(await reader.answer(among: [AgentFrontCandidate(id: "a", pid: 30)], asking: { _ in }) == .refused(line))
+        #expect(await reader.refusal() == line)
+    }
+
+    @Test(arguments: [
+        (#"{"version":1,"selected_profile":null}"#, "this Mac\u{2019}s panes"),
+        (#"{"version":1,"selected_profile":"a1"}"#, "this Mac\u{2019}s panes rather than cloud box"),
+    ])
+    func herdrNotConfirmingThisWindowAnswersWhyNothingIsInFront(selection: String, shows: String) async {
+        let facts = Facts()
+            .add(12, parent: 10, tty: "/dev/ttys001", "herdr")
+            .add(13, parent: 12, tty: "/dev/ttys001", "ssh herdr remote-client-bridge")
+        facts.table[10] = TerminalProcess(pid: 10, parent: 1, tty: nil, arguments: ["ghostty"], environment: [:], executable: "ghostty", app: Self.ghostty)
+        facts.outputs[["herdr", "session", "list", "--json"]] = #"{"sessions":[{"name":"default","socket_path":"/Users/me/.config/herdr/herdr.sock"}]}"#
+        facts.outputs[["/bin/cat", "/Users/me/.local/state/herdr/client/endpoint-selection.json"]] = selection
+        facts.outputs[["/bin/cat", "/Users/me/.local/state/herdr/client/endpoints.json"]] = #"{"version":1,"ssh":[{"id":"a1","label":"cloud box"}]}"#
+        facts.title = "poseidon.local: work"
+        let line = "herdr didn\u{2019}t confirm this window shows \(shows), so \(Branding.appName) can\u{2019}t tell which pane is in front."
+        let reader = front(Front(Self.ghosttyApp), reply: .value("/dev/ttys001"), facts: [facts])
+        #expect(await reader.answer(among: [AgentFrontCandidate(id: "a", pid: 30)], asking: { _ in }) == .refused(line))
+        #expect(await reader.refusal() == line)
+    }
+
+    @Test(arguments: ["\u{200C}\u{200B}\u{200C}", "\u{200B}\u{200C}\u{200C}"])
+    nonisolated func aTitleShowsAHiddenCodeWhateverCharacterItStartsWith(_ code: String) {
+        #expect(SystemTerminalFacts.title("poseidon.local: KeyScribe" + code, shows: code))
+        #expect(!SystemTerminalFacts.title("poseidon.local: KeyScribe", shows: code))
     }
 
     @Test func anUnconfirmedFocusedSplitDoesNotGuessItsProgram() async {

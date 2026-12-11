@@ -32,11 +32,12 @@ enum FrontAnswer: Equatable, Sendable {
     case nothing
     case unread
     case neverAsked(bundle: String, name: String)
+    case refused(String)
 
     var isUnread: Bool {
         switch self {
         case .unread, .neverAsked: true
-        case .shown, .nothing: false
+        case .shown, .nothing, .refused: false
         }
     }
 
@@ -49,10 +50,12 @@ protocol AgentFronting: Sendable {
     func focusProblem() async -> String?
     func shown(among agents: [AgentFrontCandidate], asking: @escaping @MainActor @Sendable (String) -> Void) async -> FrontSession?
     func answer(among agents: [AgentFrontCandidate], asking: @escaping @MainActor @Sendable (String) -> Void) async -> FrontAnswer
+    func refusal() async -> String?
 }
 
 extension AgentFronting {
     func focusProblem() async -> String? { nil }
+    func refusal() async -> String? { nil }
 
     func answer(among agents: [AgentFrontCandidate], asking: @escaping @MainActor @Sendable (String) -> Void) async -> FrontAnswer {
         await shown(among: agents, asking: asking).map { .shown($0) } ?? .nothing
@@ -151,9 +154,32 @@ struct AgentFront: AgentFronting, Sendable {
             return .unread
         case .failure(.neverAsked(let bundle, let name)):
             return .neverAsked(bundle: bundle, name: name)
+        case .failure(.otherMachine(let multiplexer, let machine)):
+            return .refused(Self.otherMachineLine(multiplexer, machine))
+        case .failure(.otherWindow(let multiplexer, let machine)):
+            return .refused(Self.otherWindowLine(multiplexer, machine))
         case .failure:
             return .nothing
         }
+    }
+
+    func refusal() async -> String? {
+        var once = self
+        once.confirming = false
+        switch await once.reading() {
+        case .unknown(.otherMachine(let multiplexer, let machine)): return Self.otherMachineLine(multiplexer, machine)
+        case .unknown(.otherWindow(let multiplexer, let machine)): return Self.otherWindowLine(multiplexer, machine)
+        default: return nil
+        }
+    }
+
+    static func otherWindowLine(_ multiplexer: String, _ machine: String?) -> String {
+        let shows = machine.map { "this Mac\u{2019}s panes rather than \($0)" } ?? "this Mac\u{2019}s panes"
+        return "\(multiplexer) didn\u{2019}t confirm this window shows \(shows), so \(Branding.appName) can\u{2019}t tell which pane is in front."
+    }
+
+    static func otherMachineLine(_ multiplexer: String, _ machine: String?) -> String {
+        "\(multiplexer) is showing \(machine ?? "another machine"), and \(Branding.appName) can only send to conversations on this Mac."
     }
 
     private struct Confirmed<Value: Sendable>: Sendable {

@@ -43,9 +43,58 @@ struct TerminalRoutesTests {
             guard !socketsUnreadable, table[pid] != nil else { return nil }
             return listening[pid] ?? []
         }
+        var homeDirectory: String? = "/Users/me"
+        private let shared = NSLock()
         func run(_ argv: [String]) -> (status: Int32, output: String) {
-            ran.append(argv)
-            return outputs[argv].map { (0, $0) } ?? (1, "")
+            let (result, times, hook): ((status: Int32, output: String), Int, (([String], Int) -> Void)?) = shared.withLock {
+                ran.append(argv)
+                return (outputs[argv].map { (Int32(0), $0) } ?? (Int32(1), ""), ran.filter { $0 == argv }.count, onRun)
+            }
+            hook?(argv, times)
+            return result
+        }
+
+        var titles: [Int: String] = [:]
+        var titleReplies: [String: String] = [:]
+        var titleLandsIn: Int?
+        var socketUnreachable = false
+        var lostReplies: Set<String> = []
+        var onSet: ((_ requests: Int) -> Void)?
+        var whileWaiting: (() -> Void)?
+        var onRun: ((_ argv: [String], _ times: Int) -> Void)?
+        private(set) var waitLimits: [Duration] = []
+        private(set) var requests: [(socket: String, method: String, title: String?)] = []
+        func request(socket: String, line: String) -> String? {
+            let (reply, set, count, hook) = shared.withLock { () -> (String?, Bool, Int, ((Int) -> Void)?) in
+                let (reply, set) = answer(socket: socket, line: line)
+                return (reply, set, requests.count, onSet)
+            }
+            if set { hook?(count) }
+            return reply
+        }
+        private func answer(socket: String, line: String) -> (String?, Bool) {
+            guard let json = try? JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any],
+                  let method = json["method"] as? String
+            else { return (nil, false) }
+            let title = (json["params"] as? [String: Any])?["title"] as? String
+            requests.append((socket, method, title))
+            guard !socketUnreachable else { return (nil, false) }
+            let reason = titleReplies[method] ?? (method == "client.window_title.set" ? "set" : "cleared")
+            if reason == "set", let window = titleLandsIn, let title {
+                if shownBefore[window] == nil { shownBefore[window] = titles[window] }
+                titles[window] = String(String.UnicodeScalarView(title.unicodeScalars.prefix(HerdrRoute.herdrTitleScalars)))
+            }
+            let set = method == "client.window_title.set"
+            guard !lostReplies.contains(method) else { return (nil, set) }
+            if method == "client.window_title.clear", let window = titleLandsIn, let before = shownBefore.removeValue(forKey: window) { titles[window] = before }
+            return (#"{"id":"\#(json["id"] ?? "")","result":{"type":"client_window_title","changed":true,"reason":"\#(reason)"}}"#, set)
+        }
+        private var shownBefore: [Int: String?] = [:]
+        func windowTitle(appPid: Int) -> String? { shared.withLock { titles[appPid] } }
+        func waitForWindowTitle(appPid: Int, containing text: String, within limit: Duration) -> Bool? {
+            let wait: (() -> Void)? = shared.withLock { waitLimits.append(limit); defer { whileWaiting = nil }; return whileWaiting }
+            wait?()
+            return shared.withLock { titles[appPid] }.map { ($0 as NSString).range(of: text, options: .literal).location != NSNotFound }
         }
     }
 
@@ -576,7 +625,7 @@ struct TerminalRoutesTests {
 
     @Test func onlyTheEnvironmentOpenAndTheFrontCheckReadIsKept() {
         #expect(ResolvedSurfaces.builtIn.environmentKeys == [
-            "HERDR_SOCKET_PATH", "HERDR_PANE_ID", "XDG_CONFIG_HOME", "TMUX", "ZELLIJ_PANE_ID", "WARP_FOCUS_URL", "CMUX_SURFACE_ID",
+            "HERDR_SOCKET_PATH", "HERDR_PANE_ID", "XDG_CONFIG_HOME", "XDG_STATE_HOME", "TMUX", "ZELLIJ_PANE_ID", "WARP_FOCUS_URL", "CMUX_SURFACE_ID",
             "WEZTERM_PANE", "WEZTERM_UNIX_SOCKET", "KITTY_WINDOW_ID", "KITTY_LISTEN_ON", "REX_SERVER", "REX_SESSION", "REX_BLOCK",
         ])
     }

@@ -601,12 +601,15 @@ final class AgentHub {
     }
 
     func terminalSessionInFrontWithoutAsking() async -> FrontSession? {
-        await terminalAnswerInFrontWithoutAsking().session
+        let candidates = frontCandidates
+        guard let glance, !candidates.isEmpty else { return nil }
+        return await glance.answer(among: candidates, asking: { _ in }).session
     }
 
     func terminalAnswerInFrontWithoutAsking() async -> FrontAnswer {
         let candidates = frontCandidates
-        guard let glance, !candidates.isEmpty else { return .nothing }
+        guard let glance else { return .nothing }
+        guard !candidates.isEmpty else { return await glance.refusal().map(FrontAnswer.refused) ?? .nothing }
         return await glance.answer(among: candidates, asking: { _ in })
     }
 

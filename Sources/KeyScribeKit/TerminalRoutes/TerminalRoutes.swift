@@ -41,10 +41,18 @@ public protocol TerminalFacts {
     func socketOwners(in directory: String) -> [String: Int]?
     func listeningSockets(of pid: Int) -> Set<String>?
     func run(_ argv: [String]) -> (status: Int32, output: String)
+    var homeDirectory: String? { get }
+    func request(socket: String, line: String) -> String?
+    func windowTitle(appPid: Int) -> String?
+    func waitForWindowTitle(appPid: Int, containing text: String, within limit: Duration) -> Bool?
 }
 
 extension TerminalFacts {
     public func listeningSockets(of pid: Int) -> Set<String>? { nil }
+    public var homeDirectory: String? { nil }
+    public func request(socket: String, line: String) -> String? { nil }
+    public func windowTitle(appPid: Int) -> String? { nil }
+    public func waitForWindowTitle(appPid: Int, containing text: String, within limit: Duration) -> Bool? { nil }
 }
 
 public struct PaneCommand: Equatable, Sendable {
@@ -356,6 +364,12 @@ private struct ReportedFacts: TerminalFacts {
     func socketOwners(in directory: String) -> [String: Int]? { base.socketOwners(in: directory) }
     func listeningSockets(of pid: Int) -> Set<String>? { base.listeningSockets(of: pid) }
     func run(_ argv: [String]) -> (status: Int32, output: String) { base.run(argv) }
+    var homeDirectory: String? { base.homeDirectory }
+    func request(socket: String, line: String) -> String? { base.request(socket: socket, line: line) }
+    func windowTitle(appPid: Int) -> String? { base.windowTitle(appPid: appPid) }
+    func waitForWindowTitle(appPid: Int, containing text: String, within limit: Duration) -> Bool? {
+        base.waitForWindowTitle(appPid: appPid, containing: text, within: limit)
+    }
 
     private func reported(_ process: TerminalProcess) -> TerminalProcess {
         guard process.pid == pid else { return process }

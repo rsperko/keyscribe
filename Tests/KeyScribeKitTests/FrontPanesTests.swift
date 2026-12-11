@@ -131,6 +131,252 @@ struct FrontPanesTests {
         #expect(FrontPanes.read(Self.front("/dev/ttys000"), facts: facts) == .unknown(.multiplexer("herdr")))
     }
 
+    private static let clientState = "/Users/me/.local/state/herdr/client"
+    private static let endpoints = #"{"version":1,"ssh":[{"id":"a1","label":"cloud box","target":"cloud","session":"default","enabled":true}]}"#
+
+    private static func herdrWithAMachine(selected: String) -> Facts {
+        let facts = herdrSetup()
+        facts.add(13, parent: 12, tty: "/dev/ttys000", ["ssh", "-T", "cloud", "exec herdr remote-client-bridge --idle-timeout-v1"])
+        facts.outputs[herdrCommand("pane", "list")] = panes(("w1:p2", true), ("w2:p1", false))
+        facts.outputs[["/bin/cat", clientState + "/endpoint-selection.json"]] = selected
+        facts.outputs[["/bin/cat", clientState + "/endpoints.json"]] = endpoints
+        return facts
+    }
+
+    @Test func herdrShowingAnotherMachineIsUnknownThoughItsServerStillNamesALocalPane() {
+        let facts = Self.herdrWithAMachine(selected: #"{"version":1,"selected_profile":"a1"}"#)
+        let reading = FrontPanes.read(Self.front("/dev/ttys000"), facts: facts)
+        #expect(reading == .unknown(.otherMachine("herdr", machine: "cloud box")))
+        #expect(reading.check(agent: 22, facts: facts) == .unknown(.otherMachine("herdr", machine: "cloud box")))
+    }
+
+    @Test func herdrBackOnThisMacReadsItsFocusedPane() {
+        let facts = Self.herdrWithAMachine(selected: #"{"version":1,"selected_profile":null}"#)
+        #expect(FrontPanes.read(Self.front("/dev/ttys000"), facts: facts).check(agent: 22, facts: facts) == .shown)
+        facts.outputs[["/bin/cat", Self.clientState + "/endpoint-selection.json"]] = #"{"version":1}"#
+        #expect(FrontPanes.read(Self.front("/dev/ttys000"), facts: facts).check(agent: 22, facts: facts) == .shown)
+    }
+
+    @Test func herdrWhoseSelectionCannotBeReadKeepsReadingItsFocusedPane() {
+        let facts = Self.herdrWithAMachine(selected: "")
+        facts.outputs[["/bin/cat", Self.clientState + "/endpoint-selection.json"]] = nil
+        #expect(FrontPanes.read(Self.front("/dev/ttys000"), facts: facts).check(agent: 22, facts: facts) == .shown)
+        facts.outputs[["/bin/cat", Self.clientState + "/endpoint-selection.json"]] = "{not json"
+        #expect(FrontPanes.read(Self.front("/dev/ttys000"), facts: facts).check(agent: 22, facts: facts) == .shown)
+    }
+
+    @Test func herdrWhoseChildrenCannotBeReadStillRefusesAnotherMachine() {
+        let facts = Self.herdrWithAMachine(selected: #"{"version":1,"selected_profile":"a1"}"#)
+        facts.childrenUnreadable = true
+        #expect(FrontPanes.read(Self.front("/dev/ttys000"), facts: facts) == .unknown(.otherMachine("herdr", machine: "cloud box")))
+    }
+
+    @Test func herdrWithAChildWhoseArgumentsCannotBeReadStillRefusesAnotherMachine() {
+        let facts = Self.herdrWithAMachine(selected: #"{"version":1,"selected_profile":"a1"}"#)
+        facts.table[13]?.arguments = []
+        facts.table[13]?.argumentsReadable = false
+        #expect(FrontPanes.read(Self.front("/dev/ttys000"), facts: facts) == .unknown(.otherMachine("herdr", machine: "cloud box")))
+    }
+
+    @Test func herdrsEmptySelectionIsThisMac() {
+        let facts = Self.herdrWithAMachine(selected: #"{"version":1,"selected_profile":" "}"#)
+        #expect(FrontPanes.read(Self.front("/dev/ttys000"), facts: facts).check(agent: 22, facts: facts) == .shown)
+    }
+
+    @Test func herdrsBlankMachineLabelIsNoName() {
+        let facts = Self.herdrWithAMachine(selected: #"{"version":1,"selected_profile":"a1"}"#)
+        facts.outputs[["/bin/cat", Self.clientState + "/endpoints.json"]] = #"{"version":1,"ssh":[{"id":"a1","label":"  "}]}"#
+        #expect(FrontPanes.read(Self.front("/dev/ttys000"), facts: facts) == .unknown(.otherMachine("herdr", machine: nil)))
+    }
+
+    @Test func herdrShowingAMachineNoLongerSavedStillNamesWhatItShows() {
+        let facts = Self.herdrWithAMachine(selected: #"{"version":1,"selected_profile":"gone"}"#)
+        facts.outputs[["/bin/cat", Self.clientState + "/endpoints.json"]] = nil
+        #expect(FrontPanes.read(Self.front("/dev/ttys000"), facts: facts) == .unknown(.otherMachine("herdr", machine: nil)))
+    }
+
+    @Test func herdrStillShowingAMachineWhoseConnectionDroppedAsksForItsWindow() {
+        let facts = Self.herdrAskedForItsWindow(selected: #"{"version":1,"selected_profile":"a1"}"#)
+        facts.table[13] = nil
+        facts.titleReplies["client.window_title.set"] = "no_foreground_client"
+        #expect(FrontPanes.read(Self.front("/dev/ttys000"), facts: facts) == .unknown(.otherMachine("herdr", machine: "cloud box")))
+        facts.titleReplies = [:]
+        #expect(FrontPanes.read(Self.front("/dev/ttys000"), facts: facts).check(agent: 22, facts: facts) == .shown)
+    }
+
+    @Test func herdrsClientStateFollowsItsStateFolder() {
+        let facts = Self.herdrWithAMachine(selected: "")
+        facts.add(12, parent: 11, tty: "/dev/ttys000", ["herdr"], executable: Self.herdr, environment: ["XDG_STATE_HOME": "/nix/state"])
+        facts.outputs[["/bin/cat", "/nix/state/herdr/client/endpoint-selection.json"]] = #"{"version":1,"selected_profile":"a1"}"#
+        facts.outputs[["/bin/cat", "/nix/state/herdr/client/endpoints.json"]] = Self.endpoints
+        #expect(FrontPanes.read(Self.front("/dev/ttys000"), facts: facts) == .unknown(.otherMachine("herdr", machine: "cloud box")))
+        facts.add(12, parent: 11, tty: "/dev/ttys000", ["herdr"], executable: Self.herdr, environment: ["XDG_STATE_HOME": "relative/state"])
+        facts.outputs[["/bin/cat", Self.clientState + "/endpoint-selection.json"]] = #"{"version":1,"selected_profile":"a1"}"#
+        #expect(FrontPanes.read(Self.front("/dev/ttys000"), facts: facts) == .unknown(.otherMachine("herdr", machine: "cloud box")))
+    }
+
+    private static func herdrAskedForItsWindow(selected: String, landsIn window: Int? = 10) -> Facts {
+        let facts = herdrWithAMachine(selected: selected)
+        facts.titles[10] = "poseidon.local: work"
+        facts.titleLandsIn = window
+        return facts
+    }
+
+    @Test func herdrWhoseWindowShowsTheCodeReadsItsFocusedPaneWhateverTheSharedSelectionSays() {
+        let facts = Self.herdrAskedForItsWindow(selected: #"{"version":1,"selected_profile":"a1"}"#)
+        #expect(FrontPanes.read(Self.front("/dev/ttys000"), facts: facts).check(agent: 22, facts: facts) == .shown)
+        #expect(facts.requests.map(\.method) == ["client.window_title.set", "client.window_title.clear"])
+        #expect(facts.requests.allSatisfy { $0.socket == Self.socket })
+        let asked = facts.requests[0].title ?? ""
+        let base = Array("poseidon.local: work".unicodeScalars)
+        let scalars = Array(asked.unicodeScalars)
+        #expect(scalars.count > base.count && Array(scalars.prefix(base.count)) == base)
+        #expect(scalars.dropFirst(base.count).allSatisfy { $0.properties.generalCategory == .format })
+        #expect(facts.titles[10] == "poseidon.local: work")
+        #expect(!facts.ran.contains(["/bin/cat", Self.clientState + "/endpoints.json"]))
+    }
+
+    @Test func herdrAskedAgainBeforeTheLastCodeClearedSendsOnlyTheNewCode() {
+        let facts = Self.herdrAskedForItsWindow(selected: #"{"version":1,"selected_profile":null}"#)
+        facts.titles[10] = "poseidon.local: work\u{200C}\u{200B}\u{200C}"
+        #expect(FrontPanes.read(Self.front("/dev/ttys000"), facts: facts).check(agent: 22, facts: facts) == .shown)
+        let base = Array("poseidon.local: work".unicodeScalars)
+        let asked = Array((facts.requests.first?.title ?? "").unicodeScalars)
+        #expect(Array(asked.prefix(base.count)) == base && asked.count == base.count + 48)
+    }
+
+    @Test(arguments: [
+        (#"{"version":1,"selected_profile":"a1"}"#, "cloud box" as String?),
+        (#"{"version":1,"selected_profile":null}"#, nil),
+    ])
+    func herdrWithNoWindowShowingItsPanesIsAnotherMachine(selected: String, machine: String?) {
+        let facts = Self.herdrAskedForItsWindow(selected: selected)
+        facts.titleReplies["client.window_title.set"] = "no_foreground_client"
+        #expect(FrontPanes.read(Self.front("/dev/ttys000"), facts: facts) == .unknown(.otherMachine("herdr", machine: machine)))
+        #expect(facts.titles[10] == "poseidon.local: work")
+        #expect(facts.requests.map(\.method) == ["client.window_title.set", "client.window_title.clear"])
+    }
+
+    @Test func herdrWhoseTitleReplyIsLostStillClearsTheTitle() {
+        let facts = Self.herdrAskedForItsWindow(selected: #"{"version":1,"selected_profile":"a1"}"#)
+        facts.lostReplies = ["client.window_title.set"]
+        #expect(FrontPanes.read(Self.front("/dev/ttys000"), facts: facts) == .unknown(.otherMachine("herdr", machine: "cloud box")))
+        #expect(facts.requests.map(\.method) == ["client.window_title.set", "client.window_title.clear"])
+        #expect(facts.titles[10] == "poseidon.local: work")
+    }
+
+    @Test func herdrWithALongTitleStillShowsTheWholeCode() {
+        let facts = Self.herdrAskedForItsWindow(selected: #"{"version":1,"selected_profile":null}"#)
+        facts.titles[10] = String(repeating: "long title ", count: 30)
+        #expect(FrontPanes.read(Self.front("/dev/ttys000"), facts: facts).check(agent: 22, facts: facts) == .shown)
+        #expect((facts.requests.first?.title ?? "").unicodeScalars.count <= HerdrRoute.herdrTitleScalars)
+    }
+
+    @Test(arguments: [
+        (#"{"version":1,"selected_profile":"a1"}"#, "cloud box" as String?),
+        (#"{"version":1,"selected_profile":null}"#, nil),
+    ])
+    func herdrDrawingItsPanesInAnotherWindowIsUnconfirmed(selected: String, machine: String?) {
+        let facts = Self.herdrAskedForItsWindow(selected: selected, landsIn: 77)
+        #expect(FrontPanes.read(Self.front("/dev/ttys000"), facts: facts) == .unknown(.otherWindow("herdr", machine: machine)))
+        #expect(facts.requests.map(\.method) == ["client.window_title.set", "client.window_title.clear"])
+    }
+
+    private final class Shown: @unchecked Sendable { var value = false }
+
+    private static func onItsOwnSocket(_ facts: Facts) {
+        let socket = "/Users/me/.config/herdr/\(UUID().uuidString).sock"
+        facts.outputs[[herdr, "session", "list", "--json"]] = #"{"sessions":[{"name":"default","socket_path":"\#(socket)"}]}"#
+        facts.outputs[herdrCommand(on: socket, "pane", "list")] = facts.outputs[herdrCommand("pane", "list")]
+        facts.outputs[herdrCommand(on: socket, "pane", "process-info", "--pane", "w1:p2")] = processInfo(shell: 21)
+    }
+
+    private static func readWhileTheFirstCheckWaits(_ facts: Facts) -> (first: Bool, second: Bool) {
+        let secondAtTheCheck = DispatchSemaphore(value: 0)
+        let secondSet = DispatchSemaphore(value: 0)
+        let secondDone = DispatchSemaphore(value: 0)
+        let second = Shown()
+        facts.onRun = { argv, times in
+            if argv.last?.hasSuffix("endpoint-selection.json") == true, times == 2 { secondAtTheCheck.signal() }
+        }
+        facts.onSet = { requests in if requests > 1 { secondSet.signal() } }
+        facts.whileWaiting = {
+            Thread.detachNewThread {
+                second.value = FrontPanes.read(Self.front("/dev/ttys000"), facts: facts).check(agent: 22, facts: facts) == .shown
+                secondDone.signal()
+            }
+            _ = secondAtTheCheck.wait(timeout: .now() + .seconds(30))
+            _ = secondSet.wait(timeout: .now() + .milliseconds(100))
+        }
+        let first = FrontPanes.read(Self.front("/dev/ttys000"), facts: facts).check(agent: 22, facts: facts) == .shown
+        let finished = secondDone.wait(timeout: .now() + .seconds(30)) == .success
+        return (first, finished && second.value)
+    }
+
+    @Test func herdrChecksOneWindowTitleAtATime() {
+        let facts = Self.herdrAskedForItsWindow(selected: #"{"version":1,"selected_profile":null}"#)
+        Self.onItsOwnSocket(facts)
+        let read = Self.readWhileTheFirstCheckWaits(facts)
+        #expect(read.first && read.second)
+        #expect(facts.requests.map(\.method) == ["client.window_title.set", "client.window_title.clear", "client.window_title.set", "client.window_title.clear"])
+        #expect(facts.waitLimits.count == 2 && facts.waitLimits[1] < HerdrRoute.titleLimit)
+    }
+
+    @Test(arguments: [
+        (#"{"version":1,"selected_profile":"a1"}"#, "cloud box" as String?),
+        (#"{"version":1,"selected_profile":null}"#, nil),
+    ])
+    func herdrThatCannotStartItsCheckInTimeIsUnconfirmed(selected: String, machine: String?) {
+        let facts = Self.herdrAskedForItsWindow(selected: selected)
+        Self.onItsOwnSocket(facts)
+        let secondDone = DispatchSemaphore(value: 0)
+        let second = Box()
+        facts.whileWaiting = {
+            Thread.detachNewThread {
+                second.value = FrontPanes.read(Self.front("/dev/ttys000"), facts: facts)
+                secondDone.signal()
+            }
+            second.finishedWhileHeld = secondDone.wait(timeout: .now() + .seconds(30)) == .success
+        }
+        #expect(FrontPanes.read(Self.front("/dev/ttys000"), facts: facts).check(agent: 22, facts: facts) == .shown)
+        #expect(second.finishedWhileHeld)
+        #expect(second.value == .unknown(.otherWindow("herdr", machine: machine)))
+        #expect(facts.requests.map(\.method) == ["client.window_title.set", "client.window_title.clear"])
+    }
+
+    private final class Box: @unchecked Sendable {
+        var value: FrontReading?
+        var finishedWhileHeld = false
+    }
+
+    @Test func herdrKeepsAJoinerInTheTitleItself() {
+        let facts = Self.herdrAskedForItsWindow(selected: #"{"version":1,"selected_profile":null}"#)
+        facts.titles[10] = "poseidon.local: \u{0645}\u{06CC}\u{200C}\u{062E}\u{0648}\u{0627}\u{0647}\u{0645}"
+        #expect(FrontPanes.read(Self.front("/dev/ttys000"), facts: facts).check(agent: 22, facts: facts) == .shown)
+        let base = Array(facts.titles[10]!.unicodeScalars)
+        #expect(Array((facts.requests.first?.title ?? "").unicodeScalars.prefix(base.count)) == base)
+    }
+
+    @Test func herdrWhoseWindowCannotBeAskedFallsBackToItsSelection() {
+        let facts = Self.herdrAskedForItsWindow(selected: #"{"version":1,"selected_profile":"a1"}"#)
+        facts.socketUnreachable = true
+        #expect(FrontPanes.read(Self.front("/dev/ttys000"), facts: facts) == .unknown(.otherMachine("herdr", machine: "cloud box")))
+        facts.outputs[["/bin/cat", Self.clientState + "/endpoint-selection.json"]] = #"{"version":1,"selected_profile":null}"#
+        #expect(FrontPanes.read(Self.front("/dev/ttys000"), facts: facts).check(agent: 22, facts: facts) == .shown)
+        facts.socketUnreachable = false
+        facts.titles[10] = nil
+        #expect(FrontPanes.read(Self.front("/dev/ttys000"), facts: facts).check(agent: 22, facts: facts) == .shown)
+    }
+
+    @Test func herdrWithNoMachineConnectedIsNeverAskedForItsWindow() {
+        let facts = Self.herdrSetup()
+        facts.outputs[Self.herdrCommand("pane", "list")] = Self.panes(("w1:p2", true))
+        facts.titles[10] = "poseidon.local: work"
+        facts.titleLandsIn = 10
+        #expect(FrontPanes.read(Self.front("/dev/ttys000"), facts: facts).check(agent: 22, facts: facts) == .shown)
+        #expect(facts.requests.isEmpty)
+    }
+
     @Test func tmuxsPaneIsTheOneItsClientOnTheFrontTtyShows() {
         let facts = Facts()
             .add(10, parent: 1, ["ghostty"], app: Self.ghostty)

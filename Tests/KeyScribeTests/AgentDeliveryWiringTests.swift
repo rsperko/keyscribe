@@ -147,8 +147,14 @@ struct AgentDeliveryWiringTests {
     private final class Front: AgentFronting, @unchecked Sendable {
         var answer: FrontSession?
         var pane: String?
+        var elsewhere: String?
         private(set) var asked = 0
         func focusProblem() async -> String? { pane }
+        func answer(among agents: [AgentFrontCandidate], asking: @escaping @MainActor @Sendable (String) -> Void) async -> FrontAnswer {
+            if let elsewhere { return .refused(elsewhere) }
+            return await shown(among: agents, asking: asking).map(FrontAnswer.shown) ?? .nothing
+        }
+        func refusal() async -> String? { elsewhere }
         init(_ id: String? = nil, window: String? = "cg:3") {
             answer = id.map { FrontSession(id: $0, app: FrontApp(bundle: "com.mitchellh.ghostty", pid: 9, name: "Ghostty", window: window)) }
         }
@@ -219,6 +225,7 @@ struct AgentDeliveryWiringTests {
         var unreadable = false
         var firstPid = 10
         var firstGone = false
+        var none = false
         private let held = NSCondition()
         private var _holding = false
         var holding: Bool {
@@ -308,7 +315,7 @@ struct AgentDeliveryWiringTests {
         registry.firstPid = firstPid
         let entries: @Sendable () -> [ClaudeRegistryEntry]? = {
             registry.waitWhileHeld()
-            return registry.unreadable ? nil : [
+            return registry.unreadable ? nil : registry.none ? [] : [
                 ClaudeRegistryEntry(pid: registry.firstPid, sessionId: "s1", cwd: "/src/keyscribe", name: nil, status: registry.firstStatus, waitingFor: registry.firstWaitingFor),
                 ClaudeRegistryEntry(pid: 11, sessionId: "s2", cwd: "/src/keyscribe", name: nil, status: "idle", waitingFor: nil),
             ].filter { !registry.firstGone || $0.sessionId != "s1" }
@@ -1808,6 +1815,25 @@ struct AgentDeliveryWiringTests {
             return shown.hasPrefix("No conversation focused. The focused pane runs dashboard. Nothing sent. Open one, or name a conversation in your instruction.")
         })
         #expect(fact(await lastHistoryEntry(rig), "Conversation in front") == "The focused pane runs dashboard.")
+    }
+
+    @Test(arguments: [false, true])
+    func aTerminalShowingAnotherMachineSaysSoFromTheReadTakenAtThePress(noLocalConversations: Bool) async {
+        let glance = Front()
+        glance.elsewhere = "herdr is showing cloud box, and \(Branding.appName) can only send to conversations on this Mac."
+        glance.pane = "The focused pane runs dashboard."
+        let rig = await rig("Run the tests.", glance: glance)
+        defer { rig.cleanUp() }
+        rig.registry.none = noLocalConversations
+        await rig.hub.rescan()
+        #expect(rig.hub.frontCandidates.isEmpty == noLocalConversations)
+        await take(rig, readingTheFront: true)
+        #expect(rig.sent.isEmpty)
+        #expect(rig.hud.states.contains { state in
+            guard case .error(let shown, _, _, _) = state else { return false }
+            return shown.hasPrefix("No conversation focused. \(glance.elsewhere!) \(AgentOutput.nothingSent)")
+        })
+        #expect(fact(await lastHistoryEntry(rig), "Conversation in front") == glance.elsewhere)
     }
 
     @Test(arguments: ["Tell frontend to run the tests.", "Tell session five to run the build."])
