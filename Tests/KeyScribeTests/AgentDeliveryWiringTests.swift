@@ -2853,6 +2853,123 @@ struct AgentDeliveryWiringTests {
         }
     }
 
+    enum PressOrigin: String, CaseIterable, Sendable { case sameWindow, anotherWindow, anotherPid, none, addressNamesAnotherConversation, anotherWindowThenAClickAndAnUnansweredRead
+        case anotherWindowThenAClickAndSeveralBoxes, addressRecheckOutlastsTheWait, sameWindowThenAClickAndSeveralBoxes
+    }
+
+    @Test(arguments: PressOrigin.allCases)
+    func aFocusedReadBesideThePagesOwnConversationDeliversOnlyFromThePressWindowAndAFailedTakeNamesTheCheck(origin: PressOrigin) async {
+        let home = "/u/.ultimate/projects/app-1234"
+        let browser = AgentHostApp(bundle: "com.google.Chrome.app.x", pid: 40, name: "Ultimate", window: "cg:1")
+        let project = UltimateHost.Running(home: home, project: .init(root: "/w/app", name: "app"), lock: .init(pid: 9, port: 4747))
+        let page = [.addressNamesAnotherConversation, .addressRecheckOutlastsTheWait].contains(origin) ? "77" : "93"
+        let answer = Data(#"{"result":{"read":true,"focused":true,"conversation":77,"pageConversation":"\#(page)"}}"#.utf8)
+        @MainActor final class Reads {
+            var count = 0, addressReads = 0, stalled = false, released = false
+            var held: [CheckedContinuation<Void, Never>] = []
+            func hold(_ waiter: CheckedContinuation<Void, Never>) { released ? waiter.resume() : held.append(waiter) }
+            func release() { released = true; held.forEach { $0.resume() }; held = [] }
+        }
+        let reads = Reads()
+        let ultimate = UltimateHost(
+            home: "/u", enrolled: { [UltimateNamingTests.setup] }, readProjects: { _ in [project] },
+            readConversations: { _, _ in .connector(["93", "77", "64", "26"].map { .init(id: $0, folder: "/w/\($0)") }) },
+            readFront: { _, _ in
+                let count = await MainActor.run { reads.count += 1; return reads.count }
+                guard count > 1 else { return UltimateHost.freshRead(answer) }
+                switch origin {
+                case .anotherWindowThenAClickAndAnUnansweredRead: return .silent
+                case .anotherWindowThenAClickAndSeveralBoxes, .sameWindowThenAClickAndSeveralBoxes:
+                    return UltimateHost.freshRead(Data(#"{"result":{"read":true,"focused":true,"conversation":null,"pageConversation":"93","problem":"Ultimate shows several message boxes.","choices":[93,64,26]}}"#.utf8))
+                default: return UltimateHost.freshRead(answer)
+                }
+            },
+            show: { _, _ in .unanswered }, retitle: { _, _, _ in false }, frontApp: { browser },
+            documentURL: { app in
+                let stalls = await MainActor.run {
+                    reads.addressReads += 1
+                    let first = origin == .addressRecheckOutlastsTheWait && reads.count >= 1 && !reads.stalled
+                    if first { reads.stalled = true }
+                    return first
+                }
+                if stalls { await withCheckedContinuation { waiter in Task { @MainActor in reads.hold(waiter) } } }
+                return app.bundle == browser.bundle ? URL(string: "http://ultimate.localhost:4747/?conversation=93") : nil
+            },
+            activate: { _, _ in false })
+        let snapshot = switch origin {
+        case .sameWindow, .addressNamesAnotherConversation, .addressRecheckOutlastsTheWait, .sameWindowThenAClickAndSeveralBoxes: TargetSnapshot(bundleId: browser.bundle, pid: Int32(browser.pid), focusedWindowId: "cg:1")
+        case .anotherWindow, .anotherWindowThenAClickAndAnUnansweredRead, .anotherWindowThenAClickAndSeveralBoxes:
+            TargetSnapshot(bundleId: browser.bundle, pid: Int32(browser.pid), focusedWindowId: "cg:2")
+        case .anotherPid: TargetSnapshot(bundleId: browser.bundle, pid: 41, focusedWindowId: "cg:1")
+        case .none: TargetSnapshot(bundleId: nil)
+        }
+        let rig = await rig("Ping.", front: FrontWindow(snapshot), frontGrace: .seconds(1),
+                            hosts: [AgentHostIntegration(kind: UltimateHost.kind, make: { ultimate })])
+        defer {
+            reads.release()
+            rig.cleanUp()
+        }
+        if origin == .addressRecheckOutlastsTheWait { rig.controller.frontHoldLimit = .milliseconds(50) }
+        rig.controller.frontApp = { FrontApp(bundle: browser.bundle, pid: browser.pid, name: browser.name, window: browser.window) }
+        func id(_ native: String) -> String {
+            AgentSessionID.make(agent: "ultimate", native: AgentHostLocation(host: "ultimate", instance: home, native: native).conversationKey)
+        }
+        for native in ["93", "77", "64", "26"] {
+            var hello = AgentHostTests.hello(id(native))
+            hello.agent = "ultimate"
+            hello.features = ["shown", "readiness"]
+            hello.instance = "ultimate-\(native)"
+            rig.hub.handle(.hello(hello))
+        }
+        if origin != .addressRecheckOutlastsTheWait { rig.hub.handle(.shown(session: id("77"), on: true, pageConversation: "93")) }
+        await rig.hub.refreshHostsForPress()
+        rig.controller.setNextModeOverride(id: Mode.agentModeId)
+        rig.controller.handleStart()
+        await rig.controller.captureBringUpTask?.value
+        if origin == .addressRecheckOutlastsTheWait {
+            await waitFor { reads.stalled }
+        } else {
+            await rig.controller.agentFrontTask?.value
+        }
+        if [.anotherWindowThenAClickAndAnUnansweredRead, .anotherWindowThenAClickAndSeveralBoxes, .sameWindowThenAClickAndSeveralBoxes].contains(origin) {
+            rig.inputs.clickNow()
+            await waitFor { reads.count == 2 }
+            await rig.controller.agentFrontTask?.value
+        }
+        rig.controller.handleCommit()
+        await rig.controller.dictationTask?.value
+        let sent = rig.sent.compactMap { if case .submit(_, let session, _, _, _, _, _, _) = $0.0 { session } else { nil } }
+        let errors = rig.hud.states.compactMap { if case .error(let shown, _, _, _) = $0 { shown } else { nil } }
+        if origin == .sameWindow {
+            #expect(sent == [id("77")], "\(errors)")
+            return
+        }
+        #expect(sent.isEmpty, "\(errors)")
+        let facts = await settledEntry(rig)?.facts ?? []
+        let dropped = facts.first { $0.label == FrontReadTrace.droppedLabel }?.value
+        #expect(facts.first { $0.label == FrontReadTrace.readLabel }?.value.hasPrefix("conversation 77, page \(page), focused") == true, "\(facts)")
+        if origin == .addressNamesAnotherConversation {
+            #expect(dropped == "matches: the page reports page 77, the window's address names 93 (93 on recheck)", "\(facts)")
+            return
+        }
+        if origin == .addressRecheckOutlastsTheWait {
+            #expect(dropped?.hasPrefix("pending:") == true, "\(facts)")
+            return
+        }
+        if origin == .sameWindowThenAClickAndSeveralBoxes {
+            #expect(dropped == "notReady: unavailable on a later read", "\(facts)")
+            #expect(facts.first { $0.label == FrontReadTrace.countLabel }?.value == "2", "\(facts)")
+            return
+        }
+        #expect(dropped?.hasPrefix("admits:") == true, "\(facts)")
+        #expect(dropped?.contains("shown app com.google.Chrome.app.x/40/cg:1") == true, "\(facts)")
+        #expect(facts.first { $0.label == FrontReadTrace.reportLabel }?.value.hasPrefix("conversation 77, page 93, focused") == true, "\(facts)")
+        #expect(facts.first { $0.label == FrontReadTrace.readLabel }?.value.contains("ms after the press") == true, "\(facts)")
+        if [.anotherWindowThenAClickAndAnUnansweredRead, .anotherWindowThenAClickAndSeveralBoxes].contains(origin) {
+            #expect(facts.first { $0.label == FrontReadTrace.countLabel }?.value == "2", "\(facts)")
+        }
+    }
+
     enum SlowRead: String, CaseIterable, Sendable {
         case answersAnotherBoxAfterTheCutoff, answersAnotherBoxWhileSpeaking, neverAnswers, missesItsDeadline
         case missesItsDeadlineAfterAClickBeforePress, neverAnswersAfterAClickBeforePress, neverAnswersAfterAClickWhileSpeaking

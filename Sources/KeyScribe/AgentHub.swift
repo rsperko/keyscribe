@@ -644,6 +644,24 @@ final class AgentHub {
             if case .pageUnfocused(_, let view) = self { view } else { nil }
         }
 
+        var caseName: String {
+            switch self {
+            case .missing: "missing"
+            case .notConnected: "notConnected"
+            case .notSetUp: "notSetUp"
+            case .needsAccessibility: "needsAccessibility"
+            case .windowUnknown: "windowUnknown"
+            case .nothingShown: "nothingShown"
+            case .pageSilent: "pageSilent"
+            case .pageUnfocused: "pageUnfocused"
+            case .notListed: "notListed"
+            case .cannotStart: "cannotStart"
+            case .unavailable: "unavailable"
+            case .notAnswering: "notAnswering"
+            case .cameBackUnconfirmed: "cameBackUnconfirmed"
+            }
+        }
+
         var isSpecific: Bool {
             switch self {
             case .nothingShown, .pageSilent: false
@@ -687,6 +705,7 @@ final class AgentHub {
         var unanswered = false
         var readsFront = false
         var pageUnfocused = false
+        var trace: FrontReadTrace?
     }
 
     private enum FreshRead: Sendable {
@@ -699,9 +718,11 @@ final class AgentHub {
     ) async -> HostFrontCheck {
         var fallback = HostFrontCheck()
         var anyFresh = false
+        let started = DispatchTime.now().uptimeNanoseconds
         for source in hosts {
             var focus: AgentHostFocus?
             var timedOut = false
+            var pending: FrontReadTrace?
             if !source.isEnabled, source.host.readsFront {
                 focus = Self.unenrolled(source)
             } else if fresh, source.host.readsFront {
@@ -721,7 +742,9 @@ final class AgentHub {
                     .answered(await source.host.freshFocusInFront(reporting: early))
                 }) {
                 case .answered(let answer): focus = answer
-                case .timedOut: timedOut = true
+                case .timedOut:
+                    timedOut = true
+                    pending = source.host.latestFrontRead.flatMap { ($0.askedAt ?? 0) >= started ? $0 : nil }
                 }
             } else {
                 focus = await within(hostDeadline, otherwise: nil) { await source.host.focusInFront(requireClaim: false) }
@@ -732,16 +755,20 @@ final class AgentHub {
             fallback.readsFront = fallback.readsFront || source.isEnabled && source.host.readsFront && (focus != nil || timedOut)
             let copySlot = focus?.copy.map { Self.slot(source.kind.id, $0.instance) }
             if read, let focus, let copySlot { adopt(fresh: focus, of: source, in: copySlot) }
+            var dropped: String?
             if source.isEnabled {
                 if fallback.copyName == nil { fallback.copyName = focus?.copy?.name }
-                if focus != nil || !source.host.readsFront, var check = await shownCheck(of: source, focus: focus) {
+                if focus != nil || !source.host.readsFront, var check = await shownCheck(of: source, focus: focus, dropped: &dropped) {
                     check.copySlot = copySlot
                     check.fresh = read
                     check.copyName = focus?.copy?.name
                     check.readsFront = source.host.readsFront
+                    check.trace = focus?.trace
                     return check
                 }
             }
+            var trace = focus?.trace ?? pending
+            if trace != nil, trace?.dropped == nil { trace?.dropped = dropped }
             if let focus, fallback.notReady == nil, let notReady = notReady(in: source, focus: focus) {
                 let recovery = focus.copy.flatMap { copy -> HostRecovery? in
                     guard !copy.answering else { return nil }
@@ -754,19 +781,27 @@ final class AgentHub {
                         HostRecovery(host: source.kind.id, name: copy.name, conversation: nil, number: $0, port: focus.pagePort)
                     }
                 }
+                if read, trace != nil, trace?.dropped == nil { trace?.dropped = "notReady: \(notReady.caseName)" }
                 fallback = HostFrontCheck(
                     notReady: notReady, copySlot: focus.copy.map { Self.slot(source.kind.id, $0.instance) }, recovery: recovery, fresh: read,
                     app: focus.app.map { FrontApp(bundle: $0.bundle, pid: $0.pid, name: $0.name, window: $0.window) },
-                    copyName: focus.copy?.name ?? fallback.copyName, unanswered: fallback.unanswered, readsFront: fallback.readsFront)
+                    copyName: focus.copy?.name ?? fallback.copyName, unanswered: fallback.unanswered, readsFront: fallback.readsFront,
+                    trace: trace ?? fallback.trace)
             }
+            if let trace, fallback.trace == nil { fallback.trace = trace }
         }
         fallback.fresh = fallback.fresh || anyFresh && fallback.notReady == nil
         return fallback
     }
 
     private func shownCheck(of source: HostDiscovery, focus: AgentHostFocus?) async -> HostFrontCheck? {
+        var dropped: String?
+        return await shownCheck(of: source, focus: focus, dropped: &dropped)
+    }
+
+    private func shownCheck(of source: HostDiscovery, focus: AgentHostFocus?, dropped: inout String?) async -> HostFrontCheck? {
         let unanswered = focus?.unanswered == true
-        if let shown = await inFront(of: source, focus: focus) {
+        if let shown = await inFront(of: source, focus: focus, dropped: &dropped) {
             return HostFrontCheck(shown: shown, pagePort: focus?.pagePort, reportedAt: focus?.reportedAt, unanswered: unanswered)
         }
         guard let focus, focus.allowsNewConversation, let app = focus.app, startCarrier(source, instance: app.instance) != nil else { return nil }
@@ -1040,8 +1075,18 @@ final class AgentHub {
     }
 
     private func inFront(of source: HostDiscovery, focus: AgentHostFocus? = nil) async -> FrontSession? {
+        var dropped: String?
+        return await inFront(of: source, focus: focus, dropped: &dropped)
+    }
+
+    private func inFront(of source: HostDiscovery, focus: AgentHostFocus?, dropped: inout String?) async -> FrontSession? {
         let mine = (directory.conversations + disconnected).filter { $0.host?.host == source.kind.id }
-        guard !mine.isEmpty else { return nil }
+        guard !mine.isEmpty else {
+            if focus?.fresh == true, let shown = focus?.conversation {
+                dropped = droppedInFront("mine", "no listed \(source.kind.displayName) conversation; the read shows \(shown.native)")
+            }
+            return nil
+        }
         let locations = mine.compactMap(\.host)
         let focus = if let focus { focus } else { await within(hostDeadline, otherwise: nil) { await source.host.focusInFront(requireClaim: true) } }
         if let focus, focus.resolvesConversation {
@@ -1051,9 +1096,23 @@ final class AgentHub {
                 return FrontSession(id: shown.id, app: FrontApp(bundle: app.bundle, pid: app.pid, name: app.name, window: app.window))
             }
             guard let location = focus.conversation, let app = focus.app else { return nil }
-            let reported = shown(in: shownByHost, by: source, instance: app.instance)
-                .flatMap { id in pluginHolds(id) ? mine.first { $0.id == id }?.host : nil }
-            guard reported == location, locations.contains(location), let shown = mine.first(where: { $0.host == location }) else { return nil }
+            guard locations.contains(location), let shown = mine.first(where: { $0.host == location }) else {
+                if focus.fresh { dropped = droppedInFront("locations", "\(location.native) is not among the listed conversations of its copy") }
+                return nil
+            }
+            let slotted = self.shown(in: shownByHost, by: source, instance: app.instance)
+            let holds = slotted.map(pluginHolds) ?? false
+            let reported = slotted.flatMap { id in holds ? mine.first { $0.id == id }?.host : nil }
+            guard reported == location else {
+                if focus.fresh {
+                    let slot = slotted.map { id in
+                        let number = mine.first { $0.id == id }?.host?.native ?? String(AgentSessionID.native(id).prefix { $0 != "@" })
+                        return "\(number) (\(holds ? "held" : "not held by its connector"))"
+                    } ?? "empty"
+                    dropped = droppedInFront("reported", "the read shows \(location.native), the hub's slot for its copy shows \(slot)")
+                }
+                return nil
+            }
             return FrontSession(id: shown.id, app: FrontApp(bundle: app.bundle, pid: app.pid, name: app.name, window: app.window))
         }
         let app = focus?.app
@@ -1066,6 +1125,13 @@ final class AgentHub {
               let shown = mine.first(where: { $0.host == location })
         else { return nil }
         return FrontSession(id: shown.id, app: FrontApp(bundle: app.bundle, pid: app.pid, name: app.name, window: app.window))
+    }
+
+    var latestFrontReads: [FrontReadTrace] { hosts.compactMap { $0.host.latestFrontRead } }
+
+    private func droppedInFront(_ guardName: String, _ detail: String) -> String {
+        Log.agents.notice("inFront dropped the front read at \(guardName, privacy: .public): \(detail, privacy: .public)")
+        return "inFront (\(guardName)): \(detail)"
     }
 
     var frontCandidates: [AgentFrontCandidate] {

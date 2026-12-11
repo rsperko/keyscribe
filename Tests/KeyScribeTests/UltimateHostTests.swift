@@ -158,9 +158,10 @@ struct UltimateHostTests {
     @Test func aReadAnswerBecomesTheReportTheAppWouldHaveBeenTold() {
         func read(_ json: String) -> UltimateHost.Report? { UltimateHost.freshReport(Data(json.utf8)) }
         #expect(read(#"{"result":{"read":true,"focused":true,"conversation":61,"pageConversation":"61"}}"#)
-                == .init(conversation: "61", pageConversation: "61", on: true, newConversation: false, problem: nil))
-        #expect(read(#"{"result":{"read":true,"focused":true,"conversation":null,"problem":"Ultimate shows several message boxes."}}"#)
-                == .init(conversation: nil, pageConversation: nil, on: false, newConversation: false, problem: "Ultimate shows several message boxes."))
+                == .init(conversation: "61", pageConversation: "61", on: true, newConversation: false, problem: nil, focused: true))
+        #expect(read(#"{"result":{"read":true,"focused":true,"conversation":null,"problem":"Ultimate shows several message boxes.","seq":137,"choices":[93,64,26]}}"#)
+                == .init(conversation: nil, pageConversation: nil, on: false, newConversation: false, problem: "Ultimate shows several message boxes.",
+                         focused: true, seq: 137, choices: [93, 64, 26]))
         #expect(read(#"{"result":{"read":true,"focused":false,"conversation":61}}"#)?.claimsFocus == false)
         #expect(read(#"{"result":{"read":true,"focused":true,"conversation":null,"newConversation":true}}"#)?.newConversation == true)
         #expect(read(#"{"result":{"read":false}}"#) == nil)

@@ -29,8 +29,22 @@ final class UltimateHost: AgentHost {
         var newConversation: Bool
         var problem: String?
         var disconnected: String?
+        var focused: Bool?
+        var seq: Int?
+        var choices: [Int] = []
 
         var claimsFocus: Bool { on || newConversation || problem != nil || disconnected != nil }
+
+        var described: String {
+            var parts = ["conversation \(conversation ?? "none")", "page \(pageConversation ?? "none")"]
+            parts.append((focused ?? claimsFocus) ? "focused" : "not focused")
+            if newConversation { parts.append("new conversation") }
+            if let disconnected { parts.append("disconnected \(disconnected)") }
+            if !choices.isEmpty { parts.append("choices \(choices.map(String.init).joined(separator: " "))") }
+            if let problem { parts.append("problem: \(problem)") }
+            if let seq { parts.append("seq \(seq)") }
+            return parts.joined(separator: ", ")
+        }
     }
 
     enum Listing: Equatable, Sendable {
@@ -77,6 +91,8 @@ final class UltimateHost: AgentHost {
     private var reports: [String: Report] = [:]
     private var lastClaim: [String: Date] = [:]
     private var away: [String: [String: AgentPageView]] = [:]
+    private var awayAt: [String: [String: UInt64]] = [:]
+    private(set) var latestFrontRead: FrontReadTrace?
     private var reportedAt: [String: UInt64] = [:]
     private let now: @MainActor () -> Date
     static let pageReportsWithin: TimeInterval = 15
@@ -182,6 +198,7 @@ final class UltimateHost: AgentHost {
         reports = reports.filter { running[$0.key] != nil || reportedSince.contains($0.key) }
         lastClaim = lastClaim.filter { running[$0.key] != nil || reportedSince.contains($0.key) }
         away = away.filter { running[$0.key] != nil || reportedSince.contains($0.key) }
+        awayAt = awayAt.filter { away[$0.key] != nil }
         reportedAt = reportedAt.filter { reports[$0.key] != nil }
         lastWindow = lastWindow.filter { running[$0.key] != nil }
         lastShown = lastShown.filter { running[$0.key] != nil }
@@ -215,6 +232,8 @@ final class UltimateHost: AgentHost {
         reports[location.instance] = report.claimsFocus ? report : nil
         reportedAt[location.instance] = report.claimsFocus ? DispatchTime.now().uptimeNanoseconds : nil
         self.away[location.instance] = away.map { Dictionary($0.map { (Self.pageKey($0.pageConversation), $0.view) }, uniquingKeysWith: { first, _ in first }) }
+        let at = DispatchTime.now().uptimeNanoseconds
+        awayAt[location.instance] = away.map { Dictionary($0.map { (Self.pageKey($0.pageConversation), at) }, uniquingKeysWith: { first, _ in first }) }
         if report.claimsFocus {
             lastClaim[location.instance] = now()
             lastFocused[location.instance] = report
@@ -299,48 +318,105 @@ final class UltimateHost: AgentHost {
         guard page.answering else { return focus(on: page) }
         reporting(focus(on: page))
         let claimed = lastClaim[page.project.home]
+        let asked = DispatchTime.now().uptimeNanoseconds
+        var trace = FrontReadTrace(lastReport: lastReport(of: page), askedAt: asked)
         let read = await readPage(page.project.lock.port, page.urlConversation)
+        trace.tookMs = Int((DispatchTime.now().uptimeNanoseconds - asked) / 1_000_000)
+        trace.answer = Self.described(read)
+        if case .answered(let report) = read { trace.answeredConversation = report.on }
+        func publish(_ published: FrontReadTrace) {
+            if (latestFrontRead?.askedAt ?? 0) <= asked { latestFrontRead = published }
+        }
+        var pending = trace
+        pending.dropped = "pending: the window and its address were still being checked when the take stopped waiting"
+        publish(pending)
+        func traced(_ focus: AgentHostFocus, dropped: String? = nil) -> AgentHostFocus {
+            var focus = focus
+            trace.dropped = dropped
+            publish(trace)
+            focus.trace = trace
+            if let dropped {
+                Log.agents.notice("\(Self.kind.displayName, privacy: .public) front read dropped: \(dropped, privacy: .public); read \(trace.answer ?? "", privacy: .public)")
+            }
+            return focus
+        }
         if read == .declined {
-            if !Task.isCancelled { away[page.project.home]?[Self.pageKey(page.urlConversation)] = nil }
-            return focus(on: page)
+            if !Task.isCancelled {
+                away[page.project.home]?[Self.pageKey(page.urlConversation)] = nil
+                awayAt[page.project.home]?[Self.pageKey(page.urlConversation)] = nil
+            }
+            return traced(focus(on: page))
         }
         if case .unfocused(let view) = read, !Task.isCancelled, running[page.project.home] != nil, lastClaim[page.project.home] == claimed {
             away[page.project.home, default: [:]][Self.pageKey(page.urlConversation)] = view
+            awayAt[page.project.home, default: [:]][Self.pageKey(page.urlConversation)] = DispatchTime.now().uptimeNanoseconds
         }
         guard case .answered(let report) = read, !Task.isCancelled, running[page.project.home] != nil else {
             var cached = focus(on: page)
             cached.unanswered = true
-            return cached
+            guard case .answered = read else { return traced(cached) }
+            return traced(cached, dropped: Task.isCancelled ? "read: cancelled" : "read: the project stopped")
         }
         let instance = page.project.home
         let copy = AgentHostCopy(name: name(page.project), instance: instance, enrolled: true)
         func unconfirmed(in app: AgentHostApp, answered: Bool = true) -> AgentHostFocus {
             AgentHostFocus(app: app, copy: copy, resolvesConversation: true, allowsNewConversation: false, fresh: true, unanswered: !answered)
         }
-        guard var after = frontApp() else { return unconfirmed(in: page.app, answered: false) }
+        guard var after = frontApp() else { return traced(unconfirmed(in: page.app, answered: false), dropped: "window: no app in front after the read") }
         guard after.pid == page.app.pid, after.window == page.app.window else {
             after.instance = page.app.instance
-            return unconfirmed(in: after)
+            return traced(unconfirmed(in: after), dropped:
+                "window: \(FrontReadTrace.describe(after)) in front after the read, \(FrontReadTrace.describe(page.app)) before it")
         }
         if !Self.matches(report, urlConversation: page.urlConversation), report.claimsFocus {
-            guard let again = await verifiedPage(requireClaim: false), !Task.isCancelled, again.answering,
+            let again = await verifiedPage(requireClaim: false)
+            guard let again, !Task.isCancelled, again.answering,
                   again.project.home == page.project.home, again.app.pid == page.app.pid, again.app.window == page.app.window,
                   Self.matches(report, urlConversation: again.urlConversation)
-            else { return unconfirmed(in: page.app) }
+            else {
+                let address = again.map { "\($0.urlConversation ?? "none") on recheck" } ?? "no page on recheck"
+                return traced(unconfirmed(in: page.app), dropped:
+                    "matches: the page reports page \(report.pageConversation ?? "none"), the window's address names \(page.urlConversation ?? "none") (\(address))")
+            }
         }
         reports[instance] = report.claimsFocus ? report : nil
         reportedAt[instance] = report.claimsFocus ? DispatchTime.now().uptimeNanoseconds : nil
         if report.claimsFocus {
             away[instance]?[Self.pageKey(page.urlConversation)] = nil
+            awayAt[instance]?[Self.pageKey(page.urlConversation)] = nil
             lastClaim[instance] = now()
             lastFocused[instance] = report
         }
         if report.on, let shown = report.conversation { lastShown[instance] = (shown, page.app.bundle) }
-        return AgentHostFocus(
+        return traced(AgentHostFocus(
             app: page.app, copy: copy, problem: report.problem,
             conversation: report.on ? report.conversation.map { location(instance, $0) } : nil,
             resolvesConversation: true, allowsNewConversation: report.newConversation, fresh: true, pagePort: page.project.lock.port,
-            disconnected: report.disconnected.map { location(instance, $0) })
+            disconnected: report.disconnected.map { location(instance, $0) }))
+    }
+
+    private func lastReport(of page: Page) -> String {
+        let instance = page.project.home
+        let address = "; the window's address names \(page.urlConversation ?? "none")"
+        guard let report = reports[instance] else {
+            let key = Self.pageKey(page.urlConversation)
+            if let view = away[instance]?[key] {
+                let age = awayAt[instance]?[key].map { " (\((DispatchTime.now().uptimeNanoseconds - $0) / 1_000_000) ms old)" } ?? ""
+                return "none claiming focus; page not focused (\(view.described))" + age + address
+            }
+            return "none" + address
+        }
+        let age = reportedAt[instance].map { " (\((DispatchTime.now().uptimeNanoseconds - $0) / 1_000_000) ms old)" } ?? ""
+        return report.described + age + address
+    }
+
+    nonisolated static func described(_ read: PageRead) -> String {
+        switch read {
+        case .answered(let report): report.described
+        case .declined: "declined"
+        case .silent: "no answer"
+        case .unfocused(let view): "page not focused (\(view.described))"
+        }
     }
 
     nonisolated static let pageReadWithin: TimeInterval = 15
@@ -369,6 +445,8 @@ final class UltimateHost: AgentHost {
                 var disconnected: Int?
                 var unfocused: Bool?
                 var view: AgentPageView.Lenient?
+                var seq: Int?
+                var choices: [Int]?
             }
             var result: Result
         }
@@ -382,7 +460,8 @@ final class UltimateHost: AgentHost {
             conversation: result.conversation.map(String.init), pageConversation: result.pageConversation.map { String($0.prefix(64)) },
             on: focused && result.conversation != nil, newConversation: focused && result.newConversation == true,
             problem: focused ? result.problem.map { String($0.prefix(300)) } : nil,
-            disconnected: focused && result.conversation == nil ? result.disconnected.map(String.init) : nil))
+            disconnected: focused && result.conversation == nil ? result.disconnected.map(String.init) : nil,
+            focused: focused, seq: result.seq, choices: Array((result.choices ?? []).prefix(16))))
     }
 
     nonisolated static func freshReport(_ answer: Data) -> Report? {

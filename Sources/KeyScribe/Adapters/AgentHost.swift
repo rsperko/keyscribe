@@ -57,6 +57,41 @@ public enum AgentHostChange: Equatable, Sendable {
     case delivered(request: String, at: AgentHostLocation, turn: String, position: Int? = nil)
 }
 
+public struct FrontReadTrace: Equatable, Sendable {
+    public var lastReport: String?
+    public var answer: String?
+    public var answeredConversation = false
+    public var tookMs: Int?
+    public var askedAt: UInt64?
+    public var sentAfterPressMs: Int?
+    public var dropped: String?
+
+    public init(lastReport: String? = nil, askedAt: UInt64? = nil) {
+        self.lastReport = lastReport
+        self.askedAt = askedAt
+    }
+
+    static let reportLabel = "Page report"
+    static let readLabel = "Page read"
+    static let droppedLabel = "Front read dropped by"
+    static let countLabel = "Page reads"
+
+    var facts: [HistoryEntry.Fact] {
+        var facts: [HistoryEntry.Fact] = []
+        if let lastReport { facts.append(.init(label: Self.reportLabel, value: lastReport)) }
+        if let answer {
+            let timing = [sentAfterPressMs.map { "sent \($0) ms after the press" }, tookMs.map { "took \($0) ms" }].compactMap { $0 }
+            facts.append(.init(label: Self.readLabel, value: ([answer] + timing).joined(separator: "; ")))
+        }
+        if let dropped { facts.append(.init(label: Self.droppedLabel, value: dropped)) }
+        return facts
+    }
+
+    static func describe(_ app: AgentHostApp?) -> String {
+        app.map { "\($0.bundle)/\($0.pid)/\($0.window ?? "no window")" } ?? "no app"
+    }
+}
+
 public struct AgentHostFocus: Equatable, Sendable {
     public var app: AgentHostApp?
     public var copy: AgentHostCopy?
@@ -73,6 +108,7 @@ public struct AgentHostFocus: Equatable, Sendable {
     public var reportedAt: UInt64?
     public var unanswered: Bool
     public var disconnected: AgentHostLocation?
+    public var trace: FrontReadTrace?
 
     public init(
         app: AgentHostApp? = nil, copy: AgentHostCopy? = nil, problem: String? = nil,
@@ -155,9 +191,11 @@ public protocol AgentHost: AnyObject {
     func taken(in turn: String, at location: AgentHostLocation) async -> [String]?
     func want()
     func appShowing(_ location: AgentHostLocation) -> String?
+    var latestFrontRead: FrontReadTrace? { get }
 }
 
 extension AgentHost {
+    public var latestFrontRead: FrontReadTrace? { nil }
     public func want() {}
     public func appShowing(_ location: AgentHostLocation) -> String? { nil }
     public var takesImages: Bool { false }

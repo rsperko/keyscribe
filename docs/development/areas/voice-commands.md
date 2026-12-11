@@ -109,7 +109,19 @@ review keeps finding the same few of them.
   clears it. During an Agent take, input while the user still speaks reads again, one read at a time; a read that
   does not answer (another app in front, no answer in time) keeps the target it had, and input after release reads
   nothing. History's "Front read" fact says whether the front came from the host's report before the press (and its
-  age) or from a read (when, and whether input made it read again). Unobservable input confirms nothing, and every
+  age) or from a read (when, and whether input made it read again). A take, `check on` or rename that ends with no
+  conversation in front after a fresh read also records the page's last report and the window's address, what the read
+  answered (with the page's `seq` and choices, when it was sent after the press and how long it took) and the check
+  that dropped it ("Front read dropped by": the host's page-address match or window check, the hub's `inFront`
+  guard, a hold reason, a restarted copy's recovery, the take's input and timing checks, or its window and listing
+  check). Each read keeps its own record and a drop is written on the read it judged, never over an earlier reason;
+  the take shows the last read that answered with a conversation (else the last read) and how many reads there were,
+  so a later read that goes unanswered or finds several boxes never hides the answer that was dropped; a read that
+  was taken and then cleared by a later read's hold reason is marked with that reason. A read whose answer arrived
+  while the host was still re-checking the window when the take stopped waiting is recorded as pending, from the
+  host's latest read when the take ends before its reader does; such a read that the host finished checking is
+  marked as never judged by the take. The host's address-match and window drops, the hub's `inFront` drops of a fresh read,
+  and the take's window and listing drops log one line each at default level. Unobservable input confirms nothing, and every
   path that needs the front (delivery, `check on`, rename) says so with the Accessibility action. The HUD, help and
   delivery read the same captured value. A keyDown a Carbon hot key consumes never reaches the app, so it is not
   input. There is no remembered recipient: `open`, `check on`, and rename change nothing about later takes, and

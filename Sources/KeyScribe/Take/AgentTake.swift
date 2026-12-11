@@ -55,6 +55,12 @@ struct AgentFrontReader: Equatable {
     var read: Read = .answered
     var named: String?
     var unfocused = false
+    var traces: [FrontReadTrace] = []
+    var capturedTrace: Int?
+
+    var shownTrace: FrontReadTrace? {
+        traces.last { $0.answeredConversation } ?? traces.last
+    }
 
     enum Read: Equatable {
         case out
@@ -254,11 +260,13 @@ final class AgentTake {
             var rereadEvery = hostRereadInterval
             var nextReread = ContinuousClock.now
             var shownPort: Int?
+            var shownTrace: Int?
             var missedRead = false
-            func take(_ check: AgentHub.HostFrontCheck) {
+            func take(_ check: AgentHub.HostFrontCheck, trace: Int?) {
                 missedRead = check.shown == nil && check.notReady == nil && recovery != nil && notReady != nil
                 if missedRead { return }
                 shown = check.shown
+                shownTrace = trace
                 shownReportedAt = check.fresh ? nil : check.reportedAt
                 shownPort = check.pagePort
                 starts = check.starts
@@ -276,24 +284,33 @@ final class AgentTake {
                     }
                 }
                 let check = await agents.checkHostFront(fresh: fresh, answerWithin: frontAnswerLimit, reported: reported)
-                guard host.takeIdentity === identity, !Task.isCancelled else { return false }
-                guard inTime(host) else { return true }
+                guard host.takeIdentity === identity else { return false }
+                let trace = noteTrace(check)
+                guard !Task.isCancelled else {
+                    if check.fresh, check.shown != nil { noteDrop(trace, "accept: the take stopped waiting for the read") }
+                    return false
+                }
+                guard inTime(host) else {
+                    if check.fresh, check.shown != nil { noteDrop(trace, "accept: the read landed after the release cutoff") }
+                    return true
+                }
                 noteAnswer(check, terminal: glanced)
                 guard check.fresh || inGrace(host) else { return true }
                 if check.fresh { host.agentFrontReader.fresh = true }
                 if check.fresh, let found = check.shown {
                     recovery = recovery ?? check.recovery
                     if let recovery, !recovery.admits(found.id, onPort: check.pagePort) {
+                        noteDrop(trace, "recovery: the restarted copy shows another conversation than its page last named")
                         host.agentHostCopyNotReady = .cameBackUnconfirmed(recovery.name)
                         return true
                     }
-                    accept(check, askedAt: asking, snapshot: snapshot, reread: false)
+                    accept(check, askedAt: asking, snapshot: snapshot, reread: false, trace: trace)
                     return true
                 }
                 if check.fresh, !check.unanswered, let app = check.app, inOriginWindow(app), answerCounts(askedAt: asking, host) {
                     dropReport(host)
                 }
-                take(check)
+                take(check, trace: trace)
                 if host.agentFrontReader.fresh, !check.fresh { shown = nil }
                 return false
             }
@@ -341,25 +358,30 @@ final class AgentTake {
                 return
             }
             if let recovery, let shown, !recovery.admits(shown.id, onPort: shownPort), !Task.isCancelled, host.takeIdentity === identity {
+                noteDrop(shownTrace, "recovery: the restarted copy shows another conversation than its page last named")
                 host.agentHostCopyNotReady = .cameBackUnconfirmed(recovery.name)
                 return
             }
             guard let shown, let agents, !Task.isCancelled,
                   host.takeIdentity === identity, inGrace(host),
-                  admits(shown, starts: starts, snapshot: snapshot, through: agents),
                   let pressed = host.takePressedAt?.uptimeNanoseconds
             else { return }
+            if let rejected = rejection(of: shown, starts: starts, snapshot: snapshot, through: agents) {
+                noteNotAdmitted(shown, rejected, trace: shownTrace)
+                return
+            }
             if let reportedAt = shownReportedAt {
                 if reportStands(reportedAt, host) { capture(shown, starts: starts, source: .report, readAt: reportedAt) }
                 return
             }
             switch inputAfter(pressed) {
             case false?:
-                capture(shown, starts: starts, source: .read(again: false))
+                capture(shown, starts: starts, source: .read(again: false), trace: shownTrace)
             case nil:
+                noteDrop(shownTrace, "accept: input after the read could not be observed")
                 host.agentFocusUnconfirmed = true
             case true?:
-                break
+                noteDrop(shownTrace, "accept: input after the press")
             }
         }
     }
@@ -372,7 +394,7 @@ final class AgentTake {
         if check.pageUnfocused { host.agentFrontReader.unfocused = true }
         guard !host.agentFrontReader.fresh, inGrace(host) else { return }
         guard host.agentFocus == nil, host.agentNewConversation == nil, let shown = check.shown, let reportedAt = check.reportedAt,
-              reportStands(reportedAt, host), admits(shown, starts: check.starts, snapshot: snapshot, through: agents)
+              reportStands(reportedAt, host), rejection(of: shown, starts: check.starts, snapshot: snapshot, through: agents) == nil
         else { return }
         capture(shown, starts: check.starts, source: .report, readAt: reportedAt)
     }
@@ -402,11 +424,64 @@ final class AgentTake {
         return inputAfter(min(reportedAt, pressed)) == false
     }
 
-    private func admits(_ shown: FrontSession, starts: Bool, snapshot: AgentSnapshot, through agents: AgentHub) -> Bool {
-        guard let host else { return false }
-        return (starts || snapshot.rows.contains(shown.id) || snapshot.disconnected.values.contains(shown.id)
-            || agents.directory.conversation(id: shown.id)?.host != nil)
-            && host.captureOrigin?.leaving(shown).session == shown.id
+    private struct Rejection {
+        var listed: Bool
+        var directory: Bool
+        var sameWindow: Bool
+    }
+
+    private func rejection(of shown: FrontSession, starts: Bool, snapshot: AgentSnapshot, through agents: AgentHub) -> Rejection? {
+        let listed = starts || snapshot.rows.contains(shown.id) || snapshot.disconnected.values.contains(shown.id)
+        let directory = agents.directory.conversation(id: shown.id)?.host != nil
+        let sameWindow = host?.captureOrigin?.leaving(shown).session == shown.id
+        return (listed || directory) && sameWindow ? nil : Rejection(listed: listed, directory: directory, sameWindow: sameWindow)
+    }
+
+    private func frontReadFacts(_ host: AgentTakeHost) -> [HistoryEntry.Fact] {
+        var reader = host.agentFrontReader
+        if let pressed = host.takePressedAt?.uptimeNanoseconds {
+            let recorded = Set(reader.traces.compactMap(\.askedAt))
+            let pending = (host.agents?.latestFrontReads ?? []).filter { ($0.askedAt ?? 0) >= pressed && !recorded.contains($0.askedAt ?? 0) }
+            reader.traces += pending.sorted { ($0.askedAt ?? 0) < ($1.askedAt ?? 0) }.map { unjudged in
+                var trace = timed(unjudged, host)
+                if trace.dropped == nil { trace.dropped = "accept: the take ended before it judged the read" }
+                return trace
+            }
+        }
+        guard let trace = reader.shownTrace else { return [] }
+        let count = reader.traces.count
+        return trace.facts + (count > 1 ? [.init(label: FrontReadTrace.countLabel, value: "\(count)")] : [])
+    }
+
+    private func timed(_ trace: FrontReadTrace, _ host: AgentTakeHost) -> FrontReadTrace {
+        var trace = trace
+        if let pressed = host.takePressedAt?.uptimeNanoseconds, let asked = trace.askedAt {
+            trace.sentAfterPressMs = asked >= pressed ? Int((asked - pressed) / 1_000_000) : -Int((pressed - asked) / 1_000_000)
+        }
+        return trace
+    }
+
+    private func noteTrace(_ check: AgentHub.HostFrontCheck) -> Int? {
+        guard let host, let trace = check.trace else { return nil }
+        host.agentFrontReader.traces.append(timed(trace, host))
+        return host.agentFrontReader.traces.count - 1
+    }
+
+    private func noteDrop(_ trace: Int?, _ dropped: String) {
+        guard let host, let trace, host.agentFrontReader.traces.indices.contains(trace),
+              host.agentFrontReader.traces[trace].dropped == nil
+        else { return }
+        host.agentFrontReader.traces[trace].dropped = dropped
+    }
+
+    private func noteNotAdmitted(_ shown: FrontSession, _ rejected: Rejection, trace: Int?) {
+        guard let host else { return }
+        let origin = host.captureOrigin.map { "\($0.bundleId)/\($0.pid.map(String.init) ?? "any pid")/\($0.windowId ?? "any window")" } ?? "none"
+        let app = "\(shown.app.bundle)/\(shown.app.pid)/\(shown.app.window ?? "no window")"
+        Log.agents.notice(
+            "front read dropped: shown=\(shown.id, privacy: .private) app=\(app, privacy: .public) origin=\(origin, privacy: .public) listed=\(rejected.listed, privacy: .public) directory=\(rejected.directory, privacy: .public)")
+        noteDrop(trace, "admits: listed \(rejected.listed), directory \(rejected.directory), "
+            + (rejected.sameWindow ? "same window" : "leaving: origin \(origin), shown app \(app)"))
     }
 
     private func inOriginWindow(_ app: FrontApp) -> Bool {
@@ -461,8 +536,9 @@ final class AgentTake {
         if dropped { host.redrawRecordingHUD() }
     }
 
-    private func capture(_ shown: FrontSession, starts: Bool, source: CapturedFocus.Source, readAt: UInt64? = nil) {
+    private func capture(_ shown: FrontSession, starts: Bool, source: CapturedFocus.Source, readAt: UInt64? = nil, trace: Int? = nil) {
         guard let host else { return }
+        host.agentFrontReader.capturedTrace = trace
         let captured = CapturedFocus(id: shown.id, readAt: readAt ?? DispatchTime.now().uptimeNanoseconds, app: shown.app, source: source)
         host.agentFocus = starts ? nil : captured
         host.agentNewConversation = starts ? captured : nil
@@ -498,32 +574,55 @@ final class AgentTake {
             let check = await agents.checkHostFront(fresh: true, answerWithin: frontAnswerLimit) { [weak self] early in
                 self?.takeReport(early, identity: identity, snapshot: snapshot)
             }
-            guard let host, !Task.isCancelled, host.takeIdentity === identity, inTime(host) else { return }
+            guard let host, host.takeIdentity === identity else { return }
+            let trace = noteTrace(check)
+            guard !Task.isCancelled else {
+                if check.fresh, check.shown != nil { noteDrop(trace, "accept: the take stopped waiting for the read") }
+                return
+            }
+            guard inTime(host) else {
+                if check.fresh, check.shown != nil { noteDrop(trace, "accept: the read landed after the release cutoff") }
+                return
+            }
             noteAnswer(check, terminal: .nothing)
             guard check.fresh else { return }
-            accept(check, askedAt: asking, snapshot: snapshot, reread: afterInput)
+            accept(check, askedAt: asking, snapshot: snapshot, reread: afterInput, trace: trace)
         }
     }
 
-    private func accept(_ check: AgentHub.HostFrontCheck, askedAt: UInt64, snapshot: AgentSnapshot, reread: Bool) {
-        guard let host, let agents = host.agents, inTime(host) else { return }
-        if let released = inputBoundary(host), inputAfter(released) == true { return }
+    private func accept(_ check: AgentHub.HostFrontCheck, askedAt: UInt64, snapshot: AgentSnapshot, reread: Bool, trace: Int?) {
+        guard let host, let agents = host.agents else { return }
+        guard inTime(host) else {
+            if check.shown != nil { noteDrop(trace, "accept: the read landed after the release cutoff") }
+            return
+        }
+        if let released = inputBoundary(host), inputAfter(released) == true {
+            if check.shown != nil { noteDrop(trace, "accept: input after the release") }
+            return
+        }
         let input = inputAfter(askedAt)
         if input == true {
+            if check.shown != nil { noteDrop(trace, "accept: input after the read was asked") }
             if mayRereadFront(host) { host.agentFrontReader.again = true }
             return
         }
         if let shown = check.shown {
-            guard admits(shown, starts: check.starts, snapshot: snapshot, through: agents) else {
+            if let rejected = rejection(of: shown, starts: check.starts, snapshot: snapshot, through: agents) {
+                noteNotAdmitted(shown, rejected, trace: trace)
                 if !check.unanswered, inOriginWindow(shown.app) { dropReport(host) }
                 return
             }
             if input == nil, !reread {
+                noteDrop(trace, "accept: input after the read could not be observed")
                 host.agentFocusUnconfirmed = true
                 return
             }
-            capture(shown, starts: check.starts, source: .read(again: reread))
+            capture(shown, starts: check.starts, source: .read(again: reread), trace: trace)
         } else if !check.unanswered, let notReady = check.notReady, let app = check.app, inOriginWindow(app) {
+            if host.agentFocus != nil || host.agentNewConversation != nil {
+                noteDrop(host.agentFrontReader.capturedTrace, "notReady: \(notReady.caseName) on a later read")
+                host.agentFrontReader.capturedTrace = nil
+            }
             host.agentFocus = nil
             host.agentNewConversation = nil
             host.agentHostCopyNotReady = notReady
@@ -568,7 +667,10 @@ final class AgentTake {
             host.agentNewConversation = nil
             cleared = true
         }
-        if cleared { host.redrawRecordingHUD() }
+        if cleared {
+            noteDrop(host.agentFrontReader.capturedTrace, "input: a click or key after the read cleared it")
+            host.redrawRecordingHUD()
+        }
     }
 
     @discardableResult
@@ -713,6 +815,7 @@ final class AgentTake {
         }
         var facts = AgentHistoryFacts.facts(
             address: address, resolution: resolution, focused: inFront, conversations: snapshot.conversations + agents.disconnected)
+        if case .ask(_, .nothingFocused) = resolution { facts += frontReadFacts(host) }
         if case .deliver(let id, _, .front) = resolution, let read = host.agentFocus ?? host.agentNewConversation, read.id == id,
            let pressed = host.takePressedAt?.uptimeNanoseconds {
             switch read.source {
@@ -900,7 +1003,7 @@ final class AgentTake {
         let name = AgentHandles.normalize(spoken)
         let target = focused()
         let facts = AgentHistoryFacts.rename(focused: target, to: name, conversations: snapshot.conversations + agents.disconnected)
-            + [held.map(AgentHistoryFacts.frontHeld)].compactMap { $0 }
+            + [held.map(AgentHistoryFacts.frontHeld)].compactMap { $0 } + (target == nil ? frontReadFacts(host) : [])
         func fail(_ message: String, action: HUDErrorAction? = nil, inFront: String? = nil, pageView: AgentPageView? = nil) {
             finishAgent(state: .error(message: message, action: action, heard: HeardExcerpt(heard: heard)),
                         outcome: .failed, heard: heard, body: "", transformed: nil, rewrite: nil, transitioned: true,
@@ -996,8 +1099,9 @@ final class AgentTake {
             inFront = focused()
             resolution = inFront.map { .deliver(id: $0, body: "", source: .front) } ?? .ask(body: "", reason: .nothingFocused)
         }
-        let facts = AgentHistoryFacts.status(address: address, resolution: resolution, focused: inFront, conversations: snapshot.conversations + agents.disconnected)
+        var facts = AgentHistoryFacts.status(address: address, resolution: resolution, focused: inFront, conversations: snapshot.conversations + agents.disconnected)
             + [held.map(AgentHistoryFacts.frontHeld)].compactMap { $0 }
+        if case .ask(_, .nothingFocused) = resolution { facts += frontReadFacts(host) }
         func fail(_ message: String, action: HUDErrorAction? = nil, keepingWords: Bool = false, pageView: AgentPageView? = nil) {
             let body = keepingWords ? heard : ""
             if keepingWords { host.rememberResult(heard) }

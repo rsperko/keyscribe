@@ -1931,3 +1931,66 @@ test("a page whose document has focus is not called unfocused, even when it repo
   assert.equal(h.events("shown").at(-1)?.away, undefined)
   assert.equal(await h.connector.readFront(readWithin(15_000), undefined, ""), "declined")
 })
+
+test("a read answers the box with typing focus beside the page's own conversation, with the page's seq and choices", async () => {
+  const conversations = [93, 77, 64, 26].map(id => ({ id, title: `Box ${id}`, named: true, cwd: `/w/${id}`, busy: false })) as Summary[]
+  const h = harness({ conversations })
+  await h.connect()
+  const view = { hasFocus: true, visibility: "visible", active: "textarea" }
+  h.connector.page({ page: "uq9atpnacw", seq: 95, focused: true, conversation: 77, pageConversation: 93, draft: false, reads: true, view, shown: [93, 77, 64, 26] })
+  const held = h.connector.nextCompose("uq9atpnacw", { asking: false })
+  await h.flush()
+  const reading = h.connector.readFront(readWithin(15000), undefined, "93")
+  const ask = await held
+  assert.equal(ask?.kind, "read")
+  h.connector.page({ page: "uq9atpnacw", seq: 96, focused: true, conversation: 77, pageConversation: 93, draft: false, read: ask!.id, reads: true, view })
+  const answer = await reading as { conversation?: number; pageConversation?: string; seq?: number } | null
+  assert.equal(answer?.conversation, 77)
+  assert.equal(answer?.pageConversation, "93")
+  assert.equal(answer?.seq, 96)
+})
+
+test("an older page report arriving after a newer one is ignored, and the read answers the newer box", async () => {
+  const conversations = [93, 77, 64, 26].map(id => ({ id, title: `Box ${id}`, named: true, cwd: `/w/${id}`, busy: false })) as Summary[]
+  const h = harness({ conversations })
+  await h.connect()
+  const view = { hasFocus: true, visibility: "visible", active: "textarea" }
+  h.connector.page({ page: "uq9atpnacw", seq: 138, focused: true, conversation: 77, pageConversation: 77, draft: false, reads: true, view, shown: [93, 77, 64, 26] })
+  await h.flush()
+  assert.equal(h.connector.page({
+    page: "uq9atpnacw", seq: 137, focused: true, conversation: null, pageConversation: 77, draft: false, reads: true, view, shown: [93, 77, 64, 26],
+    problem: "Ultimate shows several message boxes. Click in the one to use.", choices: [93, 64, 26],
+  }), false)
+  await h.flush()
+  assert.equal(h.events("shown").at(-1).session, session(77))
+  assert.equal(h.events("shown").at(-1).problem, undefined)
+  const held = h.connector.nextCompose("uq9atpnacw", { asking: false })
+  await h.flush()
+  const reading = h.connector.readFront(readWithin(15000), undefined, "77")
+  const ask = await held
+  h.connector.page({ page: "uq9atpnacw", seq: 139, focused: true, conversation: 77, pageConversation: 77, draft: false, read: ask!.id, reads: true, view })
+  const answer = await reading as { conversation?: number; pageConversation?: string; problem?: string } | null
+  assert.equal(answer?.conversation, 77)
+  assert.equal(answer?.pageConversation, "77")
+  assert.equal(answer?.problem, undefined)
+})
+
+test("a read answered by a page with several boxes and none chosen carries the page's seq and its choices", async () => {
+  const conversations = [93, 77, 64, 26].map(id => ({ id, title: `Box ${id}`, named: true, cwd: `/w/${id}`, busy: false })) as Summary[]
+  const h = harness({ conversations })
+  await h.connect()
+  const view = { hasFocus: true, visibility: "visible", active: "body" }
+  const several = { focused: true, conversation: null, pageConversation: 93, draft: false, reads: true, view,
+    problem: "Ultimate shows several message boxes. Click in the one to use.", choices: [93, 64, 0, 26] }
+  h.connector.page({ page: "uq9atpnacw", seq: 5, ...several })
+  const held = h.connector.nextCompose("uq9atpnacw", { asking: false })
+  await h.flush()
+  const reading = h.connector.readFront(readWithin(15000), undefined, "93")
+  const ask = await held
+  h.connector.page({ page: "uq9atpnacw", seq: 6, read: ask!.id, ...several })
+  const answer = await reading as { conversation?: number | null; seq?: number; choices?: number[]; problem?: string } | null
+  assert.equal(answer?.conversation, null)
+  assert.equal(answer?.seq, 6)
+  assert.deepEqual(answer?.choices, [93, 64, 26])
+  assert.match(answer?.problem ?? "", /several message boxes/)
+})

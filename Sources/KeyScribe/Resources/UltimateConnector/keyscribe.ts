@@ -42,6 +42,7 @@ export type PageView = { hasFocus: boolean; visibility: string; active?: string;
 export type Unfocused = { unfocused: true; view: PageView }
 export type ReadAnswer = {
   focused: boolean; conversation: number | null; newConversation?: boolean; pageConversation?: string; problem?: string; disconnected?: number
+  seq?: number; choices?: number[]
 }
 export type ComposeAsk = { id: string; kind?: "start" | "read"; conversation: number; text: string }
 export type Watch = { asking?: boolean; labelsOf?: unknown; labels?: unknown }
@@ -1171,6 +1172,7 @@ export function keyscribe(ultimate: Ultimate, host: Host, loadConfig: () => Prom
     const newConversation = report.newConversation === true
     const parent = typeof report.parent === "number" ? report.parent : undefined
     const pageConversation = typeof report.pageConversation === "number" ? String(report.pageConversation) : undefined
+    const choices = shownIds(report.choices)
     const stateChanged = !known || !known.focused || known.conversation !== conversation || known.draft !== draft
       || known.newConversation !== newConversation || known.parent !== parent || known.pageConversation !== pageConversation
       || known.problem !== report.problem
@@ -1185,7 +1187,7 @@ export function keyscribe(ultimate: Ultimate, host: Host, loadConfig: () => Prom
       seenAt: host.now(),
       problem: report.problem,
       seq: typeof report.seq === "number" ? report.seq : known?.seq,
-      choices: shownIds(report.choices),
+      choices,
       reads: report.reads === true,
       ...(report.view ? { view: report.view } : {}),
     })
@@ -1194,10 +1196,11 @@ export function keyscribe(ultimate: Ultimate, host: Host, loadConfig: () => Prom
     settleFront()
     if (asked?.page === report.page && awayButVisible({ focused, reads: report.reads === true, view: report.view })) asked.page = null
     else if (asked?.page === report.page) {
-      const shown = shownOf(focused ? { conversation, draft, newConversation, pageConversation, problem: report.problem, choices: shownIds(report.choices) } : null)
+      const shown = shownOf(focused ? { conversation, draft, newConversation, pageConversation, problem: report.problem, choices } : null)
       asked.answer({ focused, conversation: shown.target, ...(shown.newConversation ? { newConversation: true } : {}),
         ...(shown.pageConversation ? { pageConversation: shown.pageConversation } : {}), ...(shown.problem ? { problem: shown.problem } : {}),
-        ...(shown.disconnected !== null ? { disconnected: shown.disconnected } : {}) })
+        ...(shown.disconnected !== null ? { disconnected: shown.disconnected } : {}),
+        ...(typeof report.seq === "number" ? { seq: report.seq } : {}), ...(choices.length ? { choices } : {}) })
     }
     return true
   }
