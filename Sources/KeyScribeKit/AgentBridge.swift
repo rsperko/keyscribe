@@ -144,7 +144,7 @@ public enum AgentEvent: Equatable, Sendable {
     case notify(session: String, turn: String, on: Bool)
     case shown(
         session: String, on: Bool, draft: Bool = false, newConversation: Bool = false, problem: String? = nil, pageConversation: String? = nil,
-        visible: [String]? = nil, disconnected: String? = nil, away: [AgentPageAway]? = nil)
+        visible: [String]? = nil, disconnected: String? = nil, away: [AgentPageAway]? = nil, seq: Int? = nil, choices: [Int] = [])
 }
 
 public struct AgentPageAway: Codable, Equatable, Sendable {
@@ -224,7 +224,7 @@ extension AgentEvent {
         switch self {
         case .hello(let hello): hello.session
         case .typed(let session, _), .turnStarted(let session, _, _), .turnInput(let session, _, _), .absorbed(let session, _, _, _), .turnComplete(let session, _, _, _, _),
-             .title(let session, _), .waiting(let session, _), .notify(let session, _, _), .shown(let session, _, _, _, _, _, _, _, _): session
+             .title(let session, _), .waiting(let session, _), .notify(let session, _, _), .shown(let session, _, _, _, _, _, _, _, _, _, _): session
         case .ack, .submitted, .checked, .refused, .undelivered, .focused: nil
         }
     }
@@ -243,10 +243,12 @@ extension AgentEvent {
         case .title(let session, let text): return .title(session: rename(session), text: text)
         case .waiting(let session, let prompt): return .waiting(session: rename(session), prompt: prompt)
         case .notify(let session, let turn, let on): return .notify(session: rename(session), turn: turn, on: on)
-        case .shown(let session, let on, let draft, let newConversation, let problem, let pageConversation, let visible, let disconnected, let away):
+        case .shown(let session, let on, let draft, let newConversation, let problem, let pageConversation, let visible, let disconnected, let away,
+                    let seq, let choices):
             return .shown(
                 session: rename(session), on: on, draft: draft, newConversation: newConversation, problem: problem,
-                pageConversation: pageConversation, visible: visible?.map(rename), disconnected: disconnected.map(rename), away: away)
+                pageConversation: pageConversation, visible: visible?.map(rename), disconnected: disconnected.map(rename), away: away,
+                seq: seq, choices: choices)
         case .ack, .submitted, .checked, .refused, .undelivered, .focused: return self
         }
     }
@@ -351,6 +353,26 @@ public enum AgentBridgeCodec {
         var host: Bool?
     }
 
+    static let choicesLimit = 16
+
+    private struct LenientInt: Codable {
+        var value: Int?
+        init(from decoder: Decoder) throws { value = try? Int(from: decoder) }
+        func encode(to encoder: Encoder) throws { try value.encode(to: encoder) }
+    }
+
+    private struct LenientInts: Codable {
+        var value: [Int] = []
+        init(from decoder: Decoder) throws {
+            guard var items = try? decoder.unkeyedContainer() else { return }
+            while !items.isAtEnd, value.count < AgentBridgeCodec.choicesLimit {
+                if let item = try? items.decode(Int.self) { value.append(item) } else if (try? items.decode(Skipped.self)) == nil { break }
+            }
+        }
+        func encode(to encoder: Encoder) throws { try value.encode(to: encoder) }
+        private struct Skipped: Decodable { init(from decoder: Decoder) {} }
+    }
+
     private struct Wire: Codable {
         var op: String
         var id: String?
@@ -395,6 +417,8 @@ public enum AgentBridgeCodec {
         var disconnected: String?
         var visible: [String]?
         var away: AgentPageAway.List?
+        var seq: LenientInt?
+        var choices: LenientInts?
         var state: String?
         var check: String?
         var handedAt: Double?
@@ -476,7 +500,7 @@ public enum AgentBridgeCodec {
                           pageConversation: w.pageConversation.map { String($0.prefix(64)) },
                           visible: w.visible.map { $0.prefix(visibleLimit).map { String($0.prefix(512)) } },
                           disconnected: w.disconnected.map { String($0.prefix(512)) },
-                          away: w.away?.value)
+                          away: w.away?.value, seq: w.seq?.value, choices: Array((w.choices?.value ?? []).prefix(choicesLimit)))
         case "turnComplete":
             let from = w.from.flatMap(AgentTurnInput.Sender.init(rawValue:))
             let accepted = w.accepted.map {

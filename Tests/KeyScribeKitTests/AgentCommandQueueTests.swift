@@ -912,6 +912,17 @@ struct AgentBridgeCodecTests {
         #expect(view.described == "has focus: no, visibility: visible, focused element: textarea (textbox)")
     }
 
+    @Test func aPageReportKeepsItsSeqAndChoicesAndAMalformedOneStillDecodesTheReport() throws {
+        let wire = Data(#"{"op":"shown","session":"61@/u/p","on":false,"problem":"Several boxes.","seq":12,"choices":[93,64,26]}"#.utf8)
+        let event = try AgentBridgeCodec.decodeEvent(wire)
+        #expect(event == .shown(session: "61@/u/p", on: false, problem: "Several boxes.", seq: 12, choices: [93, 64, 26]))
+        #expect(event.renamingSession { "ultimate:" + $0 } == .shown(session: "ultimate:61@/u/p", on: false, problem: "Several boxes.", seq: 12, choices: [93, 64, 26]))
+        let odd = Data(#"{"op":"shown","session":"s","on":true,"seq":"twelve","choices":[1,"x",2]}"#.utf8)
+        #expect(try AgentBridgeCodec.decodeEvent(odd) == .shown(session: "s", on: true, choices: [1, 2]))
+        let many = Data(#"{"op":"shown","session":"s","on":true,"choices":[\#((1...40).map(String.init).joined(separator: ","))]}"#.utf8)
+        #expect(try AgentBridgeCodec.decodeEvent(many) == .shown(session: "s", on: true, choices: Array(1...16)))
+    }
+
     @Test func aReportWithoutTheListSaysNothingAboutUnfocusedPagesAndAnEmptyListSaysThereAreNone() throws {
         #expect(try AgentBridgeCodec.decodeEvent(Data(#"{"op":"shown","session":"s","on":false}"#.utf8)) == .shown(session: "s", on: false))
         #expect(try AgentBridgeCodec.decodeEvent(Data(#"{"op":"shown","session":"s","on":true,"away":[]}"#.utf8)) == .shown(session: "s", on: true, away: []))
@@ -924,7 +935,7 @@ struct AgentBridgeCodecTests {
         #"{"op":"shown","session":"s","on":false,"away":[{"pageConversation":61,"view":{"hasFocus":false}}, 5, "x", {"pageConversation":"61"}]}"#,
     ])
     func anUnfocusedPageWithAMalformedOrMissingViewIsStillUnfocused(_ json: String) throws {
-        guard case .shown(_, _, _, _, _, _, _, _, let away) = try AgentBridgeCodec.decodeEvent(Data(json.utf8)) else {
+        guard case .shown(_, _, _, _, _, _, _, _, let away, _, _) = try AgentBridgeCodec.decodeEvent(Data(json.utf8)) else {
             Issue.record("not a shown event")
             return
         }
@@ -937,7 +948,7 @@ struct AgentBridgeCodecTests {
     @Test func theListOfUnfocusedPagesIsBoundedAndItsConversationsShort() throws {
         let entries = (0..<(AgentBridgeCodec.visibleLimit + 5)).map { _ in #"{"pageConversation":"\#(String(repeating: "9", count: 200))","view":{"hasFocus":false,"visibility":"visible"}}"# }
         let wire = Data(#"{"op":"shown","session":"s","on":false,"away":[\#(entries.joined(separator: ","))]}"#.utf8)
-        guard case .shown(_, _, _, _, _, _, _, _, let away?) = try AgentBridgeCodec.decodeEvent(wire) else {
+        guard case .shown(_, _, _, _, _, _, _, _, let away?, _, _) = try AgentBridgeCodec.decodeEvent(wire) else {
             Issue.record("no list")
             return
         }

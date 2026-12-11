@@ -922,7 +922,9 @@ sent. Open one, or name a conversation in your instruction.” When a connected 
 moment, with nothing else naming the front, the take waits a few seconds more and the HUD says “Waiting for [host] to show its
 conversation…”; a page that answers then gets the take, if no click or key came after the read was asked and it answers for the
 window the take started in. When the host or terminal had not answered by then, or could not answer, the hold, and “check on this conversation” or a rename of it, say so instead: “Ultimate for app didn’t answer in time. Nothing sent.”, or the
-terminal's name, and the words are kept for Paste last dictation. When input cannot be observed at all (no Accessibility), the hold,
+terminal's name, and the words are kept for Paste last dictation. When the last answer came for another window than
+the one the take started in, the take says “The window changed after the press. Nothing sent.” rather than nothing
+focused or that window's page problem. When input cannot be observed at all (no Accessibility), the hold,
 and “check on this conversation” or a rename of it, say so instead and offer **Accessibility Settings…**. A spoken name or conversation number still
 wins and never waits for the read, and neither does a take that reaches an agent mode only through a spoken
 phrase after the press. When the read lands, only the highlight and the headline change: the list keeps its

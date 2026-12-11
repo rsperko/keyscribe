@@ -2589,7 +2589,7 @@ final class AgentHub {
             if changed, directory.revision == revision { onChange?() }
         case .notify(let session, let turn, let on):
             _ = notify(session: session, turn: turn, on: on)
-        case .shown(let session, let on, let draft, let newConversation, _, _, let visible, let disconnected, _):
+        case .shown(let session, let on, let draft, let newConversation, _, _, let visible, let disconnected, _, _, _):
             guard let host = AgentSessionID.split(session)?.agent, hosts.contains(where: { $0.kind.id == host }) else { break }
             let slot = Self.slot(host, Self.instance(of: session))
             if let visible, visibleByHost[slot] != Set(visible) {

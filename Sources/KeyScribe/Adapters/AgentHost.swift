@@ -65,6 +65,7 @@ public struct FrontReadTrace: Equatable, Sendable {
     public var askedAt: UInt64?
     public var sentAfterPressMs: Int?
     public var dropped: String?
+    public var windowChanged = false
 
     public init(lastReport: String? = nil, askedAt: UInt64? = nil) {
         self.lastReport = lastReport

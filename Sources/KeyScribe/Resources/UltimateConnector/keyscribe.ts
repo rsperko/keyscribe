@@ -325,6 +325,7 @@ export function keyscribe(ultimate: Ultimate, host: Host, loadConfig: () => Prom
   let toldVisible = ""
   let toldUnfocused = ""
   let wantedChoices: number[] = []
+  let wantedSeq: number | undefined
   const reads = new Map<string, { page: string | null; answer: (answer: ReadAnswer | null) => void }>()
   let telling = false
   let retelling: (() => void) | null = null
@@ -1005,13 +1006,13 @@ export function keyscribe(ultimate: Ultimate, host: Host, loadConfig: () => Prom
 
   function frontPage(): {
     page: string; conversation: number | null; draft: boolean; newConversation: boolean; parent?: number; pageConversation?: string; problem?: string
-    choices: number[]
+    seq?: number; choices: number[]
   } | null {
     const now = host.now()
     for (const [page, p] of pages) if (!waiters.has(page) && now - p.seenAt > silenceOf(p)) pages.delete(page)
     let best: {
       page: string; conversation: number | null; draft: boolean; newConversation: boolean; parent?: number; pageConversation?: string
-      focusedAt: number; problem?: string; choices: number[]
+      focusedAt: number; problem?: string; seq?: number; choices: number[]
     } | null = null
     for (const [page, p] of pages) if (p.focused && p.focusedAt > 0 && (!best || p.focusedAt > best.focusedAt)) best = { page, ...p }
     return best
@@ -1086,6 +1087,8 @@ export function keyscribe(ultimate: Ultimate, host: Host, loadConfig: () => Prom
       ...(pageConversation ? { pageConversation } : {}),
       ...(disconnected !== null ? { disconnected: sessionOf(disconnected) } : {}),
       ...(away.length ? { away } : {}),
+      ...(typeof wantedSeq === "number" ? { seq: wantedSeq } : {}),
+      ...(wantedChoices.length ? { choices: wantedChoices } : {}),
       session: sessionOf(via), on: target !== null, draft, instance: instanceOf(via), connection,
       visible: shownNow.map(sessionOf),
     }
@@ -1135,6 +1138,7 @@ export function keyscribe(ultimate: Ultimate, host: Host, loadConfig: () => Prom
     wantedPage = shown?.pageConversation
     wantedProblem = shown?.problem
     wantedChoices = shown?.choices ?? []
+    wantedSeq = shown?.seq
     tell()
     sweep()
   }

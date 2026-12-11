@@ -310,6 +310,7 @@ final class AgentTake {
                 if check.fresh, !check.unanswered, let app = check.app, inOriginWindow(app), answerCounts(askedAt: asking, host) {
                     dropReport(host)
                 }
+                if check.fresh, check.notReady != nil, let app = check.app, !inOriginWindow(app) { noteWindowChanged(trace) }
                 take(check, trace: trace)
                 if host.agentFrontReader.fresh, !check.fresh { shown = nil }
                 return false
@@ -437,9 +438,10 @@ final class AgentTake {
         return (listed || directory) && sameWindow ? nil : Rejection(listed: listed, directory: directory, sameWindow: sameWindow)
     }
 
-    private func frontReadFacts(_ host: AgentTakeHost) -> [HistoryEntry.Fact] {
+    private func judgedReader(_ host: AgentTakeHost) -> AgentFrontReader {
         var reader = host.agentFrontReader
         if let pressed = host.takePressedAt?.uptimeNanoseconds {
+            reader.traces = reader.traces.filter { ($0.askedAt ?? 0) >= pressed }
             let recorded = Set(reader.traces.compactMap(\.askedAt))
             let pending = (host.agents?.latestFrontReads ?? []).filter { ($0.askedAt ?? 0) >= pressed && !recorded.contains($0.askedAt ?? 0) }
             reader.traces += pending.sorted { ($0.askedAt ?? 0) < ($1.askedAt ?? 0) }.map { unjudged in
@@ -448,7 +450,16 @@ final class AgentTake {
                 return trace
             }
         }
-        guard let trace = reader.shownTrace else { return [] }
+        return reader
+    }
+
+    private func frontReadFacts(_ host: AgentTakeHost, nothingFocused: Bool) -> [HistoryEntry.Fact] {
+        frontReadFacts(judgedReader(host), nothingFocused: nothingFocused)
+    }
+
+    private func frontReadFacts(_ reader: AgentFrontReader, nothingFocused: Bool) -> [HistoryEntry.Fact] {
+        let dropped = reader.traces.last { $0.dropped != nil && $0.answeredConversation } ?? reader.traces.last { $0.dropped != nil }
+        guard let trace = nothingFocused ? reader.shownTrace : dropped else { return [] }
         let count = reader.traces.count
         return trace.facts + (count > 1 ? [.init(label: FrontReadTrace.countLabel, value: "\(count)")] : [])
     }
@@ -480,8 +491,15 @@ final class AgentTake {
         let app = "\(shown.app.bundle)/\(shown.app.pid)/\(shown.app.window ?? "no window")"
         Log.agents.notice(
             "front read dropped: shown=\(shown.id, privacy: .private) app=\(app, privacy: .public) origin=\(origin, privacy: .public) listed=\(rejected.listed, privacy: .public) directory=\(rejected.directory, privacy: .public)")
+        let judged = trace.map { host.agentFrontReader.traces.indices.contains($0) && host.agentFrontReader.traces[$0].dropped == nil } ?? false
         noteDrop(trace, "admits: listed \(rejected.listed), directory \(rejected.directory), "
             + (rejected.sameWindow ? "same window" : "leaving: origin \(origin), shown app \(app)"))
+        if judged, !rejected.sameWindow { noteWindowChanged(trace) }
+    }
+
+    private func noteWindowChanged(_ trace: Int?) {
+        guard let host, host.captureOrigin != nil, let trace, host.agentFrontReader.traces.indices.contains(trace) else { return }
+        host.agentFrontReader.traces[trace].windowChanged = true
     }
 
     private func inOriginWindow(_ app: FrontApp) -> Bool {
@@ -618,6 +636,8 @@ final class AgentTake {
                 return
             }
             capture(shown, starts: check.starts, source: .read(again: reread), trace: trace)
+        } else if !check.unanswered, check.notReady != nil, let app = check.app, !inOriginWindow(app) {
+            noteWindowChanged(trace)
         } else if !check.unanswered, let notReady = check.notReady, let app = check.app, inOriginWindow(app) {
             if host.agentFocus != nil || host.agentNewConversation != nil {
                 noteDrop(host.agentFrontReader.capturedTrace, "notReady: \(notReady.caseName) on a later read")
@@ -815,7 +835,9 @@ final class AgentTake {
         }
         var facts = AgentHistoryFacts.facts(
             address: address, resolution: resolution, focused: inFront, conversations: snapshot.conversations + agents.disconnected)
-        if case .ask(_, .nothingFocused) = resolution { facts += frontReadFacts(host) }
+        let reader = judgedReader(host)
+        let nothingFocused = if case .ask(_, .nothingFocused) = resolution { true } else { false }
+        facts += frontReadFacts(reader, nothingFocused: nothingFocused)
         if case .deliver(let id, _, .front) = resolution, let read = host.agentFocus ?? host.agentNewConversation, read.id == id,
            let pressed = host.takePressedAt?.uptimeNanoseconds {
             switch read.source {
@@ -851,6 +873,13 @@ final class AgentTake {
             finishAgent(state: .error(message: AgentOutput.kept(line, body: body), action: unanswered.action, heard: HeardExcerpt(heard: body)),
                         outcome: .failed, heard: heard, body: body, transformed: nil, rewrite: nil, recorded: line,
                         facts: facts + [.init(label: AgentHistoryFacts.inFrontLabel, value: unanswered.line)])
+            return
+        }
+        if case .ask(let body, .nothingFocused) = resolution, reader.traces.last?.windowChanged == true {
+            let line = Self.windowChangedLine
+            finishAgent(state: .error(message: AgentOutput.kept(line, body: body), action: nil, heard: HeardExcerpt(heard: body)),
+                        outcome: .failed, heard: heard, body: body, transformed: nil, rewrite: nil, recorded: line,
+                        facts: facts + [.init(label: AgentHistoryFacts.inFrontLabel, value: line)])
             return
         }
         if case .ask(let body, .nothingFocused) = resolution, let notReady = host.agentHostCopyNotReady {
@@ -939,6 +968,8 @@ final class AgentTake {
         }
     }
 
+    static let windowChangedLine = "The window changed after the press. \(AgentOutput.nothingSent)"
+
     static var unconfirmedLine: String {
         "\(unconfirmed) \(AgentOutput.nothingSent) Name a conversation in your instruction, or check that Accessibility is on for \(Branding.appName)."
     }
@@ -1003,7 +1034,7 @@ final class AgentTake {
         let name = AgentHandles.normalize(spoken)
         let target = focused()
         let facts = AgentHistoryFacts.rename(focused: target, to: name, conversations: snapshot.conversations + agents.disconnected)
-            + [held.map(AgentHistoryFacts.frontHeld)].compactMap { $0 } + (target == nil ? frontReadFacts(host) : [])
+            + [held.map(AgentHistoryFacts.frontHeld)].compactMap { $0 } + frontReadFacts(host, nothingFocused: target == nil)
         func fail(_ message: String, action: HUDErrorAction? = nil, inFront: String? = nil, pageView: AgentPageView? = nil) {
             finishAgent(state: .error(message: message, action: action, heard: HeardExcerpt(heard: heard)),
                         outcome: .failed, heard: heard, body: "", transformed: nil, rewrite: nil, transitioned: true,
@@ -1101,7 +1132,8 @@ final class AgentTake {
         }
         var facts = AgentHistoryFacts.status(address: address, resolution: resolution, focused: inFront, conversations: snapshot.conversations + agents.disconnected)
             + [held.map(AgentHistoryFacts.frontHeld)].compactMap { $0 }
-        if case .ask(_, .nothingFocused) = resolution { facts += frontReadFacts(host) }
+        let nothingFocused = if case .ask(_, .nothingFocused) = resolution { true } else { false }
+        facts += frontReadFacts(host, nothingFocused: nothingFocused)
         func fail(_ message: String, action: HUDErrorAction? = nil, keepingWords: Bool = false, pageView: AgentPageView? = nil) {
             let body = keepingWords ? heard : ""
             if keepingWords { host.rememberResult(heard) }
@@ -1367,7 +1399,10 @@ final class AgentTake {
         recorded: String? = nil, facts: [HistoryEntry.Fact], awaitingReceipt awaited: (request: String, receipt: AgentReceipt)? = nil,
         actedOn: String? = nil
     ) {
-        guard let host, host.finishAgent(
+        guard let host else { return }
+        let traced = [FrontReadTrace.reportLabel, FrontReadTrace.readLabel, FrontReadTrace.droppedLabel]
+        let facts = facts.contains { traced.contains($0.label) } ? facts : facts + frontReadFacts(host, nothingFocused: false)
+        guard host.finishAgent(
             state: state, outcome: outcome, heard: heard, body: body, transformed: transformed, rewrite: rewrite,
             transitioned: transitioned, hideAfter: hideAfter, summary: summary, recorded: recorded, facts: facts,
             onRecorded: awaited.map { awaited in { [weak output] entry in

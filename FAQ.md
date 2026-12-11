@@ -524,7 +524,8 @@ An instruction that starts with a conversation's name or number goes there, and 
 Otherwise it goes to the conversation you were looking at when you started speaking; switching to another one
 while you speak doesn't move it. If you switch before KeyScribe has confirmed which conversation was in front,
 nothing is sent, so a switch can never redirect it. If no conversation can be identified in front, nothing is sent and the panel
-says “No conversation focused. Open one, or name a conversation in your instruction.” KeyScribe never picks
+says “No conversation focused. Open one, or name a conversation in your instruction.” If you moved to another
+window after starting, it says “The window changed after the press.” instead. KeyScribe never picks
 another conversation instead, and never remembers one for later. Saying “open” and a conversation's name brings
 it forward and sends nothing; while it stays in front, instructions without a name go there.
 

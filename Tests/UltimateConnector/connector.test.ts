@@ -917,9 +917,11 @@ test("a page with several message boxes and none chosen names them in its proble
   h.connector.page({ page: "p1", seq: 1, focused: true, conversation: null, draft: false,
     problem: "Ultimate shows several message boxes. Click in the one to use.", choices: [61, 62] })
   await h.flush()
-  const problem = h.events("shown").at(-1).problem as string
+  const shown = h.events("shown").at(-1)
+  const problem = shown.problem as string
   assert.match(problem, /ultimate 61, ultimate 62/)
   assert.match(problem, /Click in the one to use, or say its name\./)
+  assert.deepEqual([shown.seq, shown.choices], [1, [61, 62]])
 })
 
 test("a browser counts as automated when it says automation drives it or when it runs headless", () => {

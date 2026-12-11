@@ -218,7 +218,7 @@ final class UltimateHost: AgentHost {
     }
 
     func observe(_ event: AgentEvent) {
-        guard case .shown(let session, let on, _, let newConversation, let problem, let pageConversation, _, let disconnected, let away) = event
+        guard case .shown(let session, let on, _, let newConversation, let problem, let pageConversation, _, let disconnected, let away, let seq, let choices) = event
         else { return }
         guard let location = Self.location(of: session) else {
             Log.agents.info("\(Self.kind.displayName, privacy: .public) page report was not recorded: invalid conversation identity")
@@ -228,7 +228,8 @@ final class UltimateHost: AgentHost {
         let report = Report(
             conversation: on ? location.native : nil, pageConversation: pageConversation,
             on: on, newConversation: newConversation, problem: problem,
-            disconnected: on ? nil : disconnected.flatMap(Self.location(of:)).flatMap { $0.instance == location.instance ? $0.native : nil })
+            disconnected: on ? nil : disconnected.flatMap(Self.location(of:)).flatMap { $0.instance == location.instance ? $0.native : nil },
+            seq: seq, choices: choices)
         reports[location.instance] = report.claimsFocus ? report : nil
         reportedAt[location.instance] = report.claimsFocus ? DispatchTime.now().uptimeNanoseconds : nil
         self.away[location.instance] = away.map { Dictionary($0.map { (Self.pageKey($0.pageConversation), $0.view) }, uniquingKeysWith: { first, _ in first }) }
@@ -320,19 +321,24 @@ final class UltimateHost: AgentHost {
         let claimed = lastClaim[page.project.home]
         let asked = DispatchTime.now().uptimeNanoseconds
         var trace = FrontReadTrace(lastReport: lastReport(of: page), askedAt: asked)
+        func publish(_ published: FrontReadTrace) {
+            if (latestFrontRead?.askedAt ?? 0) <= asked { latestFrontRead = published }
+        }
+        var asking = trace
+        asking.answer = "no answer yet"
+        asking.dropped = "pending: the page had not answered when the take stopped waiting"
+        publish(asking)
         let read = await readPage(page.project.lock.port, page.urlConversation)
         trace.tookMs = Int((DispatchTime.now().uptimeNanoseconds - asked) / 1_000_000)
         trace.answer = Self.described(read)
         if case .answered(let report) = read { trace.answeredConversation = report.on }
-        func publish(_ published: FrontReadTrace) {
-            if (latestFrontRead?.askedAt ?? 0) <= asked { latestFrontRead = published }
-        }
         var pending = trace
         pending.dropped = "pending: the window and its address were still being checked when the take stopped waiting"
         publish(pending)
-        func traced(_ focus: AgentHostFocus, dropped: String? = nil) -> AgentHostFocus {
+        func traced(_ focus: AgentHostFocus, dropped: String? = nil, windowChanged: Bool = false) -> AgentHostFocus {
             var focus = focus
             trace.dropped = dropped
+            trace.windowChanged = windowChanged
             publish(trace)
             focus.trace = trace
             if let dropped {
@@ -366,20 +372,26 @@ final class UltimateHost: AgentHost {
         guard after.pid == page.app.pid, after.window == page.app.window else {
             after.instance = page.app.instance
             return traced(unconfirmed(in: after), dropped:
-                "window: \(FrontReadTrace.describe(after)) in front after the read, \(FrontReadTrace.describe(page.app)) before it")
+                "window: \(FrontReadTrace.describe(after)) in front after the read, \(FrontReadTrace.describe(page.app)) before it", windowChanged: true)
         }
         if !Self.matches(report, urlConversation: page.urlConversation), report.claimsFocus {
             let again = await verifiedPage(requireClaim: false)
             if Task.isCancelled { return traced(unconfirmed(in: page.app), dropped: "recheck: cancelled") }
             guard let again else {
+                if let now = frontApp(), now.pid != page.app.pid || now.window != page.app.window {
+                    return traced(unconfirmed(in: page.app), dropped:
+                        "window: \(FrontReadTrace.describe(now)) in front on recheck, \(FrontReadTrace.describe(page.app)) before it",
+                        windowChanged: true)
+                }
                 return traced(unconfirmed(in: page.app), dropped: "recheck: no Ultimate page in front when the address was read again")
-            }
-            guard again.answering, again.project.home == page.project.home else {
-                return traced(unconfirmed(in: page.app), dropped: "recheck: the page in front belongs to a project that is not answering")
             }
             guard again.app.pid == page.app.pid, again.app.window == page.app.window else {
                 return traced(unconfirmed(in: page.app), dropped:
-                    "window: \(FrontReadTrace.describe(again.app)) in front on recheck, \(FrontReadTrace.describe(page.app)) before it")
+                    "window: \(FrontReadTrace.describe(again.app)) in front on recheck, \(FrontReadTrace.describe(page.app)) before it",
+                    windowChanged: true)
+            }
+            guard again.answering, again.project.home == page.project.home else {
+                return traced(unconfirmed(in: page.app), dropped: "recheck: the page in front belongs to a project that is not answering")
             }
             guard Self.matches(report, urlConversation: again.urlConversation) else {
                 return traced(unconfirmed(in: page.app), dropped:

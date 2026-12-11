@@ -108,9 +108,13 @@ review keeps finding the same few of them.
   the input may have changed; a recipient must be in the window the take started in, and so must a problem that
   clears it. During an Agent take, input while the user still speaks reads again, one read at a time; a read that
   does not answer (another app in front, no answer in time) keeps the target it had, and input after release reads
-  nothing. History's "Front read" fact says whether the front came from the host's report before the press (and its
+  nothing. A take that ends with nothing focused, when the last read answered for another window than the take
+  started in (the host's window check, or the take's own window check, dropped it, or its page problem came from that
+  window), says the window changed after the press; an unanswered read or unobservable input still speaks first.
+  History's "Front read" fact says whether the front came from the host's report before the press (and its
   age) or from a read (when, and whether input made it read again). A take, `check on` or rename that ends with no
-  conversation in front after a fresh read also records the page's last report and the window's address, what the read
+  conversation in front after a fresh read, or that names its conversation while a front read was dropped or never
+  judged, also records the page's last report (with the `seq` and choices the page pushed, as a read answer carries) and the window's address, what the read
   answered (with the page's `seq` and choices, when it was sent after the press and how long it took) and the check
   that dropped it ("Front read dropped by": the host's page-address match or window check, the hub's `inFront`
   guard, a hold reason, a restarted copy's recovery, the take's input and timing checks, or its window and listing

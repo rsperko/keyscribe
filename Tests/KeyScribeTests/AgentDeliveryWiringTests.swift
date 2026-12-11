@@ -2922,7 +2922,7 @@ struct AgentDeliveryWiringTests {
             hello.instance = "ultimate-\(native)"
             rig.hub.handle(.hello(hello))
         }
-        if origin != .addressRecheckOutlastsTheWait { rig.hub.handle(.shown(session: id("77"), on: true, pageConversation: "93")) }
+        if origin != .addressRecheckOutlastsTheWait { rig.hub.handle(.shown(session: id("77"), on: true, pageConversation: "93", seq: 4, choices: [93, 77])) }
         await rig.hub.refreshHostsForPress()
         rig.controller.setNextModeOverride(id: Mode.agentModeId)
         rig.controller.handleStart()
@@ -2968,11 +2968,142 @@ struct AgentDeliveryWiringTests {
         }
         #expect(dropped?.hasPrefix("admits:") == true, "\(facts)")
         #expect(dropped?.contains("shown app com.google.Chrome.app.x/40/cg:1") == true, "\(facts)")
-        #expect(facts.first { $0.label == FrontReadTrace.reportLabel }?.value.hasPrefix("conversation 77, page 93, focused") == true, "\(facts)")
+        let windowChanged = [.anotherWindow, .anotherPid, .anotherWindowThenAClickAndSeveralBoxes].contains(origin)
+        #expect(errors.contains { $0.hasPrefix(AgentTake.windowChangedLine) } == windowChanged, "\(errors)")
+        #expect(facts.first { $0.label == FrontReadTrace.reportLabel }?.value.hasPrefix("conversation 77, page 93, focused, choices 93 77, seq 4") == true, "\(facts)")
         #expect(facts.first { $0.label == FrontReadTrace.readLabel }?.value.contains("ms after the press") == true, "\(facts)")
         if [.anotherWindowThenAClickAndAnUnansweredRead, .anotherWindowThenAClickAndSeveralBoxes].contains(origin) {
             #expect(facts.first { $0.label == FrontReadTrace.countLabel }?.value == "2", "\(facts)")
         }
+    }
+
+    enum FrontReadDrop: String, CaseIterable, Sendable {
+        case windowChangedAfterTheRead, noListedConversation, unlistedConversation, slotNotHeldByItsConnector
+        case inputAfterTheAsk, inputAfterTheRelease, inputUnobservable, landedAfterTheCutoff, namedTakeWindowChangedAfterTheRead
+        case windowChangedDuringTheAddressRecheck, inputAfterTheAskThenTheRereadDelivers, checkOnAllAfterTheWindowChanged
+    }
+
+    @Test(arguments: FrontReadDrop.allCases)
+    func eachCheckThatDropsAFrontReadSaysWhyOnScreenAndInHistory(drop: FrontReadDrop) async {
+        let home = "/u/.ultimate/projects/app-1234"
+        let browser = AgentHostApp(bundle: "com.google.Chrome.app.x", pid: 40, name: "Ultimate", window: "cg:1")
+        let project = UltimateHost.Running(home: home, project: .init(root: "/w/app", name: "app"), lock: .init(pid: 9, port: 4747))
+        @MainActor final class Page { var reads = 0; var open = true; var moved = false; var silentAfterFirst = false }
+        let page = Page()
+        page.open = ![.inputAfterTheAsk, .inputAfterTheAskThenTheRereadDelivers, .inputAfterTheRelease, .landedAfterTheCutoff].contains(drop)
+        page.silentAfterFirst = drop == .inputAfterTheAsk
+        let shows = drop == .unlistedConversation ? "55" : "61"
+        let moves = [.windowChangedAfterTheRead, .namedTakeWindowChangedAfterTheRead, .checkOnAllAfterTheWindowChanged].contains(drop)
+        let rechecks = drop == .windowChangedDuringTheAddressRecheck
+        let ultimate = UltimateHost(
+            home: "/u", enrolled: { [UltimateNamingTests.setup] }, readProjects: { _ in [project] },
+            readConversations: { _, _ in .connector(drop == .noListedConversation ? [] : ["61", "62"].map { .init(id: $0, folder: "/w/\($0)") }) },
+            readFront: { _, _ in
+                let count = await MainActor.run { page.reads += 1; return page.reads }
+                if count > 1, await MainActor.run(body: { page.silentAfterFirst }) { return .silent }
+                while await MainActor.run(body: { !page.open }) {
+                    try? await Task.sleep(for: .milliseconds(5))
+                    if Task.isCancelled { return .silent }
+                }
+                if moves { await MainActor.run { page.moved = true } }
+                return .answered(UltimateHost.Report(
+                    conversation: shows, pageConversation: rechecks ? "62" : nil, on: true, newConversation: false, problem: nil))
+            },
+            show: { _, _ in .unanswered }, retitle: { _, _, _ in false },
+            frontApp: { page.moved ? AgentHostApp(bundle: "com.tinyspeck.slackmacgap", pid: 77, name: "Slack", window: "cg:9") : browser },
+            documentURL: { app in
+                guard app.bundle == browser.bundle else { return nil }
+                if rechecks, await MainActor.run(body: { page.reads > 0 }) {
+                    await MainActor.run { page.moved = true }
+                    return nil
+                }
+                return URL(string: rechecks ? "http://ultimate.localhost:4747/?conversation=61" : "http://ultimate.localhost:4747/")
+            }, activate: { _, _ in false })
+        let snapshot = TargetSnapshot(bundleId: browser.bundle, pid: Int32(browser.pid), focusedWindowId: browser.window)
+        let engine = BlockedEngine()
+        let named = drop == .namedTakeWindowChangedAfterTheRead
+        let builder = AgentSessionID.make(agent: "ultimate", native: AgentHostLocation(host: "ultimate", instance: home, native: "62").conversationKey)
+        let transcript = named ? "Tell builder, ping." : drop == .checkOnAllAfterTheWindowChanged ? "Check on all conversations." : "Ping."
+        let cutoff = drop == .landedAfterTheCutoff
+        let rig = await rig(transcript, namesFile: named ? #"{"schema_version":1,"names":{"\#(builder)":"builder"}}"# : nil,
+                            front: FrontWindow(snapshot), engine: cutoff ? engine : nil, frontGrace: cutoff ? .milliseconds(300) : .seconds(2),
+                            hosts: [AgentHostIntegration(kind: UltimateHost.kind, make: { ultimate })])
+        defer { rig.cleanUp() }
+        if cutoff { rig.controller.frontHoldLimit = .milliseconds(50) }
+        if drop == .inputUnobservable { rig.controller.inputAfter = { _ in nil } }
+        func id(_ native: String) -> String {
+            AgentSessionID.make(agent: "ultimate", native: AgentHostLocation(host: "ultimate", instance: home, native: native).conversationKey)
+        }
+        let connected: [String] = switch drop {
+        case .noListedConversation: []
+        case .slotNotHeldByItsConnector: ["62"]
+        default: ["61", "62"]
+        }
+        for native in connected {
+            var hello = AgentHostTests.hello(id(native))
+            hello.agent = "ultimate"
+            hello.features = ["shown", "readiness"]
+            hello.instance = "ultimate-\(native)"
+            rig.hub.handle(.hello(hello))
+        }
+        await rig.hub.refreshHostsForPress()
+        rig.controller.setNextModeOverride(id: Mode.agentModeId)
+        rig.controller.handleStart()
+        await rig.controller.captureBringUpTask?.value
+        await waitFor { page.reads > 0 }
+        switch drop {
+        case .inputAfterTheAsk, .inputAfterTheAskThenTheRereadDelivers:
+            rig.inputs.clickNow()
+            page.open = true
+            await waitFor { page.reads > 1 }
+        case .inputAfterTheRelease:
+            rig.controller.handleCommit()
+            rig.inputs.clickNow()
+            page.open = true
+        case .landedAfterTheCutoff:
+            rig.controller.handleCommit()
+            await waitFor(within: .milliseconds(450)) { false }
+            page.open = true
+        default:
+            break
+        }
+        await rig.controller.agentFrontTask?.value
+        if ![.inputAfterTheRelease, .landedAfterTheCutoff].contains(drop) { rig.controller.handleCommit() }
+        engine.release.fire()
+        await rig.controller.dictationTask?.value
+        let errors = rig.hud.states.compactMap { if case .error(let shown, _, _, _) = $0 { shown } else { nil } }
+        let sent = rig.sent.compactMap { if case .submit(_, let session, _, _, _, _, _, _) = $0.0 { session } else { nil } }
+        let facts = await settledEntry(rig)?.facts ?? []
+        let dropped = facts.first { $0.label == FrontReadTrace.droppedLabel }?.value
+        let nothingShown = "Ultimate for app hasn\u{2019}t shown KeyScribe a conversation."
+        let unanswered = "Ultimate for app didn\u{2019}t answer in time."
+        let expected: (dropped: String, shown: String) = switch drop {
+        case .windowChangedAfterTheRead, .namedTakeWindowChangedAfterTheRead, .checkOnAllAfterTheWindowChanged:
+            ("window: com.tinyspeck.slackmacgap/77/cg:9 in front after the read, com.google.Chrome.app.x/40/cg:1 before it",
+             AgentTake.windowChangedLine)
+        case .windowChangedDuringTheAddressRecheck:
+            ("window: com.tinyspeck.slackmacgap/77/cg:9 in front on recheck, com.google.Chrome.app.x/40/cg:1 before it", AgentTake.windowChangedLine)
+        case .inputAfterTheAskThenTheRereadDelivers: ("accept: input after the read was asked", "")
+        case .noListedConversation: ("inFront (mine): no listed Ultimate conversation; the read shows 61", "Ultimate for app isn\u{2019}t connected.")
+        case .unlistedConversation: ("inFront (locations): 55 is not among the listed conversations of its copy", nothingShown)
+        case .slotNotHeldByItsConnector: ("inFront (reported): the read shows 61, the hub's slot for its copy shows ", nothingShown)
+        case .inputAfterTheAsk: ("accept: input after the read was asked", unanswered)
+        case .inputAfterTheRelease: ("accept: input after the release", AgentRecipient.nothingFocused)
+        case .inputUnobservable: ("accept: input after the read could not be observed", AgentTake.unconfirmedLine)
+        case .landedAfterTheCutoff: ("accept: the read landed after the release cutoff", unanswered)
+        }
+        #expect(dropped?.hasPrefix(expected.dropped) == true, "\(facts)")
+        if drop == .namedTakeWindowChangedAfterTheRead {
+            #expect(sent == [id("62")], "\(errors)")
+            return
+        }
+        if drop == .inputAfterTheAskThenTheRereadDelivers {
+            #expect(sent == [id("61")], "\(errors)")
+            return
+        }
+        if drop == .checkOnAllAfterTheWindowChanged { return }
+        #expect(sent.isEmpty, "\(errors)")
+        #expect(errors.contains { $0.hasPrefix(expected.shown) }, "\(errors)")
     }
 
     enum SlowRead: String, CaseIterable, Sendable {
