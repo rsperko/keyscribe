@@ -38,8 +38,8 @@ cask: ## Refresh the Homebrew cask in ../homebrew-tap from the built DMG (then c
 # probe only runs for targets that reference it. Why: scripts/swiftpm-build-system.sh.
 BUILD_SYSTEM = $(shell ./scripts/swiftpm-build-system.sh test)
 
-test: ## Run the full test suite
-	swift test $(BUILD_SYSTEM)
+test: ## Run the full test suite (FILTER=<regex> narrows)
+	swift test $(BUILD_SYSTEM) $(if $(FILTER),--filter '$(FILTER)')
 
 .PHONY: verify-agents verify-agents-unit verify-agents-preflight test-verification check-diff
 verify-agents: ## Complete agent gate: unit and connector suites, isolated app build, every live agent and Ultimate's native matrix (moves focus; uses models)
