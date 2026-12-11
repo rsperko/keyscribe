@@ -2,7 +2,7 @@
 # The scripts under ./ and scripts/ stay the implementation; this just makes them
 # discoverable and gives a uniform interface. Full detail: BUILD.md.
 .DEFAULT_GOAL := help
-.PHONY: help build run release publish ship cask test test-kit test-kit-asan test-release-tools test-connector test-pi-connector test-omp-connector test-bb-plugin test-stream-deck-example stream-deck-plugin check-bb-sdk check-upstream test-ultimate-connector test-ultimate-live test-ultimate-page-smoke test-agents test-codex-connector check-deps check-catalog-contract check-min-xcode fix-deps preflight preflight-pre setup reset-permissions verify icon clean patch minor major beta cheatsheet test-cheatsheet voice-kit publish-voice-kit test-voice-kit
+.PHONY: help build run release publish ship cask test test-kit test-kit-asan test-release-tools test-connector test-pi-connector test-omp-connector test-bb-plugin test-stream-deck-example stream-deck-plugin check-bb-sdk check-upstream test-ultimate-connector test-ultimate-live test-ultimate-page-smoke test-agents test-codex-connector check-deps check-catalog-contract check check-min-xcode fix-deps preflight preflight-pre setup reset-permissions verify icon clean patch minor major beta cheatsheet test-cheatsheet voice-kit publish-voice-kit test-voice-kit
 
 help: ## List available targets
 	@grep -hE '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | \
@@ -40,6 +40,8 @@ BUILD_SYSTEM = $(shell ./scripts/swiftpm-build-system.sh test)
 
 test: ## Run the full test suite (FILTER=<regex> narrows)
 	swift test $(BUILD_SYSTEM) $(if $(FILTER),--filter '$(FILTER)')
+
+check: test check-min-xcode ## Before calling a change done: the full suite, then the build with the oldest supported Xcode
 
 .PHONY: verify-agents verify-agents-unit verify-agents-preflight test-verification check-diff
 verify-agents: ## Complete agent gate: unit and connector suites, isolated app build, every live agent and Ultimate's native matrix (moves focus; uses models)
