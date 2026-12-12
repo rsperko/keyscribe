@@ -116,7 +116,7 @@ the agent in Settings > Modes > Agent). [Name] is a conversation name shown ther
 | `read the whole reply` | Replies read aloud | Reads the last reply in full. |
 | `that sounded wrong` | Replies read aloud | Keeps the reply you just heard in History, with its audio. |
 | `go back` | After `open` | Returns to the window or app you were in before. Sends nothing. |
-| `[instruction]. Cancel`<br>Also: `[instruction]. Never mind` | Said last, after a pause | Sends nothing. Your words stay in History and in Paste Last Dictation. Said alone, `cancel` is sent as a message. |
+| `[instruction]. Cancel`<br>Also: `[instruction]. Never mind` | Said last, after a pause | Sends nothing; Paste Last Dictation keeps your words. Said alone, `cancel` is sent. |
 | `what can I say?` | Said alone | Shows these phrases with your conversation names. |
 
 ### Practice without sending anything

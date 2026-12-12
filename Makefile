@@ -41,7 +41,7 @@ BUILD_SYSTEM = $(shell ./scripts/swiftpm-build-system.sh test)
 test: ## Run the full test suite (FILTER=<regex> narrows)
 	swift test $(BUILD_SYSTEM) $(if $(FILTER),--filter '$(FILTER)')
 
-check: test check-min-xcode ## Before calling a change done: the full suite, then the build with the oldest supported Xcode
+check: test-cheatsheet test check-min-xcode ## Before calling a change done: the cheat sheet's pages, the full suite, then the build with the oldest supported Xcode (needs uv)
 
 .PHONY: verify-agents verify-agents-unit verify-agents-preflight test-verification check-diff
 verify-agents: ## Complete agent gate: unit and connector suites, isolated app build, every live agent and Ultimate's native matrix (moves focus; uses models)

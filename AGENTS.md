@@ -267,8 +267,9 @@ keyscribe/
   are thin adapters in `Sources/KeyScribe`.
 - **Iterate on `KeyScribeKit` with `make test-kit`** (`FILTER=<regex>` narrows). It builds Kit and its tests
   in a package without the engine stack, so a Kit edit never recompiles the app or links the speech
-  engines. It skips the app tests: run `make check` before calling a change done. It runs `make test`, then
-  builds with the oldest supported Xcode (`make check-min-xcode`), which catches code only a newer compiler accepts.
+  engines. It skips the app tests: run `make check` before calling a change done. It checks the printed cheat sheet's
+  page breaks (`make test-cheatsheet`), runs `make test`, then builds with the oldest supported Xcode
+  (`make check-min-xcode`), which catches code only a newer compiler accepts.
 - **A fix covers every site of the pattern.** Before reporting a review finding fixed, grep for the same
   pattern elsewhere and fix the siblings too, and make its regression test reproduce the failing window
   itself (no reload before the retry, no loosened timing, no fixture that sidesteps the bug).

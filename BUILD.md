@@ -78,8 +78,8 @@ make cheatsheet PAPER=a4
 The PDFs are written to `output/pdf/keyscribe-cheat-sheet-letter.pdf` and
 `output/pdf/keyscribe-cheat-sheet-a4.pdf`. Print at actual size, in portrait; double-sided printing
 works well for a desk copy. Generated PDFs stay out of git. The renderer uses its own Python
-dependencies and does not build the app. Run `make test-cheatsheet` to check the renderer; `make preflight`
-runs it too. `--product` and `--repo-url` set the page header and the base for relative links.
+dependencies and does not build the app. Run `make test-cheatsheet` to check the renderer and that each section still fits one page;
+`make check` and `make preflight` run it too. `--product` and `--repo-url` set the page header and the base for relative links.
 
 Edit the Markdown, then regenerate. Horizontal rules in the cheat sheet become print page breaks;
 table headers repeat if a table continues onto another page. The renderer accepts headings,
