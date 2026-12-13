@@ -111,15 +111,19 @@ Teardown ordering is load-bearing: `capturing` → false (RT stops pushing, whic
 `writer.finish` (drains remaining + flushes the resampler tail + joins), close the file (WAV finalized —
 before the unit stop, so a wedged unit stop can't return an open file to transcription), then stop/dispose
 the unit. Because a capture defect here is INAUDIBLE (audio goes straight to STT), validate with
-**`KeyScribe --capture-probe`** (drives the real capture path and checks the drop counters and that the in-memory
+**`make capture-probe`** (builds `KeyScribeDev.app` when a source is newer than it, then opens it with
+`--capture-probe`, which drives the real capture path and checks the drop counters and that the in-memory
 samples match the WAV on any live input; over a known tone it also scores glitches/SINAD; exits 0 clean, 1
-suspect, 2 could not measure),
+suspect, 2 could not measure). Run the probe through `open`, never the bare binary: from a terminal, macOS
+gives the process the terminal's Microphone access instead of the app's. `scripts/capture-probe.sh` opens a
+new instance beside a running copy, which keeps running (after a rebuild, on its old build until relaunched);
+`--app <path>` probes another build as it is, which is how preflight runs it. Also check
 the teardown `Log.audio` line `ringDropped=N overloads=M writerDropped=K oversizeDropped=J` (all must be 0 —
 the writer-keep-up, CoreAudio-RT-deadline, downstream WAV-write/converter, and RT IO-period-growth canaries;
 `writerDropped` counts frames the writer accepted off the ring but failed to persist, e.g. a disk-full or
 odd-format-converter failure that is invisible to the ring counters; `oversizeDropped` counts frames the RT
 callback dropped because the device grew its IO period past scratch mid-capture — upstream of the ring, so
-invisible to `ringDropped`, and now watched for recovery via a `BufferFrameSize` restart), and
+invisible to `ringDropped`, and now watched for recovery via a `BufferFrameSize` restart), and use
 `KEYSCRIBE_KEEP_CAPTURE=<dir>` to retain WAVs for offline inspection — or `[audio] keep_captures` in
 `settings.toml` for a persistent per-variant archive under `<support-dir>-captures/`, bounded by
 `keep_captures_max_mb` (a SOFT budget — oldest pruned first, newest always kept even if it alone

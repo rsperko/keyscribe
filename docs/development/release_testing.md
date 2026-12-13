@@ -144,9 +144,11 @@ actually catches the list above.
   `scripts/preflight.sh`, compared in the working tree, so uncommitted edits count) differ from the
   previous `v*` release tag, no such tag exists, or a listed file is missing. The mic indicator lights
   briefly, and a Bluetooth headset drops to call quality meanwhile. Otherwise it skips unless
-  `KEYSCRIBE_CAPTURE_PROBE=1`. The probe exits **0** when clean, **1** when it measured something
-  suspect, and **2** when it could not measure (no microphone permission, bring-up failure). Preflight
-  fails on 2 or a timeout; on 0 or 1 it judges the counters and the samples line, never the glitch
+  `KEYSCRIBE_CAPTURE_PROBE=1`. Preflight runs it through `scripts/capture-probe.sh --app <artifact>`,
+  the script behind `make capture-probe`, which opens a new instance of the app so the app's own
+  Microphone access applies, and judges its report: it exits **0** when the counters and the samples
+  line are clean, **1** when one is not, and **2** when nothing was measured (no Microphone access,
+  bring-up failure, no report, or a timeout). Preflight passes only on 0. It never judges the glitch
   count, because a glitch-only SUSPECT is room noise on an input with no tone. A machine without a
   microphone or its permission fails here after a capture change. Add a
   file to `CAPTURE_PATHS` when it joins the capture path.

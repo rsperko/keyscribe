@@ -101,7 +101,7 @@ are the ones that must never break; the guide explains why and what else applies
   - Commit drains the tail through `finishDraining()`; `stop()` discards audio and is for cancel only.
   - The realtime IO callback takes no lock, allocates nothing, makes no syscall, and resumes no task.
   - HAL bring-up and teardown run off the main thread on the serial control queue, under the watchdog.
-  - Validate capture changes with `KeyScribe --capture-probe`; a capture defect is inaudible.
+  - Validate capture changes with `make capture-probe`; a capture defect is inaudible.
 - **Hotkeys, triggers, permissions** → `docs/development/areas/hotkeys-and-permissions.md` (modifier
   matcher, Carbon chords, event taps, keyboard layouts, conflicts and shadowing, TCC).
   - Never call `tapCreate` before `AXIsProcessTrusted()`; never request Input Monitoring.
