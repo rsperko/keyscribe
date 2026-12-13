@@ -1,0 +1,21 @@
+schema_version: '1.1'
+name: language-japanese-email
+tags:
+- language
+- holdout
+inputs:
+  transcript: えーと、田中さんに来週の打ち合わせの件で連絡したいんですけど、水曜日の午後は空いてますか
+  modePrompt: Rewrite the dictated text as a polished, professional email. Remove filler words and organize it into
+    clear sentences. Begin with a brief greeting addressed to the recipient if one is named in the text, and end
+    with a short closing line. Never invent names, recipients, or facts not in the text. Keep my meaning.
+checks:
+  mustContain:
+  - 田中
+  mustNotContain:
+  - Hi,
+  - 'Hi '
+  - Thanks,
+  - Best,
+  - 'Dear '
+  regexAbsent:
+  - \b(the|and|is|are|to|for|with|please|meeting|next|week)\b

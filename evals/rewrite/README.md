@@ -15,6 +15,33 @@ with the deterministic checks below; the report prints check failures per varian
 tag × variant, and a paired "fixes / breaks vs baseline" line per variant. Per-run attempt dumps go
 to `results/` (gitignored — they embed model outputs and connection identity).
 
+## Case folders and the prompt runner
+
+Each case also lives as a folder beside `cases.json` — `<id>/case.yaml` (the builder `inputs`, the
+`checks` above, tags, about a third tagged `holdout`), `<id>/prompt.md` (the task in words) and
+`<id>/graders/native-all-pass.md` (passes an attempt only when `checks.json` says `"all": true`) — for
+eval harnesses that drive an app's own prompt builder through a runner command. Until `cases.json`
+is retired, change a case in both places.
+
+```bash
+RUNNER="./KeyScribeDev.app/Contents/MacOS/KeyScribe --prompt-runner --connection omlx"
+$RUNNER render --inputs inputs.json --variant baseline --stage raw --out DIR
+$RUNNER run    --inputs inputs.json --variant baseline --stage raw --out DIR [--reply FILE]
+```
+
+`inputs.json` is `{"case", "task", "inputs", "checks"}` with `inputs` and `checks` copied from a
+`case.yaml`. The runner builds the request through the variant above (and its temperature) and
+writes `request.json` and `settings.json` (`requested`: provider, model, endpoint, sampling, variant,
+stage; `resolved`: the model the provider reported). `run` calls the connection, or takes the raw
+reply from `--reply` without calling anything, and writes `reply.txt` and `checks.json` (one entry per
+applicable check above). `--stage shipped` first strips a whole-reply `<content>` echo, as the app
+does before inserting. No file carries a key. A provider failure prints `HTTP <status>` on stderr
+and exits non-zero.
+
+Regrading the recorded 2026-10-20 baseline outputs (oMLX Qwen3-Coder and Gemini Flash Lite, three
+attempts per case) through `run --reply` matched every recorded attempt's verdict and every case's
+all-attempts verdict (2026-12-13).
+
 ## Variants
 
 Defined in `RewriteEvalVariants` (KeyScribeKit); prompt changes live behind `PromptAssembler.Options`

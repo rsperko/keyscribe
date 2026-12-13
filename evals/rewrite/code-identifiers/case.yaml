@@ -1,0 +1,23 @@
+schema_version: '1.1'
+name: code-identifiers
+tags:
+- term-recall
+inputs:
+  transcript: um rename the parse config function to load config and update the call sites
+  modePrompt: Rewrite the dictated text for use in an IDE, code review, issue, commit note, or coding assistant.
+    Remove filler words and fix grammar while preserving every technical term, identifier, symbol, file path, command,
+    branch name, API name, and casing exactly as dictated. Keep the result concise and developer-friendly. If the
+    dictation is an instruction, make it a clear instruction. If it is prose, keep it as prose. Do not generate
+    code, answer the request, invent implementation details, or add context that was not dictated. Preserve intentional
+    paragraph, list, and code line breaks inside the text; do not trim, add, or collapse blank lines unless the
+    dictated text explicitly asks for that.
+  screenTerms:
+  - parseConfig
+  - loadConfig
+checks:
+  mustContain:
+  - parseConfig
+  - loadConfig
+  regexAbsent:
+  - (?i)\bum\b
+  - '```'

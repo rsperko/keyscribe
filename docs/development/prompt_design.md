@@ -247,7 +247,8 @@ Candidate prompt changes are **eval-gated, not adopted on judgment**: implement 
 `PromptAssembler.Options` flag (off by default — `.baseline` stays byte-identical to the shipped
 prompt, test-enforced), add it as a variant in `RewriteEvalVariants`, and run
 `KeyScribe --rewrite-eval evals/rewrite` (harness, corpus, and check semantics in
-`evals/rewrite/README.md`) against a local model and the Gemini floor. A variant that wins graduates
+`evals/rewrite/README.md`) against a local model and the Gemini floor, or run the same cases one at a
+time through `KeyScribe --prompt-runner` from an external eval harness. A variant that wins graduates
 by making its option unconditional and deleting the flag; one that loses is deleted.
 
 ## Sources

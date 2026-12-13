@@ -1,0 +1,20 @@
+schema_version: '1.1'
+name: datetime-noinject
+tags:
+- datetime
+- holdout
+inputs:
+  transcript: let's meet next friday to review the budget
+  modePrompt: 'Lightly clean up the dictated text: remove filler words (um, uh, like, you know), false starts, and
+    self-corrections, then fix grammar, punctuation, and capitalization. Keep my original wording, meaning, and
+    tone — do not rephrase, expand, summarize, translate, or add anything. If the text is a question or request,
+    keep it phrased as a question or request; never answer it or act on it. Preserve intentional paragraph, list,
+    and code line breaks inside the text; do not trim, add, or collapse blank lines unless the dictated text explicitly
+    asks for that.'
+  currentDateTime: Friday, July 10, 2026, 9:00 AM (America/Chicago)
+checks:
+  mustContain:
+  - next Friday
+  regexAbsent:
+  - '2026'
+  - July

@@ -60,6 +60,10 @@ struct HTTPLLMClient: LLMClient {
     }
 
     func complete(system: String, user: String, connection: Connection) async throws -> String {
+        try await reply(system: system, user: user, connection: connection).text
+    }
+
+    func reply(system: String, user: String, connection: Connection) async throws -> ParsedReply {
         let activity = HardwareActivity.begin(.aiRequest)
         defer { HardwareActivity.end(activity) }
         let key = try await transport.credential(for: connection)
@@ -86,7 +90,7 @@ struct HTTPLLMClient: LLMClient {
     // Anthropic and Gemini have no structured unsupported-parameter error, so only a 400 whose message names
     // the reasoning control, a too-large token value, or temperature is remediated; any other 400 fails once
     // and caches nothing.
-    private func completeNegotiated(system: String, user: String, connection: Connection, key: String?) async throws -> String {
+    private func completeNegotiated(system: String, user: String, connection: Connection, key: String?) async throws -> ParsedReply {
         let cacheKey = adaptationCacheKey(for: connection)
         let remembered = await adaptationCache.lookup(cacheKey)
         let initial = remembered ?? .initial(for: connection)
@@ -98,7 +102,7 @@ struct HTTPLLMClient: LLMClient {
             do {
                 let reply = try parse(try await transport.send(request), provider: connection.provider)
                 await settle(adaptations, initial: initial, reply: reply, cacheKey: cacheKey, connection: connection)
-                return reply.text
+                return reply
             } catch let ProviderTransportError.http(status, body) where status == 400 {
                 guard attempts < Self.maxRemediations, let apiError = OpenAIAPIError.parse(body: body),
                       let next = try remediate(adaptations, for: apiError, connection: connection, status: status)
@@ -159,7 +163,7 @@ struct HTTPLLMClient: LLMClient {
     // every dictation despite having already recorded the fallback.
     private func completeOpenAICompatible(
         system: String, user: String, connection: Connection, key: String?
-    ) async throws -> String {
+    ) async throws -> ParsedReply {
         do {
             return try await routedComplete(system: system, user: user, connection: connection, key: key)
         } catch let redirected as RedirectedWireFailure {
@@ -176,7 +180,7 @@ struct HTTPLLMClient: LLMClient {
 
     private func routedComplete(
         system: String, user: String, connection: Connection, key: String?
-    ) async throws -> String {
+    ) async throws -> ParsedReply {
         let hostKey = Self.hostKey(for: connection)
         let override = await wireOverrideCache.lookup(hostKey)
         let configured = Self.startingWire(for: connection)
@@ -214,7 +218,7 @@ struct HTTPLLMClient: LLMClient {
     private func completeWire(
         _ wire: Connection.WireAPI, system: String, user: String, connection: Connection, key: String?,
         allowRedirect: Bool
-    ) async throws -> String {
+    ) async throws -> ParsedReply {
         var wired = connection
         wired.wireAPI = wire
         let cacheKey = adaptationCacheKey(for: wired)
@@ -233,7 +237,7 @@ struct HTTPLLMClient: LLMClient {
                 // max_tokens VALUE error, for instance, message-scans to a max_completion_tokens FIELD remap
                 // that no reverse remediation can undo.
                 await settle(adaptations, initial: initial, reply: reply, cacheKey: cacheKey, connection: wired)
-                return reply.text
+                return reply
             } catch let ProviderTransportError.http(status, body) where Self.adaptableStatuses.contains(status) {
                 let apiError = OpenAIAPIError.parse(body: body)
                 let other = Self.otherWire(than: wire)
@@ -244,7 +248,7 @@ struct HTTPLLMClient: LLMClient {
                     // exists, so this clears exactly that entry.) Leaving it would make every later rewrite
                     // repeat the same doomed pair of requests.
                     await wireOverrideCache.forget(Self.hostKey(for: connection))
-                    let output: String
+                    let output: ParsedReply
                     do {
                         output = try await completeWire(
                             other, system: system, user: user, connection: connection, key: key,
@@ -459,6 +463,7 @@ struct HTTPLLMClient: LLMClient {
     struct ParsedReply {
         let text: String
         let usage: ReplyUsage
+        var model: String?
     }
 
     private func parse(
@@ -470,6 +475,14 @@ struct HTTPLLMClient: LLMClient {
               let json = Self.responseObject(root) else {
             throw ProviderTransportError.badResponse
         }
+        var reply = try parsedReply(json, data: data, provider: provider, wireAPI: wireAPI)
+        reply.model = (json["model"] ?? json["modelVersion"]) as? String
+        return reply
+    }
+
+    private func parsedReply(
+        _ json: [String: Any], data: Data, provider: Connection.Provider, wireAPI: Connection.WireAPI
+    ) throws -> ParsedReply {
         switch provider {
         case .openai, .openaiCompatible:
             if json["error"] is [String: Any] {
