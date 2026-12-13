@@ -12,6 +12,13 @@ enum PromptRunnerCommand {
             fail(String(describing: error))
             return 2
         }
+        let out = URL(fileURLWithPath: parsed.out, isDirectory: true)
+        do {
+            try PromptRunner.clearOutputs(in: out)
+        } catch {
+            fail("could not clear \(out.path): \(error.localizedDescription)")
+            return 1
+        }
         let evalCase: RewriteEvalCase
         do {
             evalCase = try PromptRunner.decodeCase(Data(contentsOf: URL(fileURLWithPath: parsed.inputs)))
@@ -72,7 +79,6 @@ enum PromptRunnerCommand {
             files["checks.json"] = PromptRunner.checksJSON(RewriteEvalScoring.score(output: staged, for: evalCase))
         }
 
-        let out = URL(fileURLWithPath: parsed.out, isDirectory: true)
         do {
             try FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
             for (name, data) in files {

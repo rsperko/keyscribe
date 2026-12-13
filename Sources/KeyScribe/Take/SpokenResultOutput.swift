@@ -216,14 +216,14 @@ final class SpokenResultOutput {
     private func unheard(_ why: Unread, _ source: Source) {
         note("\(Self.described(source.origin, source.agent)) not read aloud: \(why.reason)")
         if let origin = source.origin { onUnread?(why, origin) }
-        if let arrival = source.arrival { report(.notRead(id: arrival.id, why.usage)) }
+        if let arrival = source.arrival { reportUsage(.notRead(id: arrival.id, why.usage)) }
     }
 
     private func reportHeard() {
         guard let heard = heardReplies else { return }
         heardReplies = nil
         for reply in heard.replies {
-            report(heard.shownOnly
+            reportUsage(heard.shownOnly
                 ? .shownAsText(id: reply.id, summaryFailed: heard.summaryFailed)
                 : .heard(
                     id: reply.id, reading: speech.reading, voice: heard.voice, route: voiceRoute, firstAudioMillis: reply.firstAudioMillis,
@@ -231,7 +231,7 @@ final class SpokenResultOutput {
         }
     }
 
-    private func report(_ reply: @autoclosure () -> UsageSpokenReply) {
+    private func reportUsage(_ reply: @autoclosure () -> UsageSpokenReply) {
         usage?.send(.spokenReply(reply()))
     }
     private let note: (String) -> Void
@@ -757,9 +757,11 @@ final class SpokenResultOutput {
         if !playing.replayed, !playing.standalone, !playing.notice, !playing.heardAlready {
             let sources = playing.merged.isEmpty
                 ? [Source(origin: playing.origin, failure: playing.failure, agent: playing.agent, arrival: playing.arrival)] : playing.merged
-            heardReplies = (
-                sources.compactMap(\.arrival).map { ($0.id, Self.millis(since: $0.at)) }, playing.shownOnly, playing.unavailable,
-                ConfigRef(voiceOf: settings()))
+            if usage != nil {
+                heardReplies = (
+                    sources.compactMap(\.arrival).map { ($0.id, NaturalSpeech.millis(since: $0.at)) }, playing.shownOnly,
+                    playing.unavailable, ConfigRef(voiceOf: settings()))
+            }
             for source in sources {
                 note("\(Self.described(source.origin, source.agent)) \(playing.shownOnly ? "shown as text" : "read aloud")")
                 guard playing.merged.isEmpty || source.origin != nil else { continue }
@@ -772,11 +774,6 @@ final class SpokenResultOutput {
                     reply: source.arrival?.id))
             }
         }
-    }
-
-    private static func millis(since start: ContinuousClock.Instant) -> Double {
-        let elapsed = start.duration(to: .now).components
-        return Double(elapsed.seconds) * 1000 + Double(elapsed.attoseconds) / 1e15
     }
 
     private func ended() {

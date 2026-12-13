@@ -106,9 +106,10 @@ as it sets `delegate.updater`; a sink set after launch is never read. Nil, the d
   `UsageSpokenReply.swift`) to one string, the id inside `ConfigRef.Origin.builtIn`, and `UsageTests` walks every
   case of every event for text.
 - **The settings snapshot.** `UsageSettings` is sent at launch and after each change to the settings or the
-  config files, built in the deferred task that already rebuilds the config after a change
-  (`AppDelegate.reportSettings`), never on the write path, and only when it differs from the last one sent, so a
-  save that changes nothing a snapshot holds sends nothing. It holds booleans, enums, and `ConfigRef`s: whether
+  config files, from a task deferred off the write path (`AppDelegate.reportSettings`): at launch and after a
+  change to a file, the task that already rebuilds the config; after a change in Settings, a task of its own,
+  started only when a sink is set. It is sent only when it differs from the last one sent, so a save that changes
+  nothing a snapshot holds sends nothing. It holds booleans, enums, and `ConfigRef`s: whether
   history is on and its days (only a value Settings offers, `HistoryRetention.presetDays`; a number typed into
   the file is nil), the feature flags that are on, whether spoken replies are on and shown as text, their voice and
   service, the agent hosts by kind, and trigger keys by press style and key kind. Every count is a bucket (0, 1–5,

@@ -11,6 +11,16 @@ private func object(_ data: Data) throws -> [String: Any] {
 }
 
 struct PromptRunnerArgumentsTests {
+    @Test func clearingAnOutFolderRemovesOnlyAnEarlierRunsFiles() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("prompt-runner-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try PromptRunner.clearOutputs(in: folder)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        for name in PromptRunner.outputFiles + ["notes.txt"] { try Data("{\"all\": true}".utf8).write(to: folder.appendingPathComponent(name)) }
+        try PromptRunner.clearOutputs(in: folder)
+        #expect(try FileManager.default.contentsOfDirectory(atPath: folder.path) == ["notes.txt"])
+    }
+
     @Test func parsesARunWithEveryFlag() throws {
         let args = try PromptRunnerArguments.parse([
             "--connection", "omlx", "run", "--inputs", "in.json", "--variant", "baseline",

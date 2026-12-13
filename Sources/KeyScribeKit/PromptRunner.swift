@@ -75,6 +75,15 @@ public struct PromptRunnerArguments: Equatable, Sendable {
 }
 
 public enum PromptRunner {
+    public static let outputFiles = ["request.json", "settings.json", "reply.txt", "checks.json"]
+
+    public static func clearOutputs(in folder: URL) throws {
+        for name in outputFiles {
+            let file = folder.appendingPathComponent(name)
+            if (try? file.checkResourceIsReachable()) == true { try FileManager.default.removeItem(at: file) }
+        }
+    }
+
     public struct Built: Sendable {
         public let prompt: RewritePrompt
         public let connection: Connection

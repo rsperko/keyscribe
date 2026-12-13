@@ -50,7 +50,7 @@ fi
 [ -d "$APP" ] || { echo "capture-probe: NOT MEASURED — $APP not found."; exit 2; }
 NAME="$(basename "$APP" .app)"
 
-WORK="$(mktemp -d /tmp/keyscribe-capture-probe.XXXXXX)"
+WORK="$(mktemp -d /tmp/keyscribe-capture-probe.XXXXXX)" || { echo "capture-probe: NOT MEASURED — could not make a temporary folder."; exit 2; }
 trap 'pkill -f -- "--config-dir $WORK/config" 2>/dev/null; rm -rf "$WORK"' EXIT
 LOG="$WORK/stdout.log"
 mkdir -p "$WORK/config"

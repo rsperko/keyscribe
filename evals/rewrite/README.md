@@ -39,7 +39,8 @@ text the app's transport returns, with any reasoning block already removed: the 
 records. `--reply FILE` takes such a text instead of calling anything. `--stage shipped` also strips
 a whole-reply `<content>` echo, as the app does before inserting. No file carries a key, and a
 connection whose base URL carries credentials or a query is refused. A provider failure prints
-`HTTP <status>` on stderr and exits non-zero.
+`HTTP <status>` on stderr and exits non-zero. Each call first removes those four files from `--out`, so a
+failed run or a `render` never leaves an earlier run's `checks.json` to grade.
 
 Regrading the recorded 2026-10-20 baseline outputs (oMLX Qwen3-Coder and Gemini Flash Lite, three
 attempts per case) through `run --reply` matched every recorded attempt's verdict and every case's

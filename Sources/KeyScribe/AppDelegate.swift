@@ -884,6 +884,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         persistSettings(updated)
         applySettingsEffects(updated)
         settleSettings(historyBefore: before)
+        if usageChannel != nil { Task { @MainActor [weak self] in self?.reportSettings() } }
     }
 
     private func persistSettings(_ updated: Settings) {
@@ -902,7 +903,6 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
     // Every change to the running settings, the saved settings, or the settings problem ends here, so the status,
     // the announced problems, and what History may delete never fall behind any one path.
     private func settleSettings(historyBefore: HistoryRetentionState, replacesUnsaved: Bool = false) {
-        Task { @MainActor [weak self] in self?.reportSettings() }
         if historyRetention != historyBefore {
             settingsController?.historyRetentionChanged(days: settings.history.retentionDays)
         }

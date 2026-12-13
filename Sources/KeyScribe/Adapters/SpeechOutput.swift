@@ -477,7 +477,7 @@ final class NaturalSpeech: SpeechSynthesizing {
         }
     }
 
-    private static func millis(since start: ContinuousClock.Instant) -> Double {
+    static func millis(since start: ContinuousClock.Instant) -> Double {
         let elapsed = start.duration(to: .now).components
         return Double(elapsed.seconds) * 1000 + Double(elapsed.attoseconds) / 1e15
     }
