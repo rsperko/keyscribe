@@ -56,23 +56,31 @@ struct UsageTests {
             modeChoice: .triggerKey, inputTransport: .bluetooth)
     }
 
-    static var everyEvent: [UsageEvent] {
+    static var filledEvents: [UsageEvent] {
         let outcomes: [UsageTake.Outcome] = [.inserted, .copied, .localFallback, .noSpeech, .command, .answered, .cancelled(afterRelease: true)]
             + UsageFailure.allCases.map { .failed($0) }
         return outcomes.map { .take(take($0)) }
             + UsageAgentDelivery.allCases.map { .agentDelivery(take: UUID(), $0) }
             + UsageCommandResult.allCases.map { .commandResult(take: UUID(), $0) }
             + settingsSample.suffix(1) + [.spokenReply(heardReply())]
-            + filledFollowUps.map { .spokenReplyFollowUp(reply: UUID(), $0) }
+            + UsageSpokenReply.FollowUp.Asked.allCases.map { .spokenReplyFollowUp(reply: UUID(), .soundedWrong($0)) }
+            + [.renderedAgain(UsageStepCheck(fellBackCheck)), .renderFailed(UsageStepCheck(fellBackCheck))]
+                .map { .spokenReplyFollowUp(reply: UUID(), $0) }
             + [.dropped(3)]
     }
 
-    static let fellBackCheck = SpokenStepCheck(outcome: .fellBack, step: .postAlbert, outputs: [.tEn, .d], zeroShare: 0.987654)
-
-    static var filledFollowUps: [UsageSpokenReply.FollowUp] {
-        UsageSpokenReply.FollowUp.Asked.allCases.map { .soundedWrong($0) }
-            + [.renderedAgain(UsageStepCheck(fellBackCheck)), .renderFailed(UsageStepCheck(fellBackCheck))]
+    static var deliberatelyEmpty: [(event: UsageEvent, empty: Set<String>)] {
+        [
+            (.spokenReply(.notRead(id: UUID(), .replaced)), Set(
+                ["reader", "voice", "route", "fallback", "renderMillis", "firstAudioMillis", "stepCheck"].map { "event.spokenReply.\($0)" })),
+            (.spokenReplyFollowUp(reply: UUID(), .renderedAgain(nil)), ["event.spokenReplyFollowUp..1.renderedAgain"]),
+            (.spokenReplyFollowUp(reply: UUID(), .renderFailed(nil)), ["event.spokenReplyFollowUp..1.renderFailed"]),
+        ]
     }
+
+    static var everyEvent: [UsageEvent] { filledEvents + deliberatelyEmpty.map(\.event) }
+
+    static let fellBackCheck = SpokenStepCheck(outcome: .fellBack, step: .postAlbert, outputs: [.tEn, .d], zeroShare: 0.987654)
 
     static var followUps: [UsageSpokenReply.FollowUp] {
         UsageSpokenReply.FollowUp.Asked.allCases.map { .soundedWrong($0) }
@@ -129,8 +137,11 @@ struct UsageTests {
     }
 
     @Test func anEventHoldsNoTextOutsideAConfigReference() {
-        for event in Self.everyEvent {
+        for event in Self.filledEvents {
             #expect(Self.textOutsideConfigRefs(event).isEmpty, "\(event)")
+        }
+        for (event, empty) in Self.deliberatelyEmpty {
+            #expect(Set(Self.textOutsideConfigRefs(event)) == empty, "\(event)")
         }
         for event in Self.shapeSample {
             #expect(Self.textOutsideConfigRefs(event, orEmpty: false).isEmpty, "\(event)")
