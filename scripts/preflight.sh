@@ -624,14 +624,14 @@ chk_b_capture_probe() {
   fi
   local status=0 verdict
   "$REPO_ROOT/scripts/capture-probe.sh" --app "$APP_PATH" >/tmp/preflight-capture.log 2>&1 || status=$?
-  verdict="$(tail -1 /tmp/preflight-capture.log | sed 's/^capture-probe: //')"
+  verdict="$(grep -E '^capture-probe: (CLEAN|SUSPECT|NOT MEASURED)' /tmp/preflight-capture.log | tail -1 | sed 's/^capture-probe: //')"
   if [ "$status" = 0 ]; then
     result pass "--capture-probe: $verdict"
   elif [ "$status" = 1 ]; then
-    grep -E "dropped|overloads|in-memory samples|SINAD|glitch" /tmp/preflight-capture.log | sed 's/^/             /'
+    grep -E "^ +(in-memory samples|ring dropped|CoreAudio overloads|writer dropped|oversize dropped|glitches|tone)" /tmp/preflight-capture.log | sed 's/^/             /'
     result fail "--capture-probe: $verdict"
   else
-    tail -3 /tmp/preflight-capture.log | sed 's/^/             /'
+    sed -n '/^capture-probe: NOT MEASURED/,$p' /tmp/preflight-capture.log | sed 's/^/             /'
     result fail "--capture-probe: could not measure — see /tmp/preflight-capture.log"
   fi
 }

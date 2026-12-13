@@ -116,8 +116,8 @@ the unit. Because a capture defect here is INAUDIBLE (audio goes straight to STT
 samples match the WAV on any live input; over a known tone it also scores glitches/SINAD; exits 0 clean, 1
 suspect, 2 could not measure). Run the probe through `open`, never the bare binary: from a terminal, macOS
 gives the process the terminal's Microphone access instead of the app's. `scripts/capture-probe.sh` opens a
-new instance beside a running copy, which it leaves alone; `--app <path>` probes another build as it is,
-which is how preflight runs it. Also check
+new instance beside a running copy, which keeps running (after a rebuild, on its old build until relaunched);
+`--app <path>` probes another build as it is, which is how preflight runs it. Also check
 the teardown `Log.audio` line `ringDropped=N overloads=M writerDropped=K oversizeDropped=J` (all must be 0 —
 the writer-keep-up, CoreAudio-RT-deadline, downstream WAV-write/converter, and RT IO-period-growth canaries;
 `writerDropped` counts frames the writer accepted off the ring but failed to persist, e.g. a disk-full or

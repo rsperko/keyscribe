@@ -22,7 +22,7 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 APP=""; PROBE_SECONDS=5
 while [ $# -gt 0 ]; do
   case "$1" in
-    --app) APP="${2:-}"; shift ;;
+    --app) [ -n "${2:-}" ] || { echo "--app takes a path" >&2; exit 2; }; APP="$2"; shift ;;
     --seconds) PROBE_SECONDS="${2:-}"; shift ;;
     -h|--help) sed -n '2,17p' "$0"; exit 0 ;;
     *) echo "unknown arg: $1" >&2; exit 2 ;;
@@ -30,28 +30,34 @@ while [ $# -gt 0 ]; do
   shift
 done
 case "$PROBE_SECONDS" in ''|*[!0-9]*) echo "--seconds takes a whole number" >&2; exit 2 ;; esac
+PROBE_SECONDS=$((10#$PROBE_SECONDS))
+[ "$PROBE_SECONDS" -gt 0 ] || { echo "--seconds must be at least 1" >&2; exit 2; }
+command -v timeout >/dev/null || { echo "capture-probe: NOT MEASURED — needs timeout (brew install coreutils)."; exit 2; }
 
 if [ -z "$APP" ]; then
   APP="$ROOT/KeyScribeDev.app"
   EXE="$APP/Contents/MacOS/KeyScribe"
-  if [ ! -x "$EXE" ] || [ -n "$(cd "$ROOT" && find Sources Resources App Package.swift Package.resolved \
-      -newer "$EXE" -not -path 'App/KeyScribe.xcodeproj/*' -print -quit 2>/dev/null)" ]; then
+  if [ ! -x "$EXE" ] || [ -n "$(cd "$ROOT" && find Sources Resources App Package.swift Package.resolved make-app.sh \
+      scripts/prepare-xcode-project.sh -newer "$EXE" -not -path 'App/KeyScribe.xcodeproj/*' -print -quit 2>/dev/null)" ]; then
     echo "capture-probe: KeyScribeDev.app is missing or older than the sources; building it"
-    "$ROOT/make-app.sh" || { echo "capture-probe: NOT MEASURED — the build failed."; exit 2; }
+    KEYSCRIBE_VARIANT=dev KEYSCRIBE_APP_OUTPUT="$APP" "$ROOT/make-app.sh" \
+      || { echo "capture-probe: NOT MEASURED — the build failed."; exit 2; }
+    if ps -axo command= | EXE="$EXE" awk 'index($0, ENVIRON["EXE"]) == 1 { found = 1 } END { exit !found }'; then
+      echo "capture-probe: the KeyScribeDev.app already running from this folder keeps its old build until you relaunch it."
+    fi
   fi
 fi
 [ -d "$APP" ] || { echo "capture-probe: NOT MEASURED — $APP not found."; exit 2; }
 NAME="$(basename "$APP" .app)"
 
-TMP="${TMPDIR:-/tmp}"
-WORK="$(mktemp -d "${TMP%/}/keyscribe-capture-probe.XXXXXX")"
+WORK="$(mktemp -d /tmp/keyscribe-capture-probe.XXXXXX)"
 trap 'pkill -f -- "--config-dir $WORK/config" 2>/dev/null; rm -rf "$WORK"' EXIT
 LOG="$WORK/stdout.log"
 mkdir -p "$WORK/config"
 LIMIT=$((PROBE_SECONDS + 60))
 
 echo "capture-probe: opening $NAME for ${PROBE_SECONDS}s on the default input (the mic indicator lights meanwhile)"
-timeout "$LIMIT" open -W -n --stdout "$LOG" --stderr "$WORK/stderr.log" "$APP" \
+timeout --foreground "$LIMIT" open -W -n --stdout "$LOG" --stderr "$WORK/stderr.log" "$APP" \
   --args --config-dir "$WORK/config" --capture-probe --seconds "$PROBE_SECONDS"
 status=$?
 cat "$LOG" "$WORK/stderr.log" 2>/dev/null
@@ -79,3 +85,5 @@ elif [ "$ring$overloads$writer$oversize" != "0000" ]; then
   exit 1
 fi
 echo "capture-probe: CLEAN — in-memory samples match the WAV; no ring, writer, or oversize drops and no CoreAudio overloads."
+grep -qE "^ *verdict *: SUSPECT" "$LOG" && echo "  The app's own SUSPECT verdict counts glitches, which mean something only over a known tone, so this does not judge them."
+exit 0
