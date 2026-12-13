@@ -443,7 +443,7 @@ struct AgentDeliveryWiringTests {
             switch event {
             case .take(let take): takes.withLock { $0.append(take) }
             case .agentDelivery(let take, let delivery): deliveries.withLock { $0.append((take, delivery)) }
-            case .commandResult, .dropped: break
+            default: break
             }
         }
     }

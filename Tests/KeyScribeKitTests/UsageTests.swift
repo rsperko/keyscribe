@@ -62,12 +62,17 @@ struct UsageTests {
         return outcomes.map { .take(take($0)) }
             + UsageAgentDelivery.allCases.map { .agentDelivery(take: UUID(), $0) }
             + UsageCommandResult.allCases.map { .commandResult(take: UUID(), $0) }
-            + settingsSample.suffix(1) + [.spokenReply(heardReply()), .spokenReply(.notRead(id: UUID(), .replaced))]
-            + followUps.map { .spokenReplyFollowUp(reply: UUID(), $0) }
+            + settingsSample.suffix(1) + [.spokenReply(heardReply())]
+            + filledFollowUps.map { .spokenReplyFollowUp(reply: UUID(), $0) }
             + [.dropped(3)]
     }
 
     static let fellBackCheck = SpokenStepCheck(outcome: .fellBack, step: .postAlbert, outputs: [.tEn, .d], zeroShare: 0.987654)
+
+    static var filledFollowUps: [UsageSpokenReply.FollowUp] {
+        UsageSpokenReply.FollowUp.Asked.allCases.map { .soundedWrong($0) }
+            + [.renderedAgain(UsageStepCheck(fellBackCheck)), .renderFailed(UsageStepCheck(fellBackCheck))]
+    }
 
     static var followUps: [UsageSpokenReply.FollowUp] {
         UsageSpokenReply.FollowUp.Asked.allCases.map { .soundedWrong($0) }
