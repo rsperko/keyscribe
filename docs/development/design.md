@@ -46,7 +46,9 @@ the request and are restored after when they are found.
   tokenized sensitive spans out of the payload, and each only to a connection the user chose for it.
 - **Dictation is batch (commit-on-release) and inserts atomically** — one undo (⌘Z) removes
   the whole dictation.
-- **No telemetry, no analytics.** Speech, transcripts, and usage are never collected.
+- **No telemetry, no analytics.** Speech, transcripts, and usage are never collected. The app ships no usage collector;
+  `UsageSink` is a content-free seam for a separate build made from this source, nil by default
+  (`docs/development/areas/build-and-release.md`).
 
 ### Non-goals
 - Cross-platform (macOS-only native Swift).

@@ -60,6 +60,16 @@ struct SourceInvariantsTests {
         #expect(rule.violations(in: ["Sources/Other.swift": "read(fd, &buffer, 64)"]).isEmpty)
     }
 
+    @Test func theUsageRulesCatchACollectorASenderAndATextField() {
+        let rules = SourceInvariants.rules
+        let found = { (path: String, line: String) in rules.flatMap { $0.violations(in: [path: line]) } }
+        #expect(found("Sources/KeyScribe/Sink.swift", "final class FileSink: UsageSink {") == ["Sources/KeyScribe/Sink.swift:1: final class FileSink: UsageSink {"])
+        #expect(found("Sources/KeyScribe/Sink.swift", "extension Uploader: Sendable, UsageSink {}").count == 1)
+        #expect(found("Sources/KeyScribe/Take/TakeRecorder.swift", "usage?.send(.take(take))").count == 1)
+        #expect(found(SourceInvariants.usagePath, "    public let id: String\n    public let heard: String").count == 2)
+        #expect(found("Sources/KeyScribe/AppDelegate.swift", "    public var usage: (any UsageSink)?").isEmpty)
+    }
+
     @Test func aMatchInAFileOffTheAllowlistIsAViolation() {
         let rule = SourceRule(pattern: #"\bforbidden\("#, allowed: ["Sources/A.swift": 1], reason: "r")
         let found = rule.violations(in: ["Sources/A.swift": "forbidden()", "Sources/B.swift": "x = forbidden()"])

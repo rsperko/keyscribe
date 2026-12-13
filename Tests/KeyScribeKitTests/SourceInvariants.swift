@@ -225,6 +225,26 @@ enum SourceInvariants {
         ),
         SourceInvariants.controlStateOnlyPublishes,
         SourceRule(
+            pattern: #"\b(class|struct|actor|enum|extension)\s+[^{]*:[^{]*\bUsageSink\b"#,
+            allowed: [:],
+            reason: "The app ships no usage collector: UsageSink is a seam a separate build fills from its own entry file, "
+                + "nil by default, so nothing in this repository records or sends usage (docs/development/areas/build-and-release.md)."),
+        SourceRule(
+            pattern: #"\busage\??\.send\("#,
+            allowed: [
+                "Sources/KeyScribe/DictationController.swift": 1,
+                "Sources/KeyScribe/Take/AgentOutput.swift": 1,
+                "Sources/KeyScribe/Take/VoiceCommandOutput.swift": 1,
+            ],
+            reason: "Usage events leave from three places only: a take's end, a late agent receipt, and a late command result. "
+                + "Nothing on the capture path sends one (docs/development/areas/build-and-release.md)."),
+        SourceRule(
+            pattern: #"\bString\b"#,
+            allowed: [SourceInvariants.usagePath: 1],
+            reason: "A usage event carries no text: its one string is a ConfigRef, made only from a mode, an engine, or a "
+                + "connection, so a transcript or an error message cannot ride along (docs/development/areas/build-and-release.md).",
+            exempt: { $0 != SourceInvariants.usagePath }),
+        SourceRule(
             pattern: #"\bControlStateServer\("#,
             allowed: ["Sources/KeyScribe/AppDelegate.swift": 1],
             reason: "The control-state socket has one owner, the app delegate, which feeds it the recording state; a second "
@@ -233,6 +253,7 @@ enum SourceInvariants {
     ]
 
     static let controlStateServerPath = "Sources/KeyScribe/Adapters/ControlStateServer.swift"
+    static let usagePath = "Sources/KeyScribeKit/Usage.swift"
 
     static let controlStateOnlyPublishes = SourceRule(
         pattern: #"DictationController|AppDelegate|\bcontroller\b|handleStart|handleCommit|beginCapture|TakeRecorder|"#

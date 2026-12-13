@@ -33,7 +33,9 @@ before you edit code in its area.
   to fill the in-memory token cache. The rewrite may not ultimately fire (cancel, no speech, a
   whole-utterance replacement, or a Phase-B route to a local mode); the preconnect stays content-free
   regardless, and a focused secure field neuters the mode so none fires there.
-- **No telemetry, no analytics.** Speech, transcripts, and usage are never collected.
+- **No telemetry, no analytics.** Speech, transcripts, and usage are never collected. The app ships no usage
+  collector and no path that stores or sends usage: `UsageSink` is a content-free seam a separate build may fill
+  from its own entry file, nil by default (`docs/development/areas/build-and-release.md`).
 - **Agent integrations must have minimal impact, whether KeyScribe is running or not.** Normal
   agent actions never wait on KeyScribe or connector I/O. Background work stays bounded; lost
   connections never replay stale actions. Integrations must be easy to disable and uninstall

@@ -30,6 +30,7 @@ final class InsertOutput {
         var targetBundleId: String?
         var delivery: String?
         var clipboardReason: String?
+        var insertion: UsageTake.Insertion?
     }
 
     private let log = Logger(subsystem: "com.keyscribe.app", category: "dictation")
@@ -65,6 +66,7 @@ final class InsertOutput {
         let method = request.mode?.insertion ?? .paste
         report.targetBundleId = request.captured?.bundleId ?? current.bundleId
         report.delivery = Self.delivery(decision, method: method)
+        report.insertion = UsageTake.Insertion(method: method, decision: decision)
         if case .clipboardFallback(let reason) = decision { report.clipboardReason = String(describing: reason) }
         let initialOutcome = DictationMachine.outcomeForTranscript(
             finalText: request.text, heard: request.heard, decision: decision)

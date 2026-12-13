@@ -75,6 +75,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
     // Optional extension seams, nil by default — a build injects these (e.g. from main.swift) before
     // launch. With neither set, lifecycle and bootstrap behave exactly as without them.
     public var updater: AppUpdater?
+    public var usage: (any UsageSink)?
     var legacyImporter: LegacyConfigImporter?
 
     private let firstRunKey = ResetTool.firstRunKey
@@ -291,6 +292,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
             },
             isSessionLocked: { SessionLockMonitor.isSessionLocked() },
             llmClient: llmClient)
+        controller.usage = usage.map { UsageChannel(sink: $0) }
         controller.preloadActiveEngineIfNeeded()
         if let scriptedCapture {
             let engines = ScriptedEngines()

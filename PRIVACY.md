@@ -24,7 +24,9 @@ not a legal privacy policy.
   there is no setting that enables one. Your audio is transcribed locally by an engine running on
   your machine.
 - **No telemetry, no analytics, no crash reporting.** KeyScribe does not collect or transmit speech,
-  transcripts, usage data, or diagnostics. There is no account and no sign-in.
+  transcripts, usage data, or diagnostics. There is no account and no sign-in. The source has a hook another
+  build made from it can use to count usage, such as how many dictations used each mode and how long they took;
+  it never carries your words, audio, or the apps you dictate into, and the KeyScribe published here leaves it empty.
 - **History stays local.** Past dictations are stored as plain JSONL files under
   `~/Library/Application Support/KeyScribe/` and KeyScribe never uploads them. History is on by default and
   keeps a limited number of days, which you can change or turn off in Settings. Older days are deleted only

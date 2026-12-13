@@ -90,6 +90,8 @@ protocol AgentTakeHost: AnyObject {
     var agentsEnabled: Bool { get }
     var isBusy: Bool { get }
     var takeIdentity: (any AnyObject & Sendable)? { get }
+    var usageTake: UUID? { get }
+    func noteAgentDelivery(_ delivery: UsageAgentDelivery)
     var takeMode: Mode? { get }
     var eligibleModes: [Mode]? { get }
     var takePlan: ResolvedConfig { get }
@@ -118,7 +120,7 @@ protocol AgentTakeHost: AnyObject {
     func dictationPipeline(for mode: Mode?, willRewrite: Bool) -> Pipeline
     func rewriteAndDeliver(_ routed: PhaseBResult, mode: Mode, to id: String, facts: [HistoryEntry.Fact], heard: String) async
     func clearRewriteEscapeHatch()
-    func finishError(_ message: String, action: HUDErrorAction?)
+    func finishError(_ message: String, action: HUDErrorAction?, failure: UsageFailure)
     func finishNoSpeech()
     func finishCommandCaptureLost()
     func finishTruncatedCapture(transcript: String)
@@ -145,6 +147,7 @@ final class AgentTake {
     private(set) var lastRecipient: ScriptedTakeRecipient?
 
     private func note(_ receipt: AgentReceipt, for conversation: String, agent: String?, request: String) {
+        host?.noteAgentDelivery(AgentOutput.usage(receipt))
         receiptCount += 1
         lastReceipt = receipt
         lastRecipient = ScriptedTakeRecipient(conversation: conversation, agent: agent, request: request)
@@ -758,7 +761,7 @@ final class AgentTake {
     func finish(routed: PhaseBResult, heard: String, mode: Mode) async {
         guard let host else { return }
         guard let agents = host.agents, host.agentsEnabled else {
-            host.finishError("Talking to agents is turned off", action: nil)
+            host.finishError("Talking to agents is turned off", action: nil, failure: .featureOff)
             return
         }
         guard !routed.transcript.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
@@ -1286,7 +1289,7 @@ final class AgentTake {
             let shown = await agents.newConversationInFront()
             guard lease.keepActing() else { return }
             let inFront = captured != nil && shown?.id == id && shown?.app == captured
-            let (request, receipt) = await output.deliver(text, to: id, via: agents, inFront: inFront, since: disconnectedBefore)
+            let (request, receipt) = await output.deliver(text, to: id, via: agents, inFront: inFront, since: disconnectedBefore, take: host.usageTake)
             note(receipt, for: id, agent: runningAgent(of: id), request: request)
             finishAgent(state: AgentOutput.receiptState(receipt, mode: mode.name, heard: text, settingsMode: mode.id, clipboard: clipboard),
                         outcome: AgentOutput.dictationOutcome(receipt),
@@ -1299,11 +1302,11 @@ final class AgentTake {
         let checksFront = agents.takesPromptBox(id, images: images) || agents.showsDraft(id)
         let inFront = checksFront ? await agents.sessionInFrontWithoutAsking()?.id == id : false
         guard lease.keepActing() else { return }
-        var (request, receipt) = await output.deliver(text, to: id, via: agents, images: images, inFront: inFront, since: disconnectedBefore)
+        var (request, receipt) = await output.deliver(text, to: id, via: agents, images: images, inFront: inFront, since: disconnectedBefore, take: host.usageTake)
         if !checksFront, case .kept(_, .composing) = receipt, agents.joinsDrafts(id), lease.keepActing(),
            await agents.sessionInFrontWithoutAsking()?.id == id, lease.keepActing() {
             output.forgetReceipt(request: request)
-            (request, receipt) = await output.deliver(text, to: id, via: agents, images: images, inFront: true, since: disconnectedBefore)
+            (request, receipt) = await output.deliver(text, to: id, via: agents, images: images, inFront: true, since: disconnectedBefore, take: host.usageTake)
         }
         if case .kept(let handle, .inPromptBox(let cause)) = receipt, cause != .besideText,
            let sent = await sendFromPromptBox(

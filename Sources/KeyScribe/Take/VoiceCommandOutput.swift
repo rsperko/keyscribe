@@ -34,12 +34,14 @@ final class VoiceCommandOutput {
         var entry: HistoryEntry?
         var outcome: VoiceCommandOutcome?
         var applied = false
+        var take: UUID?
     }
 
     private let runner: VoiceCommandRunning
     private let hud: HUDChannel
     private let reporter: TakeReporter
     weak var host: VoiceCommandHost?
+    var usage: UsageChannel?
     private(set) var prompt: VoiceCommandChoicePrompt?
     private var entry: HistoryEntry?
     private var expiryTask: Task<Void, Never>?
@@ -251,6 +253,7 @@ final class VoiceCommandOutput {
         case .done(let name, _, let message): (failure, report, summary) = (nil, message, name)
         case .started, .needsChoice, .cancelled, .abandoned: return
         }
+        if let usage, let take = late.take { usage.send(.commandResult(take: take, failure == nil ? .done : .failed)) }
         if let entry = late.entry {
             var updated = entry
             updated.outcome = failure == nil ? .command : .commandFailed

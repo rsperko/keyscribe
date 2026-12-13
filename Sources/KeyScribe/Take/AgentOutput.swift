@@ -19,6 +19,8 @@ final class AgentOutput {
     private var awaited: [String: AwaitedReceipt] = [:]
     private var recordedTakes: [(request: String, id: String, at: Date)] = []
     private var sentWords: [(request: String, words: String)] = []
+    private var usageTakes: [(request: String, take: UUID)] = []
+    var usage: UsageChannel?
     private static let rememberedTakes = 64
     private var noticeTask: Task<Void, Never>?
     var noticeDelayOverride: Duration?
@@ -35,22 +37,31 @@ final class AgentOutput {
     func forgetReceipts() {
         awaited = [:]
         sentWords = []
+        usageTakes = []
     }
 
     func deliver(
-        _ text: String, to id: String, via agents: AgentHub, images: [String] = [], inFront: Bool = false, since: Int? = nil
+        _ text: String, to id: String, via agents: AgentHub, images: [String] = [], inFront: Bool = false, since: Int? = nil,
+        take: UUID? = nil
     ) async -> (request: String, receipt: AgentReceipt) {
         let request = UUID().uuidString
         awaited[request] = AwaitedReceipt()
         sentWords.append((request, text))
         if sentWords.count > Self.rememberedTakes { sentWords.removeFirst(sentWords.count - Self.rememberedTakes) }
+        if let take { noteUsageTake(take, request: request) }
         let receipt = await agents.deliver(text, to: id, request: request, images: images, inFront: inFront, since: since)
         if !Self.mayStillSettle(receipt) { forgetWords(request) }
         return (request, receipt)
     }
 
+    func noteUsageTake(_ take: UUID, request: String) {
+        usageTakes.append((request, take))
+        if usageTakes.count > Self.rememberedTakes { usageTakes.removeFirst(usageTakes.count - Self.rememberedTakes) }
+    }
+
     private func forgetWords(_ request: String) {
         sentWords.removeAll { $0.request == request }
+        usageTakes.removeAll { $0.request == request }
     }
 
     func noteRecorded(_ entry: HistoryEntry, request: String) {
@@ -119,6 +130,9 @@ final class AgentOutput {
     }
 
     func showNotice(_ receipt: AgentReceipt, request: String? = nil) {
+        if let usage, let take = usageTakes.last(where: { $0.request == request })?.take {
+            usage.send(.agentDelivery(take: take, Self.usage(receipt)))
+        }
         let words = Self.offersPaste(receipt) ? request.flatMap { asked in sentWords.last { $0.request == asked }?.words } : nil
         if let request, !Self.mayStillSettle(receipt) { forgetWords(request) }
         if let request { recordLateReceipt(receipt, request: request) }
@@ -238,6 +252,18 @@ final class AgentOutput {
         switch receipt {
         case .sent, .sentWithDraft, .queued, .kept, .waiting: .inserted
         case .notSent, .uncertain: .failed
+        }
+    }
+
+    static func usage(_ receipt: AgentReceipt) -> UsageAgentDelivery {
+        switch receipt {
+        case .sent: .sent
+        case .sentWithDraft: .sentWithDraft
+        case .queued: .queued
+        case .kept: .kept
+        case .notSent: .notSent
+        case .uncertain: .uncertain
+        case .waiting: .waiting
         }
     }
 

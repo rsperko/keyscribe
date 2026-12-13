@@ -1,5 +1,6 @@
 import Foundation
 import KeyScribeApp
+import Synchronization
 import KeyScribeKit
 import Testing
 
@@ -145,5 +146,35 @@ struct DownstreamSeamTests {
         var integrations = Self.integrations()
         integrations.surfaces.terminals.append(Self.term)
         #expect(throws: AgentSurfaces.Conflict.name("Downstream Term")) { try integrations.surfaces.resolve() }
+    }
+
+    final class Counter: UsageSink {
+        let takes = Mutex<[UUID]>([])
+        func record(_ event: UsageEvent) async {
+            if case .take(let take) = event { takes.withLock { $0.append(take.id) } }
+        }
+    }
+
+    struct Engine: SpeechEngine {
+        let id = "downstream"
+        var displayName: String { id }
+        let supportsRecognitionBias = false
+        func loadIfNeeded() async throws {}
+        func transcribe(wavURL: URL, biasTerms: [String]) async throws -> String { "" }
+        func evict() async {}
+    }
+
+    @Test @MainActor func aDownstreamUsageSinkIsSetThroughThePublicSurfaceAlone() async {
+        let counter = Counter()
+        let delegate = AppDelegate()
+        delegate.usage = counter
+        #expect(delegate.usage is Counter)
+        let take = UsageTake(
+            id: UUID(), mode: nil, engine: Engine(), outcome: .cancelled(afterRelease: false), audioSeconds: nil, stageMillis: [:],
+            rewrite: nil, insertion: nil, agentDelivery: nil, command: nil, stoppedAtLimit: false)
+        UsageChannel(sink: counter).send(.take(take))
+        let deadline = ContinuousClock.now + .seconds(60)
+        while counter.takes.withLock({ $0.isEmpty }), ContinuousClock.now < deadline { try? await Task.sleep(for: .milliseconds(5)) }
+        #expect(counter.takes.withLock { $0 } == [take.id])
     }
 }

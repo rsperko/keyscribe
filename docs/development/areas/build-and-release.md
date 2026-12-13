@@ -86,6 +86,28 @@ or queued message is not delivered yet. A request whose command has stopped wait
 the app started, is dropped, never taken. Full from-source build, prerequisites, and signing live
 in **`BUILD.md`**.
 
+## Usage seam
+
+The app ships no usage collector and no path that stores or sends usage (AGENTS.md, no telemetry). A downstream
+build that wants usage counts sets `delegate.usage` to its own `UsageSink` in its entry file before `app.run()`,
+as it sets `delegate.updater`; a sink set after launch is never read. Nil, the default, builds no events at all.
+
+- **What an event carries.** `UsageEvent` (`Sources/KeyScribeKit/Usage.swift`) is one `take` per pressed take, sent
+  from `DictationController.finish`, the tail every take ends through (cancels included; a press the chord grace
+  dropped is no take), plus follow-ups for the same take id: an agent receipt that arrives after the take, until it
+  settles, and a voice command's late result. A clicked choice is not a take and reports nothing. The take id is
+  random and is not the history entry's id. Events hold closed enums, numbers, and `ConfigRef`s, the ids of the
+  mode, engine, connection, and model, which only a `Mode`, `SpeechEngine`, or `Connection` can make. They never
+  hold transcripts, audio, selected text, text fingerprints, error messages, device names, or the app dictated
+  into. `SourceInvariantsTests` pins the file to that one string, and `UsageTests` walks every case for text.
+- **Never in a take's way.** `UsageChannel` hands events to the sink through a buffer that keeps the newest
+  `UsageChannel.bufferLimit` events and drops older ones when the sink falls behind; `send` never waits. The files
+  allowed to send are pinned by `SourceInvariantsTests`, and the capture path is not among them.
+- **Order.** A follow-up can reach the sink before its take: an agent receipt that lands while the take is still
+  sending is reported at once. A sink joins events on the take id.
+- **No sink in this repository.** No type in `Sources/` conforms to `UsageSink`; what a downstream sink keeps or
+  sends, and what it tells its users, is that build's own.
+
 ## Build variants
 
 **Build variants** (`KEYSCRIBE_VARIANT`, default `dev`; `AppVariant` resolves the running bundle to
