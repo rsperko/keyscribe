@@ -13,10 +13,8 @@ enum PromptRunnerCommand {
             return 2
         }
         let out = URL(fileURLWithPath: parsed.out, isDirectory: true)
-        do {
-            try PromptRunner.clearOutputs(in: out)
-        } catch {
-            fail("could not clear \(out.path): \(error.localizedDescription)")
+        if let problem = PromptRunner.outFolderProblem(out) {
+            fail(problem)
             return 1
         }
         let evalCase: RewriteEvalCase

@@ -11,14 +11,21 @@ private func object(_ data: Data) throws -> [String: Any] {
 }
 
 struct PromptRunnerArgumentsTests {
-    @Test func clearingAnOutFolderRemovesOnlyAnEarlierRunsFiles() throws {
-        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("prompt-runner-\(UUID().uuidString)")
-        defer { try? FileManager.default.removeItem(at: folder) }
-        try PromptRunner.clearOutputs(in: folder)
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        for name in PromptRunner.outputFiles + ["notes.txt"] { try Data("{\"all\": true}".utf8).write(to: folder.appendingPathComponent(name)) }
-        try PromptRunner.clearOutputs(in: folder)
-        #expect(try FileManager.default.contentsOfDirectory(atPath: folder.path) == ["notes.txt"])
+    @Test func anOutFolderHoldingAnyEarlierOutputOrNotAFolderIsRefusedAndLeftAlone() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("prompt-runner-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: root) }
+        #expect(PromptRunner.outFolderProblem(root) == nil)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        try Data("notes".utf8).write(to: root.appendingPathComponent("notes.txt"))
+        #expect(PromptRunner.outFolderProblem(root) == nil)
+        for name in PromptRunner.outputFiles {
+            let folder = root.appendingPathComponent(name.replacingOccurrences(of: ".", with: "-"))
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            try FileManager.default.createSymbolicLink(atPath: folder.appendingPathComponent(name).path, withDestinationPath: "/nonexistent")
+            #expect(PromptRunner.outFolderProblem(folder)?.contains(name) == true)
+            #expect(try FileManager.default.destinationOfSymbolicLink(atPath: folder.appendingPathComponent(name).path) == "/nonexistent")
+        }
+        #expect(PromptRunner.outFolderProblem(root.appendingPathComponent("notes.txt"))?.contains("is not a folder") == true)
     }
 
     @Test func parsesARunWithEveryFlag() throws {

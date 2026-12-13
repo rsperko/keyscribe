@@ -77,11 +77,14 @@ public struct PromptRunnerArguments: Equatable, Sendable {
 public enum PromptRunner {
     public static let outputFiles = ["request.json", "settings.json", "reply.txt", "checks.json"]
 
-    public static func clearOutputs(in folder: URL) throws {
-        for name in outputFiles {
-            let file = folder.appendingPathComponent(name)
-            if (try? file.checkResourceIsReachable()) == true { try FileManager.default.removeItem(at: file) }
+    public static func outFolderProblem(_ folder: URL) -> String? {
+        var isFolder: ObjCBool = false
+        if FileManager.default.fileExists(atPath: folder.path, isDirectory: &isFolder), !isFolder.boolValue {
+            return "\(folder.path) is not a folder"
         }
+        let held = outputFiles.filter { (try? FileManager.default.attributesOfItem(atPath: folder.appendingPathComponent($0).path)) != nil }
+        guard !held.isEmpty else { return nil }
+        return "\(folder.path) already holds \(held.joined(separator: ", ")); give each run its own --out folder"
     }
 
     public struct Built: Sendable {
