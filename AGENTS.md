@@ -292,8 +292,11 @@ keyscribe/
   PRIVACY), `docs/reference/`, `docs/development/ui_design.md`, and in-app strings for the old name and
   for any promise about the behavior.
 - **A test waits for the outcome it checks, never for a count of yields or a short wall-clock cap.** The suite runs
-  `@MainActor` tests in parallel, and one can go 14–15 s without being scheduled (measured 2026-11-29), so an
-  `await Task.yield()` loop or a two-second poll passes alone and fails at random in `make test`. Wait with
+  `@MainActor` tests in parallel on one main thread, and one can go 14–15 s without being scheduled (measured
+  2026-11-29), so an `await Task.yield()` loop or a two-second poll passes alone and fails at random in `make test`.
+  Swift Testing starts every test at once by default; under load that starved tests past the 60 s `waitFor` limit
+  (251 issues in one run at load 100, measured 2026-12-13), so the Makefile caps the suite at 8 tests at a time
+  (`SWT_EXPERIMENTAL_MAXIMUM_PARALLELIZATION_WIDTH`). Run the suite through `make test`. Wait with
   `waitFor` (`Tests/KeyScribeTests/WaitFor.swift`); give code under test limits no starvation reaches unless the
   limit is what the test is about. A bounded pause a test means to run out says so with `waitFor(within:)`.
 - **Grep-able invariants are pinned by `SourceInvariantsTests`** (Kit tests), each with an allowlist of the

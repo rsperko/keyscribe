@@ -38,7 +38,9 @@ cask: ## Refresh the Homebrew cask in ../homebrew-tap from the built DMG (then c
 # probe only runs for targets that reference it. Why: scripts/swiftpm-build-system.sh.
 BUILD_SYSTEM = $(shell ./scripts/swiftpm-build-system.sh test)
 
-test: ## Run the full test suite (FILTER=<regex> narrows)
+export SWT_EXPERIMENTAL_MAXIMUM_PARALLELIZATION_WIDTH ?= 8
+
+test: ## Run the full test suite, at most 8 tests at a time (FILTER=<regex> narrows)
 	swift test $(BUILD_SYSTEM) $(if $(FILTER),--filter '$(FILTER)')
 
 check: test-cheatsheet test check-min-xcode ## Before calling a change done: the cheat sheet's pages, the full suite, then the build with the oldest supported Xcode (needs uv)
