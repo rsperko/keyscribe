@@ -24,7 +24,7 @@
       "kind": "remoteSourceControl",
       "location": "https://github.com/rsperko/FluidAudio.git",
       "state": {
-        "revision": "200031be20b961be0cf2089ab7445ca826b63125"
+        "revision": "2c5ee11bb615068dece06869784579847a95ca66"
       }
     },
     {
