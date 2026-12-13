@@ -194,6 +194,7 @@ struct SpokenReplyUsageTests {
         rig.speech.finish()
         let replies = await rig.sink.drained(through: rig.channel)
         #expect(replies.map(\.outcome) == [.played, .played, .played])
+        #expect(replies.map(\.summaryFailed) == [false, true, true])
         #expect(Set(replies.map(\.id)) == Set(rig.heard.compactMap(\.reply)))
         #expect(rig.heard.count == 3)
     }

@@ -247,7 +247,7 @@ struct DownstreamSeamTests {
         reading.apply(.ended(.finished))
         let reply = UUID()
         channel.send(.spokenReply(.heard(
-            id: reply, reading: reading, voice: ConfigRef(voiceOf: settings.agents.spokenResult), route: .gpuTail, firstAudioMillis: 900)))
+            id: reply, reading: reading, voice: ConfigRef(voiceOf: settings.agents.spokenResult), route: .gpuTail, firstAudioMillis: 900, summaryFailed: false)))
         channel.send(.spokenReply(.notRead(id: UUID(), .inFront)))
         channel.send(.spokenReplyFollowUp(reply: reply, .soundedWrong(.spoken)))
         let deadline = ContinuousClock.now + .seconds(60)

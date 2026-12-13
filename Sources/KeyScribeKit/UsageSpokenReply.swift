@@ -45,8 +45,12 @@ public struct UsageSpokenReply: Equatable, Sendable {
     public let renderMillis: Double?
     public let firstAudioMillis: Double?
     public let stepCheck: UsageStepCheck?
+    public let summaryFailed: Bool
 
-    private init(id: UUID, outcome: Outcome, reading: SpokenReading?, voice: ConfigRef?, route: Route?, firstAudioMillis: Double?) {
+    private init(
+        id: UUID, outcome: Outcome, reading: SpokenReading?, voice: ConfigRef?, route: Route?, firstAudioMillis: Double?,
+        summaryFailed: Bool
+    ) {
         let natural = reading?.reader == .natural
         self.id = id
         self.outcome = outcome
@@ -57,24 +61,28 @@ public struct UsageSpokenReply: Equatable, Sendable {
         renderMillis = reading?.renderMillis
         self.firstAudioMillis = firstAudioMillis
         stepCheck = reading?.stepCheck.map(UsageStepCheck.init)
+        self.summaryFailed = summaryFailed
     }
 
     public static func notRead(id: UUID, _ why: Unread) -> UsageSpokenReply {
-        UsageSpokenReply(id: id, outcome: .notRead(why), reading: nil, voice: nil, route: nil, firstAudioMillis: nil)
+        UsageSpokenReply(id: id, outcome: .notRead(why), reading: nil, voice: nil, route: nil, firstAudioMillis: nil, summaryFailed: false)
     }
 
-    public static func shownAsText(id: UUID) -> UsageSpokenReply {
-        UsageSpokenReply(id: id, outcome: .shownAsText, reading: nil, voice: nil, route: nil, firstAudioMillis: nil)
+    public static func shownAsText(id: UUID, summaryFailed: Bool) -> UsageSpokenReply {
+        UsageSpokenReply(
+            id: id, outcome: .shownAsText, reading: nil, voice: nil, route: nil, firstAudioMillis: nil, summaryFailed: summaryFailed)
     }
 
     public static func heard(
-        id: UUID, reading: SpokenReading?, voice: ConfigRef, route: Route, firstAudioMillis: Double
+        id: UUID, reading: SpokenReading?, voice: ConfigRef, route: Route, firstAudioMillis: Double, summaryFailed: Bool
     ) -> UsageSpokenReply {
         let outcome: Outcome = switch reading?.end {
         case .finished: .played
         case .failed: .failed
         case .interrupted, nil: .interrupted
         }
-        return UsageSpokenReply(id: id, outcome: outcome, reading: reading, voice: voice, route: route, firstAudioMillis: firstAudioMillis)
+        return UsageSpokenReply(
+            id: id, outcome: outcome, reading: reading, voice: voice, route: route, firstAudioMillis: firstAudioMillis,
+            summaryFailed: summaryFailed)
     }
 }

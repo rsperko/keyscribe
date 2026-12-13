@@ -171,7 +171,7 @@ final class SpokenResultOutput {
             if oldValue, !announced { reportHeard() }
         }
     }
-    private var heardReplies: (replies: [(id: UUID, firstAudioMillis: Double)], shownOnly: Bool, voice: ConfigRef)?
+    private var heardReplies: (replies: [(id: UUID, firstAudioMillis: Double)], shownOnly: Bool, summaryFailed: Bool, voice: ConfigRef)?
     var usage: UsageChannel?
     var voiceRoute: UsageSpokenReply.Route = .other
     private var wasBusy = false
@@ -224,8 +224,10 @@ final class SpokenResultOutput {
         heardReplies = nil
         for reply in heard.replies {
             report(heard.shownOnly
-                ? .shownAsText(id: reply.id)
-                : .heard(id: reply.id, reading: speech.reading, voice: heard.voice, route: voiceRoute, firstAudioMillis: reply.firstAudioMillis))
+                ? .shownAsText(id: reply.id, summaryFailed: heard.summaryFailed)
+                : .heard(
+                    id: reply.id, reading: speech.reading, voice: heard.voice, route: voiceRoute, firstAudioMillis: reply.firstAudioMillis,
+                    summaryFailed: heard.summaryFailed))
         }
     }
 
@@ -754,7 +756,8 @@ final class SpokenResultOutput {
             let sources = playing.merged.isEmpty
                 ? [Source(origin: playing.origin, failure: playing.failure, agent: playing.agent, arrival: playing.arrival)] : playing.merged
             heardReplies = (
-                sources.compactMap(\.arrival).map { ($0.id, Self.millis(since: $0.at)) }, playing.shownOnly, ConfigRef(voiceOf: settings()))
+                sources.compactMap(\.arrival).map { ($0.id, Self.millis(since: $0.at)) }, playing.shownOnly, playing.unavailable,
+                ConfigRef(voiceOf: settings()))
             for source in sources {
                 note("\(Self.described(source.origin, source.agent)) \(playing.shownOnly ? "shown as text" : "read aloud")")
                 guard playing.merged.isEmpty || source.origin != nil else { continue }

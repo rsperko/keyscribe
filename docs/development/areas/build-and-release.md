@@ -120,13 +120,16 @@ as it sets `delegate.updater`; a sink set after launch is never read. Nil, the d
   or a read of the whole reply is not a new reply; a notice, a refusal, or an answer to a spoken question is not a
   reply. A heard reply carries who started reading it, its voice and the voice route (an enum from the compute
   units the natural voice runs on, `KokoroVoice.usageRoute`) when the natural voice read it, why the macOS voice
-  took over (`SpokenFallback`, from the start or partway), the render time of its first audio, the time from the
-  reply arriving to its first sound, and the empty step result check mapped from `SpokenStepCheck` with its zero
-  share rounded to hundredths. The speaker keeps what happened in a `SpokenReading`, which keeps the first reader
-  and the first fallback and ignores anything after the reading ended, in whatever order its events arrive.
-  Sounded Wrong (clicked or spoken) and Render Again send `spokenReplyFollowUp` with the same reply id through
-  `SpokenReplyDiagnostics.keep` and `renderAgain`. The link from a History entry to its reply id lives in memory,
-  so a reply heard before the app last started gets no follow-up.
+  took over (`SpokenFallback`), whether its summary failed so the notice saying so was read instead, the render
+  time of its first audio, the time from the reply arriving to its first sound, and the empty step result check
+  mapped from `SpokenStepCheck` with its zero share rounded to hundredths. The speaker keeps what happened in a
+  `SpokenReading`, which keeps the first reader and the first fallback and ignores anything after the reading
+  ended, in whatever order its events arrive; a sentence's check counts once it plays, or once the fallback it
+  caused starts. Replies are read whole, so the macOS voice takes over from the start; a takeover partway comes
+  only from sentence-at-a-time speech, which answers use. Sounded Wrong (clicked or spoken) and Render Again send
+  `spokenReplyFollowUp` with the same reply id through `SpokenReplyDiagnostics.keep` and `renderAgain`. The link
+  from a History entry to its reply id lives in memory, so a reply heard before the app last started gets no
+  follow-up.
 - **Built in or custom, decided by the build.** A `ConfigRef`'s `origin` is `.builtIn(id)` only for something this
   build ships, and `.custom` for anything a user made, so a name someone chose never reaches a sink. "Ships" means
   the catalogs the build compiled, through each one's swap seam, so a downstream lineup reports its own entries and

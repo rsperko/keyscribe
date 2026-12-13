@@ -76,7 +76,7 @@ struct UsageTests {
 
     static func heardReply(
         reader: SpokenAttempt.Reader? = .natural, fallback: SpokenFallback? = .emptyStep, end: SpokenReading.End? = .finished,
-        route: UsageSpokenReply.Route = .gpuTail, check: SpokenStepCheck? = fellBackCheck
+        route: UsageSpokenReply.Route = .gpuTail, check: SpokenStepCheck? = fellBackCheck, summaryFailed: Bool = false
     ) -> UsageSpokenReply {
         var reading = SpokenReading()
         if let check { reading.apply(.checked(check)) }
@@ -85,7 +85,7 @@ struct UsageTests {
         if let end { reading.apply(.ended(end)) }
         return .heard(
             id: sampleTake, reading: reading, voice: ConfigRef(voiceOf: SpokenResultSettings(voice: "am_puck")), route: route,
-            firstAudioMillis: 1800)
+            firstAudioMillis: 1800, summaryFailed: summaryFailed)
     }
 
     static func config(
@@ -120,7 +120,7 @@ struct UsageTests {
     }
 
     @Test func anEventHoldsNoTextOutsideAConfigReference() {
-        for event in Self.everyEvent {
+        for event in Self.everyEvent + Self.shapeSample {
             #expect(Self.textOutsideConfigRefs(event).isEmpty, "\(event)")
         }
         #expect(Self.textOutsideConfigRefs(["plain words"]) == ["event.0"])
@@ -255,7 +255,7 @@ struct UsageTests {
         #expect(trigger.pressStyle == .doubleTap)
     }
 
-    static let shapes: [Int: UInt64] = [2: 17_927_054_778_402_704_763, 3: 6_020_887_964_901_323_766]
+    static let shapes: [Int: UInt64] = [2: 17_927_054_778_402_704_763, 3: 8_745_893_227_286_825_235]
 
     enum EventCase: CaseIterable { case take, agentDelivery, commandResult, settings, spokenReply, spokenReplyFollowUp, dropped }
     enum ReplyOutcomeCase: CaseIterable { case played, interrupted, failed, shownAsText, notRead }
@@ -432,7 +432,8 @@ struct UsageTests {
             + UsageSpokenReply.Route.allCases.map { heardReply(fallback: nil, route: $0) }
             + checks.map { heardReply(fallback: nil, check: $0) }
             + UsageSpokenReply.Unread.allCases.map { .notRead(id: sampleTake, $0) }
-            + [.shownAsText(id: sampleTake)]
+            + [heardReply(fallback: nil, summaryFailed: true), .shownAsText(id: sampleTake, summaryFailed: false),
+               .shownAsText(id: sampleTake, summaryFailed: true)]
         return replies.map { .spokenReply($0) }
     }
 
@@ -544,7 +545,8 @@ struct UsageTests {
         #expect(macOS.fallback == .notInstalled)
         let unread = UsageSpokenReply.notRead(id: Self.sampleTake, .inFront)
         #expect(unread.outcome == .notRead(.inFront))
-        #expect(unread.reader == nil && unread.firstAudioMillis == nil && unread.stepCheck == nil)
+        #expect(unread.reader == nil && unread.firstAudioMillis == nil && unread.stepCheck == nil && !unread.summaryFailed)
+        #expect(Self.heardReply(summaryFailed: true).summaryFailed)
     }
 
     @Test func aStepCheckKeepsItsOutcomeStepAndShapeWithTheZeroShareRoundedToHundredths() throws {

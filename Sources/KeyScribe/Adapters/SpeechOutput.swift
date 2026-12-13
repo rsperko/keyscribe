@@ -277,7 +277,7 @@ final class NaturalSpeech: SpeechSynthesizing {
     private var startReported = false
     private var following: [String] = []
     private var prepared: [SpokenAudio] = []
-    private var restFailure: SpokenFallback?
+    private var restFailure: (reason: SpokenFallback, check: SpokenStepCheck?)?
     private var awaitingNext = false
     private var prefetch: Task<Void, Never>?
     private(set) var attempt: String?
@@ -529,8 +529,7 @@ final class NaturalSpeech: SpeechSynthesizing {
                 if let audio {
                     self.prepared.append(audio)
                 } else {
-                    self.restFailure = failure.map(Self.reason(for:)) ?? .failed
-                    if let empty = failure as? SpokenAudio.EmptyStep { self.fellBackOnEmptyStep(empty.check) }
+                    self.restFailure = (failure.map(Self.reason(for:)) ?? .failed, (failure as? SpokenAudio.EmptyStep)?.check)
                 }
                 if self.awaitingNext {
                     self.awaitingNext = false
@@ -552,13 +551,14 @@ final class NaturalSpeech: SpeechSynthesizing {
                 return
             }
             following.insert(sentence, at: 0)
-            restFailure = .failed
+            restFailure = (.failed, nil)
         }
         guard let restFailure else {
             awaitingNext = true
             return
         }
-        readWithMacOS(SpokenLine(lead: nil, body: following.joined(separator: " ")), because: restFailure)
+        if let check = restFailure.check { fellBackOnEmptyStep(check) }
+        readWithMacOS(SpokenLine(lead: nil, body: following.joined(separator: " ")), because: restFailure.reason)
     }
 
     private func readWithMacOS(_ line: SpokenLine, because reason: SpokenFallback) {
@@ -592,6 +592,7 @@ final class NaturalSpeech: SpeechSynthesizing {
             try? await Task.sleep(for: limit)
             guard !Task.isCancelled, let self, self.watchdog == started.task, self.active == .fallback else { return }
             Log.agents.error("system voice did not finish; ending it")
+            self.current.apply(.ended(.failed))
             self.stop()
         }
         watchdog = started.task
