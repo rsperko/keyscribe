@@ -30,6 +30,8 @@ enum Arrays {
         vImageConvert_Planar16FtoPlanarF(&s, &d, 0)
     }
 
+    static func known(_ a: MLMultiArray) -> Bool { a.dataType == .float16 || a.dataType == .float32 }
+
     static func contiguous(_ a: MLMultiArray) -> Bool {
         var expected = 1
         for (dimension, stride) in zip(a.shape.map(\.intValue).reversed(), a.strides.map(\.intValue).reversed()) {
@@ -59,7 +61,7 @@ enum Arrays {
 
     static func rebuild16(_ source: MLMultiArray) throws -> MLMultiArray {
         let total = source.count
-        guard contiguous(source) else { return try f16(source.shape.map(\.intValue), read(source)) }
+        guard contiguous(source), known(source) else { return try f16(source.shape.map(\.intValue), read(source)) }
         let dst = try make(source.shape.map(\.intValue), .float16)
         if source.dataType == .float16 {
             memcpy(dst.dataPointer, source.dataPointer, total * 2)
@@ -71,7 +73,7 @@ enum Arrays {
 
     static func rebuild32(_ source: MLMultiArray) throws -> MLMultiArray {
         let total = source.count
-        guard contiguous(source) else { return try f32(source.shape.map(\.intValue), read(source)) }
+        guard contiguous(source), known(source) else { return try f32(source.shape.map(\.intValue), read(source)) }
         let dst = try make(source.shape.map(\.intValue), .float32)
         if source.dataType == .float32 {
             memcpy(dst.dataPointer, source.dataPointer, total * 4)
@@ -83,7 +85,7 @@ enum Arrays {
 
     static func read(_ a: MLMultiArray) -> [Float] {
         let count = a.count
-        guard contiguous(a) else { return (0..<count).map { Float(truncating: a[$0]) } }
+        guard contiguous(a), known(a) else { return (0..<count).map { Float(truncating: a[$0]) } }
         if a.dataType == .float32 { return Array(UnsafeBufferPointer(start: a.dataPointer.bindMemory(to: Float.self, capacity: count), count: count)) }
         var out = [Float](repeating: 0, count: count)
         out.withUnsafeMutableBufferPointer { f16ToF32(a.dataPointer.bindMemory(to: UInt16.self, capacity: count), $0.baseAddress!, count) }
@@ -100,6 +102,8 @@ struct Variant {
     let emptied: Set<String>
     let note: String
 }
+
+let pinnedLibrary = "45656095521d78850951009a8e3ab5fdee7df748"
 
 let variants = [
     Variant(name: "none", emptied: [], note: "a normal render"),
@@ -170,21 +174,33 @@ func value(_ line: Substring, after prefix: String) -> String? {
 
 func parseReport(_ text: String) -> Reply {
     var reply = Reply()
-    for line in text.split(separator: "\n", omittingEmptySubsequences: false) {
-        if let v = value(line, after: "Voice:") { reply.voice = v }
-        if let v = value(line, after: "Voice route:") { reply.route = v }
-        if let v = value(line, after: "FluidAudio:") { reply.library = v }
-        if let v = value(line, after: "Phonemes:") { reply.sentences.append(Sentence(phonemes: v, pauseAfter: 0)) }
-        if let v = value(line, after: "Silence after it:"), !reply.sentences.isEmpty {
+    let lines = text.split(separator: "\n", omittingEmptySubsequences: false)
+    func next(_ index: Int, startsWith prefix: String) -> Bool { index + 1 < lines.count && lines[index + 1].hasPrefix(prefix) }
+    func previous(_ index: Int, startsWith prefix: String) -> Bool { index > 0 && lines[index - 1].hasPrefix(prefix) }
+    var header: Int?
+    for (index, line) in lines.enumerated() {
+        if header == nil, let v = value(line, after: "Voice:"), next(index, startsWith: "Read by:") {
+            reply.voice = v
+            header = index
+        }
+        if let header, index > header, reply.sentences.isEmpty {
+            if reply.route == nil, let v = value(line, after: "Voice route:") { reply.route = v }
+            if reply.library == nil, let v = value(line, after: "FluidAudio:") { reply.library = v }
+        }
+        if let v = value(line, after: "Phonemes:"), next(index, startsWith: "Predicted durations:") {
+            reply.sentences.append(Sentence(phonemes: v, pauseAfter: 0))
+        }
+        if let v = value(line, after: "Silence after it:"), previous(index, startsWith: "Audio: "), !reply.sentences.isEmpty {
             reply.sentences[reply.sentences.count - 1].pauseAfter = Double(v.replacingOccurrences(of: " s", with: "")) ?? 0
         }
     }
     return reply
 }
 
-func units(route: String?, override: String?) -> KokoroAneComputeUnits {
+func units(route: String?, override: String?) -> KokoroAneComputeUnits? {
     if override == "cpu" { return .aneTailCpu }
     if override == "gpu" { return .aneTailGpu }
+    if override != nil { return nil }
     guard let route else { return .default }
     func place(_ name: String) -> MLComputeUnits? {
         guard let range = route.range(of: "\(name) on ") else { return nil }
@@ -197,10 +213,11 @@ func units(route: String?, override: String?) -> KokoroAneComputeUnits {
         default: return nil
         }
     }
+    guard let vocoder = place("vocoder"), let noise = place("noise"), let tail = place("tail") else { return nil }
     var units = KokoroAneComputeUnits()
-    if let v = place("vocoder") { units.vocoder = v }
-    if let v = place("noise") { units.noise = v }
-    if let v = place("tail") { units.tail = v }
+    units.vocoder = vocoder
+    units.noise = noise
+    units.tail = tail
     return units
 }
 
@@ -284,7 +301,15 @@ if let long = reply.sentences.firstIndex(where: { KokoroAneVocab.phonemeLength($
     exit(1)
 }
 
-let computeUnits = units(route: reply.route, override: routeOverride)
+guard let computeUnits = units(route: reply.route, override: routeOverride) else {
+    print(routeOverride.map { "--route takes cpu or gpu, not \($0)." } ?? "The report's voice route is not one this tool knows: \(reply.route ?? ""). Pass --route cpu or --route gpu.")
+    exit(1)
+}
+let repository = voiceDir.appendingPathComponent(Repo.kokoroAne.folderName)
+guard ModelNames.KokoroAne.requiredModels.allSatisfy({ FileManager.default.fileExists(atPath: repository.appendingPathComponent($0).path) }) else {
+    print("No installed natural voice in \(voiceDir.path). Pass the kokoro-voice folder under the app's models folder (README).")
+    exit(1)
+}
 let store = KokoroAneModelStore(directory: voiceDir, computeUnits: computeUnits, variant: .english, version: .legacy)
 try await store.loadIfNeeded()
 let manager = KokoroAneManager(variant: .english, directory: voiceDir, computeUnits: computeUnits, modelStore: store)
@@ -300,13 +325,18 @@ func label(_ unit: MLComputeUnits) -> String {
     }
 }
 print("route used: vocoder on \(label(computeUnits.vocoder)), noise on \(label(computeUnits.noise)), tail on \(label(computeUnits.tail))\(reply.route == nil && routeOverride == nil ? " (this OS's default)" : "")")
-if let library = reply.library { print("voice library in the report: \(library)") }
+if let library = reply.library {
+    print("voice library in the report: \(library); this tool: \(pinnedLibrary)")
+    if library != "unknown", !pinnedLibrary.hasPrefix(library), !library.hasPrefix(pinnedLibrary) {
+        print("NOTE: the reply was made by another voice library build, so a bit-identical match is not expected. Report the numbers; they name no step.")
+    }
+}
 
 var normal: [[Float]] = []
 for (index, sentence) in reply.sentences.enumerated() {
     let library = try await manager.synthesizeFromPhonemesDetailed(sentence.phonemes, voice: reply.voice).samples
     let own = try await render(store, phonemes: sentence.phonemes, voice: reply.voice, emptied: [])
-    guard own == library else {
+    guard own.map(\.bitPattern) == library.map(\.bitPattern) else {
         print("SELF-CHECK FAILED: sentence \(index + 1) rendered by this tool differs from the voice library's own render. Results would mean nothing. Stopping.")
         exit(1)
     }
@@ -345,25 +375,33 @@ guard let wavPath = args.first else { usage() }
 let kept = try pcm(Data(contentsOf: URL(fileURLWithPath: wavPath)))
 let expected = whole(replacing: -1, with: []).count
 print("kept audio: \(kept.count) samples; a normal render of the same input: \(expected) samples")
-if kept.count != expected {
-    print("The lengths differ, so this audio was not made from this input (another report, OS or route). Compare the right pair.")
+let covered = reply.sentences.indices.first { span($0).upperBound + Int((reply.sentences[$0].pauseAfter * Double(KokoroAneConstants.sampleRate)).rounded()) == kept.count }
+    ?? reply.sentences.indices.first { span($0).upperBound == kept.count }
+guard let covered, !normalized || covered == reply.sentences.count - 1 else {
+    print("The kept audio's length fits neither this input nor a leading run of its sentences. It was made from another input, or by another voice library build or route, so a replay cannot name a step.")
     exit(1)
+}
+if covered < reply.sentences.count - 1 {
+    print("The kept audio holds the first \(covered + 1) of \(reply.sentences.count) sentences, as a reply kept while it was still playing does. Comparing those.")
 }
 
 var matches: [String] = []
-for index in reply.sentences.indices {
+var results: [String] = []
+for index in 0...covered {
     let range = span(index)
     print("\nsentence \(index + 1): samples \(range.lowerBound)..<\(range.upperBound)")
     for variant in variants {
         let samples = variant.emptied.isEmpty ? normal[index] : try await render(store, phonemes: reply.sentences[index].phonemes, voice: reply.voice, emptied: variant.emptied)
         let candidate = try encoded(whole(replacing: index, with: samples), normalized: normalized)
         let same = zip(candidate[range], kept[range]).filter { $0 == $1 }.count
-        let identical = candidate == kept
-        let line = "  " + variant.name.padding(toLength: 7, withPad: " ", startingAt: 0) + String(format: " identical samples in this sentence %6.2f%%, correlation %7.4f%@  (%@)",
+        let identical = same == range.count
+        let line = "  " + variant.name.padding(toLength: 7, withPad: " ", startingAt: 0) + String(format: " identical samples %6.2f%%, correlation %7.4f%@  (%@)",
                           100 * Double(same) / Double(range.count), correlation(candidate[range], kept[range]),
-                          identical ? ", WHOLE FILE BIT-IDENTICAL" : "", variant.note)
+                          identical ? ", BIT-IDENTICAL" : "", variant.note)
         print(line)
-        if identical { matches.append("sentence \(index + 1): \(variant.name)") }
+        if identical { matches.append(variant.name) }
     }
+    results.append("sentence \(index + 1): " + (matches.isEmpty ? "no variant bit-identical" : matches.joined(separator: ", ")))
+    matches = []
 }
-print("\nRESULT: " + (matches.isEmpty ? "no variant is bit-identical to the kept audio" : "bit-identical with " + matches.joined(separator: "; ")))
+print("\nRESULT: " + results.joined(separator: "; "))

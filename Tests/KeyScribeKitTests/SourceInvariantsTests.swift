@@ -87,6 +87,8 @@ struct SourceInvariantsTests {
         #expect(try revisions("scripts/voice-replay/Package.swift") == app,
                 "scripts/voice-replay replays the app's renders, so it pins the FluidAudio revision Package.swift pins.")
         #expect(try revisions("scripts/voice-replay/Package.resolved") == app)
+        let tool = try String(contentsOf: Self.repoRoot.appendingPathComponent("scripts/voice-replay/Sources/voice-replay/main.swift"), encoding: .utf8)
+        #expect(tool.matches(of: #/let pinnedLibrary = "([0-9a-f]{40})"/#).map { String($0.output.1) } == app)
     }
 
     @Test func anAllowlistedFileMayNotExceedItsCount() {

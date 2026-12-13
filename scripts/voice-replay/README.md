@@ -19,22 +19,26 @@ library's sample for sample, and stops if it does not.
 
 ## Build
 
+Needs Xcode with its command line tools (`xcrun swift`) and network access the first time, to fetch the voice
+library at the revision the app pins.
+
 ```sh
 make voice-replay
 ```
 
-The tool is then `scripts/voice-replay/.build/release/voice-replay`. It builds against the FluidAudio revision the app
-pins.
+The tool is then `scripts/voice-replay/.build/release/voice-replay`.
 
 ## Run
 
-The voice's models are in `models/kokoro-voice` under the app's support folder. A reply kept with Sounded Wrong or
-Render Again is in `history/spoken-replies/<day>/<entry id>/` under the same folder, as `reply.wav` and
-`reply report.txt`, with `render 2.wav` and `render 2 report.txt` beside them for a Render Again.
+Every build of the app keeps the natural voice's models in the same place,
+`~/Library/Application Support/KeyScribe/models/kokoro-voice`. The tool stops when that folder holds no installed
+voice, so it never downloads one. A reply kept with Sounded Wrong or Render Again is under the support folder of the
+app that kept it, `~/Library/Application Support/<app name>/history/spoken-replies/<day>/<entry id>/`, as `reply.wav`
+and `reply report.txt`, with `render 2.wav` and `render 2 report.txt` beside them for a Render Again.
 
 ```sh
 R=scripts/voice-replay/.build/release/voice-replay
-V="$HOME/Library/Application Support/<app name>/models/kokoro-voice"
+V="$HOME/Library/Application Support/KeyScribe/models/kokoro-voice"
 E="$HOME/Library/Application Support/<app name>/history/spoken-replies/<day>/<entry id>"
 "$R" "$V" "$E/reply report.txt" "$E/reply.wav"
 "$R" "$V" "$E/render 2 report.txt" "$E/render 2.wav"
@@ -53,6 +57,10 @@ replaying that file names that variant.
 ## Reading the result
 
 Each sentence gets one line per variant: the share of its samples identical to the kept audio, their correlation,
-and `WHOLE FILE BIT-IDENTICAL` when every sample of the reply matches. The `RESULT` line names the bit-identical
-variants. Audio made on another macOS version, route or voice library build seldom matches bit for bit; there the
-variant with by far the highest correlation is the answer. A reply longer than one model call per sentence is refused.
+and `BIT-IDENTICAL` when every sample of that sentence matches. The `RESULT` line names, for each sentence, the
+variant it matches, or says none does. A reply kept while it was still playing holds only its first sentences; the
+tool says so and compares those.
+
+Only a bit-identical match names a step. When the report's `FluidAudio` revision differs from the tool's, the tool
+says a match is not expected; audio made on another macOS version or route seldom matches either. Send the numbers
+then, without a conclusion. A sentence longer than one model call is refused.

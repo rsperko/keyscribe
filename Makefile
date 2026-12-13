@@ -118,7 +118,7 @@ test-voice-kit: ## Check the voice kit's recorder and packager without an app or
 	zsh voice-kit/test.sh
 
 voice-replay: ## Build the tool that names which natural-voice step came back empty in a kept reply (scripts/voice-replay/README.md)
-	cd scripts/voice-replay && timeout 1200 xcrun swift build -c release
+	cd scripts/voice-replay && xcrun swift build -c release
 	@echo "Built scripts/voice-replay/.build/release/voice-replay"
 
 test-codex-connector: ## Run the Codex plugin's hook and read-aloud executable tests (never needed to build)
