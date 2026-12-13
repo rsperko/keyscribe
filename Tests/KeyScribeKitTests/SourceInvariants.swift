@@ -241,10 +241,11 @@ enum SourceInvariants {
             reason: "Only the composition root makes the usage channel and only the three senders hold it; nothing on "
                 + "the capture path sends an event (docs/development/areas/build-and-release.md)."),
         SourceRule(
-            pattern: #"^(?!\s*private\b).*\b(var|let)\s+\w+\s*:\s*UsageChannel\b"#,
+            pattern: #"^(?!\s*(?:\S+\s+)*?private\s+(?:var|let)\b).*\b(var|let)\s+\w+\s*:\s*UsageChannel\b"#,
             allowed: [:],
             reason: "A sender keeps its usage channel private and receives it through attach(usage:), so no other file can "
-                + "reach send() through it (docs/development/areas/build-and-release.md)."),
+                + "reach send() through it; a typed local trips this rule too, so let a local's type be inferred "
+                + "(docs/development/areas/build-and-release.md)."),
         SourceRule(
             pattern: #"\bUsageEvent\b"#,
             allowed: [:],
@@ -261,7 +262,8 @@ enum SourceInvariants {
             ],
             reason: "Usage events are built in three places, a take's end, a late agent receipt, and a late command result, "
                 + "and the channel builds the drop count. Every event names its case. A method that shares a case's name "
-                + "trips this rule too; rename the method (docs/development/areas/build-and-release.md)."),
+                + "or a case of another enum written with a payload trips this rule too; rename it or bind it differently "
+                + "(docs/development/areas/build-and-release.md)."),
         SourceRule(
             pattern: #"\bString\b"#,
             allowed: [SourceInvariants.usagePath: 1],

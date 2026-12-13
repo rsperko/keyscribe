@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 import Testing
 @testable import KeyScribeApp
 @testable import KeyScribeKit
@@ -96,12 +97,18 @@ struct VoiceCommandWiringTests {
 
     private enum DuringLookup { case nothing, escape, lockScreen, turnOff }
 
+    private final class UsageEvents: UsageSink {
+        let events = Mutex<[UsageEvent]>([])
+        func record(_ event: UsageEvent) async { events.withLock { $0.append(event) } }
+        var take: UsageTake? { events.withLock { $0 }.lazy.compactMap { if case .take(let take) = $0 { take } else { nil } }.first }
+    }
+
     private func run(
         transcript: String, outcome: VoiceCommandOutcome = .done(summary: "Ghostty", command: "Brings Ghostty to the front, opening it if needed."),
         places: [VoiceCommandPlace] = [], scripts: [VoiceCommandScript] = [], otherModes: [Mode] = [], useVoiceCommands: Bool = true,
         flagOn: Bool = true, historyEnabled: Bool = true, secureField: Bool = false, focusMoves: Bool = false,
         loss: Loss = .none, late: VoiceCommandOutcome? = nil, nextMode: String? = nil,
-        duringLookup: DuringLookup = .nothing, choiceWaiting: Int? = nil,
+        duringLookup: DuringLookup = .nothing, choiceWaiting: Int? = nil, usage: UsageEvents? = nil,
         vocabulary: (inout Mode) -> Void = { _ in }
     ) async throws -> Run {
         let supportDir = FileManager.default.temporaryDirectory
@@ -149,6 +156,7 @@ struct VoiceCommandWiringTests {
             micStatus: { .granted },
             accessibilityGranted: { true },
             voiceCommands: runner)
+        controller.attach(usage: usage.map { UsageChannel(sink: $0) })
 
         var cancellableDuringLookup = false
         if duringLookup != .nothing {
@@ -251,6 +259,16 @@ struct VoiceCommandWiringTests {
         #expect(entry.failureReason == "Deploy failed (exit 2): no such environment")
         #expect(entry.result == "~/bin/deploy staging")
         #expect(result.hud.states.last == .error(message: "Deploy failed (exit 2): no such environment", action: nil))
+    }
+
+    @Test func aLateResultReachesTheUsageChannelTheControllerWasGiven() async throws {
+        let usage = UsageEvents()
+        _ = try await run(
+            transcript: "run deploy staging", outcome: .started(summary: "Deploy", command: "~/bin/deploy staging"),
+            late: .failed(message: "Deploy failed (exit 2): no such environment", command: "~/bin/deploy staging"), usage: usage)
+        await waitFor { usage.take != nil && usage.events.withLock { $0.count } == 2 }
+        let take = try #require(usage.take)
+        #expect(usage.events.withLock { $0 } == [.take(take), .commandResult(take: take.id, .failed)])
     }
 
     @Test func aLateResultTellsAnOpenHistoryToRefresh() async throws {

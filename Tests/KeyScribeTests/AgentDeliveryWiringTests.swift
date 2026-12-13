@@ -438,8 +438,13 @@ struct AgentDeliveryWiringTests {
 
     private final class UsageTakes: UsageSink {
         let takes = Mutex<[UsageTake]>([])
+        let deliveries = Mutex<[(take: UUID, UsageAgentDelivery)]>([])
         func record(_ event: UsageEvent) async {
-            if case .take(let take) = event { takes.withLock { $0.append(take) } }
+            switch event {
+            case .take(let take): takes.withLock { $0.append(take) }
+            case .agentDelivery(let take, let delivery): deliveries.withLock { $0.append((take, delivery)) }
+            case .commandResult, .dropped: break
+            }
         }
     }
 
@@ -4836,6 +4841,21 @@ struct AgentDeliveryWiringTests {
         #expect(entries.first?.steps?.map(\.text) == ["Queued for keyscribe", "Sent to keyscribe"])
         #expect(entries.first?.facts?.filter { $0.label != "Delivery" } == queued?.facts)
         #expect(fact(entries.first, "Delivery")?.contains("; confirmed +") == true)
+    }
+
+    @Test func aQueuedMessageSentLaterReachesTheUsageChannelTheControllerWasGiven() async throws {
+        let rig = await rig("Run the tests.", focused: "claude:s1", firstStatus: "busy")
+        defer { rig.cleanUp() }
+        let sink = UsageTakes()
+        rig.controller.attach(usage: UsageChannel(sink: sink))
+        await take(rig)
+        rig.registry.firstStatus = "idle"
+        rig.hub.handle(.turnComplete(session: "claude:s1", reason: "answer", answer: ""))
+        await waitFor { !sink.takes.withLock { $0 }.isEmpty && !sink.deliveries.withLock { $0 }.isEmpty }
+        let take = try #require(sink.takes.withLock { $0 }.first)
+        #expect(take.agentDelivery == .queued)
+        #expect(sink.deliveries.withLock { $0 }.map(\.take) == [take.id])
+        #expect(sink.deliveries.withLock { $0 }.map(\.1) == [.sent])
     }
 
     @Test func aDeliveryLeftWaitingThatLaterSettlesKeepsTheEarlierStep() async {

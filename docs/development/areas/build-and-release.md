@@ -128,14 +128,14 @@ as it sets `delegate.updater`; a sink set after launch is never read. Nil, the d
   `UsageChannel.bufferLimit` events and drops older ones when the sink falls behind; `send` never waits. It counts
   what it drops, and the draining task delivers one `.dropped(count)` event ahead of the next event it delivers,
   so a sink knows how many it missed. A drop counted while that event was already being handed over waits for the
-  one after it. Only the three senders hold the channel, each privately, handed to them through
-  `attach(usage:)`, so no other file can reach `send`. `SourceInvariantsTests` pins where the sink, channel, and event
-  types may be named and where each event case may be written; none is built on the capture path. These pins catch
-  accidental drift, not every spelling; that an event carries no text rests on the event types and `UsageTests`. `AudioCapture.start`
-  reads the target device's transport off the main thread before arming. `publishBoundInputName` reads the bound
-  device's transport on the control queue into that start's record. A take reports the transport of the device
-  that delivered its first buffer, not one a later restart moved to; a failure before binding reports the target's
-  transport, if known.
+  one after it. Only the three senders hold the channel, each privately, handed to them through `attach(usage:)`,
+  so no other file can reach `send`. `SourceInvariantsTests` pins where the sink, channel, and event types may be
+  named and where each event case may be written; none is built on the capture path. These pins catch accidental
+  drift, not every spelling; that an event carries no text rests on the event types and `UsageTests`.
+  `AudioCapture.start` reads the target device's transport off the main thread before arming.
+  `publishBoundInputName` reads the bound device's transport on the control queue into that start's record. A take
+  reports the transport of the device that delivered its first buffer, not one a later restart moved to; a failure
+  before binding reports the target's transport, if known.
 - **Schema version.** `UsageEvent.schemaVersion` changes whenever an event's shape or meaning changes: a case,
   field, or enum value added, removed, or renamed, or a value that now means something else (as when `ConfigRef`
   stopped carrying user-made ids, version 2). A sink reads it once at launch to know what it is decoding.
