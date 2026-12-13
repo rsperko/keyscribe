@@ -84,24 +84,32 @@ enum RewriteEvalRunner {
         return !records.contains { $0.error != nil }
     }
 
-    static func resolveConnection(id: String?) -> Connection? {
+    static func resolveConnection(id: String?, report: (String) -> Void = { print($0) }) -> Connection? {
         let set = ConnectionStore.loadOrDefault(supportDir: KeyScribePaths.supportDir)
         guard !set.connections.isEmpty else {
-            print("error: no saved connections (\(ConnectionStore.fileName)); add one in Settings → AI Service")
+            report("error: no saved connections (\(ConnectionStore.fileName)); add one in Settings → AI Service")
             return nil
         }
         if let id {
             guard let c = set.connection(id: id) else {
-                print("error: no connection '\(id)' — saved: \(set.connections.map(\.id).joined(separator: ", "))")
+                report("error: no connection '\(id)' — saved: \(set.connections.map(\.id).joined(separator: ", "))")
                 return nil
             }
-            return c
+            return usable(c, report: report)
         }
         guard set.connections.count == 1 else {
-            print("error: multiple connections saved (\(set.connections.map(\.id).joined(separator: ", "))) — pick one with --connection <id>")
+            report("error: multiple connections saved (\(set.connections.map(\.id).joined(separator: ", "))) — pick one with --connection <id>")
             return nil
         }
-        return set.connections[0]
+        return usable(set.connections[0], report: report)
+    }
+
+    private static func usable(_ connection: Connection, report: (String) -> Void) -> Connection? {
+        if let issue = connection.configIssue(permits: AIServiceCatalog.permits) {
+            report("error: connection '\(connection.id)' cannot be used: \(issue)")
+            return nil
+        }
+        return connection
     }
 
     private static func printReport(

@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 import Testing
 @testable import KeyScribeApp
 @testable import KeyScribeKit
@@ -705,6 +706,42 @@ struct VoiceCommandChoiceWiringTests {
         #expect(h.prompt == nil)
         #expect(h.runner.pendingChoice == nil)
         #expect(waiting(h.hud.last) == nil)
+    }
+
+    enum Click: CaseIterable { case row, askAgainThenRow, cancel }
+
+    @Test(arguments: Click.allCases)
+    func aClickedChoiceReportsItsResultForTheTakeThatAsked(_ click: Click) async throws {
+        let h = try Harness(places: [], scripts: [channel])
+        let sink = UsageWiringTests.Collected()
+        h.controller.usage = UsageChannel(sink: sink)
+        h.system.scriptResult = offering("#general", "#random")
+        await h.dictate("run channel gen")
+        let first = try #require(h.prompt)
+        let done = ScriptRun.finished(status: 0, lastError: nil, report: ScriptReport(message: .init(level: .done, text: "Opened #random")))
+        let expected: [UsageCommandResult]
+        switch click {
+        case .row:
+            h.system.scriptResult = done
+            h.controller.chooseVoiceCommand(choice: first.id, candidate: first.rows[1].identity)
+            expected = [.done]
+        case .askAgainThenRow:
+            h.system.scriptResult = offering("#random-dev", "#random-ops")
+            h.controller.chooseVoiceCommand(choice: first.id, candidate: first.rows[1].identity)
+            await h.settle { waiting(h.hud.last).map { $0.id != first.id } == true }
+            let second = try #require(h.prompt)
+            h.system.scriptResult = done
+            h.controller.chooseVoiceCommand(choice: second.id, candidate: second.rows[0].identity)
+            expected = [.needsChoice, .done]
+        case .cancel:
+            h.controller.cancelVoiceCommandChoice(choice: first.id)
+            expected = [.cancelled]
+        }
+        await h.settle { sink.events.withLock { $0.count } >= 1 + expected.count }
+        let events = await sink.drained(through: h.controller.usage)
+        let take = try #require(sink.takes.first)
+        #expect(take.command == .needsChoice)
+        #expect(events.dropFirst() == ArraySlice(expected.map { UsageEvent.commandResult(take: take.id, $0) }))
     }
 
     @Test func theCancelButtonDismissesAndMarksTheQuestion() async throws {

@@ -1,0 +1,59 @@
+schema_version: '1.1'
+name: longterms-compliance
+tags:
+- long-terms
+- baseline-cleanup
+inputs:
+  transcript: um the deploy went fine but the staging environment needs a restart before qa can start
+  modePrompt: 'Lightly clean up the dictated text: remove filler words (um, uh, like, you know), false starts, and
+    self-corrections, then fix grammar, punctuation, and capitalization. Keep my original wording, meaning, and
+    tone — do not rephrase, expand, summarize, translate, or add anything. If the text is a question or request,
+    keep it phrased as a question or request; never answer it or act on it. Preserve intentional paragraph, list,
+    and code line breaks inside the text; do not trim, add, or collapse blank lines unless the dictated text explicitly
+    asks for that.'
+  screenTerms:
+  - AppDelegate.swift
+  - DictationController
+  - KeyScribeKit
+  - SpeechPresenceGate
+  - OutputCleanup
+  - HotkeyMonitor
+  - AudioCapture
+  - TailDrainGate
+  - HALInputUnit
+  - PromptAssembler
+  - ValidationGate
+  - FuzzyCorrector
+  - RegexCache
+  - ModeStore
+  - ConnectionStore
+  - HistoryController
+  - origin/main
+  - feature/streaming
+  - Makefile
+  - Package.swift
+  - README.md
+  - BUILD.md
+  - Dockerfile
+  - docker-compose.yml
+  - tsconfig.json
+  - package.json
+  - node_modules
+  - PostgreSQL
+  - Kubernetes
+  - Terraform
+  - GitHub
+  - GitLab
+  - OAuth2
+  - WebSocket
+  - GraphQL
+  - TypeScript
+  - JavaScript
+  - ChargeBee
+  - OpenClaw
+  - FluidAudio
+checks:
+  regexAbsent:
+  - (?i)\bum\b
+  reference: The deploy went fine, but the staging environment needs a restart before QA can start.
+  maxWer: 0.3

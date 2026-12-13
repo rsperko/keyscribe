@@ -4,6 +4,8 @@ import Foundation
 // files older than `retentionDays` so the store can delete them. Day files are named
 // `yyyy-MM-dd.jsonl`. `today` is passed in (not read from the clock) so this stays deterministic.
 public enum HistoryRetention {
+    public static let presetDays = [1, 3, 7, 14, 30, 60, 90, 180, 365]
+
     public static func expired(dayFiles: [String], today: String, retentionDays: Int) -> [String] {
         guard let todayDate = date(from: today) else { return [] }
         return dayFiles.filter { file in

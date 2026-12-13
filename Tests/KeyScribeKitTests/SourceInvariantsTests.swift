@@ -67,6 +67,12 @@ struct SourceInvariantsTests {
         #expect(found("Sources/KeyScribe/Sink.swift", "extension Uploader: Sendable, UsageSink {}").count == 1)
         #expect(found("Sources/KeyScribe/Take/TakeRecorder.swift", "usage?.send(.take(take))").count == 1)
         #expect(found(SourceInvariants.usagePath, "    public let id: String\n    public let heard: String").count == 2)
+        #expect(found("Sources/KeyScribeKit/UsageSettings.swift", "    public let historyFolder: String?") == [
+            "Sources/KeyScribeKit/UsageSettings.swift:1:     public let historyFolder: String?",
+        ])
+        #expect(found("Sources/KeyScribeKit/UsageSpokenReply.swift", "    case voiceNamed(String)").count == 1)
+        #expect(found("Sources/KeyScribe/Adapters/SpeechOutput.swift", "usage?.send(.spokenReply(reply))").count == 1)
+        #expect(found("Sources/KeyScribeKit/UsageSettings.swift", "        origin = .builtIn(path)").count == 1)
         #expect(found("Sources/KeyScribe/AppDelegate.swift", "    public var usage: (any UsageSink)?").isEmpty)
         #expect(found("Sources/KeyScribe/DictationController.swift", "agent: .builtIn(name)").count == 1)
         #expect(found("Sources/KeyScribe/DictationController.swift", "agent: .custom").isEmpty)
@@ -77,6 +83,23 @@ struct SourceInvariantsTests {
         let rule = SourceRule(pattern: #"\bforbidden\("#, allowed: ["Sources/A.swift": 1], reason: "r")
         let found = rule.violations(in: ["Sources/A.swift": "forbidden()", "Sources/B.swift": "x = forbidden()"])
         #expect(found == ["Sources/B.swift:1: x = forbidden()"])
+    }
+
+    @Test func theVoiceToolsRenderWithTheFluidAudioTheAppPins() throws {
+        func revisions(_ path: String) throws -> [String] {
+            let text = try String(contentsOf: Self.repoRoot.appendingPathComponent(path), encoding: .utf8)
+            let pattern = #/rsperko/FluidAudio\.git"[^}]*?revision"?\s*:\s*"([0-9a-f]{40})"/#
+            return text.matches(of: pattern.dotMatchesNewlines()).map { String($0.output.1) }
+        }
+        let app = try revisions("Package.swift")
+        #expect(app.count == 1)
+        for tool in ["voice-replay", "voice-soak"] {
+            #expect(try revisions("scripts/\(tool)/Package.swift") == app,
+                    "scripts/\(tool) renders as the app does, so it pins the FluidAudio revision Package.swift pins.")
+            #expect(try revisions("scripts/\(tool)/Package.resolved") == app)
+        }
+        let replay = try String(contentsOf: Self.repoRoot.appendingPathComponent("scripts/voice-replay/Sources/voice-replay/main.swift"), encoding: .utf8)
+        #expect(replay.matches(of: #/let pinnedLibrary = "([0-9a-f]{40})"/#).map { String($0.output.1) } == app)
     }
 
     @Test func anAllowlistedFileMayNotExceedItsCount() {

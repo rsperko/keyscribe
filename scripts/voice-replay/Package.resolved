@@ -1,0 +1,14 @@
+{
+  "originHash" : "59458dfe117401a923b1096ea7c13ea7fac1aa73fb412d91d78d9ca9c3c8e524",
+  "pins" : [
+    {
+      "identity" : "fluidaudio",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/rsperko/FluidAudio.git",
+      "state" : {
+        "revision" : "2c5ee11bb615068dece06869784579847a95ca66"
+      }
+    }
+  ],
+  "version" : 3
+}

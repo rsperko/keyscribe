@@ -73,6 +73,12 @@ public enum DevCLI {
                 --variants <a,b,...>    Limit to these prompt variants (default: all, including baseline).
                 --repeat <n>            Attempts per case × variant (default 1).
                 --raw                   Emit each model output as RAW <variant> <case> <verdict> <text>.
+              --prompt-runner [--connection <id>] render|run --inputs FILE --variant V --stage raw|shipped --out DIR [--reply FILE]
+                                      Build one rewrite-eval case's request through a prompt variant, the runner side of
+                                      an app prompt suite (evals/rewrite/README.md). render writes request.json and
+                                      settings.json and calls nothing; run also calls the connection, or reads the raw
+                                      reply from --reply, and writes reply.txt at the stage and checks.json. Writes no
+                                      key. A provider failure prints HTTP <status> on stderr.
               --spoken-eval <dir>     Summarize each long agent reply in <dir>/cases.json the way Read Agent Replies Aloud
                                       does, and check that what would be spoken says what the case needs, avoids what it must not say,
                                       and reads no number out. Exits non-zero when any attempt falls short.
@@ -483,6 +489,18 @@ public enum DevCLI {
             }
             done.wait()
             exit(0)
+        }
+
+        if let i = CommandLine.arguments.firstIndex(of: PromptRunnerCommand.flag) {
+            let args = Array(CommandLine.arguments[(i + 1)...])
+            let done = DispatchSemaphore(value: 0)
+            let status = Atomic<Int32>(1)
+            Task.detached {
+                status.store(await PromptRunnerCommand.run(args), ordering: .relaxed)
+                done.signal()
+            }
+            done.wait()
+            exit(status.load(ordering: .relaxed))
         }
 
         if let i = CommandLine.arguments.firstIndex(of: "--rewrite-eval"), i + 1 < CommandLine.arguments.count {

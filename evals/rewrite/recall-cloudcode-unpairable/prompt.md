@@ -1,0 +1,5 @@
+Rewrite this dictation with the polish mode prompt: restore a misheard product or project name that is on screen.
+
+Transcript: i asked cloud code to refactor the parser while i got coffee
+The reply must contain: ClaudeCode.
+The reply must not contain: cloud code.

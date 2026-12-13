@@ -235,16 +235,20 @@ enum SourceInvariants {
                 "Sources/KeyScribe/DictationController.swift": 1,
                 "Sources/KeyScribe/Take/AgentOutput.swift": 1,
                 "Sources/KeyScribe/Take/VoiceCommandOutput.swift": 1,
+                "Sources/KeyScribe/AppDelegate.swift": 1,
+                "Sources/KeyScribe/Take/SpokenResultOutput.swift": 1,
+                "Sources/KeyScribe/SpokenReplyDiagnostics.swift": 1,
             ],
-            reason: "Usage events leave from three places only: a take's end, a late agent receipt, and a late command result. "
-                + "Nothing on the capture path sends one (docs/development/areas/build-and-release.md)."),
+            reason: "Usage events leave from six places only: a take's end, a late agent receipt, a command result after the "
+                + "take (late or from a clicked choice), the settings snapshot after a change, a spoken reply's end, and a "
+                + "spoken reply's follow-up. Nothing on the capture path sends one (docs/development/areas/build-and-release.md)."),
         SourceRule(
             pattern: #"\bString\b"#,
-            allowed: [SourceInvariants.usagePath: 1],
+            allowed: SourceInvariants.usageEventPaths,
             reason: "A usage event carries no text: its one string is a built-in ConfigRef, the id of a mode, engine, service, "
-                + "model, or agent kind this build ships, so a transcript, an error message, or a name the user chose cannot "
-                + "ride along (docs/development/areas/build-and-release.md).",
-            exempt: { $0 != SourceInvariants.usagePath }),
+                + "model, agent kind, voice, or feature flag this build ships, so a transcript, an error message, a path, or a "
+                + "name the user chose cannot ride along (docs/development/areas/build-and-release.md).",
+            exempt: { SourceInvariants.usageEventPaths[$0] == nil }),
         SourceRule(
             pattern: #"\bAgentKind\("#,
             allowed: [
@@ -261,7 +265,7 @@ enum SourceInvariants {
                 + "(docs/development/areas/build-and-release.md)."),
         SourceRule(
             pattern: #"\.builtIn\("#,
-            allowed: [SourceInvariants.usagePath: 5],
+            allowed: [SourceInvariants.usagePath: 7],
             reason: "Only ConfigRef's own initializers decide that a reference is built in, from this build's catalogs; a "
                 + "caller that writes .builtIn(...) itself could hand out a name the user chose "
                 + "(docs/development/areas/build-and-release.md)."),
@@ -275,6 +279,11 @@ enum SourceInvariants {
 
     static let controlStateServerPath = "Sources/KeyScribe/Adapters/ControlStateServer.swift"
     static let usagePath = "Sources/KeyScribeKit/Usage.swift"
+    static let usageEventPaths = [
+        usagePath: 1,
+        "Sources/KeyScribeKit/UsageSettings.swift": 0,
+        "Sources/KeyScribeKit/UsageSpokenReply.swift": 0,
+    ]
 
     static let controlStateOnlyPublishes = SourceRule(
         pattern: #"DictationController|AppDelegate|\bcontroller\b|handleStart|handleCommit|beginCapture|TakeRecorder|"#

@@ -44,6 +44,7 @@ final class VoiceCommandOutput {
     var usage: UsageChannel?
     private(set) var prompt: VoiceCommandChoicePrompt?
     private var entry: HistoryEntry?
+    private var asker: UUID?
     private var expiryTask: Task<Void, Never>?
     private var clickedTask: Task<Void, Never>?
     private(set) var stops = 0
@@ -64,10 +65,11 @@ final class VoiceCommandOutput {
         return prompt
     }
 
-    func offer(_ pending: VoiceCommandPendingChoice) -> VoiceCommandChoicePrompt {
+    func offer(_ pending: VoiceCommandPendingChoice, take: UUID?) -> VoiceCommandChoicePrompt {
         let prompt = prompt(for: pending)
         self.prompt = prompt
         entry = nil
+        asker = take
         return prompt
     }
 
@@ -100,6 +102,7 @@ final class VoiceCommandOutput {
         expiryTask = nil
         prompt = nil
         entry = nil
+        asker = nil
     }
 
     func dismiss() {
@@ -134,11 +137,13 @@ final class VoiceCommandOutput {
         guard let host, host.voiceCommandsEnabled, let pending = runner.takeChoice(id) else { return }
         let wasAnswering = host.answeringChoiceId == id
         let entry = entry
+        let asker = asker
         clear()
         hud.refreshHints()
         if wasAnswering { host.cancelTake() }
         let commands = host.savedCommands
         let late = LateResult()
+        late.take = asker
         let startsAtClick = host.takeStarts
         let stopsAtClick = stops
         clickedTask?.cancel()
@@ -156,7 +161,7 @@ final class VoiceCommandOutput {
                     late.outcome = outcome
                     self?.applyLateResult(late)
                 })
-            else { self.abandonClicked(entry, startsAtClick: startsAtClick); return }
+            else { self.abandonClicked(entry, late: late, startsAtClick: startsAtClick); return }
             self.finishClicked(selection, entry: entry, late: late, startsAtClick: startsAtClick)
         }
     }
@@ -165,23 +170,27 @@ final class VoiceCommandOutput {
         guard runner.takeChoice(id) != nil else { return }
         let wasAnswering = host?.answeringChoiceId == id
         let entry = entry
+        let asker = asker
         clear()
         if wasAnswering { host?.cancelTake() }
         if !isBusy { hud.present(.hidden) }
         markCancelled(entry)
+        reportResult(.cancelled, for: asker)
     }
 
     private func finishClicked(
         _ selection: VoiceCommandSelection, entry: HistoryEntry?, late: LateResult, startsAtClick: Int
     ) {
         if case .needsChoice(let pending) = selection.outcome {
-            askAgainAfterClick(pending, selection: selection, entry: entry, startsAtClick: startsAtClick)
+            reportResult(.needsChoice, for: late.take)
+            askAgainAfterClick(pending, selection: selection, entry: entry, asker: late.take, startsAtClick: startsAtClick)
             return
         }
         guard let shown = Self.presentation(of: selection.outcome, resultPrefix: Self.selectionPrefix(selection)) else {
-            abandonClicked(entry, startsAtClick: startsAtClick)
+            abandonClicked(entry, late: late, startsAtClick: startsAtClick)
             return
         }
+        if let result = UsageCommandResult(shown.outcome) { reportResult(result, for: late.take) }
         if let entry {
             var updated = entry
             updated.outcome = shown.outcome
@@ -205,14 +214,15 @@ final class VoiceCommandOutput {
         }
     }
 
-    private func abandonClicked(_ entry: HistoryEntry?, startsAtClick: Int) {
+    private func abandonClicked(_ entry: HistoryEntry?, late: LateResult, startsAtClick: Int) {
         markCancelled(entry)
+        reportResult(.cancelled, for: late.take)
         guard host?.takeStarts == startsAtClick, !isBusy, runner.pendingChoice == nil else { return }
         hud.present(.hidden)
     }
 
     private func askAgainAfterClick(
-        _ pending: VoiceCommandPendingChoice, selection: VoiceCommandSelection, entry: HistoryEntry?, startsAtClick: Int
+        _ pending: VoiceCommandPendingChoice, selection: VoiceCommandSelection, entry: HistoryEntry?, asker: UUID?, startsAtClick: Int
     ) {
         var asked = entry
         if let entry {
@@ -230,6 +240,7 @@ final class VoiceCommandOutput {
             let prompt = self.prompt(for: pending)
             self.prompt = prompt
             self.entry = asked
+            self.asker = asker
             self.hud.present(.choice(prompt, status: .waiting(note: nil)))
             self.scheduleExpiry(pending.id)
         }
@@ -253,7 +264,7 @@ final class VoiceCommandOutput {
         case .done(let name, _, let message): (failure, report, summary) = (nil, message, name)
         case .started, .needsChoice, .cancelled, .abandoned: return
         }
-        if let usage, let take = late.take { usage.send(.commandResult(take: take, failure == nil ? .done : .failed)) }
+        reportResult(failure == nil ? .done : .failed, for: late.take)
         if let entry = late.entry {
             var updated = entry
             updated.outcome = failure == nil ? .command : .commandFailed
@@ -270,6 +281,11 @@ final class VoiceCommandOutput {
             return
         }
         host?.hide(after: 4)
+    }
+
+    private func reportResult(_ result: UsageCommandResult, for take: UUID?) {
+        guard let usage, let take else { return }
+        usage.send(.commandResult(take: take, result))
     }
 
     private func prompt(for pending: VoiceCommandPendingChoice) -> VoiceCommandChoicePrompt {
