@@ -71,7 +71,7 @@ struct AgentBridgeServerTests {
 
     private func request(
         _ dir: URL, path: String, body: String, token: String = "secret", readAfter: TimeInterval = 0, hangUpAfter: Int? = nil,
-        gate: DispatchSemaphore? = nil, readTimeout: Int = 10
+        gate: DispatchSemaphore? = nil, readTimeout: Int = 90
     ) throws -> (Int, String) {
         let fd = socket(AF_UNIX, SOCK_STREAM, 0)
         defer { close(fd) }
@@ -119,7 +119,7 @@ struct AgentBridgeServerTests {
 
     private func poll(
         _ dir: URL, session: String = "s1", instance: String = "i1", connection: String? = nil, readAfter: TimeInterval = 0,
-        hangUpAfter: Int? = nil, gate: DispatchSemaphore? = nil, readTimeout: Int = 10
+        hangUpAfter: Int? = nil, gate: DispatchSemaphore? = nil, readTimeout: Int = 90
     ) throws -> (Int, String) {
         try request(
             dir, path: "/poll", body: #"{"session":"\#(session)","instance":"\#(instance)","connection":"\#(connection ?? instance)"}"#,
@@ -231,7 +231,7 @@ struct AgentBridgeServerTests {
     }
 
     @Test func retiringOneInstallationLeavesTheOthersConnected() async throws {
-        let (server, events, dir) = try makeServer(pollHold: 5, installationFor: { $0 == "pi" ? "inst-pi" : "inst-1" })
+        let (server, events, dir) = try makeServer(pollHold: 200, activeWindow: 200, ackTimeout: 200, installationFor: { $0 == "pi" ? "inst-pi" : "inst-1" })
         defer { server.stop() }
         try hello(dir)
         try hello(dir, session: "s2", instance: "i2", installation: "inst-pi", agent: "pi")
@@ -239,7 +239,7 @@ struct AgentBridgeServerTests {
         server.enqueue(.submit(id: "r2", expectedSession: "pi:s2", text: "y", expiresAt: .distantFuture), for: "pi:s2")
         #expect(try poll(dir, session: "s2", instance: "i2").1.contains("r2"))
         async let polled = blocking { try self.poll(dir, session: "s2", instance: "i2") }
-        try await Task.sleep(for: .milliseconds(300))
+        #expect(await waitFor { server.parkedPolls == 1 })
         server.retire(installation: "inst-pi")
         let (status, body) = try await polled
         #expect(status == 200)
@@ -451,7 +451,7 @@ struct AgentBridgeServerTests {
     }
 
     @Test func acknowledgmentsCarriedOnTheNextPollSettleTheCommandsTheyName() async throws {
-        let (server, _, dir) = try makeServer(pollHold: 2)
+        let (server, _, dir) = try makeServer(pollHold: 200, ackTimeout: 120)
         defer { server.stop() }
         for t in ["t1", "t2"] { try hello(dir, session: t, instance: "c1/\(t)", connection: "c1", agent: "bb") }
         server.enqueue(.status(id: "r1", expectedSession: "bb:t1", text: "one"), for: "bb:t1")
@@ -461,16 +461,25 @@ struct AgentBridgeServerTests {
         #expect(server.nextWake != nil)
         let list = #"[{"session":"t1","instance":"c1/t1"},{"session":"t2","instance":"c1/t2"}]"#
         let acks = #"[{"request":"r1","instance":"c1/t1"},{"request":"r2","instance":"c1/t2"}]"#
+        let started = Date()
         async let parked = blocking { try self.request(dir, path: "/poll", body: #"{"members":\#(list),"connection":"c1","acks":\#(acks)}"#) }
-        try await Task.sleep(for: .milliseconds(300))
+        #expect(await waitFor { server.parkedPolls == 1 })
+        let parkedBy = Date()
         let wake = try #require(server.nextWake)
-        #expect(wake.timeIntervalSinceNow > 1)
+        #expect(wake.timeIntervalSince(started) >= 200)
+        #expect(wake.timeIntervalSince(parkedBy) <= 200)
+        server.enqueue(.status(id: "r3", expectedSession: "bb:t1", text: "three"), for: "bb:t1")
         _ = try await parked
     }
 
     @Test(arguments: [(nil as Double?, 0.3...1.5), (0, 0.9...1.1), (2, 1.5...1.99), (900, 290...310)])
-    func aPollIsHeldJustUnderTheWaitItStatesAndForTheOldHoldWhenItStatesNone(wait: Double?, held: ClosedRange<Double>) async throws {
-        let (server, _, dir) = try makeServer(pollHold: 0.3)
+    func aPollIsHeldJustUnderTheWaitItStatesAndForTheOldHoldWhenItStatesNone(wait: Double?, held: ClosedRange<Double>) {
+        #expect(held.contains(AgentBridgeServer.hold(stating: wait, otherwise: 0.3)))
+    }
+
+    @Test(arguments: [(nil as Double?, 200.0), (900, 300)])
+    func aParkedPollWakesWhenItsHoldEnds(wait: Double?, held: Double) async throws {
+        let (server, _, dir) = try makeServer(pollHold: 200)
         defer { server.stop() }
         try hello(dir)
         let stated = wait.map { #","wait":\#($0)"# } ?? ""
@@ -478,22 +487,24 @@ struct AgentBridgeServerTests {
         async let polled = blocking {
             try self.request(dir, path: "/poll", body: #"{"session":"s1","instance":"i1","connection":"i1"\#(stated)}"#)
         }
-        try await Task.sleep(for: .milliseconds(200))
+        #expect(await waitFor { server.parkedPolls == 1 })
+        let parkedBy = Date()
         let wake = try #require(server.nextWake)
-        #expect(held.contains(wake.timeIntervalSince(started)))
-        if wait == 900 { server.enqueue(.status(id: "r1", expectedSession: "claude:s1", text: "x"), for: "claude:s1") }
+        #expect(wake.timeIntervalSince(started) >= held)
+        #expect(wake.timeIntervalSince(parkedBy) <= held)
+        server.enqueue(.status(id: "r1", expectedSession: "claude:s1", text: "x"), for: "claude:s1")
         _ = try await polled
     }
 
     @Test(arguments: [false, true])
     func aConnectorFromBeforeOrAfterTheLongerHoldStaysLiveAcrossTwoPollsAndGetsOneCommandOnce(stating: Bool) async throws {
-        let (server, _, dir) = try makeServer(pollHold: 0.6, activeWindow: 0.2)
+        let (server, _, dir) = try makeServer(pollHold: 200, activeWindow: 0.2, ackTimeout: 120)
         defer { server.stop() }
         try hello(dir, session: "t1", instance: "c1/t1", connection: "c1", agent: "bb")
-        let wait = stating ? #","wait":2"# : ""
+        let wait = stating ? #","wait":235"# : ""
         let members = #"[{"session":"t1","instance":"c1/t1"}]"#
         async let first = blocking { try self.request(dir, path: "/poll", body: #"{"members":\#(members),"connection":"c1"\#(wait)}"#) }
-        try await Task.sleep(for: .milliseconds(200))
+        #expect(await waitFor { server.parkedPolls == 1 })
         server.enqueue(.status(id: "r1", expectedSession: "bb:t1", text: "one"), for: "bb:t1")
         #expect(try answer(try await first.1).commands.map(\.id) == ["r1"])
         let acks = stating ? #","acks":[{"request":"r1","instance":"c1/t1"}]"# : ""
@@ -503,8 +514,10 @@ struct AgentBridgeServerTests {
         async let second = blocking {
             try self.request(dir, path: "/poll", body: #"{"members":\#(members),"connection":"c1"\#(wait)\#(acks)}"#)
         }
-        try await Task.sleep(for: .milliseconds(450))
+        #expect(await waitFor { server.parkedPolls == 1 })
         #expect(server.isLive(session: "bb:t1"))
+        #expect(server.liveSessions(["bb:t1"], at: Date().addingTimeInterval(1)) == ["bb:t1"])
+        #expect(try hello(dir, session: "t1", instance: "c1/t1", connection: "c1", agent: "bb") == 200)
         #expect(try answer(try await second.1).commands.isEmpty)
     }
 
@@ -514,12 +527,12 @@ struct AgentBridgeServerTests {
     }
 
     @Test func aCommandForOneConversationLooksOnlyAtItsOwnMemberOfASharedPoll() async throws {
-        let (server, _, dir) = try makeServer(pollHold: 5)
+        let (server, _, dir) = try makeServer(pollHold: 200)
         defer { server.stop() }
         let members = (0..<300).map { (session: "t\($0)", instance: "c1/t\($0)") }
         for member in members { try hello(dir, session: member.session, instance: member.instance, connection: "c1", agent: "bb") }
         async let polled = blocking { try self.pollAll(dir, members) }
-        try await Task.sleep(for: .milliseconds(300))
+        #expect(await waitFor { server.parkedPolls == 1 })
         let before = server.flushedMembers
         server.enqueue(.status(id: "r1", expectedSession: "bb:t150", text: "one"), for: "bb:t150")
         let (status, body) = try await polled
@@ -545,14 +558,15 @@ struct AgentBridgeServerTests {
     }
 
     @Test func aParkedPollForSeveralConversationsKeepsEachLiveAndWakesForAnyOfThem() async throws {
-        let (server, _, dir) = try makeServer(pollHold: 3, activeWindow: 0.5)
+        let (server, _, dir) = try makeServer(pollHold: 200, activeWindow: 0.5)
         defer { server.stop() }
         try hello(dir, session: "t1", instance: "c1/t1", connection: "c1", agent: "bb")
         try hello(dir, session: "t2", instance: "c1/t2", connection: "c1", agent: "bb")
         async let polled = blocking { try self.pollAll(dir, [("t1", "c1/t1"), ("t2", "c1/t2")]) }
-        try await Task.sleep(for: .milliseconds(1200))
+        #expect(await waitFor { server.parkedPolls == 1 })
         #expect(server.isLive(session: "bb:t1"))
         #expect(server.isLive(session: "bb:t2"))
+        #expect(server.liveSessions(["bb:t1", "bb:t2"], at: Date().addingTimeInterval(1)) == ["bb:t1", "bb:t2"])
         server.enqueue(.status(id: "r2", expectedSession: "bb:t2", text: "two"), for: "bb:t2")
         let (status, body) = try await polled
         #expect(status == 200)
@@ -601,12 +615,12 @@ struct AgentBridgeServerTests {
     }
 
     @Test func askingOneConversationOfAParkedPollToSayHelloAgainAnswersThePollNamingIt() async throws {
-        let (server, _, dir) = try makeServer(pollHold: 5)
+        let (server, _, dir) = try makeServer(pollHold: 200)
         defer { server.stop() }
         try hello(dir, session: "t1", instance: "c1/t1", connection: "c1", agent: "bb")
         try hello(dir, session: "t2", instance: "c1/t2", connection: "c1", agent: "bb")
         async let polled = blocking { try self.pollAll(dir, [("t1", "c1/t1"), ("t2", "c1/t2")]) }
-        try await Task.sleep(for: .milliseconds(300))
+        #expect(await waitFor { server.parkedPolls == 1 })
         server.rehello(session: "bb:t2")
         let (status, body) = try await polled
         #expect(status == 200)
@@ -615,11 +629,11 @@ struct AgentBridgeServerTests {
     }
 
     @Test func retiringAnswersAParkedPollForSeveralConversationsWithRetire() async throws {
-        let (server, _, dir) = try makeServer(pollHold: 5)
+        let (server, _, dir) = try makeServer(pollHold: 200)
         defer { server.stop() }
         try hello(dir, session: "t1", instance: "c1/t1", connection: "c1", agent: "bb")
         async let polled = blocking { try self.pollAll(dir, [("t1", "c1/t1")]) }
-        try await Task.sleep(for: .milliseconds(300))
+        #expect(await waitFor { server.parkedPolls == 1 })
         server.retire(installation: "inst-1")
         let (status, body) = try await polled
         #expect(status == 200)
@@ -627,12 +641,12 @@ struct AgentBridgeServerTests {
     }
 
     @Test func aSilencedAgentIsAnsweredQuietlyAndSentBackWheneverItsSilenceChanges() async throws {
-        let (server, events, dir) = try makeServer(pollHold: 5)
+        let (server, events, dir) = try makeServer(pollHold: 200)
         defer { server.stop() }
         try hello(dir, session: "t1", instance: "c1/t1", connection: "c1", agent: "bb")
         try hello(dir, session: "s1", instance: "i1")
         async let polled = blocking { try self.pollAll(dir, [("t1", "c1/t1")]) }
-        try await Task.sleep(for: .milliseconds(300))
+        #expect(await waitFor { server.parkedPolls == 1 })
         server.silence(agents: ["bb"])
         #expect(try answer(await polled.1).unknown == ["c1/t1"])
         let quiet = #"{"op":"hello","protocol":3,"agent":"bb","instance":"c1/t1","session":"t1","pid":0,"connection":"c1","installation":"inst-1","title":"secret"}"#
@@ -650,7 +664,6 @@ struct AgentBridgeServerTests {
         server.enqueue(.status(id: "r1", expectedSession: "claude:s1", text: "x"), for: "claude:s1")
         #expect(try poll(dir).1.contains("r1"))
         server.silence(agents: [])
-        try await Task.sleep(for: .milliseconds(100))
         #expect(try pollAll(dir, [("t1", "c1/t1")]).0 == 409)
     }
 
@@ -813,11 +826,11 @@ struct AgentBridgeServerTests {
     }
 
     @Test func aParkedPollIsAnsweredWhenACommandArrives() async throws {
-        let (server, _, dir) = try makeServer()
+        let (server, _, dir) = try makeServer(pollHold: 200)
         defer { server.stop() }
         try hello(dir)
         async let polled = blocking { try self.poll(dir) }
-        try await Task.sleep(for: .milliseconds(300))
+        #expect(await waitFor { server.parkedPolls == 1 })
         server.enqueue(.status(id: "r2", expectedSession: "claude:s1", text: "Dictating"), for: "claude:s1")
         let (status, body) = try await polled
         #expect(status == 200)
@@ -851,14 +864,16 @@ struct AgentBridgeServerTests {
     }
 
     @Test func aParkedPollWakesTheBridgeOnlyAtItsDeadline() async throws {
-        let (server, _, dir) = try makeServer(pollHold: 5)
+        let (server, _, dir) = try makeServer(pollHold: 200)
         defer { server.stop() }
         try hello(dir)
-        let parkedAt = Date()
+        let started = Date()
         async let polled = blocking { try self.poll(dir) }
-        try await Task.sleep(for: .milliseconds(300))
+        #expect(await waitFor { server.parkedPolls == 1 })
+        let parkedBy = Date()
         let wake = try #require(server.nextWake)
-        #expect(wake.timeIntervalSince(parkedAt) > 4)
+        #expect(wake.timeIntervalSince(started) >= 200)
+        #expect(wake.timeIntervalSince(parkedBy) <= 200)
         server.enqueue(.status(id: "r1", expectedSession: "claude:s1", text: "Dictating"), for: "claude:s1")
         _ = try await polled
     }
@@ -869,7 +884,7 @@ struct AgentBridgeServerTests {
         try hello(dir)
         server.enqueue(.status(id: "r1", expectedSession: "claude:s1", text: "Dictating"), for: "claude:s1")
         server.enqueue(.quiet(id: "r2", expectedSession: "claude:s9"), for: "claude:s9")
-        try await Task.sleep(for: .milliseconds(600))
+        await waitFor(within: .milliseconds(600)) { false }
         #expect(server.nextWake == nil)
         #expect(server.ticks == 0)
         let (_, body) = try poll(dir)
@@ -887,52 +902,44 @@ struct AgentBridgeServerTests {
     }
 
     @Test func aCollectedCommandWakesTheBridgeAtItsAcknowledgmentDeadlineUntilItIsAcknowledged() throws {
-        let (server, _, dir) = try makeServer()
+        let ackTimeout: TimeInterval = 200
+        let (server, _, dir) = try makeServer(ackTimeout: ackTimeout)
         defer { server.stop() }
         try hello(dir)
         server.enqueue(.status(id: "r1", expectedSession: "claude:s1", text: "Dictating"), for: "claude:s1")
-        let polledAt = Date()
+        let started = Date()
         _ = try poll(dir)
         let wake = try #require(server.nextWake)
-        #expect(abs(wake.timeIntervalSince(polledAt) - AgentCommandQueue.ackTimeout) < 0.5)
+        let answeredBy = Date()
+        #expect(wake.timeIntervalSince(started) >= ackTimeout)
+        #expect(wake.timeIntervalSince(answeredBy) <= ackTimeout)
         let ack = #"{"op":"ack","request":"r1","instance":"i1","connection":"i1"}"#
         #expect(try request(dir, path: "/event", body: ack).0 == 200)
         #expect(settles(server))
     }
 
     @Test func aParkedPollKeepsItsConversationLiveBeyondTheActiveWindow() async throws {
-        let (server, _, dir) = try makeServer(pollHold: 3, activeWindow: 0.5)
+        let (server, _, dir) = try makeServer(pollHold: 200, activeWindow: 0.5)
         defer { server.stop() }
         try hello(dir)
         async let polled = blocking { try self.poll(dir) }
-        try await Task.sleep(for: .milliseconds(1200))
+        #expect(await waitFor { server.parkedPolls == 1 })
         #expect(server.isLive(session: "claude:s1"))
+        #expect(server.liveSessions(["claude:s1"], at: Date().addingTimeInterval(1)) == ["claude:s1"])
         server.enqueue(.status(id: "r1", expectedSession: "claude:s1", text: "Dictating"), for: "claude:s1")
         _ = try await polled
     }
 
     @Test func aParkedPollWhoseConnectorHungUpNoLongerKeepsItsConversationLive() async throws {
-        let (server, _, dir) = try makeServer(pollHold: 5, activeWindow: 0.5)
+        let (server, _, dir) = try makeServer(pollHold: 200, activeWindow: 0.5)
         defer { server.stop() }
         try hello(dir)
-        let fd = socket(AF_UNIX, SOCK_STREAM, 0)
-        var addr = sockaddr_un()
-        addr.sun_family = sa_family_t(AF_UNIX)
-        let socketPath = dir.appendingPathComponent("bridge.sock").path
-        withUnsafeMutableBytes(of: &addr.sun_path) { raw in socketPath.utf8CString.withUnsafeBytes { raw.copyMemory(from: $0) } }
-        let connected = withUnsafePointer(to: &addr) {
-            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { connect(fd, $0, socklen_t(MemoryLayout<sockaddr_un>.size)) }
-        }
-        #expect(connected == 0)
-        let body = #"{"session":"s1","instance":"i1","connection":"i1"}"#
-        let raw = "POST /poll HTTP/1.1\r\nHost: ks\r\nAuthorization: Bearer secret\r\nContent-Length: \(body.utf8.count)\r\n\r\n\(body)"
-        _ = raw.withCString { write(fd, $0, strlen($0)) }
-        try await Task.sleep(for: .milliseconds(300))
+        let fd = try sendPoll(dir)
+        #expect(await waitFor { server.parkedPolls == 1 })
         #expect(server.isLive(instance: "i1"))
         close(fd)
-        try await Task.sleep(for: .milliseconds(1200))
-        #expect(!server.isLive(instance: "i1"))
-        #expect(!server.isLive(session: "claude:s1"))
+        #expect(await waitFor { server.parkedPolls == 0 })
+        #expect(await waitFor { !server.isLive(instance: "i1") && !server.isLive(session: "claude:s1") })
     }
 
     @Test func aConnectorThatHangsUpIsReportedOnceItsConversationNoLongerReadsLive() async throws {
@@ -940,11 +947,21 @@ struct AgentBridgeServerTests {
             let lock = NSLock()
             var live: [Bool] = []
         }
-        let (server, _, dir) = try makeServer(pollHold: 5, activeWindow: 0.5)
+        let (server, _, dir) = try makeServer(pollHold: 200, activeWindow: 0.5)
         defer { server.stop() }
         let seen = Seen()
         server.onHangUp { _ in seen.lock.withLock { seen.live.append(server.isLive(instance: "i1")) } }
         try hello(dir)
+        let fd = try sendPoll(dir)
+        #expect(await waitFor { server.parkedPolls == 1 })
+        #expect(seen.lock.withLock { seen.live }.isEmpty)
+        close(fd)
+        #expect(await waitFor { !seen.lock.withLock { seen.live }.isEmpty })
+        #expect(!(await waitFor(within: .milliseconds(1200)) { seen.lock.withLock { seen.live.count > 1 } }))
+        #expect(seen.lock.withLock { seen.live } == [false])
+    }
+
+    private func sendPoll(_ dir: URL, instance: String = "i1", session: String = "s1") throws -> Int32 {
         let fd = socket(AF_UNIX, SOCK_STREAM, 0)
         var addr = sockaddr_un()
         addr.sun_family = sa_family_t(AF_UNIX)
@@ -953,31 +970,20 @@ struct AgentBridgeServerTests {
         let connected = withUnsafePointer(to: &addr) {
             $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { connect(fd, $0, socklen_t(MemoryLayout<sockaddr_un>.size)) }
         }
-        #expect(connected == 0)
-        let body = #"{"session":"s1","instance":"i1","connection":"i1"}"#
-        let raw = "POST /poll HTTP/1.1\r\nHost: ks\r\nAuthorization: Bearer secret\r\nContent-Length: \(body.utf8.count)\r\n\r\n\(body)"
-        _ = raw.withCString { write(fd, $0, strlen($0)) }
-        try await Task.sleep(for: .milliseconds(300))
-        #expect(seen.lock.withLock { seen.live }.isEmpty)
-        close(fd)
-        try await Task.sleep(for: .milliseconds(1200))
-        #expect(seen.lock.withLock { seen.live } == [false])
-    }
-
-    private func parkThenHangUp(_ dir: URL, instance: String = "i1", session: String = "s1") async throws {
-        let fd = socket(AF_UNIX, SOCK_STREAM, 0)
-        var addr = sockaddr_un()
-        addr.sun_family = sa_family_t(AF_UNIX)
-        let socketPath = dir.appendingPathComponent("bridge.sock").path
-        withUnsafeMutableBytes(of: &addr.sun_path) { raw in socketPath.utf8CString.withUnsafeBytes { raw.copyMemory(from: $0) } }
-        _ = withUnsafePointer(to: &addr) {
-            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { connect(fd, $0, socklen_t(MemoryLayout<sockaddr_un>.size)) }
+        guard connected == 0 else {
+            close(fd)
+            throw POSIXError(.ECONNREFUSED)
         }
         let body = #"{"session":"\#(session)","instance":"\#(instance)","connection":"\#(instance)"}"#
         let raw = "POST /poll HTTP/1.1\r\nHost: ks\r\nAuthorization: Bearer secret\r\nContent-Length: \(body.utf8.count)\r\n\r\n\(body)"
         _ = raw.withCString { write(fd, $0, strlen($0)) }
-        try await Task.sleep(for: .milliseconds(200))
-        close(fd)
+        return fd
+    }
+
+    private func parkThenHangUp(_ server: AgentBridgeServer, _ dir: URL, instance: String = "i1", session: String = "s1") async throws {
+        let fd = try sendPoll(dir, instance: instance, session: session)
+        defer { close(fd) }
+        try #require(await waitFor { server.parkedPolls == 1 })
     }
 
     @Test func aConnectorThatReplacesItsPollAtOnceIsNeverReportedAsHungUp() async throws {
@@ -985,14 +991,17 @@ struct AgentBridgeServerTests {
             let lock = NSLock()
             var calls: [Set<String>] = []
         }
-        let (server, _, dir) = try makeServer(pollHold: 5, activeWindow: 0.5)
+        let (server, _, dir) = try makeServer(pollHold: 200, activeWindow: 15)
         defer { server.stop() }
         let seen = Seen()
         server.onHangUp { agents in seen.lock.withLock { seen.calls.append(agents) } }
         try hello(dir)
-        try await parkThenHangUp(dir)
+        try await parkThenHangUp(server, dir)
+        try #require(await waitFor { server.parkedPolls == 0 })
         async let replacement = blocking { try self.poll(dir) }
-        try await Task.sleep(for: .milliseconds(1200))
+        try #require(await waitFor { server.parkedPolls == 1 })
+        #expect(await waitFor { server.pendingHangUps == 0 })
+        await waitFor(within: .milliseconds(1200)) { false }
         #expect(seen.lock.withLock { seen.calls }.isEmpty)
         server.enqueue(.status(id: "r1", expectedSession: "claude:s1", text: "x"), for: "claude:s1")
         _ = try await replacement
@@ -1003,15 +1012,17 @@ struct AgentBridgeServerTests {
             let lock = NSLock()
             var calls: [Set<String>] = []
         }
-        let (server, _, dir) = try makeServer(pollHold: 5, activeWindow: 0.5)
+        let (server, _, dir) = try makeServer(pollHold: 200, activeWindow: 0.5)
         defer { server.stop() }
         let seen = Seen()
         server.onHangUp { agents in seen.lock.withLock { seen.calls.append(agents) } }
         try hello(dir)
         try hello(dir, session: "s2", instance: "i2")
-        try await parkThenHangUp(dir)
-        try await parkThenHangUp(dir, instance: "i2", session: "s2")
-        try await Task.sleep(for: .milliseconds(1200))
+        try await parkThenHangUp(server, dir)
+        #expect(await waitFor { server.parkedPolls == 0 })
+        try await parkThenHangUp(server, dir, instance: "i2", session: "s2")
+        #expect(await waitFor { server.parkedPolls == 0 && server.pendingHangUps == 0 })
+        #expect(await waitFor { !seen.lock.withLock { seen.calls }.isEmpty })
         #expect(seen.lock.withLock { seen.calls }.allSatisfy { $0 == ["claude"] })
         #expect(!seen.lock.withLock { seen.calls }.isEmpty)
     }
@@ -1021,17 +1032,19 @@ struct AgentBridgeServerTests {
             let lock = NSLock()
             var calls: [Set<String>] = []
         }
-        let (server, _, dir) = try makeServer(pollHold: 5, activeWindow: 0.5)
+        let (server, _, dir) = try makeServer(pollHold: 200, activeWindow: 0.5)
         defer { server.stop() }
         let seen = Seen()
         server.onHangUp { agents in seen.lock.withLock { seen.calls.append(agents) } }
         try hello(dir)
         try hello(dir, session: "s2", instance: "i2", agent: "pi")
-        try await parkThenHangUp(dir)
+        try await parkThenHangUp(server, dir)
+        #expect(await waitFor { server.parkedPolls == 0 })
         try await Task.sleep(for: .milliseconds(250))
-        try await parkThenHangUp(dir, instance: "i2", session: "s2")
-        try await Task.sleep(for: .milliseconds(1500))
-        #expect(seen.lock.withLock { seen.calls }.reduce(into: Set<String>()) { $0.formUnion($1) } == ["claude", "pi"])
+        try await parkThenHangUp(server, dir, instance: "i2", session: "s2")
+        #expect(await waitFor {
+            seen.lock.withLock { seen.calls }.reduce(into: Set<String>()) { $0.formUnion($1) } == ["claude", "pi"]
+        })
     }
 
     @Test func anUnacknowledgedCommandNeverReachesAnInstanceThatResumesAfterAGap() throws {
@@ -1107,17 +1120,17 @@ struct AgentBridgeServerTests {
     }
 
     @Test func aHelloReleasesThatInstancesOwnParkedPoll() async throws {
-        let (server, _, dir) = try makeServer(pollHold: 5)
+        let (server, _, dir) = try makeServer(pollHold: 200)
         defer { server.stop() }
         _ = try readyHello(dir, gap: false)
-        let started = Date()
         async let polled = blocking { try self.poll(dir) }
-        try await Task.sleep(for: .milliseconds(300))
-        _ = try readyHello(dir, connection: "c2", gap: true)
+        #expect(await waitFor { server.parkedPolls == 1 })
+        #expect(try readyHello(dir, connection: "c2", gap: true) == 200)
+        #expect(server.parkedPolls == 0)
+        #expect(server.nextWake == nil)
         let (status, body) = try await polled
         #expect(status == 200)
         #expect(body == "[]")
-        #expect(Date().timeIntervalSince(started) < 3)
     }
 
     @MainActor
@@ -1274,13 +1287,13 @@ struct AgentBridgeServerTests {
     }
 
     @Test func retiringAnswersWaitingPollsWithRetireAndWithdrawsEveryCommand() async throws {
-        let (server, events, dir) = try makeServer(pollHold: 5)
+        let (server, events, dir) = try makeServer(pollHold: 200)
         defer { server.stop() }
         try hello(dir)
         try hello(dir, session: "s2", instance: "i2")
         server.enqueue(.submit(id: "r2", expectedSession: "claude:s2", text: "x", expiresAt: .distantFuture), for: "claude:s2")
         async let polled = blocking { try self.poll(dir) }
-        try await Task.sleep(for: .milliseconds(300))
+        #expect(await waitFor { server.parkedPolls == 1 })
         server.retire()
         let (status, body) = try await polled
         #expect(status == 200)

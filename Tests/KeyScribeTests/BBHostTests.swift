@@ -14,7 +14,7 @@ struct BBHostTests {
         func run(_ argv: [String], subcommand: String, input: Data?, environment: [String: String]) async throws -> HostCLI.Output {
             calls.append((argv, input.map { String(decoding: $0, as: UTF8.self) }, environment))
             bound[subcommand] = AgentSendAuthority.committing != nil
-            if answersOnlyOnceCancelled { try? await Task.sleep(for: .seconds(30)) }
+            if answersOnlyOnceCancelled { try? await Task.sleep(for: waitForLimit * 10) }
             switch answers[subcommand] ?? .failure(.couldNotStart(subcommand)) {
             case .success(let output): return output
             case .failure(let failure): throw failure
@@ -167,7 +167,7 @@ struct BBHostTests {
         runner.answers["thread tell"] = Self.output(#"{"ok":true,"delivery":"sent"}"#)
         let (bb, _) = host(runner)
         _ = await bb.scan()
-        let authority = AgentSendAuthority(deadline: .now + .seconds(60))
+        let authority = AgentSendAuthority(deadline: .now + waitForLimit * 10)
         let answer = await AgentSendAuthority.$current.withValue(authority) {
             await bb.deliver("x", images: [], request: "r", to: Self.location, stillWanted: { true })
         }
@@ -398,7 +398,7 @@ struct BBHostTests {
         runner.answersOnlyOnceCancelled = true
         let (bb, activations) = host(runner)
         let open = Task { await bb.open(Self.location, stillWanted: { true }) }
-        await waitFor { !runner.calls.isEmpty }
+        #expect(await waitFor { !runner.calls.isEmpty })
         open.cancel()
         #expect(await open.value == .failed)
         #expect(activations() == 0)
@@ -590,12 +590,7 @@ struct BBHostTests {
     }
 
     static func within(_ limit: Duration = waitForLimit, _ condition: @MainActor () -> Bool) async -> Bool {
-        let end = ContinuousClock.now + limit
-        while !condition() {
-            guard ContinuousClock.now < end else { return false }
-            try? await Task.sleep(for: .milliseconds(5))
-        }
-        return true
+        await waitFor(within: limit) { condition() }
     }
 
     private func watched(
@@ -688,10 +683,10 @@ struct BBHostTests {
         descriptions.hold(newer, answering: Self.work)
         bb.want()
         let scanning = Task { _ = await bb.scan() }
-        #expect(await Self.within { descriptions.count == older })
+        #expect(await waitFor { descriptions.count == older })
         let location = AgentHostLocation(host: "bb", instance: Self.work.folder, native: "thr_abc1")
         let renaming = Task { _ = await bb.rename(location, to: "docs") }
-        #expect(await Self.within { descriptions.count == newer })
+        #expect(await waitFor { descriptions.count == newer })
         if newerFinishesFirst {
             descriptions.release(newer)
             await renaming.value
@@ -739,7 +734,7 @@ struct BBHostTests {
             let held = descriptions.count + 1
             descriptions.hold(held)
             let scanning = Task { _ = await bb.scan() }
-            #expect(await Self.within { descriptions.count == held }, "\(change)")
+            #expect(await waitFor { descriptions.count == held }, "\(change)")
             switch change {
             case "launch": apps.changed?(Self.work.app!, true)
             case "quit": apps.changed?(Self.work.app!, false)
@@ -783,7 +778,7 @@ struct BBHostTests {
         #expect(changes.count == 1)
         guard case .found(_, _, _, _, let problem, _) = await bb.scan() else { Issue.record("expected a listing"); return }
         #expect(problem == "bb Work could not list its threads. Try again in a moment.")
-        #expect(await Self.within { changes.count == 2 })
+        #expect(await waitFor { changes.count == 2 })
         guard case .found(_, _, _, _, nil, _) = await bb.scan() else { Issue.record("expected every copy listed"); return }
         lists.failing = 1
         _ = await bb.scan()
@@ -798,7 +793,7 @@ struct BBHostTests {
         bb.watch { _ in changes.count += 1 }
         apps.changed?(Self.work.app!, true)
         _ = await bb.scan()
-        #expect(await Self.within { changes.count == 2 })
+        #expect(await waitFor { changes.count == 2 })
         _ = await bb.scan()
         await waitFor(within: .milliseconds(50)) { false }
         #expect(changes.count == 2)
@@ -987,7 +982,6 @@ struct AgentHostConsentModelTests {
 
     private func settled(_ condition: () -> Bool) async -> Bool {
         await waitFor { condition() }
-        return condition()
     }
 
     private func pluginSetup(_ model: AgentsSettingsModel) throws -> (AgentConnectorModel, ConnectorSetupModel) {
@@ -1016,7 +1010,8 @@ struct AgentHostConsentModelTests {
         #expect(!model.isTurnedOn(BBHost.kind))
         #expect(calls.all.isEmpty)
         model.confirm(request)
-        #expect(await settled { calls.all.contains { $0.0.contains("install") } && setup.operation == nil })
+        #expect(await waitFor { calls.all.contains { $0.0.contains("install") } })
+        #expect(await waitFor { setup.operation == nil })
         #expect(model.isTurnedOn(BBHost.kind))
         #expect(model.isTurnedOn(id: "bb"))
         #expect(reported.isEmpty)

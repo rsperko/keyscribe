@@ -221,7 +221,7 @@ chk_a_swift_test() {
   # otherwise test a differently-built product than the one being released.
   local build_system; build_system="$("$REPO_ROOT/scripts/swiftpm-build-system.sh" test)"
   # shellcheck disable=SC2086  # deliberate split: either empty or the two flag tokens
-  if timeout --foreground 900 swift test $build_system >/tmp/preflight-swifttest.log 2>&1; then
+  if "$REPO_ROOT/scripts/build-lock.py" timeout --foreground 900 swift test -j "$("$REPO_ROOT/scripts/build-lock.py" --jobs)" $build_system >/tmp/preflight-swifttest.log 2>&1; then
     result pass "swift test — full suite green"
   else
     tail -20 /tmp/preflight-swifttest.log

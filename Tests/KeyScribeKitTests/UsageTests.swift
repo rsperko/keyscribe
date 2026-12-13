@@ -62,7 +62,53 @@ struct UsageTests {
         return outcomes.map { .take(take($0)) }
             + UsageAgentDelivery.allCases.map { .agentDelivery(take: UUID(), $0) }
             + UsageCommandResult.allCases.map { .commandResult(take: UUID(), $0) }
+            + settingsSample.suffix(1) + [.spokenReply(heardReply()), .spokenReply(.notRead(id: UUID(), .replaced))]
+            + followUps.map { .spokenReplyFollowUp(reply: UUID(), $0) }
             + [.dropped(3)]
+    }
+
+    static let fellBackCheck = SpokenStepCheck(outcome: .fellBack, step: .postAlbert, outputs: [.tEn, .d], zeroShare: 0.987654)
+
+    static var followUps: [UsageSpokenReply.FollowUp] {
+        UsageSpokenReply.FollowUp.Asked.allCases.map { .soundedWrong($0) }
+            + [.renderedAgain(UsageStepCheck(fellBackCheck)), .renderedAgain(nil), .renderFailed(UsageStepCheck(fellBackCheck)), .renderFailed(nil)]
+    }
+
+    static func heardReply(
+        reader: SpokenAttempt.Reader? = .natural, fallback: SpokenFallback? = .emptyStep, end: SpokenReading.End? = .finished,
+        route: UsageSpokenReply.Route = .gpuTail, check: SpokenStepCheck? = fellBackCheck, summaryFailed: Bool = false
+    ) -> UsageSpokenReply {
+        var reading = SpokenReading()
+        if let check { reading.apply(.checked(check)) }
+        if reader == .natural { reading.apply(.naturalStarted(renderMillis: 240)) }
+        if let fallback { reading.apply(.fellBack(fallback)) }
+        if let end { reading.apply(.ended(end)) }
+        return .heard(
+            id: sampleTake, reading: reading, voice: ConfigRef(voiceOf: SpokenResultSettings(voice: "am_puck")), route: route,
+            firstAudioMillis: 1800, summaryFailed: summaryFailed)
+    }
+
+    static func config(
+        modes: [Mode] = [], connections: [Connection] = [], words: [String] = [], rules: Int = 0, shared: Int = 0
+    ) -> ResolvedConfig {
+        ResolvedConfig(
+            modes: modes, dictionary: DictionarySet(words: words),
+            replacements: ReplacementsSet(rules: (0..<rules).map { ReplacementsSet.Rule(heard: "acme \($0)", replace: "ACME", regex: false) }),
+            connections: ConnectionSet(connections: connections), fragments: [:],
+            shared: (0..<shared).map { SharedVocabulary(id: "client-\($0)", name: "Client \($0)") })
+    }
+
+    static func customMode(_ number: Int) -> Mode {
+        var mode = Mode(id: "client-notes-\(number)", name: "Client Notes \(number)")
+        mode.aiRewrite = .init(connection: connection.id, prompt: "Tidy it.", context: .init(app: true))
+        mode.commands.privacy = number.isMultiple(of: 2)
+        return mode
+    }
+
+    static func snapshot(
+        settings: Settings = Settings.defaults, config: ResolvedConfig = config(), hosts: [AgentKind] = [claude]
+    ) -> UsageSettings {
+        UsageSettings(settings: settings, config: config, hosts: hosts)
     }
 
     static func textOutsideConfigRefs(_ value: Any, path: String = "event") -> [String] {
@@ -74,7 +120,7 @@ struct UsageTests {
     }
 
     @Test func anEventHoldsNoTextOutsideAConfigReference() {
-        for event in Self.everyEvent {
+        for event in Self.everyEvent + Self.shapeSample {
             #expect(Self.textOutsideConfigRefs(event).isEmpty, "\(event)")
         }
         #expect(Self.textOutsideConfigRefs(["plain words"]) == ["event.0"])
@@ -209,9 +255,12 @@ struct UsageTests {
         #expect(trigger.pressStyle == .doubleTap)
     }
 
-    static let shapes: [Int: UInt64] = [2: 17_927_054_778_402_704_763]
+    static let shapes: [Int: UInt64] = [2: 17_927_054_778_402_704_763, 3: 8_745_893_227_286_825_235]
 
-    enum EventCase: CaseIterable { case take, agentDelivery, commandResult, dropped }
+    enum EventCase: CaseIterable { case take, agentDelivery, commandResult, settings, spokenReply, spokenReplyFollowUp, dropped }
+    enum ReplyOutcomeCase: CaseIterable { case played, interrupted, failed, shownAsText, notRead }
+    enum FollowUpCase: CaseIterable { case soundedWrong, renderedAgain, renderFailed }
+    enum FallbackCase: CaseIterable { case notInstalled, stillFinishing, unusable, emptyStep, busy, tooSlow, failed, couldNotPlay }
     enum OutcomeCase: CaseIterable { case inserted, copied, localFallback, noSpeech, command, answered, failed, cancelled }
     enum DecisionCase: CaseIterable { case insert, clipboardFallback }
     enum OriginCase: CaseIterable { case builtIn, custom }
@@ -221,7 +270,41 @@ struct UsageTests {
         case .take: .take
         case .agentDelivery: .agentDelivery
         case .commandResult: .commandResult
+        case .settings: .settings
+        case .spokenReply: .spokenReply
+        case .spokenReplyFollowUp: .spokenReplyFollowUp
         case .dropped: .dropped
+        }
+    }
+
+    static func replyOutcomeCase(_ outcome: UsageSpokenReply.Outcome) -> ReplyOutcomeCase {
+        switch outcome {
+        case .played: .played
+        case .interrupted: .interrupted
+        case .failed: .failed
+        case .shownAsText: .shownAsText
+        case .notRead: .notRead
+        }
+    }
+
+    static func followUpCase(_ followUp: UsageSpokenReply.FollowUp) -> FollowUpCase {
+        switch followUp {
+        case .soundedWrong: .soundedWrong
+        case .renderedAgain: .renderedAgain
+        case .renderFailed: .renderFailed
+        }
+    }
+
+    static func fallbackCase(_ fallback: SpokenFallback) -> FallbackCase {
+        switch fallback {
+        case .notInstalled: .notInstalled
+        case .stillFinishing: .stillFinishing
+        case .unusable: .unusable
+        case .emptyStep: .emptyStep
+        case .busy: .busy
+        case .tooSlow: .tooSlow
+        case .failed: .failed
+        case .couldNotPlay: .couldNotPlay
         }
     }
 
@@ -305,7 +388,53 @@ struct UsageTests {
             + InputTransport.allCases.map { sample(transport: $0) }
             + UsageAgentDelivery.allCases.map { .agentDelivery(take: sampleTake, $0) }
             + UsageCommandResult.allCases.map { .commandResult(take: sampleTake, $0) }
+            + settingsSample + replySample
+            + followUps.map { .spokenReplyFollowUp(reply: sampleTake, $0) }
             + [.dropped(7)]
+    }
+
+    static var settingsSample: [UsageEvent] {
+        var mode = email
+        mode.enabled = true
+        let configs = [0, 1, 6, 21].map { count in
+            config(
+                modes: Array(repeating: mode, count: count) + (0..<count).map { customMode($0) },
+                connections: Array(repeating: connection, count: count), words: Array(repeating: "word", count: count), rules: count,
+                shared: count)
+        }
+        let triggered: [Mode] = PressStyle.allCases.flatMap { style in
+            ["right_option", "cmd+shift+d", "mouse4"].map { key in
+                var keyed = mode
+                keyed.triggerKeys = [.init(key: key, pressStyle: style.rawValue)]
+                return keyed
+            }
+        }
+        var on = Settings.defaults
+        on.history = .init(enabled: false, retentionDays: 30)
+        on.features = Settings.Features(Dictionary(uniqueKeysWithValues: Feature.allCases.map { ($0, true) }))
+        on.agents = .init(spokenResult: .init(enabled: true, connection: connection.id, voice: "bf_emma", textOnly: true), hosts: ["claude", "mine"])
+        return configs.map { .settings(snapshot(config: $0)) }
+            + [.settings(snapshot(settings: on, config: config(modes: triggered, connections: [connection])))]
+    }
+
+    static var replySample: [UsageEvent] {
+        let ends: [SpokenReading.End?] = SpokenReading.End.allCases + [nil]
+        let checks: [SpokenStepCheck?] = [nil, SpokenStepCheck(outcome: .notNeeded, step: nil, outputs: [], zeroShare: 0.0042)]
+            + SpokenStepCheck.Outcome.allCases.flatMap { outcome in
+                SpokenStepCheck.Step.allCases.flatMap { step in
+                    [Set(step.outputs), [step.outputs[1]], [step.outputs[0]]].map {
+                        SpokenStepCheck(outcome: outcome, step: step, outputs: $0, zeroShare: 1)
+                    }
+                }
+            }
+        let replies: [UsageSpokenReply] = ends.map { heardReply(fallback: nil, end: $0) }
+            + SpokenFallback.allCases.map { heardReply(reader: nil, fallback: $0) }
+            + UsageSpokenReply.Route.allCases.map { heardReply(fallback: nil, route: $0) }
+            + checks.map { heardReply(fallback: nil, check: $0) }
+            + UsageSpokenReply.Unread.allCases.map { .notRead(id: sampleTake, $0) }
+            + [heardReply(fallback: nil, summaryFailed: true), .shownAsText(id: sampleTake, summaryFailed: false),
+               .shownAsText(id: sampleTake, summaryFailed: true)]
+        return replies.map { .spokenReply($0) }
     }
 
     static func fingerprint(_ events: [UsageEvent]) -> UInt64 {
@@ -320,10 +449,114 @@ struct UsageTests {
         #expect(Set(takes.map { Self.outcomeCase($0.outcome) }) == Set(OutcomeCase.allCases))
         #expect(Set(takes.compactMap { $0.insertion.map { Self.decisionCase($0.decision) } }) == Set(DecisionCase.allCases))
         #expect(Set(takes.compactMap { $0.agent.map { Self.originCase($0.origin) } }) == Set(OriginCase.allCases))
+        let replies = Self.shapeSample.compactMap { if case .spokenReply(let reply) = $0 { reply } else { nil } }
+        #expect(Set(replies.map { Self.replyOutcomeCase($0.outcome) }) == Set(ReplyOutcomeCase.allCases))
+        #expect(Set(replies.compactMap { $0.fallback.map(Self.fallbackCase) }) == Set(FallbackCase.allCases))
+        let followUps = Self.shapeSample.compactMap { if case .spokenReplyFollowUp(_, let followUp) = $0 { followUp } else { nil } }
+        #expect(Set(followUps.map(Self.followUpCase)) == Set(FollowUpCase.allCases))
         let shape = Self.fingerprint(Self.shapeSample)
         #expect(
             Self.shapes[UsageEvent.schemaVersion] == shape,
             "The usage event shape changed: bump UsageEvent.schemaVersion and pin \(shape) under the new version")
+    }
+
+    static let bucketEdges: [(Int, UsageSettings.Bucket)] = [
+        (0, .zero), (1, .oneToFive), (5, .oneToFive), (6, .sixToTwenty), (20, .sixToTwenty), (21, .overTwenty), (500, .overTwenty),
+    ]
+
+    @Test(arguments: bucketEdges)
+    func aCountIsReportedOnlyAsItsBucket(count: Int, bucket: UsageSettings.Bucket) {
+        #expect(UsageSettings.Bucket(count) == bucket)
+    }
+
+    @Test func aSnapshotNamesOnlyWhatTheBuildShipsAndCountsInBuckets() throws {
+        var email = Self.email
+        email.enabled = true
+        email.triggerKeys = [.init(key: "right_option")]
+        var off = ModeStore.starterModes().first { $0.id != "email" }!
+        off.enabled = false
+        var customs = (0..<6).map(Self.customMode)
+        customs[0].triggerKeys = [.init(key: "mouse4", pressStyle: PressStyle.tapToToggle.rawValue)]
+        customs[1].triggerKeys = [.init(key: "cmd+shift+d", pressStyle: PressStyle.tapToToggle.rawValue), .init(key: "mouse5", pressStyle: PressStyle.tapToToggle.rawValue)]
+        customs[2].enabled = false
+        customs[2].triggerKeys = [.init(key: "f14")]
+        customs[3].triggerKeys = [.init(key: "fn", pressStyle: PressStyle.doubleTap.rawValue)]
+        customs[4].triggerKeys = [.init(key: "f13", pressStyle: PressStyle.doubleTap.rawValue)]
+        var settings = Settings.defaults
+        settings.history = .init(enabled: true, retentionDays: 14)
+        settings.features = Settings.Features([.voiceCommands: true, .findInApps: true])
+        settings.agents = .init(
+            spokenResult: .init(enabled: true, connection: Self.connection.id, voice: "am_puck"), hosts: ["claude", "my-own-host"])
+        let snapshot = Self.snapshot(
+            settings: settings, config: Self.config(modes: [email, off] + customs, connections: [Self.connection], words: ["Acme"], rules: 2, shared: 1))
+        #expect(snapshot.historyEnabled)
+        #expect(snapshot.historyDays == 14)
+        #expect(snapshot.features == [.builtIn(Feature.voiceCommands.id), .builtIn(Feature.findInApps.id)])
+        #expect(snapshot.spokenReplies == .init(enabled: true, textOnly: false, voice: .builtIn("am_puck"), service: .custom))
+        #expect(snapshot.agentHosts == [.builtIn("claude"), .custom])
+        #expect(snapshot.triggers == [
+            .init(trigger: .init(pressStyle: .holdOrTap, key: .modifier), count: .oneToFive),
+            .init(trigger: .init(pressStyle: .holdOrTap, key: .chord), count: .oneToFive),
+            .init(trigger: .init(pressStyle: .tapToToggle, key: .chord), count: .oneToFive),
+            .init(trigger: .init(pressStyle: .tapToToggle, key: .mouseButton), count: .oneToFive),
+            .init(trigger: .init(pressStyle: .doubleTap, key: .modifier), count: .oneToFive),
+        ])
+        #expect(snapshot.counts == .init(
+            customModes: .sixToTwenty, enabledBuiltInModes: .oneToFive, rewriteModes: .sixToTwenty, redactionModes: .oneToFive,
+            contextModes: .oneToFive, connections: .oneToFive, dictionaryEntries: .oneToFive, replacements: .oneToFive,
+            sharedVocabularies: .oneToFive))
+        #expect(Self.textOutsideConfigRefs(UsageEvent.settings(snapshot)).isEmpty)
+    }
+
+    @Test func aRetentionTypedIntoTheFileIsNotReportedAndNoServiceIsNil() {
+        var settings = Settings.defaults
+        settings.history = .init(enabled: false, retentionDays: 37)
+        let snapshot = Self.snapshot(settings: settings)
+        #expect(!snapshot.historyEnabled)
+        #expect(snapshot.historyDays == nil)
+        #expect(snapshot.spokenReplies.service == nil)
+        #expect(snapshot.spokenReplies.voice == .builtIn(SpokenVoices.recommended))
+        #expect(snapshot.triggers.isEmpty)
+        #expect(Self.snapshot(settings: settings) == snapshot)
+    }
+
+    static let replyEnds: [(SpokenReading.End?, UsageSpokenReply.Outcome)] = [
+        (.finished, .played), (.failed, .failed), (.interrupted, .interrupted), (nil, .interrupted),
+    ]
+
+    @Test(arguments: replyEnds)
+    func aHeardReplyEndsAsItsReadingEnded(end: SpokenReading.End?, outcome: UsageSpokenReply.Outcome) {
+        #expect(Self.heardReply(end: end).outcome == outcome)
+    }
+
+    @Test func aReplyNamesTheVoiceAndRouteOnlyWhenTheNaturalVoiceReadIt() {
+        let natural = Self.heardReply()
+        #expect(natural.reader == .natural)
+        #expect(natural.voice == .builtIn("am_puck"))
+        #expect(natural.route == .gpuTail)
+        #expect(natural.fallback == .emptyStep)
+        #expect(natural.renderMillis == 240)
+        #expect(natural.firstAudioMillis == 1800)
+        let macOS = Self.heardReply(reader: nil, fallback: .notInstalled)
+        #expect(macOS.reader == .macOS)
+        #expect(macOS.voice == nil)
+        #expect(macOS.route == nil)
+        #expect(macOS.renderMillis == nil)
+        #expect(macOS.fallback == .notInstalled)
+        let unread = UsageSpokenReply.notRead(id: Self.sampleTake, .inFront)
+        #expect(unread.outcome == .notRead(.inFront))
+        #expect(unread.reader == nil && unread.firstAudioMillis == nil && unread.stepCheck == nil && !unread.summaryFailed)
+        #expect(Self.heardReply(summaryFailed: true).summaryFailed)
+    }
+
+    @Test func aStepCheckKeepsItsOutcomeStepAndShapeWithTheZeroShareRoundedToHundredths() throws {
+        let check = try #require(Self.heardReply().stepCheck)
+        #expect(check.outcome == .fellBack)
+        #expect(check.step == .postAlbert)
+        #expect(check.outputs == [.d, .tEn])
+        #expect(check.shape == .a)
+        #expect(check.zeroShare == 0.99)
+        #expect(UsageStepCheck(SpokenStepCheck(outcome: .notNeeded, step: nil, outputs: [], zeroShare: 0.0042)).zeroShare == 0)
     }
 
     @Test func aCommandResultReadsOnlyACommandOutcome() {

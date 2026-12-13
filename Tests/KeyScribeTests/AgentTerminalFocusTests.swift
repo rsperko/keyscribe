@@ -46,13 +46,13 @@ struct AgentTerminalFocusTests {
     private func focuser(
         _ steps: [OpenAction], failing: [String: String] = [:], answers: Answers = Answers([:]), selection: TerminalSelection = .selected, opens: Bool = true,
         apps: [Int: String] = [10: "Ghostty"], appPid: Int? = 10, asks: Bool = false, calls: Calls,
-        waitOnPlan: DispatchSemaphore? = nil, onRun: (@Sendable ([String]) -> Void)? = nil,
+        onPlan: (@Sendable () -> Void)? = nil, onRun: (@Sendable ([String]) -> Void)? = nil,
         onOpen: (@Sendable () -> Void)? = nil, connector: TerminalSelection = .selected
     ) -> AgentTerminalFocus {
         AgentTerminalFocus(
             plan: { _, environment in
-                waitOnPlan?.wait()
                 calls.record(environment.map { "plan \($0.key)=\($0.value)" }.first ?? "plan")
+                onPlan?()
                 return steps
             },
             run: { argv in
@@ -310,16 +310,13 @@ struct AgentTerminalFocusTests {
 
     @Test func cancellingDuringAFocusWalkTakesNoFurtherStep() async {
         let calls = Calls()
-        let release = DispatchSemaphore(value: 0)
+        let holder = TaskHolder()
         let answers = Answers(["/bin/zellij clients": [Self.clients(on: "terminal_1")]])
         let focus = focuser([Self.walk] + Self.ghostty, answers: answers, calls: calls, onRun: { argv in
-            if argv.last == "next" { release.wait() }
+            if argv.last == "next" { holder.task?.cancel() }
         })
-        let task = Task { await focus.focus(session: "s1", pid: 30, environment: [:], asking: { _ in }) }
-        await waitFor { calls.events.contains("/bin/zellij next") }
-        task.cancel()
-        release.signal()
-        #expect(await task.value == .none)
+        holder.task = Task { await focus.focus(session: "s1", pid: 30, environment: [:], asking: { _ in }) }
+        #expect(await holder.task?.value == AgentFocusResult.none)
         #expect(calls.events.filter { $0 == "/bin/zellij next" }.count == 1)
         #expect(!calls.events.contains { $0.hasPrefix("script") || $0.hasPrefix("activate") })
     }
@@ -334,13 +331,10 @@ struct AgentTerminalFocusTests {
 
     @Test func cancellingDuringATmuxCommandChangesNothingMore() async {
         let calls = Calls()
-        let release = DispatchSemaphore(value: 0)
-        let focus = focuser([Self.tmux] + Self.ghostty, calls: calls, onRun: { _ in release.wait() })
-        let task = Task { await focus.focus(session: "s1", pid: 30, environment: [:], asking: { _ in }) }
-        await waitFor { calls.events.count >= 2 }
-        task.cancel()
-        release.signal()
-        #expect(await task.value == .none)
+        let holder = TaskHolder()
+        let focus = focuser([Self.tmux] + Self.ghostty, calls: calls, onRun: { _ in holder.task?.cancel() })
+        holder.task = Task { await focus.focus(session: "s1", pid: 30, environment: [:], asking: { _ in }) }
+        #expect(await holder.task?.value == AgentFocusResult.none)
         #expect(calls.events == ["plan", "/bin/tmux -S /t select-window -t %4"])
     }
 
@@ -372,13 +366,11 @@ struct AgentTerminalFocusTests {
 
     @Test func cancellingWhileThePlanIsGatheredDoesNothing() async {
         let calls = Calls()
-        let gate = DispatchSemaphore(value: 0)
-        let focus = focuser([Self.herdr] + Self.ghostty, calls: calls, waitOnPlan: gate)
-        let task = Task { await focus.focus(session: "s1", pid: 30, environment: [:], asking: { _ in }) }
-        await Task.yield()
-        task.cancel()
-        gate.signal()
-        #expect(await task.value == .none)
+        let holder = TaskHolder()
+        let focus = focuser([Self.herdr] + Self.ghostty, calls: calls, onPlan: { holder.task?.cancel() })
+        holder.task = Task { await focus.focus(session: "s1", pid: 30, environment: [:], asking: { _ in }) }
+        #expect(await holder.task?.value == AgentFocusResult.none)
+        #expect(calls.events.contains("plan"))
         #expect(calls.events.allSatisfy { $0 == "plan" })
     }
 

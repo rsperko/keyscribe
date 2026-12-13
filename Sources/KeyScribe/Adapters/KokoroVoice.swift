@@ -108,6 +108,16 @@ actor KokoroVoice: VoiceInstalling {
 
     nonisolated static var route: String { route(KokoroAneComputeUnits.default) }
 
+    nonisolated static var usageRoute: UsageSpokenReply.Route { usageRoute(KokoroAneComputeUnits.default) }
+
+    nonisolated static func usageRoute(_ units: KokoroAneComputeUnits) -> UsageSpokenReply.Route {
+        switch units {
+        case .aneTailGpu: .gpuTail
+        case .aneTailCpu: .cpuTail
+        default: .other
+        }
+    }
+
     nonisolated static func route(_ units: KokoroAneComputeUnits) -> String {
         func place(_ unit: MLComputeUnits) -> String {
             switch unit {
