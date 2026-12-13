@@ -13,7 +13,7 @@ public struct RoutingContext: Equatable, Sendable {
 
 // Why a mode was chosen for a dictation, recorded for the History "how this was chosen" line.
 // User-facing copy lives in the app; this is the durable, Codable key.
-public enum ModeChoiceReason: String, Codable, Sendable, Equatable {
+public enum ModeChoiceReason: String, Codable, Sendable, Equatable, CaseIterable {
     case oneShot = "one_shot"           // menu "Dictate with" pick
     case triggerKey = "trigger_key"     // the pressed key selected the mode
     case contextRule = "context_rule"   // constraints won Phase-A resolution

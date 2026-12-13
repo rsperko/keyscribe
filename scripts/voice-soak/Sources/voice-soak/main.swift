@@ -1,0 +1,467 @@
+import Accelerate
+@preconcurrency import CoreML
+import Darwin
+import FluidAudio
+import Foundation
+
+enum Read: String { case pointer, locked }
+
+enum Arrays {
+    static let tailSlackBytes = 16_384
+
+    static func make(_ shape: [Int], _ type: MLMultiArrayDataType) throws -> MLMultiArray {
+        let size = type == .float16 ? 2 : 4
+        let bytes = shape.reduce(1, *) * size + tailSlackBytes
+        let buffer = UnsafeMutableRawPointer.allocate(byteCount: bytes, alignment: 64)
+        buffer.initializeMemory(as: UInt8.self, repeating: 0, count: bytes)
+        var strides = [Int](repeating: 1, count: shape.count)
+        for i in stride(from: shape.count - 2, through: 0, by: -1) { strides[i] = strides[i + 1] * shape[i + 1] }
+        return try MLMultiArray(
+            dataPointer: buffer, shape: shape.map { NSNumber(value: $0) }, dataType: type,
+            strides: strides.map { NSNumber(value: $0) }, deallocator: { $0.deallocate() })
+    }
+
+    static func f32ToF16(_ src: UnsafePointer<Float>, _ dst: UnsafeMutablePointer<UInt16>, _ count: Int) {
+        var s = vImage_Buffer(data: UnsafeMutableRawPointer(mutating: src), height: 1, width: vImagePixelCount(count), rowBytes: count * 4)
+        var d = vImage_Buffer(data: dst, height: 1, width: vImagePixelCount(count), rowBytes: count * 2)
+        vImageConvert_PlanarFtoPlanar16F(&s, &d, 0)
+    }
+
+    static func f16ToF32(_ src: UnsafePointer<UInt16>, _ dst: UnsafeMutablePointer<Float>, _ count: Int) {
+        var s = vImage_Buffer(data: UnsafeMutableRawPointer(mutating: src), height: 1, width: vImagePixelCount(count), rowBytes: count * 2)
+        var d = vImage_Buffer(data: dst, height: 1, width: vImagePixelCount(count), rowBytes: count * 4)
+        vImageConvert_Planar16FtoPlanarF(&s, &d, 0)
+    }
+
+    static func contiguous(_ a: MLMultiArray) -> Bool {
+        var expected = 1
+        for (dimension, stride) in zip(a.shape.map(\.intValue).reversed(), a.strides.map(\.intValue).reversed()) {
+            if dimension > 1, stride != expected { return false }
+            expected *= max(dimension, 1)
+        }
+        return true
+    }
+
+    static func withBase<T>(_ a: MLMultiArray, _ read: Read, _ body: (UnsafeRawPointer) throws -> T) rethrows -> T {
+        switch read {
+        case .pointer: return try body(UnsafeRawPointer(a.dataPointer))
+        case .locked: return try a.withUnsafeBytes { try body($0.baseAddress!) }
+        }
+    }
+
+    static func f16(_ shape: [Int], _ values: [Float]) throws -> MLMultiArray {
+        let a = try make(shape, .float16)
+        values.withUnsafeBufferPointer { f32ToF16($0.baseAddress!, a.dataPointer.bindMemory(to: UInt16.self, capacity: values.count), values.count) }
+        return a
+    }
+
+    static func f32(_ shape: [Int], _ values: [Float]) throws -> MLMultiArray {
+        let a = try make(shape, .float32)
+        values.withUnsafeBufferPointer { a.dataPointer.bindMemory(to: Float.self, capacity: values.count).update(from: $0.baseAddress!, count: values.count) }
+        return a
+    }
+
+    static func i32(_ values: [Int32]) throws -> MLMultiArray {
+        let a = try make([1, values.count], .int32)
+        values.withUnsafeBufferPointer { a.dataPointer.bindMemory(to: Int32.self, capacity: values.count).update(from: $0.baseAddress!, count: values.count) }
+        return a
+    }
+
+    static func rebuild16(_ source: MLMultiArray, _ read: Read) throws -> MLMultiArray {
+        let total = source.count
+        guard contiguous(source) else { return try f16(source.shape.map(\.intValue), floats(source, read)) }
+        let dst = try make(source.shape.map(\.intValue), .float16)
+        withBase(source, read) { base in
+            if source.dataType == .float16 {
+                memcpy(dst.dataPointer, base, total * 2)
+            } else {
+                f32ToF16(base.assumingMemoryBound(to: Float.self), dst.dataPointer.bindMemory(to: UInt16.self, capacity: total), total)
+            }
+        }
+        return dst
+    }
+
+    static func rebuild32(_ source: MLMultiArray, _ read: Read) throws -> MLMultiArray {
+        let total = source.count
+        guard contiguous(source) else { return try f32(source.shape.map(\.intValue), floats(source, read)) }
+        let dst = try make(source.shape.map(\.intValue), .float32)
+        withBase(source, read) { base in
+            if source.dataType == .float32 {
+                memcpy(dst.dataPointer, base, total * 4)
+            } else {
+                f16ToF32(base.assumingMemoryBound(to: UInt16.self), dst.dataPointer.bindMemory(to: Float.self, capacity: total), total)
+            }
+        }
+        return dst
+    }
+
+    static func floats(_ a: MLMultiArray, _ read: Read) -> [Float] {
+        let count = a.count
+        guard contiguous(a) else { return (0..<count).map { Float(truncating: a[$0]) } }
+        return withBase(a, read) { base in
+            if a.dataType == .float32 { return Array(UnsafeBufferPointer(start: base.assumingMemoryBound(to: Float.self), count: count)) }
+            var out = [Float](repeating: 0, count: count)
+            out.withUnsafeMutableBufferPointer { f16ToF32(base.assumingMemoryBound(to: UInt16.self), $0.baseAddress!, count) }
+            return out
+        }
+    }
+
+    static func zeroShare(_ values: [Float]) -> Double {
+        values.isEmpty ? 0 : Double(values.reduce(0) { $1 == 0 ? $0 + 1 : $0 }) / Double(values.count)
+    }
+}
+
+let checked = ["d", "t_en", "en", "asr"]
+let tapped = ["d", "t_en", "en", "asr", "F0", "N", "x_source_0", "x_source_1", "x_pre", "audio"]
+
+struct Render {
+    var stepCheck: [String: Any]?
+    var taps: [String: [Float]] = [:]
+    var firstZero: [String: Double] = [:]
+    var secondZero: [String: Double] = [:]
+    var lateZero: [String: Double] = [:]
+    var rerunZero: [String: Double] = [:]
+    var stageMs: [String: Double] = [:]
+    var audio: [Float] { taps["audio"] ?? [] }
+}
+
+func predict(_ model: MLModel, _ inputs: [String: MLMultiArray], _ ms: inout Double) async throws -> MLFeatureProvider {
+    let clock = ContinuousClock(), start = clock.now
+    let out = try await model.prediction(from: MLDictionaryFeatureProvider(dictionary: inputs.mapValues { MLFeatureValue(multiArray: $0) }))
+    let d = start.duration(to: clock.now).components
+    ms = Double(d.seconds) * 1000 + Double(d.attoseconds) / 1e15
+    return out
+}
+
+func output(_ p: MLFeatureProvider, _ key: String) -> MLMultiArray { p.featureValue(for: key)!.multiArrayValue! }
+
+func render(_ store: KokoroAneModelStore, phonemes: String, voice: String) async throws -> Render {
+    let read = Read.pointer
+    var r = Render()
+    var kept: [String: MLMultiArray] = [:]
+    let vocab = try await store.vocabulary()
+    let pack = try await store.voicePack(voice)
+    let ids = try vocab.encode(phonemes)
+    let (styleS, styleTimbre) = pack.slice(for: KokoroAneVocab.phonemeLength(phonemes))
+    let idArr = try Arrays.i32(ids), mask = try Arrays.i32([Int32](repeating: 1, count: ids.count))
+    let sArr = try Arrays.f16([1, 128], styleS)
+    let tF32 = try Arrays.f32([1, 128], styleTimbre), tF16 = try Arrays.f16([1, 128], styleTimbre)
+    let speed = try Arrays.f16([1], [KokoroAneConstants.defaultSpeed])
+
+    func take16(_ p: MLFeatureProvider, _ key: String) throws -> MLMultiArray {
+        let source = output(p, key)
+        let copy = try Arrays.rebuild16(source, read)
+        if checked.contains(key) {
+            kept[key] = source
+            r.firstZero[key] = Arrays.zeroShare(Arrays.floats(copy, .pointer))
+            r.secondZero[key] = Arrays.zeroShare(Arrays.floats(source, read))
+        }
+        if tapped.contains(key) { r.taps[key] = Arrays.floats(copy, .pointer) }
+        return copy
+    }
+    var ms = 0.0
+    let albert = try await predict(store.model(for: .albert), ["input_ids": idArr, "attention_mask": mask], &ms)
+    r.stageMs["albert"] = ms
+    let bert = try take16(albert, "bert_dur")
+    let postInputs: [String: MLMultiArray] = ["bert_dur": bert, "input_ids": idArr, "style_s": sArr, "speed": speed, "attention_mask": mask]
+    let post = try await predict(store.model(for: .postAlbert), postInputs, &ms)
+    r.stageMs["postAlbert"] = ms
+    let cap = Float(KokoroAneConstants.maxAcousticFrames)
+    let durations = Arrays.floats(output(post, "duration"), read).map { Int32(min(max($0.rounded(), 1), cap)) }
+    let d = try take16(post, "d"), tEn = try take16(post, "t_en")
+    let alignInputs: [String: MLMultiArray] = ["pred_dur": try Arrays.i32(durations), "d": d, "t_en": tEn]
+    let alignment = try await predict(store.model(for: .alignment), alignInputs, &ms)
+    r.stageMs["alignment"] = ms
+    let en = try take16(alignment, "en"), asr = try take16(alignment, "asr")
+    let prosody = try await predict(store.model(for: .prosody), ["en": en, "style_s": sArr], &ms)
+    r.stageMs["prosody"] = ms
+    let f0 = output(prosody, "F0"), n = output(prosody, "N")
+    r.taps["F0"] = Arrays.floats(f0, read)
+    r.taps["N"] = Arrays.floats(n, read)
+    let noise = try await predict(store.model(for: .noise), ["F0_curve": try Arrays.rebuild32(f0, read), "style_timbre": tF32], &ms)
+    r.stageMs["noise"] = ms
+    let vocoder = try await predict(
+        store.model(for: .vocoder),
+        [
+            "asr": asr, "F0_curve": try Arrays.rebuild16(f0, read), "N_pred": try Arrays.rebuild16(n, read),
+            "x_source_0": try take16(noise, "x_source_0"), "x_source_1": try take16(noise, "x_source_1"), "style_timbre": tF16,
+        ], &ms)
+    r.stageMs["vocoder"] = ms
+    let xPre = try Arrays.rebuild32(output(vocoder, "x_pre"), read)
+    r.taps["x_pre"] = Arrays.floats(xPre, .pointer)
+    let tail = try await predict(store.model(for: .tail), ["x_pre": xPre], &ms)
+    r.stageMs["tail"] = ms
+    r.taps["audio"] = Arrays.floats(output(tail, "audio"), read)
+
+    for (key, source) in kept { r.lateZero[key] = Arrays.zeroShare(Arrays.floats(source, .locked)) }
+    let emptied = checked.filter { (r.firstZero[$0] ?? 0) > 0.5 }
+    if emptied.contains(where: { $0 == "d" || $0 == "t_en" }) {
+        var ignored = 0.0
+        let again = try await predict(store.model(for: .postAlbert), postInputs, &ignored)
+        for key in ["d", "t_en"] { r.rerunZero[key] = Arrays.zeroShare(Arrays.floats(output(again, key), .locked)) }
+    }
+    if emptied.contains(where: { $0 == "en" || $0 == "asr" }) {
+        var ignored = 0.0
+        let again = try await predict(store.model(for: .alignment), alignInputs, &ignored)
+        for key in ["en", "asr"] { r.rerunZero[key] = Arrays.zeroShare(Arrays.floats(output(again, key), .locked)) }
+    }
+    return r
+}
+
+enum System {
+    static func pressure() -> Int {
+        var level: Int32 = 0
+        var size = MemoryLayout<Int32>.size
+        return sysctlbyname("kern.memorystatus_vm_pressure_level", &level, &size, nil, 0) == 0 ? Int(level) : -1
+    }
+
+    static func vm() -> [String: UInt64] {
+        var stats = vm_statistics64()
+        var count = mach_msg_type_number_t(MemoryLayout<vm_statistics64>.size / MemoryLayout<integer_t>.size)
+        let ok = withUnsafeMutablePointer(to: &stats) {
+            $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) { host_statistics64(mach_host_self(), HOST_VM_INFO64, $0, &count) }
+        }
+        guard ok == KERN_SUCCESS else { return [:] }
+        return [
+            "pageins": stats.pageins, "swapins": stats.swapins, "swapouts": stats.swapouts,
+            "compressions": stats.compressions, "decompressions": stats.decompressions,
+        ]
+    }
+
+    static func footprintMB() -> Double {
+        var info = task_vm_info_data_t()
+        var count = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<integer_t>.size)
+        let ok = withUnsafeMutablePointer(to: &info) {
+            $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) { task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &count) }
+        }
+        return ok == KERN_SUCCESS ? Double(info.phys_footprint) / 1_048_576 : -1
+    }
+
+    static func load() -> Double {
+        var loads = [Double](repeating: 0, count: 3)
+        return getloadavg(&loads, 3) > 0 ? loads[0] : -1
+    }
+
+    static func thermal() -> String {
+        switch ProcessInfo.processInfo.thermalState {
+        case .nominal: "nominal"
+        case .fair: "fair"
+        case .serious: "serious"
+        case .critical: "critical"
+        @unknown default: "unknown"
+        }
+    }
+}
+
+func relative(_ a: [Float], _ b: [Float]) -> Double {
+    guard a.count == b.count, !a.isEmpty else { return .nan }
+    var err = 0.0, ref = 0.0
+    for i in a.indices { let e = Double(a[i] - b[i]); err += e * e; ref += Double(b[i]) * Double(b[i]) }
+    return ref > 0 ? (err / ref).squareRoot() : err.squareRoot()
+}
+
+func correlation(_ a: [Float], _ b: [Float]) -> Double {
+    var ab = 0.0, aa = 0.0, bb = 0.0
+    for i in 0..<min(a.count, b.count) { ab += Double(a[i]) * Double(b[i]); aa += Double(a[i]) * Double(a[i]); bb += Double(b[i]) * Double(b[i]) }
+    return aa > 0 && bb > 0 ? ab / (aa * bb).squareRoot() : 0
+}
+
+func usage() -> Never {
+    print("""
+    usage: voice-soak <voice-dir> <out-dir> [--cycles N] [--until-faults K] [--gap MIN-MAX seconds] [--reply reply.txt] [--name name.txt]
+    Renders a short name, then a reply, the way spoken replies are made, waits a random gap, and repeats, rotating three arms:
+      A  the voice library as the app runs it, with its empty step check (default route)
+      B  this tool's copy of the chain without the check, reading outputs as the library does (default route)
+      C  as A, with PostAlbert and Alignment on the CPU
+    Writes log.jsonl (one line per render, no text) and the WAV of every fault.
+    """)
+    exit(2)
+}
+
+func stop(_ message: String) -> Never {
+    print(message)
+    exit(1)
+}
+
+var args = Array(CommandLine.arguments.dropFirst())
+func option(_ name: String) -> String? {
+    guard let i = args.firstIndex(of: name) else { return nil }
+    guard i + 1 < args.count, !args[i + 1].hasPrefix("--") else { usage() }
+    let v = args[i + 1]
+    args.removeSubrange(i...i + 1)
+    return v
+}
+let cycles = option("--cycles").flatMap(Int.init) ?? 300
+let untilFaults = option("--until-faults").flatMap(Int.init) ?? 10
+let gap = (option("--gap") ?? "60-600").split(separator: "-").compactMap { Double($0) }
+let replyFile = option("--reply")
+let nameFile = option("--name")
+guard args.count == 2, gap.count == 2, gap[0] <= gap[1], cycles > 0, untilFaults > 0 else { usage() }
+let voiceDir = URL(fileURLWithPath: args[0])
+let outDir = URL(fileURLWithPath: args[1])
+let voice = KokoroAneConstants.defaultVoice
+let repository = voiceDir.appendingPathComponent(Repo.kokoroAne.folderName)
+guard ModelNames.KokoroAne.requiredModels.union(["\(voice).bin"]).allSatisfy({ FileManager.default.fileExists(atPath: repository.appendingPathComponent($0).path) }) else {
+    stop("No installed natural voice in \(voiceDir.path). Pass the kokoro-voice folder under the app's models folder (README).")
+}
+try FileManager.default.createDirectory(at: outDir, withIntermediateDirectories: true)
+
+let nameText = try nameFile.map { try String(contentsOfFile: $0, encoding: .utf8) } ?? "Marvin."
+let replyText = try replyFile.map { try String(contentsOfFile: $0, encoding: .utf8) }
+    ?? "I updated the release script so it checks the signing identity before building, and the notarization step now retries twice when the service times out. The tests pass, and I left the changelog for you to review."
+
+var cpuAlign = KokoroAneComputeUnits.default
+cpuAlign.postAlbert = .cpuOnly
+cpuAlign.alignment = .cpuOnly
+let shipped = KokoroAneModelStore(directory: voiceDir, computeUnits: .default, variant: .english, version: .legacy)
+let moved = KokoroAneModelStore(directory: voiceDir, computeUnits: cpuAlign, variant: .english, version: .legacy)
+try await shipped.loadIfNeeded()
+try await moved.loadIfNeeded()
+let shippedManager = KokoroAneManager(variant: .english, directory: voiceDir, modelStore: shipped)
+let movedManager = KokoroAneManager(variant: .english, directory: voiceDir, computeUnits: cpuAlign, modelStore: moved)
+try await shippedManager.initialize()
+let sentences = [try await shippedManager.phonemes(for: nameText), try await shippedManager.phonemes(for: replyText)]
+guard sentences.allSatisfy({ KokoroAneVocab.phonemeLength($0) <= KokoroAneConstants.maxPhonemeLength }) else {
+    stop("A sentence is longer than one model call. Use a shorter reply.")
+}
+
+func describe(_ check: KokoroAneStepCheck?) -> [String: Any]? {
+    guard let check else { return nil }
+    let outcome: String = switch check.outcome {
+    case .notNeeded: "not needed"
+    case .fixedByReread: "fixed by re-read"
+    case .fixedByRerun: "fixed by rerun"
+    case .fellBack: "fell back"
+    }
+    let output: [KokoroAneStepCheck.Output: String] = [.d: "d", .tEn: "t_en", .en: "en", .asr: "asr"]
+    var out: [String: Any] = [
+        "outcome": outcome, "zero_share": check.zeroShare,
+        "empty_on_first_read": KokoroAneStepCheck.Output.allCases.filter(check.outputs.contains).map { output[$0]! },
+    ]
+    if let step = check.step { out["step"] = step == .postAlbert ? "postAlbert" : "alignment" }
+    if let shape = check.shape { out["shape"] = shape == .a ? "A" : shape == .b ? "B" : "first output only" }
+    return out
+}
+
+func library(_ manager: KokoroAneManager, _ phonemes: String) async throws -> Render {
+    var r = Render()
+    let result: KokoroAneSynthesisResult
+    do {
+        result = try await manager.synthesizeFromPhonemesDetailed(phonemes, voice: voice)
+    } catch KokoroAneError.emptyStageOutput(let check) {
+        r.stepCheck = describe(check)
+        return r
+    }
+    r.stepCheck = describe(result.stepCheck)
+    r.taps["audio"] = result.samples
+    let t = result.timings
+    r.stageMs = ["albert": t.albert, "postAlbert": t.postAlbert, "alignment": t.alignment, "prosody": t.prosody, "noise": t.noise, "vocoder": t.vocoder, "tail": t.tail]
+    return r
+}
+
+struct Arm {
+    let name: String
+    let render: (String) async throws -> Render
+}
+let arms = [
+    Arm(name: "A") { try await library(shippedManager, $0) },
+    Arm(name: "B") { try await render(shipped, phonemes: $0, voice: voice) },
+    Arm(name: "C") { try await library(movedManager, $0) },
+]
+
+func faulted(_ r: Render, _ corr: Double) -> [String] {
+    var why: [String] = []
+    if !(corr >= 0.9) { why.append("audio") }
+    if let check = r.stepCheck, check["outcome"] as? String != "not needed" { why.append("step check") }
+    if r.firstZero.values.contains(where: { $0 > 0.5 }) { why.append("empty output") }
+    return why
+}
+
+var reference: [String: [Render]] = [:]
+for arm in arms {
+    var refs: [Render] = []
+    for (index, phonemes) in sentences.enumerated() {
+        var tries = 0
+        while true {
+            let clean = try await library(arm.name == "C" ? movedManager : shippedManager, phonemes).audio
+            let a = try await arm.render(phonemes), b = try await arm.render(phonemes)
+            let worst = clean.isEmpty ? 0 : min(correlation(a.audio, clean), correlation(b.audio, clean))
+            if !clean.isEmpty, a.audio.count == clean.count, b.audio.count == clean.count, worst >= 0.999 {
+                print(String(format: "self-check arm %@ sentence %d: lowest correlation with the voice library %.5f", arm.name, index + 1, worst))
+                refs.append(a)
+                break
+            }
+            tries += 1
+            guard tries < 3 else { stop("SELF-CHECK FAILED: arm \(arm.name) sentence \(index + 1) does not render like the voice library (lowest correlation \(worst)).") }
+        }
+    }
+    reference[arm.name] = refs
+}
+print("self-check passed: every arm renders both sentences as the voice library does")
+print("macOS \(ProcessInfo.processInfo.operatingSystemVersionString); cycles \(cycles), gap \(Int(gap[0]))-\(Int(gap[1])) s, stop after \(untilFaults) faults in arm A")
+
+let logURL = outDir.appendingPathComponent("log.jsonl")
+if !FileManager.default.fileExists(atPath: logURL.path) { FileManager.default.createFile(atPath: logURL.path, contents: nil) }
+let log = try FileHandle(forWritingTo: logURL)
+try log.seekToEnd()
+let stamp = ISO8601DateFormatter()
+let run = stamp.string(from: Date())
+
+var faults: [String: Int] = ["A": 0, "B": 0, "C": 0]
+var renders: [String: Int] = ["A": 0, "B": 0, "C": 0]
+var lastRender = Date()
+for cycle in 0..<cycles {
+    let arm = arms[cycle % arms.count]
+    for (index, phonemes) in sentences.enumerated() {
+        let before = System.vm()
+        let started = Date()
+        let r = try await arm.render(phonemes)
+        let after = System.vm()
+        let ref = reference[arm.name]![index]
+        let corr = r.audio.isEmpty ? .nan : correlation(r.audio, ref.audio)
+        let why = faulted(r, corr)
+        renders[arm.name, default: 0] += 1
+        var entry: [String: Any] = [
+            "run": run, "at": stamp.string(from: started), "cycle": cycle, "arm": arm.name, "sentence": index + 1,
+            "identical": r.audio == ref.audio, "fault": why, "idle_s": started.timeIntervalSince(lastRender), "stage_ms": r.stageMs,
+            "pressure": System.pressure(), "footprint_mb": System.footprintMB(), "load": System.load(), "thermal": System.thermal(),
+            "vm": after.reduce(into: [String: UInt64]()) { $0[$1.key] = $1.value &- (before[$1.key] ?? 0) },
+        ]
+        if corr.isFinite { entry["corr"] = corr }
+        if let check = r.stepCheck { entry["step_check"] = check }
+        if !r.firstZero.isEmpty {
+            entry["first_zero"] = r.firstZero
+            entry["second_zero"] = r.secondZero
+            entry["late_zero"] = r.lateZero
+            entry["rerun_zero"] = r.rerunZero
+        }
+        if r.stepCheck == nil, r.audio != ref.audio, !r.audio.isEmpty {
+            var off: [String: Double] = [:]
+            for key in tapped { if let a = r.taps[key], let b = ref.taps[key] { off[key] = relative(a, b) } }
+            if !off.isEmpty {
+                entry["relative_off"] = off
+                entry["first_off"] = tapped.first { (off[$0] ?? 0) > 0.01 } ?? "none"
+            }
+        }
+        if !why.isEmpty {
+            faults[arm.name, default: 0] += 1
+            if !r.audio.isEmpty {
+                let name = "c\(cycle)-\(arm.name)-s\(index + 1).wav"
+                try AudioWAV.data(from: r.audio, sampleRate: Double(KokoroAneConstants.sampleRate), normalize: false)
+                    .write(to: outDir.appendingPathComponent(name))
+                entry["wav"] = name
+            }
+            let detail = r.stepCheck.map { "step check \($0["outcome"]!), step \($0["step"] ?? "none"), empty \($0["empty_on_first_read"]!)" }
+                ?? "empty on first read \(r.firstZero.filter { $0.value > 0.5 }.keys.sorted()), late read \(r.lateZero.filter { $0.value > 0.5 }.keys.sorted()), rerun \(r.rerunZero)"
+            print("FAULT cycle \(cycle) arm \(arm.name) sentence \(index + 1): \(why.joined(separator: ", ")); corr \(corr.isFinite ? String(format: "%.3f", corr) : "none, no audio"); \(detail)")
+        }
+        lastRender = Date()
+        let line = try JSONSerialization.data(withJSONObject: entry, options: [.sortedKeys])
+        try log.write(contentsOf: line + Data("\n".utf8))
+        if index == 0 { try await Task.sleep(for: .milliseconds(400)) }
+    }
+    print("cycle \(cycle) arm \(arm.name) done; faults A \(faults["A"]!)/\(renders["A"]!) B \(faults["B"]!)/\(renders["B"]!) C \(faults["C"]!)/\(renders["C"]!)")
+    if faults["A"]! >= untilFaults { break }
+    if cycle < cycles - 1 { try await Task.sleep(for: .seconds(Double.random(in: gap[0]...gap[1]))) }
+}
+print("SUMMARY faults A \(faults["A"]!)/\(renders["A"]!) B \(faults["B"]!)/\(renders["B"]!) C \(faults["C"]!)/\(renders["C"]!)")

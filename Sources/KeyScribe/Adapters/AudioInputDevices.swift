@@ -1,5 +1,6 @@
 import CoreAudio
 import Foundation
+import KeyScribeKit
 
 // CoreAudio input-device enumeration and resolution, shared by the Settings picker and AudioCapture. All
 // reads are fast, non-blocking HAL property queries — never the AVAudioEngine control path — so calling
@@ -62,9 +63,16 @@ enum AudioInputDevices {
     }
 
     static func isBluetooth(_ id: AudioDeviceID) -> Bool {
-        guard let transport = transportType(of: id) else { return false }
-        return transport == kAudioDeviceTransportTypeBluetooth
-            || transport == kAudioDeviceTransportTypeBluetoothLE
+        transport(of: id) == .bluetooth
+    }
+
+    static func transport(of id: AudioDeviceID) -> InputTransport {
+        switch transportType(of: id) {
+        case kAudioDeviceTransportTypeBuiltIn: .builtIn
+        case kAudioDeviceTransportTypeUSB: .usb
+        case kAudioDeviceTransportTypeBluetooth, kAudioDeviceTransportTypeBluetoothLE: .bluetooth
+        default: .other
+        }
     }
 
     // Set the system default *input* device. A GLOBAL change that hijacks every other app's mic, so capture

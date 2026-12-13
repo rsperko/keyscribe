@@ -70,7 +70,7 @@ out: the difference then starts before the alignment step, or the input differs.
 normal render, the tool says this Mac cannot reproduce the reply; a sentence that matches nothing while the others
 match changed in a step the tool does not empty.
 
-The tool stops when the report's `FluidAudio` revision differs from the one it pins or is missing, since loading the voice with
+The tool stops when the report's `FluidAudio` revision is missing or is not one it knows renders like the one it pins (`rendersAlike`, the builds that differ only in the empty step check), since loading the voice with
 another build could change the installed models; `--other-library` replays anyway, and the numbers then name no
 step. Audio made on another macOS version seldom matches either, and the tool says so. Send the numbers then,
 without a conclusion. A sentence longer than one model call is refused, and so is a speaker the natural voice does

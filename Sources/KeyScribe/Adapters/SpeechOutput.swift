@@ -275,7 +275,7 @@ final class NaturalSpeech: SpeechSynthesizing {
     private var startReported = false
     private var following: [String] = []
     private var prepared: [SpokenAudio] = []
-    private var restFailed = false
+    private var restFailure: String?
     private var awaitingNext = false
     private var prefetch: Task<Void, Never>?
     private(set) var attempt: String?
@@ -308,7 +308,9 @@ final class NaturalSpeech: SpeechSynthesizing {
         player.onFinished = { [weak self] in
             guard let self, self.active == .player else { return }
             if self.sentenceAtATime, self.player.lastPlaybackFailed, let sentence = self.playingSentence {
-                return self.readWithMacOS(SpokenLine(lead: sentence.lead, body: ([sentence.body] + self.following).joined(separator: " ")))
+                return self.readWithMacOS(
+                    SpokenLine(lead: sentence.lead, body: ([sentence.body] + self.following).joined(separator: " ")),
+                    because: Self.failed)
             }
             guard self.following.isEmpty else { return self.playFollowing() }
             self.record { $0.playback = self.player.lastPlaybackFailed ? .failed : .finished }
@@ -442,6 +444,8 @@ final class NaturalSpeech: SpeechSynthesizing {
                 reason = "the audio couldn\u{2019}t be played"
             } else if case .failure(let error as UnusablePart) = made, let audio = error.unusable.audio {
                 self.attempts?.addSegment(self.attempt, text: error.text, audio: audio)
+            } else if case .failure(let error as SpokenAudio.EmptyStep) = made {
+                self.record { $0.fallbackStepCheck = error.check }
             }
             Log.agents.error("natural voice unavailable; using the system voice")
             self.outcome(false, reason, self.attempt)
@@ -450,14 +454,22 @@ final class NaturalSpeech: SpeechSynthesizing {
         making = started.task
     }
 
+    private static let failed = "the natural voice failed"
+
     private static func reason(for made: Result<Data, any Error>) -> String {
         guard case .failure(let error) = made else { return "" }
+        return reason(for: error)
+    }
+
+    private static func reason(for error: any Error) -> String {
         switch error {
         case let part as UnusablePart: return "the natural voice made \(part.unusable.problem.rawValue)"
+        case let unusable as SpokenAudio.Unusable: return "the natural voice made \(unusable.problem.rawValue)"
+        case is SpokenAudio.EmptyStep: return "the natural voice returned an empty step result"
         case is WorkBusy: return "the natural voice was still busy with earlier audio"
         case is DeadlineExceeded: return "the natural voice took too long"
         case is KokoroVoice.NotInstalled: return "the natural voice isn\u{2019}t installed"
-        default: return "the natural voice failed"
+        default: return failed
         }
     }
 
@@ -483,12 +495,24 @@ final class NaturalSpeech: SpeechSynthesizing {
             for (text, limit) in zip(texts, limits) {
                 let seconds = Double(limit.components.seconds) + Double(limit.components.attoseconds) / 1e18
                 unfinished.begin()
-                let audio = try? await runWithDeadline(
-                    seconds: seconds,
-                    operation: { try await Self.waitingWhileBusy(until: ContinuousClock.now + busyWait) { try await synthesize(text, voice) } },
-                    onSettled: { unfinished.end() })
+                let audio: SpokenAudio?
+                var failure: (any Error)?
+                do {
+                    audio = try await runWithDeadline(
+                        seconds: seconds,
+                        operation: { try await Self.waitingWhileBusy(until: ContinuousClock.now + busyWait) { try await synthesize(text, voice) } },
+                        onSettled: { unfinished.end() })
+                } catch {
+                    audio = nil
+                    failure = error
+                }
                 guard !Task.isCancelled, let self, self.prefetch == started.task else { return }
-                if let audio { self.prepared.append(audio) } else { self.restFailed = true }
+                if let audio {
+                    self.prepared.append(audio)
+                } else {
+                    self.restFailure = failure.map(Self.reason(for:)) ?? Self.failed
+                    if let empty = failure as? SpokenAudio.EmptyStep { self.record { $0.fallbackStepCheck = empty.check } }
+                }
                 if self.awaitingNext {
                     self.awaitingNext = false
                     self.playFollowing()
@@ -509,23 +533,23 @@ final class NaturalSpeech: SpeechSynthesizing {
                 return
             }
             following.insert(sentence, at: 0)
-            restFailed = true
+            restFailure = Self.failed
         }
-        guard restFailed else {
+        guard let restFailure else {
             awaitingNext = true
             return
         }
-        readWithMacOS(SpokenLine(lead: nil, body: following.joined(separator: " ")))
+        readWithMacOS(SpokenLine(lead: nil, body: following.joined(separator: " ")), because: restFailure)
     }
 
-    private func readWithMacOS(_ line: SpokenLine) {
+    private func readWithMacOS(_ line: SpokenLine, because reason: String) {
         following = []
         prepared = []
         playingSentence = nil
         prefetch?.cancel()
         prefetch = nil
         Log.agents.error("natural voice could not read a sentence; using the system voice")
-        speakWithFallback(line, because: "the natural voice failed")
+        speakWithFallback(line, because: reason)
     }
 
     private func reportStarted() {
@@ -574,7 +598,7 @@ final class NaturalSpeech: SpeechSynthesizing {
         prepared = []
         playingSentence = nil
         startReported = false
-        restFailed = false
+        restFailure = nil
         awaitingNext = false
         watchdog?.cancel()
         watchdog = nil

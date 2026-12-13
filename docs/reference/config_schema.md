@@ -206,7 +206,10 @@ report and leaves the entry alone. A check keeps nothing by itself.
 
 Every natural-voice render records its conditions in its report (`RenderConditions`: app and voice uptime, renders
 since the voice loaded, other work in the app that overlapped the render, thermal state, memory pressure, the app's
-memory, load average, and each stage's time against `baseline.json`). `baseline.json` holds no text. The voice
+memory, load average, and each stage's time against `baseline.json`), and the result of the empty step result check
+(`SpokenStepCheck`: not needed, fixed by re-read, fixed by rerun, or fell back; the step, the outputs that came back
+empty and their shape; the highest share of exact zeros). A render that fell back has no audio, so its check is a line
+of the reply's own report. `baseline.json` holds no text. The voice
 writes it at most once a minute and when it unloads; it keeps the last `SynthesisBaseline.window` timings per stage in milliseconds per second of audio, and a stage has a usual time
 only after `SynthesisBaseline.minimumRenders` renders.
 

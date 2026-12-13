@@ -327,6 +327,16 @@ struct SpokenReplyDiagnosticsTests {
         #expect(!store.evidence.isKept(entry: "e1", at: at))
     }
 
+    @Test func aRenderWithAnEmptyStepResultSaysSoAndKeepsNothing() async throws {
+        let store = try store()
+        let entry = try entry(in: store)
+        let diagnostics = make(store, attempts: SpokenAttempts(), heard: [])
+        diagnostics.render = { _, _ in throw SpokenAudio.EmptyStep(check: NaturalSpeechTests.emptyStep) }
+        #expect(await diagnostics.renderAgain(entry) == .failed(
+            "The natural voice returned an empty step result: alignment asr empty (shape B), zero share 1.0000."))
+        #expect(!store.evidence.isKept(entry: "e1", at: at))
+    }
+
     @Test func aStalledRenderGivesUpAtItsDeadline() async throws {
         let store = try store()
         let entry = try entry(in: store)

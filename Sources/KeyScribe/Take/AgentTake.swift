@@ -91,7 +91,7 @@ protocol AgentTakeHost: AnyObject {
     var isBusy: Bool { get }
     var takeIdentity: (any AnyObject & Sendable)? { get }
     var usageTake: UUID? { get }
-    func noteAgentDelivery(_ delivery: UsageAgentDelivery)
+    func noteAgentDelivery(_ delivery: UsageAgentDelivery, agent: ConfigRef?)
     var takeMode: Mode? { get }
     var eligibleModes: [Mode]? { get }
     var takePlan: ResolvedConfig { get }
@@ -147,7 +147,9 @@ final class AgentTake {
     private(set) var lastRecipient: ScriptedTakeRecipient?
 
     private func note(_ receipt: AgentReceipt, for conversation: String, agent: String?, request: String) {
-        host?.noteAgentDelivery(AgentOutput.usage(receipt))
+        let kinds = host?.agents?.registeredKinds ?? []
+        let kind = agent.map { name in ConfigRef(kinds.first { $0.id == name }, among: kinds) }
+        host?.noteAgentDelivery(AgentOutput.usage(receipt), agent: kind)
         receiptCount += 1
         lastReceipt = receipt
         lastRecipient = ScriptedTakeRecipient(conversation: conversation, agent: agent, request: request)

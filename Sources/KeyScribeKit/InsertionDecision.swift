@@ -20,7 +20,7 @@ public struct TargetSnapshot: Equatable, Sendable {
     }
 }
 
-public enum FallbackReason: Equatable, Sendable {
+public enum FallbackReason: Equatable, Sendable, CaseIterable {
     case appChanged
     case focusChanged
     case unknownTarget

@@ -13,7 +13,7 @@ public struct Connection: Codable, Equatable, Sendable, Identifiable {
     public var params: Params
     public var wireAPI: WireAPI
 
-    public enum Provider: String, Codable, Sendable {
+    public enum Provider: String, Codable, Sendable, CaseIterable {
         case openai, anthropic, gemini
         case openaiCompatible = "openai_compatible"
 

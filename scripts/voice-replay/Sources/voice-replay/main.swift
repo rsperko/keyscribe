@@ -104,7 +104,14 @@ struct Variant {
 }
 
 let nearMatch = 0.999
-let pinnedLibrary = "45656095521d78850951009a8e3ab5fdee7df748"
+let pinnedLibrary = "2c5ee11bb615068dece06869784579847a95ca66"
+let rendersAlike = [
+    pinnedLibrary,
+    "200031be20b961be0cf2089ab7445ca826b63125",
+    "571cf4aa4606b16e9b71298438075665d2b41cd3",
+    "b56d07c1849bde43a21f99ca88aa93ff41f48e09",
+    "45656095521d78850951009a8e3ab5fdee7df748",
+]
 
 let variants = [
     Variant(name: "none", emptied: [], note: "a normal render"),
@@ -365,7 +372,7 @@ if let long = reply.sentences.firstIndex(where: { KokoroAneVocab.phonemeLength($
 let library = reply.library?.split(separator: " ").first.map(String.init).flatMap { $0.count >= 7 && $0.allSatisfy(\.isHexDigit) ? $0 : nil }
 if let library {
     print("voice library in the report: \(library); this tool: \(pinnedLibrary)")
-    if !pinnedLibrary.hasPrefix(library), !library.hasPrefix(pinnedLibrary) {
+    if !rendersAlike.contains(where: { $0.hasPrefix(library) || library.hasPrefix($0) }) {
         guard otherLibrary else {
             stop("The reply was made by another voice library build, so a match is not expected, and loading the voice with this one could change the installed models. Pass --other-library to replay it anyway; the numbers then name no step.")
         }
@@ -423,7 +430,19 @@ for (index, sentence) in reply.sentences.enumerated() {
     }
     var library: [[Float]] = []
     for _ in 0..<3 {
-        let made = try await manager.synthesizeFromPhonemesDetailed(sentence.phonemes, voice: reply.voice).samples
+        let result: KokoroAneSynthesisResult
+        do {
+            result = try await manager.synthesizeFromPhonemesDetailed(sentence.phonemes, voice: reply.voice)
+        } catch KokoroAneError.emptyStageOutput {
+            setAside += 1
+            setAsideShapes.insert("a library render that stayed empty when run again")
+            continue
+        }
+        if let check = result.stepCheck, check.outcome != .notNeeded {
+            setAside += 1
+            setAsideShapes.insert("a library render its own check repaired")
+        }
+        let made = result.samples
         if try agreement(made, own[0].samples) < 0.9 {
             setAside += 1
             setAsideShapes.insert("a library render far from a clean one")

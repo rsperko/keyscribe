@@ -4,6 +4,10 @@ import Testing
 @testable import KeyScribeApp
 @testable import KeyScribeKit
 
+extension ConfigRef {
+    static func builtIn(_ id: String) -> ConfigRef { ConfigRef(origin: .builtIn(id)) }
+}
+
 @MainActor
 struct UsageWiringTests {
     private final class FixedEngine: SpeechEngine, @unchecked Sendable {
@@ -22,9 +26,19 @@ struct UsageWiringTests {
     }
 
     private final class FakeAudio: AudioCapturing, @unchecked Sendable {
+        struct Unplugged: Error {}
         private let url: URL
-        init(url: URL) { self.url = url }
-        func start(sampleRate: Int) async throws -> URL { url }
+        let fails: Bool
+        let currentInputTransport: InputTransport?
+        init(url: URL, transport: InputTransport? = .usb, fails: Bool = false) {
+            self.url = url
+            currentInputTransport = transport
+            self.fails = fails
+        }
+        func start(sampleRate: Int) async throws -> URL {
+            if fails { throw Unplugged() }
+            return url
+        }
         func stop() -> URL? { url }
     }
 
@@ -67,13 +81,15 @@ struct UsageWiringTests {
     }
 
     private func fixture(
-        transcript: String?, rewrite: Bool = false, llm: any LLMClient = EchoLLM(), sink: Collected?
+        transcript: String?, rewrite: Bool = false, llm: any LLMClient = EchoLLM(), sink: Collected?,
+        trigger: String? = nil, audio: ((URL) -> any AudioCapturing)? = nil
     ) throws -> Fixture {
         let supportDir = FileManager.default.temporaryDirectory.appendingPathComponent("keyscribe-usage-\(UUID().uuidString)", isDirectory: true)
         let modesDir = supportDir.appendingPathComponent("modes", isDirectory: true)
         try FileManager.default.createDirectory(at: modesDir, withIntermediateDirectories: true)
         var mode = Mode(id: "notes", name: "Notes")
         mode.commands = .init(liveEdits: false, privacy: false)
+        if let trigger { mode.triggerKeys = [.init(key: trigger)] }
         if rewrite {
             mode.aiRewrite = .init(connection: Self.connection.id, prompt: "Rewrite it.", context: .init())
             try ConnectionStore.write(ConnectionSet(connections: [Self.connection]), to: supportDir)
@@ -86,17 +102,17 @@ struct UsageWiringTests {
         let controller = DictationController(
             settings: settings, provider: try SpeechEngineProvider(engines: [FixedEngine(text: transcript)], activeId: "fixed"),
             config: ConfigCache(supportDir: supportDir), history: nil, hud: nil, permits: { _ in true },
-            audio: FakeAudio(url: supportDir.appendingPathComponent("capture.wav")),
+            audio: (audio ?? { FakeAudio(url: $0) })(supportDir.appendingPathComponent("capture.wav")),
             insert: { _, _, _, _, _ in true },
             snapshot: { TargetSnapshot(bundleId: "test.bundle") },
             micStatus: { .granted }, accessibilityGranted: { true }, llmClient: llm)
         controller.usage = sink.map { UsageChannel(sink: $0) }
-        controller.setNextModeOverride(id: mode.id)
+        if trigger == nil { controller.setNextModeOverride(id: mode.id) }
         return Fixture(controller: controller, supportDir: supportDir)
     }
 
-    private func take(_ controller: DictationController) async {
-        controller.handleStart()
+    private func take(_ controller: DictationController, key: String? = nil, style: PressStyle = .holdOrTap) async {
+        controller.handleStart(triggerKey: key, pressStyle: style)
         await controller.captureBringUpTask?.value
         controller.handleCommit()
         await controller.dictationTask?.value
@@ -110,11 +126,15 @@ struct UsageWiringTests {
         await waitFor { sink.takes.count == 1 }
         let reported = try #require(sink.takes.first)
         #expect(reported.outcome == .inserted)
-        #expect(reported.mode?.id == "notes")
+        #expect(reported.mode == .custom)
         #expect(reported.output == .cursor)
-        #expect(reported.engine.id == "fixed")
+        #expect(reported.engine == .builtIn("fixed"))
         #expect(reported.insertion == .init(method: .paste, decision: .insert))
         #expect(reported.rewrite == nil)
+        #expect(reported.trigger == nil)
+        #expect(reported.modeChoice == .oneShot)
+        #expect(reported.inputTransport == .usb)
+        #expect(reported.agent == nil)
         #expect(reported.stageMillis[.transcribe] != nil)
         #expect(await sink.drained(through: fixture.controller.usage).count == 1)
     }
@@ -128,10 +148,57 @@ struct UsageWiringTests {
         await waitFor { sink.takes.count == 1 }
         let reported = try #require(sink.takes.first)
         #expect(reported.outcome == (succeeds ? .inserted : .localFallback))
-        #expect(reported.rewrite?.connection.id == "fast")
-        #expect(reported.rewrite?.model.id == "small")
+        #expect(reported.rewrite?.connection == .custom)
+        #expect(reported.rewrite?.model == .custom)
         #expect(reported.rewrite?.provider == .openaiCompatible)
         #expect(reported.rewrite?.result == (succeeds ? .used : .fellBack))
+    }
+
+    @Test(arguments: [("right_option", PressStyle.holdOrTap, UsageTake.KeyKind.modifier), ("cmd+shift+9", .doubleTap, .chord),
+                      ("mouse4", .tapToToggle, .mouseButton)])
+    func aKeyedTakeReportsItsPressStyleAndKindOfKeyAndThatTheKeyChoseTheMode(
+        key: String, style: PressStyle, kind: UsageTake.KeyKind
+    ) async throws {
+        let sink = Collected()
+        let fixture = try fixture(transcript: "hello world", sink: sink, trigger: key)
+        defer { try? FileManager.default.removeItem(at: fixture.supportDir) }
+        await take(fixture.controller, key: key, style: style)
+        await waitFor { sink.takes.count == 1 }
+        let reported = try #require(sink.takes.first)
+        #expect(reported.trigger == .init(pressStyle: style, key: kind))
+        #expect(reported.modeChoice == .triggerKey)
+    }
+
+    @Test func aMicrophoneThatFailsToStartReportsTheTransportItWasStartingOn() async throws {
+        let sink = Collected()
+        let fixture = try fixture(transcript: "hello world", sink: sink, audio: { FakeAudio(url: $0, transport: .bluetooth, fails: true) })
+        defer { try? FileManager.default.removeItem(at: fixture.supportDir) }
+        fixture.controller.handleStart()
+        await fixture.controller.captureBringUpTask?.value
+        await waitFor { sink.takes.count == 1 }
+        let reported = try #require(sink.takes.first)
+        #expect(reported.outcome == .failed(.microphone))
+        #expect(reported.inputTransport == .bluetooth)
+    }
+
+    @Test func aDevBuildsScriptedCaptureReportsTheMicrophonesTransportAndNoneForAScriptedClip() async throws {
+        let sink = Collected()
+        var scripted: ScriptedCapture?
+        let fixture = try fixture(transcript: "hello world", sink: sink, audio: { url in
+            let capture = ScriptedCapture(FakeAudio(url: url))
+            scripted = capture
+            return capture
+        })
+        defer { try? FileManager.default.removeItem(at: fixture.supportDir) }
+        await take(fixture.controller)
+        await waitFor { sink.takes.count == 1 }
+        let clip = fixture.supportDir.appendingPathComponent("clip.wav")
+        try Data().write(to: clip)
+        try #require(scripted).arm(clip)
+        fixture.controller.setNextModeOverride(id: "notes")
+        await take(fixture.controller)
+        await waitFor { sink.takes.count == 2 }
+        #expect(sink.takes.map(\.inputTransport) == [.usb, nil])
     }
 
     @Test func aFailedTranscriptionReportsItsKind() async throws {

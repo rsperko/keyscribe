@@ -12,6 +12,7 @@ protocol AudioCapturing: AnyObject, Sendable {
     func start(sampleRate: Int, wantsSamples: Bool) async throws -> URL
     var currentLevel: Float { get }
     var currentInputName: String? { get }
+    var currentInputTransport: InputTransport? { get }
     var inputIsBluetooth: Bool { get }
     func stop() -> URL?
     func finishDraining() async -> URL?
@@ -34,6 +35,7 @@ extension AudioCapturing {
     func setCaptureLostHandler(_ handler: @escaping @Sendable () -> Void) {}
     var currentLevel: Float { 0 }
     var currentInputName: String? { nil }
+    var currentInputTransport: InputTransport? { nil }
     var inputIsBluetooth: Bool { false }
     func start(sampleRate: Int, wantsSamples: Bool) async throws -> URL {
         try await start(sampleRate: sampleRate)
@@ -123,6 +125,7 @@ final class AudioCapture: AudioCapturing, @unchecked Sendable {
     private let lock = NSLock()
     private var preferredInputUID: String?
     private var boundInputName: String?
+    private var startedInputTransport: InputTransport?
     private var session: CaptureSession?
     // Snapshot at arm; a live handler may already belong to the next dictation.
     private var captureLostHandler: (@Sendable () -> Void)?
@@ -252,17 +255,15 @@ final class AudioCapture: AudioCapturing, @unchecked Sendable {
 
     var currentInputName: String? { lock.withLock { boundInputName } }
 
+    var currentInputTransport: InputTransport? { lock.withLock { startedInputTransport } }
+
     // THE chokepoint for "a device is now bound" — armSync's initial bind, its failed-default retry, and the
     // arming-time restart all land here, and it must run BEFORE the unit that delivers is started.
-    private func publishBoundInputName(for deviceID: AudioDeviceID) {
+    private func publishBoundInputName(for deviceID: AudioDeviceID, record: CaptureStartRecord?) {
         let name = AudioInputDevices.name(forDeviceID: deviceID)
-        let isBluetooth = AudioInputDevices.isBluetooth(deviceID)
-        let arming = lock.withLock { () -> ArmingContext? in
-            boundInputName = name
-            return self.arming
-        }
-        guard let arming else { return }
-        arming.record.noteBound(name, isBluetooth: isBluetooth)
+        let transport = AudioInputDevices.transport(of: deviceID)
+        lock.withLock { boundInputName = name }
+        record?.noteBound(name, transport: transport)
     }
 
     func start(sampleRate: Int) async throws -> URL {
@@ -274,10 +275,11 @@ final class AudioCapture: AudioCapturing, @unchecked Sendable {
         // Resolved ONCE and threaded through: the deadline, the policy label, the diagnostics and the bind
         // must describe the same device. Sampling transport separately hands a Bluetooth route the 4 s deadline.
         let target = captureTarget()
-        let targetIsBluetooth = Self.isBluetooth(target)
+        let targetTransport = target.deviceID.map(AudioInputDevices.transport(of:))
+        let targetIsBluetooth = targetTransport == .bluetooth
         let ready = SignalLatch()
         let record = CaptureStartRecord(
-            targetIsBluetooth: targetIsBluetooth,
+            targetTransport: targetTransport,
             explicitDevice: target.isPreferredPresent,
             target: target.deviceID.flatMap(AudioInputDevices.name(forDeviceID:)))
         let budget = ReadinessBudget(allowed: Self.startDeadlineSeconds(targetIsBluetooth: targetIsBluetooth))
@@ -329,7 +331,12 @@ final class AudioCapture: AudioCapturing, @unchecked Sendable {
     // Identity-guarded: a cancel followed by a fast re-trigger overlaps two starts, and the first one's exit
     // must not clear the successor's context.
     private func endArming(_ record: CaptureStartRecord) {
-        lock.withLock { if arming?.record === record { arming = nil } }
+        let transport = record.deliveringTransport
+        lock.withLock {
+            guard arming?.record === record else { return }
+            arming = nil
+            startedInputTransport = transport
+        }
     }
 
     // A route has been CHOSEN — not yet bound. Buys that transport's deadline BEFORE the configure/start it
@@ -378,10 +385,6 @@ final class AudioCapture: AudioCapturing, @unchecked Sendable {
     static func awaitReadiness(_ ready: SignalLatch) async throws {
         await withTaskCancellationHandler { await ready.wait() } onCancel: { ready.signal() }
         try Task.checkCancellation()
-    }
-
-    private static func isBluetooth(_ target: CaptureTarget) -> Bool {
-        target.deviceID.map(AudioInputDevices.isBluetooth) ?? false
     }
 
     // A Bluetooth route mid A2DP->HFP negotiation can outrun a local-sized deadline and surface as a spurious
@@ -477,7 +480,7 @@ final class AudioCapture: AudioCapturing, @unchecked Sendable {
             throw error
         }
         record.stage("configure")
-        publishBoundInputName(for: boundDeviceID)
+        publishBoundInputName(for: boundDeviceID, record: record)
         if let native = lock.withLock({ unit?.clientFormat?.channelCount }), Int(native) > Self.recordedInputChannels {
             Log.audio.info(
                 "input has \(native, privacy: .public) channels; recording inputs 1-\(Self.recordedInputChannels, privacy: .public)")
@@ -1382,7 +1385,7 @@ final class AudioCapture: AudioCapturing, @unchecked Sendable {
                 }
                 // Before start, not after: start can deliver a buffer immediately and the record freezes the
                 // delivering device at that instant. configure() has already bound it, so this is also true here.
-                publishBoundInputName(for: deviceID)
+                publishBoundInputName(for: deviceID, record: lock.withLock { arming?.record })
                 // The restart keeps the capture's ring: this is a new unit for the SAME session, so its slot is
                 // seeded with the ring already being written and drained, not a new one — a fresh ring here
                 // would strand the frames the outgoing unit had queued and confuse the writer's drain gate.
@@ -1487,7 +1490,7 @@ final class AudioCapture: AudioCapturing, @unchecked Sendable {
         _ = try prepareRingAndPublishSession(
             desiredRing: geometry, file: file, url: url, recordFormat: recordFormat,
             wantsSamples: true, ready: SignalLatch(),
-            record: CaptureStartRecord(targetIsBluetooth: false, explicitDevice: false, target: nil),
+            record: CaptureStartRecord(targetTransport: nil, explicitDevice: false, target: nil),
             generation: generation)
         return testUnit
     }

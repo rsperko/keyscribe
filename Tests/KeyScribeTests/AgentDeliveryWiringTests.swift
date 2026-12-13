@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import Synchronization
 import Testing
 @testable import KeyScribeApp
 @testable import KeyScribeKit
@@ -433,6 +434,29 @@ struct AgentDeliveryWiringTests {
         #expect(rig.hud.states.contains(.transcribing(mode: "keyscribe", status: "Sending\u{2026}")))
         #expect(rig.hud.states.contains(.commandDone(summary: "keyscribe", detail: "Sent")))
         #expect((await settledEntry(rig))?.summary == "Sent to keyscribe")
+    }
+
+    private final class UsageTakes: UsageSink {
+        let takes = Mutex<[UsageTake]>([])
+        func record(_ event: UsageEvent) async {
+            if case .take(let take) = event { takes.withLock { $0.append(take) } }
+        }
+    }
+
+    @Test func anAgentTakeReportsTheShippedKindOfAgentItWentTo() async throws {
+        let rig = await rig("run the tests", focused: "claude:s1")
+        defer { rig.cleanUp() }
+        let sink = UsageTakes()
+        rig.controller.usage = UsageChannel(sink: sink)
+        await take(rig)
+        guard case .submit(let request, _, _, _, _, _, _, _) = rig.sent.last?.0 else { Issue.record("nothing handed off"); return }
+        rig.hub.handle(.submitted(request: request, turn: ""))
+        await rig.controller.dictationTask?.value
+        await waitFor { !sink.takes.withLock { $0 }.isEmpty }
+        let reported = try #require(sink.takes.withLock { $0 }.first)
+        #expect(reported.agent == .builtIn("claude"))
+        #expect(reported.mode == .builtIn(Mode.agentModeId))
+        #expect(rig.hub.registeredKinds.contains(.claude))
     }
 
     @Test func aCopiedImageReachesTheAgentAsAFileItCanOpen() async throws {
