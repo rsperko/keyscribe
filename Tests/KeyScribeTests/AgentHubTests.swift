@@ -3509,7 +3509,7 @@ struct AgentHubTests {
         let fake = FakeDiscovery()
         let other = FakeDiscovery(kind: AgentKind(id: "other", displayName: "Other", connectorName: "Other connector"))
         let transport = FakeTransport()
-        let hub = AgentHub(transport: transport, discovery: [fake, other])
+        let hub = AgentHub(transport: transport, discovery: [fake, other], scanDeadline: waitForLimit * 10)
         fake.result = .found((0..<count).map { AgentSession(agent: "fake", id: "f\($0)", pid: 1000 + $0, cwd: "/src/f\($0)", state: .idle) })
         other.result = .found((0..<count).map { AgentSession(agent: "other", id: "o\($0)", pid: 5000 + $0, cwd: "/src/o\($0)", state: .idle) })
         transport.live = Set((0..<count).map { "fake:f\($0)" } + (0..<count).map { "other:o\($0)" })
@@ -3535,16 +3535,15 @@ struct AgentHubTests {
     func everyRescanAskedForScansItsSourcesAfterItWasAsked(_ timing: ScanTiming, _ requests: ScanRequests) async {
         let (hub, fake, other) = await twoSources(count: 3)
         if timing == .whileTheFirstRoundRuns { fake.blocked = true }
-        let first = Task { @MainActor in await hub.rescan(rereadingTitles: false, agents: requests.first) }
+        let first = hub.requestScan(rereadingTitles: false, agents: requests.first)
         if timing == .whileTheFirstRoundRuns {
             await waitUntil { fake.scans > 1 }
         }
         let asked = (fake: fake.scans, other: other.scans)
-        let second = Task { @MainActor in await hub.rescan(rereadingTitles: false, agents: requests.second) }
-        await Task.yield()
+        let second = hub.requestScan(rereadingTitles: false, agents: requests.second)
         fake.blocked = false
-        await first.value
-        await second.value
+        await first?.value
+        await second?.value
         let wanted = requests.second ?? ["fake", "other"]
         if wanted.contains("fake") { #expect(fake.scans > asked.fake) }
         if wanted.contains("other") { #expect(other.scans > asked.other) }
@@ -4124,10 +4123,8 @@ struct AgentHubTests {
         fake.result = .found([])
         let waits = RequestedWaits()
         hub.sleep = { await waits.record($0); try await Task.sleep(for: $0) }
-        let started = ContinuousClock.now
         await hub.rescan()
         #expect(await waits.all == [.milliseconds(50)])
-        #expect(ContinuousClock.now - started < .seconds(30))
         #expect(hub.directory.conversations.map(\.id) == ["fake:f1"])
         #expect(hub.discoveryProblems == ["fake": "Fake\u{2019}s session list is not answering, so these are the sessions last seen."])
         fake.blocked = false
@@ -4158,13 +4155,13 @@ struct AgentHubTests {
     @Test func aRescanAskedForWhileAScanRunsRunsAgainAfterIt() async {
         let fake = FakeDiscovery()
         fake.blocked = true
-        let hub = AgentHub(transport: FakeTransport(), discovery: [fake], scanDeadline: .seconds(5))
-        async let first: Void = hub.rescan(rereadingTitles: false)
-        await waitFor { fake.scans > 0 }
-        async let second: Void = hub.rescan(rereadingTitles: false)
-        try? await Task.sleep(for: .milliseconds(20))
+        let hub = AgentHub(transport: FakeTransport(), discovery: [fake], scanDeadline: waitForLimit * 10)
+        let first = hub.requestScan(rereadingTitles: false)
+        #expect(await waitFor { fake.scans > 0 })
+        let second = hub.requestScan(rereadingTitles: false)
         fake.blocked = false
-        _ = await (first, second)
+        await first?.value
+        await second?.value
         #expect(fake.scans == 2)
     }
 
@@ -4238,15 +4235,16 @@ struct AgentHubTests {
 
     @Test func aRescanAskedForWhileOneRunsIsNotStartedTwiceButRunsOnceMore() async {
         let fake = FakeDiscovery()
-        fake.stall = .milliseconds(30)
-        let hub = AgentHub(transport: FakeTransport(), discovery: [fake])
-        async let first: Void = hub.rescan()
-        try? await Task.sleep(for: .milliseconds(5))
-        async let second: Void = hub.rescan()
-        async let third: Void = hub.rescan()
-        await first
-        await second
-        await third
+        fake.blocked = true
+        let hub = AgentHub(transport: FakeTransport(), discovery: [fake], scanDeadline: waitForLimit * 10)
+        let first = hub.requestScan(rereadingTitles: true)
+        #expect(await waitFor { fake.scans > 0 })
+        let second = hub.requestScan(rereadingTitles: true)
+        let third = hub.requestScan(rereadingTitles: true)
+        fake.blocked = false
+        await first?.value
+        await second?.value
+        await third?.value
         #expect(fake.scans == 2)
     }
 

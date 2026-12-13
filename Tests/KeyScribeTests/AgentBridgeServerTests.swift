@@ -469,8 +469,13 @@ struct AgentBridgeServerTests {
     }
 
     @Test(arguments: [(nil as Double?, 0.3...1.5), (0, 0.9...1.1), (2, 1.5...1.99), (900, 290...310)])
-    func aPollIsHeldJustUnderTheWaitItStatesAndForTheOldHoldWhenItStatesNone(wait: Double?, held: ClosedRange<Double>) async throws {
-        let (server, _, dir) = try makeServer(pollHold: 0.3)
+    func aPollIsHeldJustUnderTheWaitItStatesAndForTheOldHoldWhenItStatesNone(wait: Double?, held: ClosedRange<Double>) {
+        #expect(held.contains(AgentBridgeServer.hold(stating: wait, otherwise: 0.3)))
+    }
+
+    @Test(arguments: [(nil as Double?, 200.0), (900, 300)])
+    func aParkedPollWakesWhenItsHoldEnds(wait: Double?, held: Double) async throws {
+        let (server, _, dir) = try makeServer(pollHold: 200)
         defer { server.stop() }
         try hello(dir)
         let stated = wait.map { #","wait":\#($0)"# } ?? ""
@@ -478,10 +483,12 @@ struct AgentBridgeServerTests {
         async let polled = blocking {
             try self.request(dir, path: "/poll", body: #"{"session":"s1","instance":"i1","connection":"i1"\#(stated)}"#)
         }
-        try await Task.sleep(for: .milliseconds(200))
+        #expect(await waitFor { server.parkedPolls == 1 })
+        let parkedBy = Date()
         let wake = try #require(server.nextWake)
-        #expect(held.contains(wake.timeIntervalSince(started)))
-        if wait == 900 { server.enqueue(.status(id: "r1", expectedSession: "claude:s1", text: "x"), for: "claude:s1") }
+        #expect(wake.timeIntervalSince(started) >= held)
+        #expect(wake.timeIntervalSince(parkedBy) <= held)
+        server.enqueue(.status(id: "r1", expectedSession: "claude:s1", text: "x"), for: "claude:s1")
         _ = try await polled
     }
 

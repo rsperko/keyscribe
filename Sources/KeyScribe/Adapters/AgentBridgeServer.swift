@@ -8,6 +8,10 @@ final class AgentBridgeServer: @unchecked Sendable {
     static let defaultPollHold: TimeInterval = 25
     static let longestPollHold: TimeInterval = 300
 
+    static func hold(stating wait: Double?, otherwise fallback: TimeInterval) -> TimeInterval {
+        wait.map { min(longestPollHold, max(1, $0 - min(10, $0 / 10))) } ?? fallback
+    }
+
     enum Report: Sendable {
         case events([AgentEvent])
         case refused
@@ -73,6 +77,7 @@ final class AgentBridgeServer: @unchecked Sendable {
     var reschedules: Int { queue.sync { rescheduled } }
     var flushedMembers: Int { queue.sync { membersVisited } }
     var repliesBeingWritten: Int { queue.sync { replies.count } }
+    var parkedPolls: Int { queue.sync { parked.count } }
     private var greeting: Set<Int32> = []
     private var agentByInstance: [String: String] = [:]
     private var installationByInstance: [String: String] = [:]
@@ -469,7 +474,7 @@ final class AgentBridgeServer: @unchecked Sendable {
             if !found.isEmpty { ready.append((member, found)) }
         }
         guard !members.isEmpty else { return turnAway(fd, status: 409, because: "none of the poll's conversations is registered on its connection") }
-        let hold = (json["wait"] as? Double).map { min(Self.longestPollHold, max(1, $0 - min(10, $0 / 10))) } ?? pollHold
+        let hold = Self.hold(stating: json["wait"] as? Double, otherwise: pollHold)
         let p = Parked(fd: fd, members: members, connection: connection, deadline: now.addingTimeInterval(max(0, hold)), shared: shared, unknown: unknown)
         if ready.isEmpty && unknown.isEmpty {
             parked.append(p)

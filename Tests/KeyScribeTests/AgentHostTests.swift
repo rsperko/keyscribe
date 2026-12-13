@@ -497,8 +497,9 @@ struct AgentHostTests {
 
     @Test func aHostThatSaysItsConversationIsInFrontIsBelievedWithoutWaitingForASlowTerminalRead() async {
         final class StuckFront: AgentFronting, @unchecked Sendable {
+            let answers = Signal("the terminal read was waited for")
             func shown(among agents: [AgentFrontCandidate], asking: @escaping @MainActor @Sendable (String) -> Void) async -> FrontSession? {
-                try? await Task.sleep(for: .seconds(30))
+                await answers.wait()
                 return nil
             }
         }
@@ -507,9 +508,9 @@ struct AgentHostTests {
         let hub = makeHub(host)
         await hub.rescan()
         host.front = .shown(Self.location("t1"), in: AgentHostApp(bundle: "dev.example.app", pid: 50, name: "Example"))
-        let started = Date()
-        #expect(await hub.showsInFront(Self.id("t1"), glancing: StuckFront()))
-        #expect(Date().timeIntervalSince(started) < 5)
+        let stuck = StuckFront()
+        #expect(await hub.showsInFront(Self.id("t1"), glancing: stuck))
+        stuck.answers.fire()
     }
 
     @Test func theHostIsToldWhichConversationItsOwnConnectorLastSaidItsWindowShowsWhileThatConnectorIsLive() async {
@@ -4258,14 +4259,12 @@ struct AgentHostTests {
         host.hangs = true
         let waits = RequestedWaits()
         hub.sleep = { await waits.record($0); try await Task.sleep(for: $0) }
-        let started = ContinuousClock.now
         #expect(await hub.deliver("fix the test", to: Self.id("t1")) == .uncertain("docs"))
         #expect(await hub.open(Self.id("t1")) == .refused("Example didn\u{2019}t answer in time."))
         #expect(await hub.sessionInFront() == nil)
         let requested = await waits.all
         #expect(requested.count >= 3)
         #expect(Set(requested) == [.milliseconds(50)])
-        #expect(ContinuousClock.now - started < .seconds(30))
         #expect(host.delivered.count == 1)
     }
 
@@ -4452,12 +4451,10 @@ struct AgentHostTests {
         let hub = makeHub(host, hostDeadline: .seconds(30))
         await hub.rescan()
         host.hangs = true
-        let started = ContinuousClock.now
         let open = Task { await hub.open(Self.id("t1")) }
-        try? await Task.sleep(for: .milliseconds(50))
+        #expect(await waitFor { !host.opened.isEmpty })
         open.cancel()
         #expect(await open.value == .none)
-        #expect(ContinuousClock.now - started < .seconds(5))
         await waitFor { host.openSawCancelled }
         #expect(host.openSawCancelled)
     }

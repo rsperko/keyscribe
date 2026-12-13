@@ -1434,7 +1434,7 @@ final class AgentHub {
     }
 
     @discardableResult
-    private func requestScan(
+    func requestScan(
         rereadingTitles: Bool, wantingHosts: Bool = false, agents: Set<String>? = nil, reusingProcesses: Bool = false
     ) -> Task<Void, Never>? {
         guard !stopped else { return nil }
