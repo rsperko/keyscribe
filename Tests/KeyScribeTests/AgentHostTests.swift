@@ -4477,7 +4477,7 @@ struct AgentHostTests {
         let open = Task { await hub.open(Self.id("t1")) }
         #expect(await waitFor { !host.opened.isEmpty })
         open.cancel()
-        #expect(await finishes { await open.value } == AgentHostOpen.none)
+        #expect(await finishes { await open.value } == AgentFocusResult.none)
         await waitFor { host.openSawCancelled }
         #expect(host.openSawCancelled)
     }
