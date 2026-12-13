@@ -4166,7 +4166,7 @@ struct AgentHubTests {
         fake.result = .found([])
         let waits = RequestedWaits()
         hub.sleep = { await waits.record($0); try await Task.sleep(for: $0) }
-        await hub.rescan()
+        #expect(await finishes { await hub.rescan() } != nil)
         #expect(await waits.all == [.milliseconds(50)])
         #expect(hub.directory.conversations.map(\.id) == ["fake:f1"])
         #expect(hub.discoveryProblems == ["fake": "Fake\u{2019}s session list is not answering, so these are the sessions last seen."])

@@ -3443,6 +3443,7 @@ struct AgentHostTests {
         var replies: [String] = []
         hub.onResult = { _, _, reply, _, _, _ in replies.append(reply) }
         _ = await hub.deliver("later", to: Self.id("t1"), request: "q1")
+        await waitFor(within: .milliseconds(60)) { false }
         clock.now.addTimeInterval(0.06)
         hub.handle(.turnStarted(session: Self.id("t1"), turn: "a", prompt: AgentPromptDigest.of("later")))
         hub.handle(.turnComplete(session: Self.id("t1"), reason: "complete", answer: "done"))
@@ -4281,9 +4282,9 @@ struct AgentHostTests {
         host.hangs = true
         let waits = RequestedWaits()
         hub.sleep = { await waits.record($0); try await Task.sleep(for: $0) }
-        #expect(await hub.deliver("fix the test", to: Self.id("t1")) == .uncertain("docs"))
-        #expect(await hub.open(Self.id("t1")) == .refused("Example didn\u{2019}t answer in time."))
-        #expect(await hub.sessionInFront() == nil)
+        #expect(await finishes { await hub.deliver("fix the test", to: Self.id("t1")) } == .uncertain("docs"))
+        #expect(await finishes { await hub.open(Self.id("t1")) } == .refused("Example didn\u{2019}t answer in time."))
+        #expect(await finishes { await hub.sessionInFront() } == .some(nil))
         let requested = await waits.all
         #expect(requested.count >= 3)
         #expect(Set(requested) == [.milliseconds(50)])
@@ -4476,7 +4477,7 @@ struct AgentHostTests {
         let open = Task { await hub.open(Self.id("t1")) }
         #expect(await waitFor { !host.opened.isEmpty })
         open.cancel()
-        #expect(await open.value == .none)
+        #expect(await finishes { await open.value } == AgentHostOpen.none)
         await waitFor { host.openSawCancelled }
         #expect(host.openSawCancelled)
     }
