@@ -78,6 +78,7 @@ final class AgentBridgeServer: @unchecked Sendable {
     var flushedMembers: Int { queue.sync { membersVisited } }
     var repliesBeingWritten: Int { queue.sync { replies.count } }
     var parkedPolls: Int { queue.sync { parked.count } }
+    var pendingHangUps: Int { queue.sync { hungUp.count } }
     private var greeting: Set<Int32> = []
     private var agentByInstance: [String: String] = [:]
     private var installationByInstance: [String: String] = [:]
@@ -349,6 +350,10 @@ final class AgentBridgeServer: @unchecked Sendable {
                 sessions: sessions.filter { commands.isLive(session: $0, at: now) },
                 instances: instances.filter { commands.isLive(instance: $0, at: now) })
         }
+    }
+
+    func liveSessions(_ sessions: Set<String>, at date: Date) -> Set<String> {
+        queue.sync { sessions.filter { commands.isLive(session: $0, at: date) } }
     }
 
     var nextWake: Date? { queue.sync { wake } }
