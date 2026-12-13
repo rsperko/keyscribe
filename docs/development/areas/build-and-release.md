@@ -95,14 +95,41 @@ as it sets `delegate.updater`; a sink set after launch is never read. Nil, the d
 - **What an event carries.** `UsageEvent` (`Sources/KeyScribeKit/Usage.swift`) is one `take` per pressed take, sent
   from `DictationController.finish`, the tail every take ends through (cancels included; a press the chord grace
   dropped is no take), plus follow-ups for the same take id: an agent receipt that arrives after the take, until it
-  settles, and a voice command's late result. A clicked choice is not a take and reports nothing. The take id is
+  settles, a voice command's late result, and the result of a choice clicked in the HUD, reported for the take
+  that asked it (`VoiceCommandOutput`; a choice answered by voice is its own take). The take id is
   random and is not the history entry's id. Besides the outcome, timings, rewrite, and insertion, a take carries how
   it was started (the press style and whether the key is a modifier, a chord, or a mouse button, nil for a take no
   key started), why its mode was chosen (`ModeChoiceReason`), the input's transport (built in, USB, Bluetooth, or
   other), and for an agent take the kind of agent it went to. Events hold closed enums, numbers, and `ConfigRef`s.
   They never hold transcripts, audio, selected text, text fingerprints, error messages, device names, or the app
-  dictated into. `SourceInvariantsTests` pins the file to one string, the id inside `ConfigRef.Origin.builtIn`,
-  and `UsageTests` walks every case for text.
+  dictated into. `SourceInvariantsTests` pins the event files (`Usage.swift`, `UsageSettings.swift`,
+  `UsageSpokenReply.swift`) to one string, the id inside `ConfigRef.Origin.builtIn`, and `UsageTests` walks every
+  case of every event for text.
+- **The settings snapshot.** `UsageSettings` is sent at launch and after each change to the settings or the
+  config files, built in the deferred task that already rebuilds the config after a change
+  (`AppDelegate.reportSettings`), never on the write path, and only when it differs from the last one sent, so a
+  save that changes nothing a snapshot holds sends nothing. It holds booleans, enums, and `ConfigRef`s: whether
+  history is on and its days (only a value Settings offers, `HistoryRetention.presetDays`; a number typed into
+  the file is nil), the feature flags that are on, whether spoken replies are on and shown as text, their voice and
+  service, the agent hosts by kind, and trigger keys by press style and key kind. Every count is a bucket (0, 1–5,
+  6–20, over 20), never a number: custom modes, enabled built-in modes, enabled modes with a rewrite, and of those
+  the ones with redaction and the ones that send context, connections, dictionary words, replacements, and shared
+  vocabularies. A setting whose value is a path or a name never enters it.
+- **Spoken replies.** One `spokenReply` per agent reply, under a random reply id, sent when its fate is settled
+  (`SpokenResultOutput`): played, interrupted, failed, shown as text, or not read with a closed reason. A repeat
+  or a read of the whole reply is not a new reply; a notice, a refusal, or an answer to a spoken question is not a
+  reply. A heard reply carries who started reading it, its voice and the voice route (an enum from the compute
+  units the natural voice runs on, `KokoroVoice.usageRoute`) when the natural voice read it, why the macOS voice
+  took over (`SpokenFallback`), whether its summary failed so the notice saying so was read or shown instead (false on a reply not read), the render
+  time of its first audio, the time from the reply arriving to its first sound, and the empty step result check
+  mapped from `SpokenStepCheck` with its zero share rounded to hundredths. The speaker keeps what happened in a
+  `SpokenReading`, which keeps the first reader and the first fallback and ignores anything after the reading
+  ended, in whatever order its events arrive; a sentence's check counts once it plays, or once the fallback it
+  caused starts. Replies are read whole, so the macOS voice takes over from the start; a takeover partway comes
+  only from sentence-at-a-time speech, which answers use. Sounded Wrong (clicked or spoken) and Render Again send
+  `spokenReplyFollowUp` with the same reply id through `SpokenReplyDiagnostics.keep` and `renderAgain`. The link
+  from a History entry to its reply id lives in memory, so a reply heard before the app last started gets no
+  follow-up.
 - **Built in or custom, decided by the build.** A `ConfigRef`'s `origin` is `.builtIn(id)` only for something this
   build ships, and `.custom` for anything a user made, so a name someone chose never reaches a sink. "Ships" means
   the catalogs the build compiled, through each one's swap seam, so a downstream lineup reports its own entries and
@@ -128,7 +155,7 @@ as it sets `delegate.updater`; a sink set after launch is never read. Nil, the d
   `UsageChannel.bufferLimit` events and drops older ones when the sink falls behind; `send` never waits. It counts
   what it drops, and the draining task delivers one `.dropped(count)` event ahead of the next event it delivers,
   so a sink knows how many it missed. A drop counted while that event was already being handed over waits for the
-  one after it. Only the three senders hold the channel, each privately, handed to them through `attach(usage:)`,
+  one after it. Only the senders hold the channel, each privately, handed to them through `attach(usage:)`,
   so no other file can reach `send`. `SourceInvariantsTests` pins where the sink, channel, and event types may be
   named and where each event case may be written; none is built on the capture path. These pins catch accidental
   drift, not every spelling; that an event carries no text rests on the event types and `UsageTests`.
@@ -144,8 +171,9 @@ as it sets `delegate.updater`; a sink set after launch is never read. Nil, the d
   insertion decision, and a reference's origin onto a list of known cases, and the test fails until the sample
   holds every one, so a new case cannot slip past the fingerprint. A change of meaning has no such check,
   so its author bumps by hand.
-- **Order.** A follow-up can reach the sink before its take: an agent receipt that lands while the take is still
-  sending is reported at once. A sink joins events on the take id.
+- **Order.** A follow-up can reach the sink before what it follows: an agent receipt that lands while the take is
+  still sending is reported at once, and Sounded Wrong said while its reply still plays arrives before the reply's
+  event. A sink joins events on the take id or the reply id.
 - **No sink in this repository.** No type in `Sources/` conforms to `UsageSink`; what a downstream sink keeps or
   sends, and what it tells its users, is that build's own.
 

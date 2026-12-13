@@ -28,6 +28,10 @@ public struct ConfigRef: Hashable, Sendable {
         origin = SpeechModelCatalog.entry(for: engine.id).map { .builtIn($0.id) } ?? .custom
     }
 
+    public init(_ feature: Feature) { origin = .builtIn(feature.id) }
+
+    public init(voiceOf settings: SpokenResultSettings) { origin = .builtIn(SpokenVoices.resolved(settings.voice)) }
+
     public init(_ connection: Connection) {
         self.init(connection, lineup: AIServiceCatalog.all)
     }
@@ -59,11 +63,14 @@ public struct ConfigRef: Hashable, Sendable {
 }
 
 public enum UsageEvent: Equatable, Sendable {
-    public static let schemaVersion = 2
+    public static let schemaVersion = 3
 
     case take(UsageTake)
     case agentDelivery(take: UUID, UsageAgentDelivery)
     case commandResult(take: UUID, UsageCommandResult)
+    case settings(UsageSettings)
+    case spokenReply(UsageSpokenReply)
+    case spokenReplyFollowUp(reply: UUID, UsageSpokenReply.FollowUp)
     case dropped(Int)
 }
 

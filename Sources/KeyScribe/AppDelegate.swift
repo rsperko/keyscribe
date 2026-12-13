@@ -76,6 +76,8 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
     // launch. With none set, lifecycle and bootstrap behave exactly as without them.
     public var updater: AppUpdater?
     public var usage: (any UsageSink)?
+    private var usageChannel: UsageChannel?
+    private var lastSettingsReport: UsageSettings?
     var legacyImporter: LegacyConfigImporter?
 
     private let firstRunKey = ResetTool.firstRunKey
@@ -243,7 +245,10 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
             self?.refreshStatus()
             self?.controller.voiceCommandConfigurationChanged()
             // Off the write path, so saving never pays it and the next press does not either.
-            Task { @MainActor [weak self] in self?.config.prewarm() }
+            Task { @MainActor [weak self] in
+                self?.config.prewarm()
+                self?.reportSettings()
+            }
         }
         selfWriteGate.adopt(ConfigTreeSnapshot.capture(supportDir: KeyScribePaths.supportDir))
         configWatcher = ConfigWatcher(path: KeyScribePaths.supportDir.path) { [weak self, gate = selfWriteGate, dir = KeyScribePaths.supportDir] in
@@ -292,7 +297,9 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
             },
             isSessionLocked: { SessionLockMonitor.isSessionLocked() },
             llmClient: llmClient)
-        controller.attach(usage: usage.map { UsageChannel(sink: $0) })
+        usageChannel = usage.map { UsageChannel(sink: $0) }
+        controller.attach(usage: usageChannel)
+        spokenDiagnostics.attach(usage: usageChannel)
         controller.preloadActiveEngineIfNeeded()
         if let scriptedCapture {
             let engines = ScriptedEngines()
@@ -488,9 +495,10 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         history.playHeldAudio = { [weak self] audio, onEnd in self?.historySpeech.play(audio, onEnd: onEnd) ?? .failed }
         history.stopHistorySpeech = { [weak self] in self?.historySpeech.stop() }
-        controller.onSpokenReplyRecorded = { [weak self] attempt, entry in
+        controller.onSpokenReplyRecorded = { [weak self] heard, entry in
             self?.menu.setLastReply(available: true)
-            self?.spokenVoice.replySaved(attempt: attempt, entry: entry)
+            self?.spokenVoice.replySaved(attempt: heard.attempt, entry: entry)
+            self?.spokenDiagnostics.noteReply(heard.reply, entry: entry)
         }
         let showEntry = { [weak self] (entry: String) in
             self?.settingsController.present(.history)
@@ -581,6 +589,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
             self?.controller.prewarmCapture()
             self?.controller.prewarmCues()
             self?.config.prewarm()
+            self?.reportSettings()
         }
 
         wakeObserver = NSWorkspace.shared.notificationCenter.addObserver(
@@ -809,7 +818,10 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         configRepository.notifyExternalChange()
         // Rebuild the frozen plan off this path so the first press after an edit doesn't pay the
         // modes/dictionary/fragments realization invalidate() just discarded (mirrors the launch warm).
-        Task { @MainActor [weak self] in self?.config.prewarm() }
+        Task { @MainActor [weak self] in
+            self?.config.prewarm()
+            self?.reportSettings()
+        }
     }
 
     private func startListening() {
@@ -890,6 +902,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
     // Every change to the running settings, the saved settings, or the settings problem ends here, so the status,
     // the announced problems, and what History may delete never fall behind any one path.
     private func settleSettings(historyBefore: HistoryRetentionState, replacesUnsaved: Bool = false) {
+        Task { @MainActor [weak self] in self?.reportSettings() }
         if historyRetention != historyBefore {
             settingsController?.historyRetentionChanged(days: settings.history.retentionDays)
         }
@@ -901,6 +914,14 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         } else {
             controller.announceConfigProblems()
         }
+    }
+
+    private func reportSettings() {
+        guard let usageChannel else { return }
+        let snapshot = UsageSettings(settings: settings, config: config.resolved, hosts: agentIntegrations.hosts.map(\.kind))
+        guard snapshot != lastSettingsReport else { return }
+        lastSettingsReport = snapshot
+        usageChannel.send(.settings(snapshot))
     }
 
     enum SettingsSave: Equatable { case saved, held, failed(ConfigFileIssue) }
@@ -1046,6 +1067,8 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
                     guard let hub else { return }
                     self?.showAgents(hub)
                 }
+                spoken.attach(usage: usageChannel)
+                spoken.voiceRoute = KokoroVoice.usageRoute
                 spokenResult = spoken
                 controller.spokenUpdates = spoken
                 agentRuntime = runtime
@@ -1189,7 +1212,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
             guard let self, let diagnostics, let heard = self.controller.lastHeardReply else { return .nothingHeard }
             guard let id = heard.entry else { return .notSaved(heard.conversation) }
             guard let entry = self.history?.entries(limit: 1, where: { $0.id == id }).first else { return .nothingHeard }
-            return diagnostics.keep(entry)
+            return diagnostics.keep(entry, asked: .spoken)
         }
     }
 

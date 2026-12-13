@@ -951,7 +951,7 @@ struct AgentDeliveryWiringTests {
         spoken.reader = .macOS
         spoken.reason = "the natural voice made silent audio"
         var recorded: [(String?, String)] = []
-        rig.controller.onSpokenReplyRecorded = { recorded.append(($0, $1)) }
+        rig.controller.onSpokenReplyRecorded = { recorded.append(($0.attempt, $1)) }
         rig.controller.recordSpokenReply(spoken)
         attempts.ended(original)
         let entry = try #require(await replied(rig))
@@ -2431,7 +2431,7 @@ struct AgentDeliveryWiringTests {
         let host = AgentHostTests.FakeHost()
         let app = AgentHostApp(bundle: "dev.example.app", pid: 50, name: "Example", window: "cg:7", instance: AgentHostTests.instance)
         host.window = app
-        let rig = await rig("Plan the release.", front: FrontWindow(Self.hostApp), frontGrace: .seconds(10),
+        let rig = await rig("Plan the release.", front: FrontWindow(Self.hostApp), frontGrace: waitForLimit,
                             hosts: [AgentHostIntegration(kind: AgentHostTests.kind, make: { host })])
         defer { rig.cleanUp() }
         host.conversations = [AgentHostTests.thread("fresh")]
@@ -2457,7 +2457,7 @@ struct AgentDeliveryWiringTests {
         host.window = app
         host.copy = AgentHostCopy(name: "Example", instance: AgentHostTests.instance, enrolled: true)
         host.conversations = [AgentHostTests.thread("t1")]
-        let rig = await rig("Plan the release.", front: FrontWindow(Self.hostApp), frontGrace: .seconds(10),
+        let rig = await rig("Plan the release.", front: FrontWindow(Self.hostApp), frontGrace: waitForLimit,
                             hosts: [AgentHostIntegration(kind: AgentHostTests.kind, make: { host })])
         defer { rig.cleanUp() }
         rig.hub.handle(.hello(.init(protocolVersion: 3, agent: "example", agentVersion: "", instance: "i9",
@@ -2556,7 +2556,7 @@ struct AgentDeliveryWiringTests {
         host.window = app
         host.copy = AgentHostCopy(name: "Example", instance: AgentHostTests.instance, enrolled: true)
         host.conversations = [AgentHostTests.thread("t1")]
-        let rig = await rig("Plan the release.", front: FrontWindow(Self.hostApp), frontGrace: .seconds(10),
+        let rig = await rig("Plan the release.", front: FrontWindow(Self.hostApp), frontGrace: waitForLimit,
                             hosts: [AgentHostIntegration(kind: AgentHostTests.kind, make: { host })])
         defer { rig.cleanUp() }
         rig.hub.handle(.hello(.init(protocolVersion: 3, agent: "example", agentVersion: "", instance: "i9",
@@ -2611,7 +2611,7 @@ struct AgentDeliveryWiringTests {
         host.copy = AgentHostCopy(name: "Example Work", instance: AgentHostTests.instance, enrolled: true)
         host.window = AgentHostApp(bundle: "dev.example.app", pid: 50, name: "Example", window: "cg:7", instance: AgentHostTests.instance)
         host.conversations = [AgentHostTests.thread("t1")]
-        let rig = await rig("Plan the release.", front: FrontWindow(Self.hostApp), frontGrace: .seconds(10),
+        let rig = await rig("Plan the release.", front: FrontWindow(Self.hostApp), frontGrace: waitForLimit,
                             hosts: [AgentHostIntegration(kind: AgentHostTests.kind, make: { host })])
         rig.hub.handle(.hello(.init(protocolVersion: 3, agent: "example", agentVersion: "", instance: "i9",
                                    session: AgentHostTests.id("t1"), pid: 0, features: ["shown"])))
@@ -2704,7 +2704,7 @@ struct AgentDeliveryWiringTests {
             },
             activate: { _, _ in false })
         let snapshot = TargetSnapshot(bundleId: browser.bundle, pid: Int32(browser.pid), focusedWindowId: browser.window)
-        let rig = await rig("Plan the release.", front: FrontWindow(snapshot), frontGrace: timing == "never" ? .milliseconds(250) : .seconds(5),
+        let rig = await rig("Plan the release.", front: FrontWindow(snapshot), frontGrace: timing == "never" ? .milliseconds(250) : waitForLimit,
                             hosts: [AgentHostIntegration(kind: UltimateHost.kind, make: { ultimate })])
         defer { rig.cleanUp() }
         for id in [id53, id61] {
@@ -3411,7 +3411,7 @@ struct AgentDeliveryWiringTests {
         case .answersAnUnlistedBoxInTheSameWindow:
             page.shows = "99"
             page.answers = true
-            await waitFor { rig.controller.agentFocus == nil }
+            await rig.controller.agentFrontTask?.value
         case .noReportClickedWhileWaitingForAReport:
             await waitUntilParkedOnHostReport(rig.hub)
             page.shows = "61"
@@ -3568,7 +3568,7 @@ struct AgentDeliveryWiringTests {
 
     private func takeDuringUltimateRestart(
         steps: [RestartStep], when: RestartWhen, pageShowsAfter: String = "61", pageFocusedAtStop: Bool = true,
-        pageEverFocused: Bool = true, late: RestartLate? = nil, listedBeforePress: Bool = true, grace: Duration = .seconds(1),
+        pageEverFocused: Bool = true, late: RestartLate? = nil, listedBeforePress: Bool = true, grace: Duration = waitForLimit,
         addressMissesOnceWhenListed: Bool = false, addressMissesOnceWhenReported: Bool = false
     ) async -> (submitted: [String], hud: [HUDState], projectReads: Int, frontReads: Int) {
         let home = "/u/.ultimate/projects/app-1234"
@@ -3669,7 +3669,7 @@ struct AgentDeliveryWiringTests {
     @Test(arguments: restartOrders, RestartWhen.allCases)
     func aTakeStartedBeforeItsUltimateWasListedWaitsForIt(steps: [RestartStep], when: RestartWhen) async {
         let (submitted, hud, _, _) = await takeDuringUltimateRestart(
-            steps: steps, when: when, listedBeforePress: false, grace: when == .whileSpeaking ? .milliseconds(300) : .seconds(1))
+            steps: steps, when: when, listedBeforePress: false)
         let id61 = AgentSessionID.make(
             agent: "ultimate", native: AgentHostLocation(host: "ultimate", instance: "/u/.ultimate/projects/app-1234", native: "61").conversationKey)
         #expect(submitted == [id61], "\(hud.compactMap { if case .error(let message, _, _, _) = $0 { message } else { nil } })")
@@ -3677,8 +3677,7 @@ struct AgentDeliveryWiringTests {
 
     @Test func anAddressReadThatMissesOnceWhileTheProjectComesBackStillDelivers() async {
         let (submitted, hud, _, _) = await takeDuringUltimateRestart(
-            steps: [.listed, .hello, .reported], when: .whileSpeaking, listedBeforePress: false, grace: .milliseconds(300),
-            addressMissesOnceWhenListed: true)
+            steps: [.listed, .hello, .reported], when: .whileSpeaking, listedBeforePress: false, addressMissesOnceWhenListed: true)
         let id61 = AgentSessionID.make(
             agent: "ultimate", native: AgentHostLocation(host: "ultimate", instance: "/u/.ultimate/projects/app-1234", native: "61").conversationKey)
         #expect(submitted == [id61], "\(hud.compactMap { if case .error(let message, _, _, _) = $0 { message } else { nil } })")
@@ -3687,8 +3686,7 @@ struct AgentDeliveryWiringTests {
     @Test(arguments: RestartWhen.allCases)
     func anAddressReadThatMissesRightAfterThePageReportsStillDelivers(when: RestartWhen) async {
         let (submitted, hud, _, _) = await takeDuringUltimateRestart(
-            steps: [.listed, .hello, .reported], when: when, listedBeforePress: false,
-            grace: when == .whileSpeaking ? .milliseconds(300) : .seconds(1), addressMissesOnceWhenReported: true)
+            steps: [.listed, .hello, .reported], when: when, listedBeforePress: false, addressMissesOnceWhenReported: true)
         let id61 = AgentSessionID.make(
             agent: "ultimate", native: AgentHostLocation(host: "ultimate", instance: "/u/.ultimate/projects/app-1234", native: "61").conversationKey)
         #expect(submitted == [id61], "\(hud.compactMap { if case .error(let message, _, _, _) = $0 { message } else { nil } })")
@@ -3696,7 +3694,7 @@ struct AgentDeliveryWiringTests {
 
     @Test func anUnlistedPageThatComesBackOnAnotherConversationDoesNotTakeTheTake() async {
         let (submitted, _, _, _) = await takeDuringUltimateRestart(
-            steps: [.listed, .hello, .reported], when: .whileSpeaking, pageShowsAfter: "62", listedBeforePress: false, grace: .milliseconds(300))
+            steps: [.listed, .hello, .reported], when: .whileSpeaking, pageShowsAfter: "62", listedBeforePress: false)
         #expect(submitted.isEmpty)
     }
 
@@ -3711,7 +3709,7 @@ struct AgentDeliveryWiringTests {
 
     @Test func aProjectBackOnlyAfterTheReleaseCutoffDoesNotTakeTheTake() async {
         let (submitted, hud, _, _) = await takeDuringUltimateRestart(
-            steps: [.listed, .hello, .reported], when: .justAfterRelease, late: .afterTheCutoff)
+            steps: [.listed, .hello, .reported], when: .justAfterRelease, late: .afterTheCutoff, grace: .seconds(1))
         #expect(submitted.isEmpty)
         #expect(hud.contains {
             if case .error(let message, _, _, _) = $0 { message.hasPrefix("Ultimate for app isn\u{2019}t answering. Nothing sent.") } else { false }
@@ -3719,7 +3717,7 @@ struct AgentDeliveryWiringTests {
     }
 
     @Test func aTakeWhoseUltimateNeverComesBackSaysItIsNotAnsweringAndBacksOffItsRereads() async {
-        let (submitted, hud, reads, _) = await takeDuringUltimateRestart(steps: [], when: .whileSpeaking)
+        let (submitted, hud, reads, _) = await takeDuringUltimateRestart(steps: [], when: .whileSpeaking, grace: .seconds(1))
         #expect(submitted.isEmpty)
         #expect(reads <= 12, "\(reads) project reads in about a second of waiting")
         #expect(hud.contains {
@@ -3735,7 +3733,8 @@ struct AgentDeliveryWiringTests {
     }
 
     @Test func aPageThatNeverReportedItsConversationWaitsWithBackedOffRereadsAndSaysItIsNotAnswering() async {
-        let (submitted, hud, reads, frontReads) = await takeDuringUltimateRestart(steps: [], when: .whileSpeaking, pageEverFocused: false)
+        let (submitted, hud, reads, frontReads) = await takeDuringUltimateRestart(
+            steps: [], when: .whileSpeaking, pageEverFocused: false, grace: .seconds(1))
         #expect(submitted.isEmpty)
         #expect(reads <= 12, "\(reads) project reads in about a second of waiting")
         #expect(frontReads <= 30, "\(frontReads) reads of the page address")
@@ -3773,7 +3772,7 @@ struct AgentDeliveryWiringTests {
             documentURL: { _ in URL(string: "http://ultimate.localhost:4747/?conversation=61") },
             activate: { _, _ in false })
         let snapshot = TargetSnapshot(bundleId: browser.bundle, pid: Int32(browser.pid), focusedWindowId: browser.window)
-        let rig = await rig("Plan the release.", front: FrontWindow(snapshot), frontGrace: .seconds(5),
+        let rig = await rig("Plan the release.", front: FrontWindow(snapshot), frontGrace: waitForLimit,
                             hosts: [AgentHostIntegration(kind: UltimateHost.kind, make: { ultimate })])
         defer { rig.cleanUp() }
         let id61 = AgentSessionID.make(agent: "ultimate", native: AgentHostLocation(host: "ultimate", instance: home, native: "61").conversationKey)
@@ -4138,7 +4137,7 @@ struct AgentDeliveryWiringTests {
     enum DisconnectedPage: String, CaseIterable, Sendable { case reported, read, sideChatReported, sideChatRead }
 
     private func ultimatePageShowingADisconnectedConversation(
-        _ said: String, _ page: DisconnectedPage = .reported
+        _ said: String, _ page: DisconnectedPage = .reported, grace: Duration = waitForLimit
     ) async -> (Rig, id: String, other: String, old: String, retitles: Retitles) {
         let home = "/u/.ultimate/projects/app-1234"
         let browser = AgentHostApp(bundle: "com.google.Chrome.app.x", pid: 40, name: "Ultimate", window: "cg:400")
@@ -4163,7 +4162,7 @@ struct AgentDeliveryWiringTests {
             documentURL: { _ in URL(string: "http://ultimate.localhost:4747/?conversation=\(pageConversation)") },
             activate: { _, _ in false })
         let snapshot = TargetSnapshot(bundleId: browser.bundle, pid: Int32(browser.pid), focusedWindowId: browser.window)
-        let rig = await rig(said, front: FrontWindow(snapshot), frontGrace: .seconds(5),
+        let rig = await rig(said, front: FrontWindow(snapshot), frontGrace: grace,
                             hosts: [AgentHostIntegration(kind: UltimateHost.kind, make: { ultimate })])
         for id in [id53, id61] {
             var hello = AgentHostTests.hello(id)
@@ -4196,7 +4195,8 @@ struct AgentDeliveryWiringTests {
     }
 
     @Test func anUltimateReportOfADisconnectedConversationLapsesOnceNoConnectedConversationCanCorrectIt() async {
-        let (rig, id, other, old, _) = await ultimatePageShowingADisconnectedConversation("Rename this conversation to reviewer", .sideChatReported)
+        let (rig, id, other, old, _) = await ultimatePageShowingADisconnectedConversation(
+            "Rename this conversation to reviewer", .sideChatReported, grace: .seconds(5))
         defer { rig.cleanUp() }
         let otherName = rig.hub.directory.conversation(id: other)?.handle
         rig.hub.disconnect(other)

@@ -28,12 +28,13 @@ final class SpokenResultOutput {
         var mergedReplies: [Queued] = []
         var progress = false
         var spansConversations = false
+        var arrival: Arrival?
         var destination: String? { spansConversations || refusal || conversation.isEmpty || name.isEmpty ? nil : conversation }
         var line: SpokenLine { standalone ? SpokenLine(lead: nil, body: body) : SpokenResult.line(body, name: name, cause: cause) }
         var text: String { line.text }
         var unheard: [Source] {
             guard !replayed, !notice, !standalone, !heardAlready else { return [] }
-            return merged.isEmpty ? [Source(origin: origin, failure: failure, agent: agent)] : merged
+            return merged.isEmpty ? [Source(origin: origin, failure: failure, agent: agent, arrival: arrival)] : merged
         }
     }
 
@@ -42,12 +43,19 @@ final class SpokenResultOutput {
         let name: String
         let origin: String?
         let agent: String?
+        let arrival: Arrival
+    }
+
+    struct Arrival: Equatable {
+        let id = UUID()
+        let at = ContinuousClock.now
     }
 
     struct Source: Equatable {
         let origin: String?
         let failure: String?
         var agent: String? = nil
+        var arrival: Arrival? = nil
     }
 
     struct Heard: Equatable {
@@ -62,6 +70,7 @@ final class SpokenResultOutput {
         var returned: String? = nil
         var failure: String? = nil
         var cause: SpokenResult.Cause? = nil
+        var reply: UUID? = nil
     }
 
     enum Unread: Equatable {
@@ -97,6 +106,19 @@ final class SpokenResultOutput {
             case .stopped: "reading replies was stopped"
             case .notStarted: "it did not start playing"
             case .noText: "it had no text"
+            }
+        }
+
+        var usage: UsageSpokenReply.Unread {
+            switch self {
+            case .inFront: .inFront
+            case .replaced: .replaced
+            case .dictationStarted: .dictationStarted
+            case .cancelled: .cancelled
+            case .disconnected: .disconnected
+            case .stopped: .stopped
+            case .notStarted: .notStarted
+            case .noText: .noText
             }
         }
     }
@@ -143,7 +165,15 @@ final class SpokenResultOutput {
     private var replay: Queued? { didSet { noteBusy() } }
     private var answering: (item: Queued, stillTrue: () -> Bool)? { didSet { noteBusy() } }
     private var playingCheck: (() -> Bool)?
-    private var announced = false { didSet { noteBusy() } }
+    private var announced = false {
+        didSet {
+            noteBusy()
+            if oldValue, !announced { reportHeard() }
+        }
+    }
+    private var heardReplies: (replies: [(id: UUID, firstAudioMillis: Double)], shownOnly: Bool, summaryFailed: Bool, voice: ConfigRef)?
+    private var usage: UsageChannel?
+    var voiceRoute: UsageSpokenReply.Route = .other
     private var wasBusy = false
     var onBusyChange: ((Bool) -> Void)?
 
@@ -186,6 +216,23 @@ final class SpokenResultOutput {
     private func unheard(_ why: Unread, _ source: Source) {
         note("\(Self.described(source.origin, source.agent)) not read aloud: \(why.reason)")
         if let origin = source.origin { onUnread?(why, origin) }
+        if let arrival = source.arrival { report(.notRead(id: arrival.id, why.usage)) }
+    }
+
+    private func reportHeard() {
+        guard let heard = heardReplies else { return }
+        heardReplies = nil
+        for reply in heard.replies {
+            report(heard.shownOnly
+                ? .shownAsText(id: reply.id, summaryFailed: heard.summaryFailed)
+                : .heard(
+                    id: reply.id, reading: speech.reading, voice: heard.voice, route: voiceRoute, firstAudioMillis: reply.firstAudioMillis,
+                    summaryFailed: heard.summaryFailed))
+        }
+    }
+
+    private func report(_ reply: @autoclosure () -> UsageSpokenReply) {
+        usage?.send(.spokenReply(reply()))
     }
     private let note: (String) -> Void
     var onPendingChange: (() -> Void)?
@@ -231,6 +278,8 @@ final class SpokenResultOutput {
         }
         if settings().enabled, residency().eviction == .fastest { load() }
     }
+
+    func attach(usage channel: UsageChannel?) { usage = channel }
 
     func settingsChanged() {
         guard settings().enabled else {
@@ -384,7 +433,7 @@ final class SpokenResultOutput {
         guard let preparing = generating.removeValue(forKey: key) else { return }
         preparing.task.cancel()
         if preparing.origin == nil || preparing.origin != answered {
-            unheard(why(preparing.name), Source(origin: preparing.origin, failure: nil, agent: preparing.agent))
+            unheard(why(preparing.name), Source(origin: preparing.origin, failure: nil, agent: preparing.agent, arrival: preparing.arrival))
         }
     }
 
@@ -429,7 +478,8 @@ final class SpokenResultOutput {
         conversation: String, handle: String, _ plan: SpokenResult.Plan, requested: Bool, origin: String?, cause: SpokenResult.Cause? = nil,
         agent: String? = nil, reply: String? = nil
     ) {
-        let source = Source(origin: origin, failure: nil, agent: agent)
+        let arrival = Arrival()
+        let source = Source(origin: origin, failure: nil, agent: agent, arrival: arrival)
         let settings = settings()
         let usable = connection(settings.connection).flatMap { permits($0) ? $0 : nil }
         if plan == .nothing {
@@ -476,11 +526,11 @@ final class SpokenResultOutput {
             self.enqueue(summary.text.isEmpty
                 ? Queued(
                     conversation: conversation, name: handle, body: SpokenResult.unavailableBody, unavailable: true, requested: requested,
-                    order: order, origin: origin, agent: agent, failure: summary.failure, cause: cause, reply: reply)
+                    order: order, origin: origin, agent: agent, failure: summary.failure, cause: cause, reply: reply, arrival: arrival)
                 : Queued(
                     conversation: conversation, name: handle, body: summary.text, requested: requested, order: order, connection: summarizedBy,
-                    origin: origin, agent: agent, returned: summary.returned, cause: cause, reply: reply))
-        }, name: handle, origin: origin, agent: agent)
+                    origin: origin, agent: agent, returned: summary.returned, cause: cause, reply: reply, arrival: arrival))
+        }, name: handle, origin: origin, agent: agent, arrival: arrival)
     }
 
     struct Summary {
@@ -705,7 +755,11 @@ final class SpokenResultOutput {
         syncDuck()
         onSpeaking?(Speaking(name: playing.name, text: playing.body, textOnly: playing.shownOnly, conversation: playing.destination))
         if !playing.replayed, !playing.standalone, !playing.notice, !playing.heardAlready {
-            let sources = playing.merged.isEmpty ? [Source(origin: playing.origin, failure: playing.failure, agent: playing.agent)] : playing.merged
+            let sources = playing.merged.isEmpty
+                ? [Source(origin: playing.origin, failure: playing.failure, agent: playing.agent, arrival: playing.arrival)] : playing.merged
+            heardReplies = (
+                sources.compactMap(\.arrival).map { ($0.id, Self.millis(since: $0.at)) }, playing.shownOnly, playing.unavailable,
+                ConfigRef(voiceOf: settings()))
             for source in sources {
                 note("\(Self.described(source.origin, source.agent)) \(playing.shownOnly ? "shown as text" : "read aloud")")
                 guard playing.merged.isEmpty || source.origin != nil else { continue }
@@ -714,9 +768,15 @@ final class SpokenResultOutput {
                     connection: playing.connection, origin: source.origin,
                     attempt: playing.shownOnly ? nil : speech.attempt, reader: playing.shownOnly ? nil : speech.reader,
                     reason: !playing.shownOnly && speech.reader == .macOS ? speech.macOSReason : nil,
-                    returned: playing.returned, failure: source.failure, cause: playing.merged.isEmpty ? playing.cause : nil))
+                    returned: playing.returned, failure: source.failure, cause: playing.merged.isEmpty ? playing.cause : nil,
+                    reply: source.arrival?.id))
             }
         }
+    }
+
+    private static func millis(since start: ContinuousClock.Instant) -> Double {
+        let elapsed = start.duration(to: .now).components
+        return Double(elapsed.seconds) * 1000 + Double(elapsed.attoseconds) / 1e15
     }
 
     private func ended() {
@@ -797,7 +857,7 @@ final class SpokenResultOutput {
             queued.removeAll { $0.unavailable && !$0.requested }
             next = Queued(
                 conversation: next.conversation, name: notice.name, body: notice.body, unavailable: true, origin: next.origin, agent: next.agent,
-                merged: ([next] + merged).map { Source(origin: $0.origin, failure: $0.failure, agent: $0.agent) },
+                merged: ([next] + merged).map { Source(origin: $0.origin, failure: $0.failure, agent: $0.agent, arrival: $0.arrival) },
                 failure: next.failure, mergedReplies: ([next] + merged).filter { $0.reply != nil },
                 spansConversations: next.spansConversations || Set(([next] + merged).map(\.conversation)).count > 1)
         }

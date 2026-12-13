@@ -25,6 +25,9 @@ final class SpokenReplyDiagnostics {
     var currentVoice: () -> String = { SpokenVoices.recommended }
     var voiceReady: () -> Bool = { true }
     var onChange: (() -> Void)?
+    private var usage: UsageChannel?
+    private var replies: [(entry: String, reply: UUID)] = []
+    static let rememberedReplies = 100
 
     init(
         attempts: SpokenAttempts, history: @escaping () -> HistoryStore?,
@@ -34,6 +37,8 @@ final class SpokenReplyDiagnostics {
         self.history = history
         self.wait = wait
     }
+
+    func attach(usage channel: UsageChannel?) { usage = channel }
 
     private enum Source: Sendable {
         case data(Data)
@@ -99,8 +104,24 @@ final class SpokenReplyDiagnostics {
             text: spoken.isEmpty ? attempt.text : spoken, normalized: attempt.normalizedText, heard: heard, checker: checker)
     }
 
+    func noteReply(_ reply: UUID?, entry: String) {
+        guard let reply else { return }
+        replies.append((entry, reply))
+        if replies.count > Self.rememberedReplies { replies.removeFirst(replies.count - Self.rememberedReplies) }
+    }
+
+    private func report(_ followUp: UsageSpokenReply.FollowUp, on entry: HistoryEntry) {
+        guard let usage, let id = entry.id, let reply = replies.last(where: { $0.entry == id })?.reply else { return }
+        usage.send(.spokenReplyFollowUp(reply: reply, followUp))
+    }
+
     @discardableResult
-    func keep(_ entry: HistoryEntry) -> SessionReturns.KeptReply {
+    func keep(_ entry: HistoryEntry, asked: UsageSpokenReply.FollowUp.Asked) -> SessionReturns.KeptReply {
+        report(.soundedWrong(asked), on: entry)
+        return save(entry)
+    }
+
+    private func save(_ entry: HistoryEntry) -> SessionReturns.KeptReply {
         guard let id = entry.id, let reply = entry.spokenReply, let history = history() else { return .failed }
         let timestamp = entry.timestamp
         let conversation = reply.conversation
@@ -146,6 +167,13 @@ final class SpokenReplyDiagnostics {
     }
 
     func renderAgain(_ entry: HistoryEntry) async -> Rendered {
+        var made: UsageSpokenReply.FollowUp?
+        let rendered = await render(entry, made: &made)
+        report(made ?? .renderFailed(nil), on: entry)
+        return rendered
+    }
+
+    private func render(_ entry: HistoryEntry, made: inout UsageSpokenReply.FollowUp?) async -> Rendered {
         guard let id = entry.id, let reply = entry.spokenReply, let history = history() else {
             return .failed("This reply can\u{2019}t be rendered again.")
         }
@@ -178,6 +206,7 @@ final class SpokenReplyDiagnostics {
                 notes.append("The natural voice made \(unusable.problem.rawValue) for \u{201C}\(text)\u{201D}.")
                 parts.append(SpokenPart(text: text, audio: audio, pauseAfter: pauseAfter))
             case .failure(let empty as SpokenAudio.EmptyStep):
+                made = .renderFailed(UsageStepCheck(empty.check))
                 return .failed("The natural voice returned an empty step result: \(empty.check.detail).")
             case .failure(is KokoroVoice.NotInstalled):
                 return .failed("The natural voice isn\u{2019}t installed.")
@@ -197,8 +226,9 @@ final class SpokenReplyDiagnostics {
         attempt.segments = parts.compactMap { part in part.audio.synthesis.map { .init(text: part.text, synthesis: $0, pauseAfter: part.pauseAfter) } }
         attempt.details = SpokenAttempts.environment(includingOutput: false).filter { $0.label != "Output" }
         attempt.notes = ["Rendered again from History; this audio was not played when it was made."] + notes
+        made = .renderedAgain(SpokenStepCheck.combined(parts.compactMap(\.audio.synthesis?.stepCheck)).map(UsageStepCheck.init))
         let gone = Rendered.failed("This entry was deleted, so the new render wasn\u{2019}t saved.")
-        if keep(entry) == .nothingHeard { return gone }
+        if save(entry) == .nothingHeard { return gone }
         switch history.addSpokenRender(
             id: id, near: entry.timestamp, wav: wav, report: Data(attempt.report(appName: Branding.appName).utf8)
         ) {

@@ -155,7 +155,7 @@ final class DictationController {
     var keepLastReply: (() -> SessionReturns.KeptReply)?
     private(set) var lastSpokenReplyEntry: String?
     private(set) var lastHeardReply: (entry: String?, conversation: String)?
-    var onSpokenReplyRecorded: ((_ attempt: String?, _ entry: String) -> Void)?
+    var onSpokenReplyRecorded: ((_ heard: SpokenResultOutput.Heard, _ entry: String) -> Void)?
     var agents: AgentHub? {
         didSet {
             if agents !== oldValue { agentOutput.forgetReceipts() }
@@ -1217,7 +1217,7 @@ final class DictationController {
                 finish(machine: .cancel, cue: .cancel, state: .hidden)
             }
         case .needsChoice(let pending):
-            let prompt = commandOutput.offer(pending)
+            let prompt = commandOutput.offer(pending, take: late.take)
             let rows = pending.rows.map { "\($0.number). \($0.name)" }.joined(separator: ", ")
             var write = HistoryWrite(heard: heard, transformed: transcript, result: "Asked to choose: \(rows)",
                                      insertion: .inserted, rewrite: nil, outcome: .commandNeedsChoice)
@@ -1879,7 +1879,7 @@ final class DictationController {
             self.lastHeardReply = (entry, heard.name)
             guard let entry else { return }
             self.lastSpokenReplyEntry = entry
-            self.onSpokenReplyRecorded?(heard.attempt, entry)
+            self.onSpokenReplyRecorded?(heard, entry)
         })
     }
 

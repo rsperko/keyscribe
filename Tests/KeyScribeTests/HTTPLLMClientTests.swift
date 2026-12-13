@@ -2060,6 +2060,39 @@ struct HTTPLLMClientTests {
         await cache.remember(adaptations, for: "k")
         #expect(await RequestAdaptationCache(file: files.adaptations).lookup("k") == adaptations)
     }
+
+    @Test func theInitialRequestBodyIsTheBodyTheFirstSendCarries() async throws {
+        let connections = [
+            compatConnection(),
+            Connection(id: "r", name: "R", provider: .openaiCompatible, model: "m", keyRef: "k",
+                       baseUrl: "http://127.0.0.1:11234/v1", wireAPI: .responses),
+            Connection(id: "o", name: "O", provider: .openai, model: "gpt-5-mini", keyRef: "k"),
+            Connection(id: "a", name: "A", provider: .anthropic, model: "claude-haiku", keyRef: "k"),
+            Connection(id: "g", name: "G", provider: .gemini, model: "gemini-flash-lite-latest", keyRef: "k"),
+        ]
+        for connection in connections {
+            nonisolated(unsafe) var sent: [String: Any]?
+            LLMStubProtocol.handler = { request in
+                if sent == nil { sent = request.decodedBody() }
+                return (resp(request.url!, 200), Data(#"{"error": {"message": "stop here"}}"#.utf8))
+            }
+            _ = try? await stubbedClient().complete(system: "s", user: "u", connection: connection)
+            let initial = try stubbedClient().initialRequestBody(system: "s", user: "u", connection: connection)
+            let rendered = try #require(try JSONSerialization.jsonObject(with: initial) as? [String: Any])
+            #expect(NSDictionary(dictionary: rendered).isEqual(to: try #require(sent)), "\(connection.provider)")
+        }
+    }
+
+    @Test func aReplyReportsTheModelTheProviderNamed() async throws {
+        LLMStubProtocol.handler = { request in
+            (resp(request.url!, 200), try! JSONSerialization.data(withJSONObject: [
+                "model": "qwen-4bit", "choices": [["message": ["content": "OK"], "finish_reason": "stop"]],
+            ]))
+        }
+        let reply = try await stubbedClient().reply(system: "s", user: "u", connection: compatConnection())
+        #expect(reply.text == "OK")
+        #expect(reply.model == "qwen-4bit")
+    }
 }
 
 private final class RunCount: @unchecked Sendable {

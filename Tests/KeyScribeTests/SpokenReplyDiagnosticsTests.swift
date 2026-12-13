@@ -89,7 +89,7 @@ struct SpokenReplyDiagnosticsTests {
         let entry = try entry(in: store)
         let attempts = SpokenAttempts()
         _ = spoken(attempts, entry: "e1", sentences: ["Build passed.", "Ship it."])
-        #expect(make(store, attempts: attempts, heard: []).keep(entry) == .kept("docs"))
+        #expect(make(store, attempts: attempts, heard: []).keep(entry, asked: .clicked) == .kept("docs"))
         #expect(stored(store)?.spokenReply?.rendering == .init(voice: "af_heart", sentences: ["Build passed.", "Ship it."]))
     }
 
@@ -125,7 +125,7 @@ struct SpokenReplyDiagnosticsTests {
         let entry = try entry(in: store)
         let attempts = SpokenAttempts()
         _ = spoken(attempts, entry: "e1", sentences: ["Build passed.", "Ship it."])
-        #expect(make(store, attempts: attempts, heard: []).keep(entry) == .kept("docs"))
+        #expect(make(store, attempts: attempts, heard: []).keep(entry, asked: .clicked) == .kept("docs"))
         let calls = Calls()
         let diagnostics = make(store, attempts: SpokenAttempts(), heard: [.heard("bill fish", checker: "parakeet-ultra")], calls: calls)
         guard case .checked(let check) = await diagnostics.check(entry) else { Issue.record("not checked"); return }
@@ -206,7 +206,7 @@ struct SpokenReplyDiagnosticsTests {
         let store = try store()
         let entry = try entry(in: store)
         let diagnostics = make(store, attempts: SpokenAttempts(), heard: [])
-        #expect(diagnostics.keep(entry) == .reportOnly("docs"))
+        #expect(diagnostics.keep(entry, asked: .clicked) == .reportOnly("docs"))
         let folder = store.evidence.folder(entry: "e1", at: at)
         let report = try String(contentsOf: folder.appendingPathComponent("reply report.txt"), encoding: .utf8)
         #expect(report.contains("Text read: Build passed. Ship it."))
@@ -356,8 +356,58 @@ struct SpokenReplyDiagnosticsTests {
         let attempts = SpokenAttempts()
         _ = spoken(attempts, entry: "e1", sentences: ["Build passed."])
         let diagnostics = make(store, attempts: attempts, heard: [])
-        #expect(diagnostics.keep(entry) == .kept("docs"))
+        #expect(diagnostics.keep(entry, asked: .clicked) == .kept("docs"))
         let unheld = make(store, attempts: SpokenAttempts(), heard: [])
         #expect(unheld.keptOriginal(entry)?.lastPathComponent == "reply.wav")
+    }
+
+    final class Followed: UsageSink, @unchecked Sendable {
+        private let lock = NSLock()
+        private var events: [UsageEvent] = []
+        func record(_ event: UsageEvent) async { lock.withLock { events.append(event) } }
+
+        func drained(through channel: UsageChannel) async -> [UsageEvent] {
+            let marker = UsageEvent.dropped(-1)
+            channel.send(marker)
+            await waitFor { lock.withLock { events.last == marker } }
+            return lock.withLock { Array(events.dropLast()) }
+        }
+    }
+
+    @Test func soundedWrongAndRenderAgainFollowTheReplyTheirEntryHeard() async throws {
+        let store = try store()
+        let entry = try entry(in: store)
+        let other = try self.entry(in: store, id: "e2")
+        let attempts = SpokenAttempts()
+        _ = spoken(attempts, entry: "e1", sentences: ["Build passed.", "Ship it."])
+        let diagnostics = make(store, attempts: attempts, heard: [])
+        let sink = Followed()
+        let channel = UsageChannel(sink: sink)
+        diagnostics.attach(usage: channel)
+        let reply = UUID()
+        diagnostics.noteReply(reply, entry: "e1")
+        diagnostics.noteReply(nil, entry: "e2")
+        let rerun = SpokenStepCheck(outcome: .fixedByRerun, step: .alignment, outputs: [.en, .asr], zeroShare: 1)
+        diagnostics.render = { text, _ in
+            var audio = Self.audio(text)
+            if text == "Ship it." { audio.synthesis?.stepCheck = rerun }
+            return audio
+        }
+        diagnostics.keep(entry, asked: .clicked)
+        diagnostics.keep(entry, asked: .spoken)
+        diagnostics.keep(other, asked: .clicked)
+        guard case .rendered = await diagnostics.renderAgain(entry) else { Issue.record("not rendered"); return }
+        diagnostics.render = { _, _ in throw SpokenAudio.EmptyStep(check: NaturalSpeechTests.emptyStep) }
+        _ = await diagnostics.renderAgain(entry)
+        diagnostics.render = { _, _ in throw CocoaError(.fileReadCorruptFile) }
+        _ = await diagnostics.renderAgain(entry)
+        _ = await diagnostics.renderAgain(other)
+        #expect(await sink.drained(through: channel) == [
+            .spokenReplyFollowUp(reply: reply, .soundedWrong(.clicked)),
+            .spokenReplyFollowUp(reply: reply, .soundedWrong(.spoken)),
+            .spokenReplyFollowUp(reply: reply, .renderedAgain(UsageStepCheck(rerun))),
+            .spokenReplyFollowUp(reply: reply, .renderFailed(UsageStepCheck(NaturalSpeechTests.emptyStep))),
+            .spokenReplyFollowUp(reply: reply, .renderFailed(nil)),
+        ])
     }
 }

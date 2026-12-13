@@ -221,7 +221,7 @@ chk_a_swift_test() {
   # otherwise test a differently-built product than the one being released.
   local build_system; build_system="$("$REPO_ROOT/scripts/swiftpm-build-system.sh" test)"
   # shellcheck disable=SC2086  # deliberate split: either empty or the two flag tokens
-  if timeout --foreground 900 swift test $build_system >/tmp/preflight-swifttest.log 2>&1; then
+  if "$REPO_ROOT/scripts/build-lock.py" timeout --foreground 900 swift test -j "$("$REPO_ROOT/scripts/build-lock.py" --jobs)" $build_system >/tmp/preflight-swifttest.log 2>&1; then
     result pass "swift test — full suite green"
   else
     tail -20 /tmp/preflight-swifttest.log
@@ -613,8 +613,6 @@ capture_probe_reason() {
   echo "audio capture changed since $prev"
 }
 
-probe_counter() { sed -nE "s/^ *$1 *: *([0-9]+).*/\1/p" /tmp/preflight-capture.log | head -1; }
-
 chk_b_capture_probe() {
   if [ "${KEYSCRIBE_CAPTURE_PROBE:-0}" != "1" ]; then
     local reason
@@ -624,25 +622,17 @@ chk_b_capture_probe() {
     fi
     info "$reason — running --capture-probe on the default input (the mic indicator lights for a few seconds; a Bluetooth headset drops to call quality meanwhile)"
   fi
-  local status=0
-  timeout --foreground 60 "$EXE" --config-dir "$PF_CFG" --capture-probe --seconds 5 >/tmp/preflight-capture.log 2>&1 || status=$?
-  if [ "$status" = 0 ] || [ "$status" = 1 ]; then
-    local ring overloads writer oversize
-    ring="$(probe_counter "ring dropped")"; overloads="$(probe_counter "CoreAudio overloads")"
-    writer="$(probe_counter "writer dropped")"; oversize="$(probe_counter "oversize dropped")"
-    if [ -z "$ring" ] || [ -z "$overloads" ] || [ -z "$writer" ] || [ -z "$oversize" ]; then
-      result fail "--capture-probe printed no drop counters (permission or bring-up?) — see /tmp/preflight-capture.log"
-    elif ! grep -qE "^ *in-memory samples *: *[0-9]+ == WAV" /tmp/preflight-capture.log; then
-      grep -E "in-memory samples" /tmp/preflight-capture.log | sed 's/^/             /'
-      result fail "--capture-probe: the in-memory samples transcription uses do not match the WAV"
-    elif [ "$ring$overloads$writer$oversize" = "0000" ]; then
-      result pass "--capture-probe: in-memory samples match the WAV; no ring, writer, or oversize drops and no CoreAudio overloads"
-    else
-      grep -E "dropped|overloads|SINAD|glitch" /tmp/preflight-capture.log | sed 's/^/             /'
-      result fail "--capture-probe: dropped audio or CoreAudio overloads detected"
-    fi
+  local status=0 verdict
+  "$REPO_ROOT/scripts/capture-probe.sh" --app "$APP_PATH" >/tmp/preflight-capture.log 2>&1 || status=$?
+  verdict="$(grep -E '^capture-probe: (CLEAN|SUSPECT|NOT MEASURED)' /tmp/preflight-capture.log | tail -1 | sed 's/^capture-probe: //')"
+  if [ "$status" = 0 ]; then
+    result pass "--capture-probe: $verdict"
+  elif [ "$status" = 1 ]; then
+    grep -E "^ +(in-memory samples|ring dropped|CoreAudio overloads|writer dropped|oversize dropped|glitches|tone)" /tmp/preflight-capture.log | sed 's/^/             /'
+    result fail "--capture-probe: $verdict"
   else
-    result fail "--capture-probe errored — see /tmp/preflight-capture.log"
+    sed -n '/^capture-probe: NOT MEASURED/,$p' /tmp/preflight-capture.log | sed 's/^/             /'
+    result fail "--capture-probe: could not measure — see /tmp/preflight-capture.log"
   fi
 }
 guard b-capture-probe "$(sig_artifact)" chk_b_capture_probe

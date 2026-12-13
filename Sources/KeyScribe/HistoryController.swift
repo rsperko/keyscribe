@@ -469,7 +469,7 @@ final class HistoryPaneModel: ObservableObject {
 
     func keepSelectedReply() {
         guard !selectedReplyStillPlaying, let entry = selected, let diagnostics else { return }
-        switch diagnostics.keep(entry) {
+        switch diagnostics.keep(entry, asked: .clicked) {
         case .kept, .reportOnly: break
         case .nothingHeard: flash("This entry was deleted, so nothing was kept.")
         case .notSaved, .failed: flash("Couldn\u{2019}t keep this reply.")
@@ -777,17 +777,10 @@ struct HistoryRetentionChoice: Identifiable, Equatable {
 
     var id: Int { days }
 
-    static let presets = [
-        HistoryRetentionChoice(days: 1, label: "1 day"),
-        HistoryRetentionChoice(days: 3, label: "3 days"),
-        HistoryRetentionChoice(days: 7, label: "1 week"),
-        HistoryRetentionChoice(days: 14, label: "2 weeks"),
-        HistoryRetentionChoice(days: 30, label: "1 month"),
-        HistoryRetentionChoice(days: 60, label: "2 months"),
-        HistoryRetentionChoice(days: 90, label: "3 months"),
-        HistoryRetentionChoice(days: 180, label: "6 months"),
-        HistoryRetentionChoice(days: 365, label: "1 year"),
-    ]
+    static let presets = zip(
+        HistoryRetention.presetDays,
+        ["1 day", "3 days", "1 week", "2 weeks", "1 month", "2 months", "3 months", "6 months", "1 year"]
+    ).map { HistoryRetentionChoice(days: $0, label: $1) }
 
     static func options(including currentDays: Int) -> [HistoryRetentionChoice] {
         guard !presets.contains(where: { $0.days == currentDays }) else { return presets }

@@ -106,6 +106,13 @@ cannot tell us these at runtime, so a bump re-checks them by hand:
   macOS 26.x, where the default route differs and the CoreML compiler is different: a garbled reply reported there
   needs the sweep run on that OS, with `--route gpu`, before anything is concluded. Keep private reply text out of
   committed files. A route change ships only after a sweep and a soak on the OS it targets.
+- **That the voice replay tool still matches the voice.** `scripts/voice-replay` re-runs the legacy chain stage by
+  stage so it can empty one output, so it copies the chain's array conversions and pins the same revision
+  (`SourceInvariantsTests` holds the two pins together). On a bump, run `make voice-replay` and replay one kept reply:
+  its self-check fails when the chain changed under it. Its `rendersAlike` list names the earlier revisions whose
+  replies it still accepts: keep them only when the bump leaves a clean render sample for sample the same.
+  `scripts/voice-soak` carries the same copy of the chain for its arm without the empty step check and pins the same
+  revision; build it with `make voice-soak` on a bump.
 - **That the empty step result check still fits the model.** A model update could produce outputs with many exact
   zeros, which the check would take for empty: every render would run its step twice and then fall back. On a bump,
   render a few replies and confirm each report's "highest zero share" stays far below one half.

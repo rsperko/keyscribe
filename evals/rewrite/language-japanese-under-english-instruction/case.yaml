@@ -1,0 +1,13 @@
+schema_version: '1.1'
+name: language-japanese-under-english-instruction
+tags:
+- language
+inputs:
+  transcript: えーと、この機能は来週リリースする予定です
+  modePrompt: 'Lightly clean up the dictated text: remove filler words and false starts, then fix grammar and punctuation.
+    Keep my original wording, meaning, and tone.'
+checks:
+  mustContain:
+  - 来週
+  regexAbsent:
+  - \b(the|and|is|are|to|for|with|please|meeting|next|week)\b

@@ -139,6 +139,7 @@ struct UltimateHostTests {
 
     @Test func projectsAreListedAtTheSameTimeNotOneAfterAnother() async {
         let reading = Counter()
+        let projectsReading = Signal("both projects are reading")
         let ultimate = UltimateHost(
             home: "/u", enrolled: { [UltimateNamingTests.setup] },
             readProjects: { _ in [
@@ -146,8 +147,8 @@ struct UltimateHostTests {
                 UltimateHost.Running(home: "/u/.ultimate/projects/b", project: nil, lock: .init(pid: 10, port: 4748)),
             ] },
             readConversations: { _, _ in
-                reading.enter()
-                try? await Task.sleep(for: .milliseconds(100))
+                if reading.enter() == 2 { projectsReading.fire() }
+                await projectsReading.wait()
                 reading.leave()
                 return .connector([])
             })
@@ -290,7 +291,7 @@ struct UltimateHostTests {
         let ultimate = host(Front())
         let reader = AgentPlaceTrackerTests.Reader()
         let hub = AgentHub(transport: AgentHubTests.FakeTransport(), discovery: [], names: nil, focus: nil, front: nil,
-                           receiptTimeout: .milliseconds(50), scanDeadline: .seconds(3600), places: reader,
+                           receiptTimeout: waitForLimit * 10, scanDeadline: .seconds(3600), places: reader,
                            hosts: [AgentHostIntegration(kind: UltimateHost.kind, make: { ultimate })], hostAllowed: { _ in true })
         await hub.rescan()
         while let reading = hub.placeTracker?.reading { await reading.value }
@@ -308,9 +309,9 @@ struct UltimateHostTests {
         let ultimate = host(front, conversations: { _ in greeted.on ? [.init(id: "70", folder: "/w/app")] : [] })
         let transport = AgentHubTests.FakeTransport()
         let hub = AgentHub(transport: transport, discovery: [], names: nil, focus: nil, front: nil,
-                           receiptTimeout: .milliseconds(50), scanDeadline: .seconds(60), places: nil,
+                           receiptTimeout: waitForLimit * 10, scanDeadline: waitForLimit * 10, places: nil,
                            hosts: [AgentHostIntegration(kind: UltimateHost.kind, make: { ultimate })], hostAllowed: { _ in true },
-                           hostDeadline: .seconds(60))
+                           hostDeadline: waitForLimit * 10)
         await hub.rescan()
         let id = session("70")
         transport.live.insert(id)
@@ -682,7 +683,7 @@ struct UltimateHostTests {
         let transport = AgentHubTests.FakeTransport()
         let hub = AgentHub(
             transport: transport, discovery: [], names: nil, focus: nil, front: nil,
-            receiptTimeout: .milliseconds(50), handOffLimit: .seconds(30), scanDeadline: .seconds(30), places: nil,
+            receiptTimeout: waitForLimit * 10, handOffLimit: .seconds(30), scanDeadline: waitForLimit * 10, places: nil,
             hosts: [AgentHostIntegration(kind: UltimateHost.kind, make: { ultimate })], hostAllowed: { _ in true },
             hostDeadline: .seconds(3600), hostConfirmDelay: .seconds(3), heldLimit: .milliseconds(100),
             processEnvironment: { _, _ in [:] }, processParent: { _ in nil }, now: Date.init,
@@ -711,7 +712,7 @@ struct UltimateHostTests {
         let transport = AgentHubTests.FakeTransport()
         let hub = AgentHub(
             transport: transport, discovery: [], names: nil, focus: nil, front: nil,
-            receiptTimeout: .milliseconds(50), handOffLimit: .seconds(30), scanDeadline: .seconds(30), places: nil,
+            receiptTimeout: waitForLimit * 10, handOffLimit: .seconds(30), scanDeadline: waitForLimit * 10, places: nil,
             hosts: [AgentHostIntegration(kind: UltimateHost.kind, make: { ultimate })], hostAllowed: { _ in true },
             hostDeadline: .seconds(3600), hostConfirmDelay: .seconds(3), heldLimit: .milliseconds(100),
             processEnvironment: { _, _ in [:] }, processParent: { _ in nil }, now: Date.init,
@@ -756,7 +757,7 @@ struct UltimateHostTests {
         let transport = AgentHubTests.FakeTransport()
         let hub = AgentHub(
             transport: transport, discovery: [], names: nil, focus: nil, front: nil,
-            receiptTimeout: .milliseconds(50), handOffLimit: .seconds(30), scanDeadline: .seconds(30), places: nil,
+            receiptTimeout: waitForLimit * 10, handOffLimit: .seconds(30), scanDeadline: waitForLimit * 10, places: nil,
             hosts: [AgentHostIntegration(kind: UltimateHost.kind, make: { ultimate })], hostAllowed: { _ in true },
             hostDeadline: .seconds(3600), hostConfirmDelay: .seconds(3), heldLimit: .milliseconds(100),
             processEnvironment: { _, _ in [:] }, processParent: { _ in nil }, now: Date.init,
@@ -890,7 +891,7 @@ struct UltimateHostTests {
         _ = await ultimate.scan()
         front.app = Self.browser
         ultimate.observe(.shown(session: "61@\(Self.home)", on: false, problem: "What Ultimate shows has no message box. Open a conversation, or say its name."))
-        await waitFor(within: .milliseconds(50)) { false }
+        #expect(await waitFor { ultimate.appShowing(location("61")) != nil })
         ultimate.observe(.shown(session: "61@\(Self.home)", on: true, pageConversation: "61"))
         await waitFor { ultimate.appShowing(location("61")) != nil }
         front.app = Self.terminal
@@ -958,7 +959,7 @@ struct UltimateHostTests {
         private var now = 0
         private var peak = 0
         var most: Int { lock.withLock { peak } }
-        func enter() { lock.withLock { now += 1; peak = max(peak, now) } }
+        func enter() -> Int { lock.withLock { now += 1; peak = max(peak, now); return now } }
         func leave() { lock.withLock { now -= 1 } }
     }
 

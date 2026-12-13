@@ -101,7 +101,7 @@ are the ones that must never break; the guide explains why and what else applies
   - Commit drains the tail through `finishDraining()`; `stop()` discards audio and is for cancel only.
   - The realtime IO callback takes no lock, allocates nothing, makes no syscall, and resumes no task.
   - HAL bring-up and teardown run off the main thread on the serial control queue, under the watchdog.
-  - Validate capture changes with `KeyScribe --capture-probe`; a capture defect is inaudible.
+  - Validate capture changes with `make capture-probe`; a capture defect is inaudible.
 - **Hotkeys, triggers, permissions** → `docs/development/areas/hotkeys-and-permissions.md` (modifier
   matcher, Carbon chords, event taps, keyboard layouts, conflicts and shadowing, TCC).
   - Never call `tapCreate` before `AXIsProcessTrusted()`; never request Input Monitoring.
@@ -272,6 +272,11 @@ keyscribe/
   engines. It skips the app tests: run `make check` before calling a change done. It checks the printed cheat sheet's
   page breaks (`make test-cheatsheet`), runs `make test`, then builds with the oldest supported Xcode
   (`make check-min-xcode`), which catches code only a newer compiler accepts.
+- **Build and test through `make` or the build scripts, never a bare `swift build`, `swift test` or
+  `xcodebuild`.** They take turns on one lock shared by every worktree of the repo (`scripts/build-lock.py`,
+  a lock file in the git common dir), so parallel branches compile one at a time, and they cap the compiler
+  at half the cores (`KEYSCRIBE_JOBS` overrides). A waiting build says whose build it waits on and gives up
+  after 30 minutes (`KEYSCRIBE_BUILD_LOCK_TIMEOUT`).
 - **A fix covers every site of the pattern.** Before reporting a review finding fixed, grep for the same
   pattern elsewhere and fix the siblings too, and make its regression test reproduce the failing window
   itself (no reload before the retry, no loosened timing, no fixture that sidesteps the bug).
@@ -292,8 +297,11 @@ keyscribe/
   PRIVACY), `docs/reference/`, `docs/development/ui_design.md`, and in-app strings for the old name and
   for any promise about the behavior.
 - **A test waits for the outcome it checks, never for a count of yields or a short wall-clock cap.** The suite runs
-  `@MainActor` tests in parallel, and one can go 14–15 s without being scheduled (measured 2026-11-29), so an
-  `await Task.yield()` loop or a two-second poll passes alone and fails at random in `make test`. Wait with
+  `@MainActor` tests in parallel on one main thread, and one can go 14–15 s without being scheduled (measured
+  2026-11-29), so an `await Task.yield()` loop or a two-second poll passes alone and fails at random in `make test`.
+  Swift Testing starts every test at once by default; under load that starved tests past the 60 s `waitFor` limit
+  (251 issues in one run at load 100, measured 2026-12-13), so the Makefile caps the suite at 8 tests at a time
+  (`SWT_EXPERIMENTAL_MAXIMUM_PARALLELIZATION_WIDTH`). Run the suite through `make test`. Wait with
   `waitFor` (`Tests/KeyScribeTests/WaitFor.swift`); give code under test limits no starvation reaches unless the
   limit is what the test is about. A bounded pause a test means to run out says so with `waitFor(within:)`.
 - **Grep-able invariants are pinned by `SourceInvariantsTests`** (Kit tests), each with an allowlist of the

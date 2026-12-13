@@ -11,6 +11,7 @@
 # lives outside the checkout so the two compilers never share a cache, and is kept between runs.
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+[ -n "${KEYSCRIBE_BUILD_LOCK_HELD:-}" ] || exec "$ROOT/scripts/build-lock.py" "$ROOT/scripts/check-min-xcode.sh" "$@"
 REQUIRED_XCODE="26.6"
 SCRATCH="${KEYSCRIBE_MIN_XCODE_BUILD_DIR:-$HOME/Library/Caches/keyscribe-min-xcode}"
 RELEASE_SCRATCH="$SCRATCH-release"
@@ -42,6 +43,6 @@ build_system=""
 if xcrun swift build --help 2>/dev/null | grep -q -- '--build-system'; then build_system="--build-system native"; fi
 cd "$ROOT"
 # shellcheck disable=SC2086  # deliberate split: either empty or the two flag tokens
-timeout --foreground "$LIMIT" xcrun swift build --build-tests --scratch-path "$SCRATCH" $build_system
+timeout --foreground "$LIMIT" xcrun swift build -j "$KEYSCRIBE_JOBS" --build-tests --scratch-path "$SCRATCH" $build_system
 # shellcheck disable=SC2086
-timeout --foreground "$LIMIT" xcrun swift build -c release --target KeyScribeApp --scratch-path "$RELEASE_SCRATCH" $build_system
+timeout --foreground "$LIMIT" xcrun swift build -j "$KEYSCRIBE_JOBS" -c release --target KeyScribeApp --scratch-path "$RELEASE_SCRATCH" $build_system

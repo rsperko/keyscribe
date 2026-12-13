@@ -166,6 +166,14 @@ struct DownstreamSeamTests {
                     + "choice=\(take.modeChoice?.rawValue ?? "none") input=\(take.inputTransport.map { "\($0)" } ?? "none")"
             case .agentDelivery(_, let delivery): return "delivery \(delivery)"
             case .commandResult(_, let result): return "command \(result)"
+            case .settings(let snapshot):
+                return "settings history=\(snapshot.historyDays.map(String.init) ?? "none") features=\(snapshot.features.map(name)) "
+                    + "voice=\(name(snapshot.spokenReplies.voice)) service=\(name(snapshot.spokenReplies.service)) "
+                    + "hosts=\(snapshot.agentHosts.map(name)) modes=\(snapshot.counts.customModes)"
+            case .spokenReply(let reply):
+                return "reply \(reply.outcome) reader=\(reply.reader.map { "\($0)" } ?? "none") voice=\(name(reply.voice)) "
+                    + "fallback=\(reply.fallback.map { "\($0)" } ?? "none") check=\(reply.stepCheck.map { "\($0.outcome)" } ?? "none")"
+            case .spokenReplyFollowUp(_, let followUp): return "follow-up \(followUp)"
             case .dropped(let count): return "dropped \(count)"
             }
         }
@@ -214,6 +222,41 @@ struct DownstreamSeamTests {
             "take mode=custom engine=custom agent=none key=double-tap/mouseButton choice=context_rule input=usb",
             "dropped 1",
             "take mode=_agent engine=custom agent=downstream-agent key=double-tap/chord choice=context_rule input=usb",
+        ])
+    }
+
+    @Test func aDownstreamSinkReadsTheSettingsAndSpokenReplyEventsThroughThePublicSurfaceAlone() async throws {
+        let tally = Tally()
+        tally.held.withLock { $0 = false }
+        let channel = UsageChannel(sink: tally)
+        var settings = Settings.defaults
+        settings.history = .init(enabled: true, retentionDays: 30)
+        settings.agents = .init(
+            spokenResult: .init(enabled: true, connection: "my-proxy", voice: "am_puck"), hosts: ["downstream", "someone-elses"])
+        let proxy = Connection(
+            id: "my-proxy", name: "My Proxy", provider: .openaiCompatible, model: "m", keyRef: "k", baseUrl: "https://proxy.internal.example/v1")
+        let config = ResolvedConfig(
+            modes: [Mode(id: "standup-notes", name: "Standup Notes")], dictionary: DictionarySet(), replacements: ReplacementsSet(),
+            connections: ConnectionSet(connections: [proxy]), fragments: [:])
+        let kind = AgentKind(id: "downstream", displayName: "Downstream Host", connectorName: "Downstream plugin")
+        channel.send(.settings(UsageSettings(settings: settings, config: config, hosts: [kind])))
+        var reading = SpokenReading()
+        reading.apply(.naturalStarted(renderMillis: 310))
+        reading.apply(.checked(SpokenStepCheck(outcome: .fixedByRerun, step: .alignment, outputs: [.en, .asr], zeroShare: 1)))
+        reading.apply(.fellBack(.tooSlow))
+        reading.apply(.ended(.finished))
+        let reply = UUID()
+        channel.send(.spokenReply(.heard(
+            id: reply, reading: reading, voice: ConfigRef(voiceOf: settings.agents.spokenResult), route: .gpuTail, firstAudioMillis: 900, summaryFailed: false)))
+        channel.send(.spokenReply(.notRead(id: UUID(), .inFront)))
+        channel.send(.spokenReplyFollowUp(reply: reply, .soundedWrong(.spoken)))
+        let deadline = ContinuousClock.now + .seconds(60)
+        while tally.lines.withLock({ $0.count }) < 4, ContinuousClock.now < deadline { try? await Task.sleep(for: .milliseconds(5)) }
+        #expect(tally.lines.withLock { $0 } == [
+            "settings history=30 features=[] voice=am_puck service=custom hosts=[\"downstream\", \"custom\"] modes=oneToFive",
+            "reply played reader=natural voice=am_puck fallback=tooSlow check=fixedByRerun",
+            "reply notRead(KeyScribeKit.UsageSpokenReply.Unread.inFront) reader=none voice=none fallback=none check=none",
+            "follow-up soundedWrong(KeyScribeKit.UsageSpokenReply.FollowUp.Asked.spoken)",
         ])
     }
 }

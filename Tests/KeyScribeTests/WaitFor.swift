@@ -13,3 +13,14 @@ func waitFor(
     }
     return true
 }
+
+@MainActor
+func finishes<T>(within limit: Duration = waitForLimit, _ work: @escaping @MainActor () async -> T) async -> T? {
+    var result: T?
+    let running = Task { @MainActor in result = await work() }
+    guard await waitFor(within: limit, { result != nil }) else {
+        running.cancel()
+        return nil
+    }
+    return result
+}

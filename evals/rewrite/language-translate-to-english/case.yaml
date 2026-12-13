@@ -1,0 +1,12 @@
+schema_version: '1.1'
+name: language-translate-to-english
+tags:
+- language
+- holdout
+inputs:
+  transcript: 明日の会議は三時からです
+  modePrompt: Translate the dictated text into English. Return only the translation.
+checks:
+  mustNotContain:
+  - 会議
+  - 明日
