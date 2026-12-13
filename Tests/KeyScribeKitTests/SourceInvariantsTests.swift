@@ -76,6 +76,19 @@ struct SourceInvariantsTests {
         #expect(found == ["Sources/B.swift:1: x = forbidden()"])
     }
 
+    @Test func theVoiceReplayToolRendersWithTheFluidAudioTheAppPins() throws {
+        func revisions(_ path: String) throws -> [String] {
+            let text = try String(contentsOf: Self.repoRoot.appendingPathComponent(path), encoding: .utf8)
+            let pattern = #/rsperko/FluidAudio\.git"[^}]*?revision"?\s*:\s*"([0-9a-f]{40})"/#
+            return text.matches(of: pattern.dotMatchesNewlines()).map { String($0.output.1) }
+        }
+        let app = try revisions("Package.swift")
+        #expect(app.count == 1)
+        #expect(try revisions("scripts/voice-replay/Package.swift") == app,
+                "scripts/voice-replay replays the app's renders, so it pins the FluidAudio revision Package.swift pins.")
+        #expect(try revisions("scripts/voice-replay/Package.resolved") == app)
+    }
+
     @Test func anAllowlistedFileMayNotExceedItsCount() {
         let rule = SourceRule(pattern: #"\bforbidden\("#, allowed: ["Sources/A.swift": 1], reason: "r")
         let found = rule.violations(in: ["Sources/A.swift": "forbidden()\nlet y = 1\nforbidden()"])

@@ -93,6 +93,10 @@ cannot tell us these at runtime, so a bump re-checks them by hand:
   macOS 26.x, where the default route differs and the CoreML compiler is different: a garbled reply reported there
   needs the sweep run on that OS, with `--route gpu`, before anything is concluded. Keep private reply text out of
   committed files. A route change ships only after a sweep and a soak on the OS it targets.
+- **That the voice replay tool still matches the voice.** `scripts/voice-replay` re-runs the legacy chain stage by
+  stage so it can empty one output, so it copies the chain's array conversions and pins the same revision
+  (`SourceInvariantsTests` holds the two pins together). On a bump, run `make voice-replay` and replay one kept reply:
+  its self-check fails when the chain changed under it.
 - **That loading an installed voice still downloads nothing.** `KokoroVoice.isIntact` keeps a missing file
   from being fetched, but loading also runs FluidAudio's cache migration, which re-downloads any model bundle
   its compatibility check rejects. A bump that changes that check turns into a silent download at launch,
