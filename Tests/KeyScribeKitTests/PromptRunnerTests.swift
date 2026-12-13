@@ -26,6 +26,13 @@ struct PromptRunnerArgumentsTests {
             #expect(try FileManager.default.destinationOfSymbolicLink(atPath: folder.appendingPathComponent(name).path) == "/nonexistent")
         }
         #expect(PromptRunner.outFolderProblem(root.appendingPathComponent("notes.txt"))?.contains("is not a folder") == true)
+        let dangling = root.appendingPathComponent("dangling")
+        try FileManager.default.createSymbolicLink(atPath: dangling.path, withDestinationPath: "/nonexistent")
+        #expect(PromptRunner.outFolderProblem(dangling)?.contains("is not a folder") == true)
+        let linked = root.appendingPathComponent("linked")
+        try FileManager.default.createSymbolicLink(atPath: linked.path, withDestinationPath: root.appendingPathComponent("empty").path)
+        try FileManager.default.createDirectory(at: root.appendingPathComponent("empty"), withIntermediateDirectories: true)
+        #expect(PromptRunner.outFolderProblem(linked) == nil)
     }
 
     @Test func parsesARunWithEveryFlag() throws {

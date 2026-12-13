@@ -79,7 +79,8 @@ public enum PromptRunner {
 
     public static func outFolderProblem(_ folder: URL) -> String? {
         var isFolder: ObjCBool = false
-        if FileManager.default.fileExists(atPath: folder.path, isDirectory: &isFolder), !isFolder.boolValue {
+        if (try? FileManager.default.attributesOfItem(atPath: folder.path)) != nil,
+           !FileManager.default.fileExists(atPath: folder.path, isDirectory: &isFolder) || !isFolder.boolValue {
             return "\(folder.path) is not a folder"
         }
         let held = outputFiles.filter { (try? FileManager.default.attributesOfItem(atPath: folder.appendingPathComponent($0).path)) != nil }
