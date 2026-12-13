@@ -31,11 +31,19 @@ enum PromptRunnerCommand {
             return 1
         }
 
-        var files = [
-            "request.json": PromptRunner.requestJSON(built),
-            "settings.json": PromptRunner.settingsJSON(
-                built, variant: parsed.variant, stage: parsed.stage, resolvedModel: nil),
-        ]
+        let client = HTTPLLMClient()
+        var files: [String: Data]
+        do {
+            files = [
+                "request.json": try PromptRunner.requestJSON(body: client.initialRequestBody(
+                    system: built.prompt.system, user: built.prompt.user, connection: built.connection)),
+                "settings.json": try PromptRunner.settingsJSON(
+                    built, variant: parsed.variant, stage: parsed.stage, resolvedModel: nil),
+            ]
+        } catch {
+            fail(String(describing: error))
+            return 1
+        }
         if parsed.action == .run {
             let raw: String
             if let replyPath = parsed.reply {
@@ -47,10 +55,10 @@ enum PromptRunnerCommand {
                 }
             } else {
                 do {
-                    let reply = try await HTTPLLMClient().reply(
+                    let reply = try await client.reply(
                         system: built.prompt.system, user: built.prompt.user, connection: built.connection)
                     raw = reply.text
-                    files["settings.json"] = PromptRunner.settingsJSON(
+                    files["settings.json"] = try PromptRunner.settingsJSON(
                         built, variant: parsed.variant, stage: parsed.stage, resolvedModel: reply.model)
                 } catch {
                     fail(providerFailure(error))
@@ -84,13 +92,14 @@ enum PromptRunnerCommand {
             case .networkConnectionLost: return "connection reset: \(url.localizedDescription)"
             case .timedOut: return "ETIMEDOUT: \(url.localizedDescription)"
             case .cannotConnectToHost: return "ECONNREFUSED: \(url.localizedDescription)"
+            case .dnsLookupFailed: return "EAI_AGAIN: \(url.localizedDescription)"
             default: return url.localizedDescription
             }
         }
         if case ProviderTransportError.unreachable = error {
             return "ETIMEDOUT: \(ProviderTransportError.unreachable.rewriteFailureReason)"
         }
-        return String(describing: error)
+        return RewriteService.sanitizedReason(for: error)
     }
 
     private static func fail(_ message: String) {

@@ -60,7 +60,9 @@ struct PromptRunnerTests {
         let unknownCheck = Data(#"{"inputs": {"transcript": "a", "modePrompt": "b"}, "checks": {"mustContian": ["a"]}}"#.utf8)
         let unknownField = Data(#"{"inputs": {"transcript": "a", "modePrompt": "b", "field": {"multiLine": true}}}"#.utf8)
         let missing = Data(#"{"inputs": {"transcript": "a"}}"#.utf8)
-        for data in [unknown, unknownCheck, unknownField, missing, Data("[]".utf8)] {
+        let badRegex = Data(#"{"inputs": {"transcript": "a", "modePrompt": "b"}, "checks": {"regexAbsent": ["["]}}"#.utf8)
+        let loneBound = Data(#"{"inputs": {"transcript": "a", "modePrompt": "b"}, "checks": {"maxWer": 0.3}}"#.utf8)
+        for data in [unknown, unknownCheck, unknownField, missing, badRegex, loneBound, Data("[]".utf8)] {
             #expect(throws: PromptRunnerError.self) { try PromptRunner.decodeCase(data) }
         }
     }
@@ -95,16 +97,27 @@ struct PromptRunnerTests {
         #expect(try object(PromptRunner.checksJSON([]))["all"] as? Bool == true)
     }
 
-    @Test func requestAndSettingsAreStableEchoTheFlagsAndCarryNoKey() throws {
+    @Test func requestBodyIsWrittenWithStableKeyOrder() throws {
+        let one = try PromptRunner.requestJSON(body: Data(#"{"model": "m", "temperature": 0.2, "messages": []}"#.utf8))
+        let other = try PromptRunner.requestJSON(body: Data(#"{"messages": [], "model": "m", "temperature": 0.2}"#.utf8))
+        #expect(one == other)
+        #expect(throws: PromptRunnerError.self) { try PromptRunner.requestJSON(body: Data("[]".utf8)) }
+    }
+
+    @Test func refusesToWriteAnEndpointThatCouldCarryASecret() throws {
+        for base in ["https://proxy.example/v1?api_key=SECRET", "https://user:SECRET@proxy.example/v1"] {
+            var leaky = connection
+            leaky.baseUrl = base
+            #expect(throws: PromptRunnerError.self) { try PromptRunner.endpoint(for: leaky) }
+        }
+        #expect(try PromptRunner.endpoint(for: Connection(
+            id: "g", name: "G", provider: .gemini, model: "flash", keyRef: "k")) == "https://generativelanguage.googleapis.com/v1beta")
+    }
+
+    @Test func settingsEchoTheFlagsAndCarryNoKey() throws {
         let c = try PromptRunner.decodeCase(Self.inputs)
         let built = try PromptRunner.build(c, variant: "baseline", connection: connection)
-        let request = PromptRunner.requestJSON(built)
-        #expect(request == PromptRunner.requestJSON(try PromptRunner.build(c, variant: "baseline", connection: connection)))
-        let messages = try #require(try object(request)["messages"] as? [[String: String]])
-        #expect(messages == [
-            ["role": "system", "content": built.prompt.system], ["role": "user", "content": built.prompt.user],
-        ])
-        let settingsData = PromptRunner.settingsJSON(built, variant: "baseline", stage: .shipped, resolvedModel: "qwen-4bit")
+        let settingsData = try PromptRunner.settingsJSON(built, variant: "baseline", stage: .shipped, resolvedModel: "qwen-4bit")
         let settings = try object(settingsData)
         let requested = try #require(settings["requested"] as? [String: Any])
         #expect(requested["variant"] as? String == "baseline")
@@ -113,10 +126,8 @@ struct PromptRunnerTests {
         #expect(requested["endpoint"] as? String == "http://127.0.0.1:11234/v1")
         #expect(requested["temperature"] as? Double == 0.2)
         #expect((settings["resolved"] as? [String: Any])?["model"] as? String == "qwen-4bit")
-        for data in [request, settingsData] {
-            let text = String(decoding: data, as: UTF8.self)
-            #expect(text.contains(/"temperature" : 0.2\b(?!\d)/))
-            #expect(!text.contains(connection.keyRef))
-        }
+        let text = String(decoding: settingsData, as: UTF8.self)
+        #expect(text.contains(/"temperature" : 0.2\b(?!\d)/))
+        #expect(!text.contains(connection.keyRef))
     }
 }

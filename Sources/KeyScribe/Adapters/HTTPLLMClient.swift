@@ -78,6 +78,16 @@ struct HTTPLLMClient: LLMClient {
         }
     }
 
+    func initialRequestBody(system: String, user: String, connection: Connection) throws -> Data {
+        var wired = connection
+        if connection.provider == .openai || connection.provider == .openaiCompatible {
+            wired.wireAPI = Self.startingWire(for: connection)
+        }
+        let request = try buildRequest(
+            system: system, user: user, connection: wired, key: "", adaptations: .initial(for: wired))
+        return request.httpBody ?? Data()
+    }
+
     func reasoningOutcome(for connection: Connection) async -> ReasoningOutcome? {
         var wired = connection
         if connection.provider == .openai || connection.provider == .openaiCompatible {
