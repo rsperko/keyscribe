@@ -73,11 +73,11 @@ struct AgentHubTests {
     }
 
     final class Clock: @unchecked Sendable { var now = Date(timeIntervalSince1970: 1000) }
-    private static let deadline = Date(timeIntervalSince1970: 1030)
+    private static let deadline = Date(timeIntervalSince1970: 2200)
 
     private func makeHub(
-        receiptTimeout: Duration = .seconds(5), handOffLimit: Duration = .seconds(30), disconnectGrace: Duration = .seconds(30),
-        checkWait: Duration = .seconds(5), clock: Clock = Clock()
+        receiptTimeout: Duration = waitForLimit * 10, handOffLimit: Duration = waitForLimit * 20, disconnectGrace: Duration = .seconds(30),
+        checkWait: Duration = waitForLimit * 10, clock: Clock = Clock()
     ) -> (AgentHub, FakeTransport, Registry, Notices) {
         let transport = FakeTransport()
         let registry = Registry()
@@ -85,7 +85,7 @@ struct AgentHubTests {
         var counter = 0
         let hub = AgentHub(
             transport: transport, scan: { registry.entries }, receiptTimeout: receiptTimeout, handOffLimit: handOffLimit,
-            checkWait: checkWait, disconnectGrace: disconnectGrace, scanDeadline: .seconds(30), now: { clock.now }
+            checkWait: checkWait, disconnectGrace: disconnectGrace, scanDeadline: waitForLimit * 10, now: { clock.now }
         ) {
             counter += 1
             return "r\(counter)"
@@ -964,7 +964,10 @@ struct AgentHubTests {
         let (hub, transport, registry, _) = makeHub()
         await connected(hub, transport, registry, status: "busy")
         greet(hub, working())
-        hub.sleep = { _ in await Task.yield() }
+        let firstCue = AgentHub.stillWorkingFirst
+        hub.sleep = { delay in
+            if delay != firstCue { try await Task.sleep(for: delay) }
+        }
         hub.stillWorkingWanted = { true }
         var cues = 0
         hub.onStillWorking = { _, _, _ in cues += 1 }
@@ -997,9 +1000,12 @@ struct AgentHubTests {
         let (hub, transport, registry, _) = makeHub()
         await connected(hub, transport, registry, status: "busy")
         greet(hub, working())
-        final class Gate: @unchecked Sendable { var open = false }
-        let gate = Gate()
-        hub.sleep = { _ in while !gate.open { await Task.yield() } }
+        let gate = Signal("the turn is waiting for approval")
+        let cueDelay = AgentHub.stillWorkingFirst
+        hub.sleep = { delay in
+            if delay == cueDelay { await gate.wait() }
+            else { try await Task.sleep(for: delay) }
+        }
         hub.stillWorkingWanted = { true }
         var cues = 0
         hub.onStillWorking = { _, _, _ in cues += 1 }
@@ -1008,7 +1014,7 @@ struct AgentHubTests {
         hub.followSteer(of: "claude:s1", for: "r9", text: "use the other file")
         registry.set("s1", status: "waiting", waitingFor: "permission prompt")
         await hub.rescan()
-        gate.open = true
+        gate.fire()
         await waitFor(within: .milliseconds(200)) { false }
         #expect(cues == 0)
         hub.handle(.turnComplete(session: "claude:s1", reason: "answer", answer: "Done."))
@@ -1018,7 +1024,10 @@ struct AgentHubTests {
         let (hub, transport, registry, _) = makeHub()
         await connected(hub, transport, registry, status: "busy")
         greet(hub, working())
-        hub.sleep = { _ in await Task.yield() }
+        let firstCue = AgentHub.stillWorkingFirst
+        hub.sleep = { delay in
+            if delay != firstCue { try await Task.sleep(for: delay) }
+        }
         hub.stillWorkingWanted = { true }
         var cues = 0
         hub.onStillWorking = { _, _, _ in cues += 1 }
@@ -1474,7 +1483,7 @@ struct AgentHubTests {
         await untilSent(transport, sentBefore + 1)
         hub.handle(.undelivered(request: "r1", reason: "instanceGone", handedOff: true))
         #expect(await first == .waiting("keyscribe"))
-        try? await Task.sleep(for: .milliseconds(80))
+        await waitFor(within: .milliseconds(80)) { false }
         #expect(notices.items.isEmpty)
     }
 
@@ -1532,8 +1541,8 @@ struct AgentHubTests {
             for answersAfterDoubt in drop == .instanceGone ? [false] : [false, true] {
                 for answer in [AgentDeliveryReport.State.unknown, .seen, .handed, .holding] {
                     let (hub, transport, registry, notices) = makeHub(
-                        receiptTimeout: receiptCheckFirst ? .milliseconds(20) : .seconds(8),
-                        checkWait: answersAfterDoubt ? .milliseconds(50) : .seconds(5))
+                        receiptTimeout: receiptCheckFirst ? .milliseconds(20) : waitForLimit * 10,
+                        checkWait: answersAfterDoubt ? .milliseconds(50) : waitForLimit * 10)
                     await connected(hub, transport, registry)
                     let features = holder == .older ? ["readiness", "check"] : ["readiness", "check", "checkOnReturn"]
                     greet(hub, .init(protocolVersion: 1, agent: "claude", agentVersion: "", instance: "i1", session: "claude:s1", pid: 0,
@@ -1602,6 +1611,15 @@ struct AgentHubTests {
         #expect(transport.pinned["check-r1-1-i1"] == "i1")
         hub.handle(.checked(request: "r1", check: "check-r1-1-i1", report: AgentDeliveryReport(state: .unknown, turn: "")))
         #expect(([await receipt.value] + notices.items).last == .notSent("keyscribe", reason: .connectionDropped))
+    }
+
+    private func holdReceiptDeadline(on hub: AgentHub, for timeout: Duration) -> Signal {
+        let deadline = Signal("receipt deadline released")
+        hub.handOffSleep = { delay in
+            if delay == timeout { await deadline.wait() }
+            else { try await Task.sleep(for: delay) }
+        }
+        return deadline
     }
 
     private func gated() async -> (AgentHub, FakeTransport, Notices, Sleeps) {
@@ -1743,12 +1761,14 @@ struct AgentHubTests {
     @Test(arguments: ["expired", "connectionGap", "instanceGone"])
     func aWaitingTakeTheBridgeNeverHandedOffFollowsNoLaterTurn(_ reason: String) async {
         let (hub, transport, registry, _) = makeHub(receiptTimeout: .milliseconds(20))
+        let receiptDeadline = holdReceiptDeadline(on: hub, for: .milliseconds(20))
         await connected(hub, transport, registry)
         var origins: [String?] = []
         hub.onResult = { _, _, _, _, origin, _ in origins.append(origin) }
         async let receipt = hub.deliver("one", to: "claude:s1")
         await untilSent(transport, 1)
         hub.handle(.turnStarted(session: "claude:s1", turn: "t1"))
+        receiptDeadline.fire()
         #expect(await receipt == .waiting("keyscribe", busy: true))
         hub.handle(.undelivered(request: "r1", reason: reason, handedOff: false))
         hub.handle(.turnComplete(session: "claude:s1", reason: "answer", answer: "Unrelated.", after: nil, turn: "t1"))
@@ -1891,7 +1911,7 @@ struct AgentHubTests {
         hub.onResult = { _, _, _, _, origin, _ in origins.append(origin) }
         async let receipt = hub.deliver("run the tests", to: "claude:s1")
         await untilChecked(transport)
-        #expect(checks(transport) == [.check(id: "check-r1-1", expectedSession: "claude:s1", request: "r1", expiresAt: clock.now.addingTimeInterval(5))])
+        #expect(checks(transport) == [.check(id: "check-r1-1", expectedSession: "claude:s1", request: "r1", expiresAt: clock.now.addingTimeInterval(600))])
         hub.handle(.checked(request: "r1", check: "check-r1-1", report: AgentDeliveryReport(state: .seen, turn: "t1")))
         #expect(await receipt == .sent("keyscribe"))
         #expect(notices.items.isEmpty)
@@ -1999,15 +2019,24 @@ struct AgentHubTests {
 
     @Test func aReceiptTimerFromAnEarlierHandOffNeverDoubtsTheMessageSentAgain() async {
         let (hub, transport, registry, _) = makeHub(receiptTimeout: .milliseconds(60))
+        let sleeps = Sleeps()
+        hub.handOffSleep = { await sleeps.sleep($0) }
         await connected(hub, transport, registry)
         async let receipt = hub.deliver("run the tests", to: "claude:s1")
         await untilSent(transport, 1)
+        #expect(await waitFor { sleeps.pending.filter { $0 == .milliseconds(60) }.count == 1 })
         hub.handle(.refused(request: "r1", reason: "working"))
         #expect(await receipt == .queued("keyscribe"))
-        try? await Task.sleep(for: .milliseconds(40))
+        let retry = Signal("retry receipt deadline")
+        hub.handOffSleep = { delay in
+            if delay == .milliseconds(60) { await retry.wait() }
+            else { await sleeps.sleep(delay) }
+        }
         hub.handle(.turnComplete(session: "claude:s1", reason: "answer", answer: ""))
         #expect(transport.sent.map(\.0.id) == ["r1", "r1~1"])
-        try? await Task.sleep(for: .milliseconds(35))
+        defer { retry.fire(); sleeps.release { _ in true } }
+        await pass(sleeps, .milliseconds(60))
+        await waitFor(within: .milliseconds(35)) { false }
         #expect(hub.delivery(of: "r1")?.doubted == nil)
     }
 
@@ -2033,6 +2062,7 @@ struct AgentHubTests {
     func anUnconfirmedTakeFollowsOnlyATurnThatCarriesItsWords(prompt: TurnPrompt, typed: TypedReport) async {
         for turnBeforeDoubt in [false, true] {
             let (hub, transport, registry, _) = makeHub(receiptTimeout: .milliseconds(20))
+            let receiptDeadline = holdReceiptDeadline(on: hub, for: .milliseconds(20))
             await connected(hub, transport, registry)
             var origins: [String?] = []
             hub.onResult = { _, _, _, _, origin, _ in origins.append(origin) }
@@ -2049,6 +2079,7 @@ struct AgentHubTests {
             async let receipt = hub.deliver("run the tests", to: "claude:s1")
             await untilSent(transport, 1)
             if turnBeforeDoubt { turn() }
+            receiptDeadline.fire()
             #expect(await receipt == .waiting("keyscribe", busy: turnBeforeDoubt))
             if !turnBeforeDoubt { turn() }
             hub.handle(.turnComplete(session: "claude:s1", reason: "answer", answer: "Done."))
@@ -2109,7 +2140,7 @@ struct AgentHubTests {
         let sleeps = Sleeps()
         var counter = 0
         let hub = AgentHub(
-            transport: transport, discovery: [pi], receiptTimeout: .seconds(8), handOffLimit: .seconds(60), scanDeadline: .seconds(30),
+            transport: transport, discovery: [pi], receiptTimeout: .seconds(8), handOffLimit: .seconds(60), scanDeadline: waitForLimit * 10,
             makeId: {
                 counter += 1
                 return "r\(counter)"
@@ -2137,12 +2168,14 @@ struct AgentHubTests {
 
     @Test func aTurnThatStartedBeforeTheDoubtIsTheOneFollowed() async {
         let (hub, transport, registry, _) = makeHub(receiptTimeout: .milliseconds(20))
+        let receiptDeadline = holdReceiptDeadline(on: hub, for: .milliseconds(20))
         await connected(hub, transport, registry)
         var origins: [String?] = []
         hub.onResult = { _, _, _, _, origin, _ in origins.append(origin) }
         async let receipt = hub.deliver("run the tests", to: "claude:s1")
         await untilSent(transport, 1)
         hub.handle(.turnStarted(session: "claude:s1", turn: "t1", prompt: AgentPromptDigest.of("run the tests")))
+        receiptDeadline.fire()
         #expect(await receipt == .waiting("keyscribe", busy: true))
         hub.handle(.turnComplete(session: "claude:s1", reason: "answer", answer: "All green."))
         #expect(origins == ["r1"])
@@ -2150,6 +2183,7 @@ struct AgentHubTests {
 
     @Test func aTurnThatStartedAndEndedBeforeTheDoubtLeavesTheNextTurnUnfollowed() async {
         let (hub, transport, registry, _) = makeHub(receiptTimeout: .milliseconds(40))
+        let receiptDeadline = holdReceiptDeadline(on: hub, for: .milliseconds(40))
         await connected(hub, transport, registry)
         var origins: [String?] = []
         hub.onResult = { _, _, _, _, origin, _ in origins.append(origin) }
@@ -2157,6 +2191,7 @@ struct AgentHubTests {
         await untilSent(transport, 1)
         hub.handle(.turnStarted(session: "claude:s1", turn: "t1", prompt: AgentPromptDigest.of("run the tests")))
         hub.handle(.turnComplete(session: "claude:s1", reason: "answer", answer: "All green."))
+        receiptDeadline.fire()
         #expect(await receipt == .waiting("keyscribe"))
         hub.handle(.turnStarted(session: "claude:s1", turn: "t2", prompt: AgentPromptDigest.of("run the tests")))
         hub.handle(.turnComplete(session: "claude:s1", reason: "answer", answer: "Someone else's."))
@@ -2166,6 +2201,7 @@ struct AgentHubTests {
 
     @Test func aTurnIsNeverFollowedOnceACheckSaysTheMessageHasNotEnteredTheConversation() async {
         let (hub, transport, registry, _) = makeHub(receiptTimeout: .milliseconds(20))
+        let receiptDeadline = holdReceiptDeadline(on: hub, for: .milliseconds(20))
         await connected(hub, transport, registry)
         canCheck(hub)
         var origins: [String?] = []
@@ -2173,6 +2209,7 @@ struct AgentHubTests {
         async let receipt = hub.deliver("run the tests", to: "claude:s1")
         await untilSent(transport, 1)
         hub.handle(.turnStarted(session: "claude:s1", turn: "t1", prompt: AgentPromptDigest.of("run the tests")))
+        receiptDeadline.fire()
         await untilChecked(transport)
         hub.handle(.checked(request: "r1", check: "check-r1-1", report: AgentDeliveryReport(state: .handed, miss: "other")))
         #expect(await receipt == .waiting("keyscribe", busy: true))
@@ -2207,6 +2244,7 @@ struct AgentHubTests {
     @Test(arguments: [true, false])
     func aMessageTheUserTypedOverBeforeItsDoubtNeverFollowsATurn(_ turnStartedFirst: Bool) async {
         let (hub, transport, registry, _) = makeHub(receiptTimeout: .milliseconds(30))
+        let receiptDeadline = holdReceiptDeadline(on: hub, for: .milliseconds(30))
         await connected(hub, transport, registry)
         var origins: [String?] = []
         hub.onResult = { _, _, _, _, origin, _ in origins.append(origin) }
@@ -2214,6 +2252,7 @@ struct AgentHubTests {
         await untilSent(transport, 1)
         hub.handle(.typed(session: "claude:s1"))
         if turnStartedFirst { hub.handle(.turnStarted(session: "claude:s1", turn: "t1")) }
+        receiptDeadline.fire()
         #expect(await receipt == .waiting("keyscribe", busy: turnStartedFirst))
         if !turnStartedFirst { hub.handle(.turnStarted(session: "claude:s1", turn: "t1")) }
         hub.handle(.turnComplete(session: "claude:s1", reason: "answer", answer: "The typed message's reply."))
@@ -2223,6 +2262,7 @@ struct AgentHubTests {
     @Test(arguments: [true, false])
     func aLateCheckSayingTheMessageNeverEnteredStopsFollowingItsTurn(_ turnStartedFirst: Bool) async {
         let (hub, transport, registry, _) = makeHub(receiptTimeout: .milliseconds(20), checkWait: .milliseconds(20))
+        let receiptDeadline = holdReceiptDeadline(on: hub, for: .milliseconds(20))
         await connected(hub, transport, registry)
         canCheck(hub)
         var origins: [String?] = []
@@ -2230,6 +2270,7 @@ struct AgentHubTests {
         async let receipt = hub.deliver("run the tests", to: "claude:s1")
         await untilSent(transport, 1)
         if turnStartedFirst { hub.handle(.turnStarted(session: "claude:s1", turn: "t1", prompt: AgentPromptDigest.of("run the tests"))) }
+        receiptDeadline.fire()
         #expect(await receipt == .waiting("keyscribe", busy: turnStartedFirst))
         #expect(hub.delivery(of: "r1")?.check == .unanswered)
         #expect((hub.delivery(of: "r1")?.followedTurn != nil) == turnStartedFirst)
@@ -2243,6 +2284,7 @@ struct AgentHubTests {
     @Test(arguments: [true, false])
     func aLateRefusalStopsFollowingTheTurnTheMessageWasDoubtedInto(_ throughCheck: Bool) async {
         let (hub, transport, registry, _) = makeHub(receiptTimeout: .milliseconds(20), checkWait: .milliseconds(20))
+        let receiptDeadline = holdReceiptDeadline(on: hub, for: .milliseconds(20))
         await connected(hub, transport, registry)
         canCheck(hub)
         var origins: [String?] = []
@@ -2250,6 +2292,7 @@ struct AgentHubTests {
         async let receipt = hub.deliver("run the tests", to: "claude:s1")
         await untilSent(transport, 1)
         hub.handle(.turnStarted(session: "claude:s1", turn: "t1", prompt: AgentPromptDigest.of("run the tests")))
+        receiptDeadline.fire()
         #expect(await receipt == .waiting("keyscribe", busy: true))
         #expect(hub.delivery(of: "r1")?.followedTurn != nil)
         if throughCheck {
@@ -2264,6 +2307,7 @@ struct AgentHubTests {
 
     @Test func aLateCheckKeepsAReplyTheUserAskedToHear() async {
         let (hub, transport, registry, _) = makeHub(receiptTimeout: .milliseconds(20), checkWait: .milliseconds(20))
+        let receiptDeadline = holdReceiptDeadline(on: hub, for: .milliseconds(20))
         await connected(hub, transport, registry)
         canCheck(hub)
         hub.speaks = { true }
@@ -2272,6 +2316,7 @@ struct AgentHubTests {
         async let receipt = hub.deliver("run the tests", to: "claude:s1")
         await untilSent(transport, 1)
         hub.handle(.turnStarted(session: "claude:s1", turn: "t1", prompt: AgentPromptDigest.of("run the tests")))
+        receiptDeadline.fire()
         #expect(await receipt == .waiting("keyscribe", busy: true))
         #expect(hub.delivery(of: "r1")?.followedTurn != nil)
         _ = hub.notify(session: "claude:s1", turn: "t1", on: true)
@@ -2693,7 +2738,7 @@ struct AgentHubTests {
         let registry = Registry()
         registry.set("a", cwd: "/src/api")
         registry.set("b", cwd: "/src/web")
-        let hub = AgentHub(transport: FakeTransport(), scan: { registry.entries }, names: AgentNameStore(directory: dir), scanDeadline: .seconds(30))
+        let hub = AgentHub(transport: FakeTransport(), scan: { registry.entries }, names: AgentNameStore(directory: dir), scanDeadline: waitForLimit * 10)
         await hub.rescan()
         #expect(hub.names["build two"] == "claude:a")
         try hub.rename("claude:b", to: "web")
@@ -2707,7 +2752,7 @@ struct AgentHubTests {
         let file = dir.appendingPathComponent(AgentNameStore.fileName)
         let registry = Registry()
         registry.set("a", cwd: "/src/api")
-        let hub = AgentHub(transport: FakeTransport(), scan: { registry.entries }, names: AgentNameStore(directory: dir), scanDeadline: .seconds(30))
+        let hub = AgentHub(transport: FakeTransport(), scan: { registry.entries }, names: AgentNameStore(directory: dir), scanDeadline: waitForLimit * 10)
         await hub.rescan()
         #expect(hub.namesProblem == nil)
         #expect(hub.names == ["backend": "claude:a"])
@@ -2798,12 +2843,12 @@ struct AgentHubTests {
         registry.set("a", cwd: "/src/api")
         registry.set("b", cwd: "/src/docs")
         let store = AgentNameStore(directory: dir)
-        let first = AgentHub(transport: FakeTransport(), scan: { registry.entries }, names: store, scanDeadline: .seconds(30))
+        let first = AgentHub(transport: FakeTransport(), scan: { registry.entries }, names: store, scanDeadline: waitForLimit * 10)
         await first.rescan()
         try first.rename("claude:a", to: "backend")
         try first.rename("claude:b", to: "api")
 
-        let second = AgentHub(transport: FakeTransport(), scan: { registry.entries }, names: AgentNameStore(directory: dir), scanDeadline: .seconds(30))
+        let second = AgentHub(transport: FakeTransport(), scan: { registry.entries }, names: AgentNameStore(directory: dir), scanDeadline: waitForLimit * 10)
         await second.rescan()
         #expect(second.names == ["backend": "claude:a", "api": "claude:b"])
     }
@@ -2814,14 +2859,14 @@ struct AgentHubTests {
         let registry = Registry()
         registry.set("a", pid: 10, startedAt: 100)
         registry.set("b", pid: 20, startedAt: 200)
-        let first = AgentHub(transport: FakeTransport(), scan: { registry.entries }, names: AgentNameStore(directory: dir), scanDeadline: .seconds(30))
+        let first = AgentHub(transport: FakeTransport(), scan: { registry.entries }, names: AgentNameStore(directory: dir), scanDeadline: waitForLimit * 10)
         await first.rescan()
         #expect(first.names == ["keyscribe": "claude:a", "keyscribe blue": "claude:b"])
         try first.rename("claude:a", to: "backend")
         registry.entries.reverse()
         registry.set("c", pid: 30, startedAt: 300)
 
-        let second = AgentHub(transport: FakeTransport(), scan: { registry.entries }, names: AgentNameStore(directory: dir), scanDeadline: .seconds(30))
+        let second = AgentHub(transport: FakeTransport(), scan: { registry.entries }, names: AgentNameStore(directory: dir), scanDeadline: waitForLimit * 10)
         await second.rescan()
         #expect(second.names == ["backend": "claude:a", "keyscribe blue": "claude:b", "keyscribe": "claude:c"])
     }
@@ -2831,11 +2876,11 @@ struct AgentHubTests {
         defer { try? FileManager.default.removeItem(at: dir) }
         let registry = Registry()
         registry.set("a", pid: 10, startedAt: 100)
-        let first = AgentHub(transport: FakeTransport(), scan: { registry.entries }, names: AgentNameStore(directory: dir), scanDeadline: .seconds(30))
+        let first = AgentHub(transport: FakeTransport(), scan: { registry.entries }, names: AgentNameStore(directory: dir), scanDeadline: waitForLimit * 10)
         await first.rescan()
         try first.rename("claude:a", to: "falcon")
 
-        let second = AgentHub(transport: FakeTransport(), scan: { registry.entries }, names: AgentNameStore(directory: dir), scanDeadline: .seconds(30))
+        let second = AgentHub(transport: FakeTransport(), scan: { registry.entries }, names: AgentNameStore(directory: dir), scanDeadline: waitForLimit * 10)
         await second.rescan()
         #expect(second.names == ["falcon": "claude:a"])
         #expect(second.formerNames == ["keyscribe": "claude:a"])
@@ -2847,7 +2892,7 @@ struct AgentHubTests {
         let registry = Registry()
         registry.set("a", pid: 10, startedAt: 100)
         registry.set("b", pid: 20, startedAt: 200)
-        let hub = AgentHub(transport: FakeTransport(), scan: { registry.entries }, names: AgentNameStore(directory: dir), scanDeadline: .seconds(30))
+        let hub = AgentHub(transport: FakeTransport(), scan: { registry.entries }, names: AgentNameStore(directory: dir), scanDeadline: waitForLimit * 10)
         await hub.rescan()
         registry.entries.removeAll { $0.sessionId == "a" }
         await hub.rescan()
@@ -2862,12 +2907,12 @@ struct AgentHubTests {
         let registry = Registry()
         registry.set("a", pid: 10, startedAt: 100)
         registry.set("b", pid: 20, startedAt: 200)
-        await AgentHub(transport: FakeTransport(), scan: { registry.entries }, names: AgentNameStore(directory: dir), scanDeadline: .seconds(30)).rescan()
+        await AgentHub(transport: FakeTransport(), scan: { registry.entries }, names: AgentNameStore(directory: dir), scanDeadline: waitForLimit * 10).rescan()
         let missing = registry.entries.first { $0.sessionId == "a" }!
         registry.entries.removeAll { $0.sessionId == "a" }
         registry.set("c", pid: 30, startedAt: 300)
 
-        let second = AgentHub(transport: FakeTransport(), scan: { registry.entries }, names: AgentNameStore(directory: dir), scanDeadline: .seconds(30),
+        let second = AgentHub(transport: FakeTransport(), scan: { registry.entries }, names: AgentNameStore(directory: dir), scanDeadline: waitForLimit * 10,
                               stillRunning: { $0.pid == 10 })
         await second.rescan()
         #expect(second.names == ["keyscribe blue": "claude:b", "keyscribe green": "claude:c"])
@@ -2884,7 +2929,7 @@ struct AgentHubTests {
         defer { try? FileManager.default.removeItem(at: dir) }
         let registry = Registry()
         registry.set("a", pid: 10, startedAt: 100)
-        let hub = AgentHub(transport: FakeTransport(), scan: { registry.entries }, names: AgentNameStore(directory: dir), scanDeadline: .seconds(30))
+        let hub = AgentHub(transport: FakeTransport(), scan: { registry.entries }, names: AgentNameStore(directory: dir), scanDeadline: waitForLimit * 10)
         var changes = 0
         hub.onChange = { changes += 1 }
         await hub.rescan()
@@ -2907,7 +2952,7 @@ struct AgentHubTests {
         defer { try? FileManager.default.removeItem(at: dir) }
         let registry = Registry()
         registry.set("c", pid: 30, startedAt: 300)
-        let hub = AgentHub(transport: FakeTransport(), scan: { registry.entries }, names: AgentNameStore(directory: dir), scanDeadline: .seconds(30),
+        let hub = AgentHub(transport: FakeTransport(), scan: { registry.entries }, names: AgentNameStore(directory: dir), scanDeadline: waitForLimit * 10,
                            stillRunning: { _ in false })
         var changes = 0
         hub.onChange = { changes += 1 }
@@ -2932,7 +2977,7 @@ struct AgentHubTests {
         defer { try? FileManager.default.removeItem(at: blocker) }
         let registry = Registry()
         registry.set("a", cwd: "/src/api")
-        let hub = AgentHub(transport: FakeTransport(), scan: { registry.entries }, names: AgentNameStore(directory: blocker), scanDeadline: .seconds(30))
+        let hub = AgentHub(transport: FakeTransport(), scan: { registry.entries }, names: AgentNameStore(directory: blocker), scanDeadline: waitForLimit * 10)
         await hub.rescan()
         #expect(throws: (any Error).self) { try hub.rename("claude:a", to: "backend") }
         #expect(hub.names == ["api": "claude:a"])
@@ -2964,7 +3009,7 @@ struct AgentHubTests {
         defer { try? FileManager.default.removeItem(at: dir) }
         let registry = Registry()
         registry.set("a", cwd: "/src/api")
-        let hub = AgentHub(transport: FakeTransport(), scan: { registry.entries }, names: AgentNameStore(directory: dir), scanDeadline: .seconds(30))
+        let hub = AgentHub(transport: FakeTransport(), scan: { registry.entries }, names: AgentNameStore(directory: dir), scanDeadline: waitForLimit * 10)
         await hub.rescan()
         #expect(hub.namesProblem != nil)
         #expect(hub.names.isEmpty)
@@ -2978,7 +3023,7 @@ struct AgentHubTests {
         defer { try? FileManager.default.removeItem(at: dir) }
         let registry = Registry()
         registry.set("a", cwd: "/src/api")
-        let hub = AgentHub(transport: FakeTransport(), scan: { registry.entries }, names: AgentNameStore(directory: dir), scanDeadline: .seconds(30))
+        let hub = AgentHub(transport: FakeTransport(), scan: { registry.entries }, names: AgentNameStore(directory: dir), scanDeadline: waitForLimit * 10)
         await hub.rescan()
         var changes = 0
         hub.onChange = { changes += 1 }
@@ -3126,7 +3171,7 @@ struct AgentHubTests {
         let focus = FakeFocus()
         let registry = Registry()
         registry.set("s1", pid: 42)
-        let hub = AgentHub(transport: FakeTransport(), scan: { registry.entries }, focus: focus, scanDeadline: .seconds(30))
+        let hub = AgentHub(transport: FakeTransport(), scan: { registry.entries }, focus: focus, scanDeadline: waitForLimit * 10)
         await hub.rescan()
         hub.handle(.hello(.init(
             protocolVersion: 1, agent: "claude", agentVersion: "", instance: "i1", session: "claude:s1", pid: 0, environment: ["TMUX": "/t,1,0"])))
@@ -3143,7 +3188,7 @@ struct AgentHubTests {
         let focus = FakeFocus()
         let registry = Registry()
         registry.set("s1")
-        let hub = AgentHub(transport: FakeTransport(), scan: { registry.entries }, focus: focus, scanDeadline: .seconds(30))
+        let hub = AgentHub(transport: FakeTransport(), scan: { registry.entries }, focus: focus, scanDeadline: waitForLimit * 10)
         await hub.rescan()
         #expect(await hub.open("claude:s1") == .exact)
         hub.handle(.hello(.init(
@@ -3157,7 +3202,6 @@ struct AgentHubTests {
     final class FakeDiscovery: AgentDiscovery {
         let kind: AgentKind
         var result: AgentScan = .found([])
-        var stall: Duration?
         var blocked = false {
             didSet {
                 guard !blocked else { return }
@@ -3176,7 +3220,6 @@ struct AgentHubTests {
         func scan(rereadingTitles: Bool, reusingProcesses: Bool) async -> AgentScan {
             scans += 1
             rereads.append(rereadingTitles)
-            if let stall { try? await Task.sleep(for: stall) }
             if blocked { await withCheckedContinuation { waiting.append($0) } }
             onScan?(reusingProcesses)
             return result
@@ -3208,7 +3251,7 @@ struct AgentHubTests {
     @Test func sessionEventsReachTheDiscoveryOfTheirAgentWithNativeIds() async {
         let one = FakeDiscovery(kind: AgentKind(id: "one", displayName: "One", connectorName: "One connector"))
         let two = FakeDiscovery(kind: AgentKind(id: "two", displayName: "Two", connectorName: "Two connector"))
-        let hub = AgentHub(transport: FakeTransport(), discovery: [one, two])
+        let hub = AgentHub(transport: FakeTransport(), discovery: [one, two], scanDeadline: waitForLimit * 10)
         hub.handle(.hello(.init(protocolVersion: 2, agent: "two", agentVersion: "", instance: "i2", session: "two:s1", pid: 11, cwd: "/src/docs")))
         hub.handle(.turnStarted(session: "two:s1", turn: "t1"))
         hub.handle(.title(session: "one:s9", text: "x"))
@@ -3230,7 +3273,7 @@ struct AgentHubTests {
         let fake = FakeDiscovery()
         fake.result = .found([Self.fakeSession("f1")])
         fake.onScan = { _ = table.found(.pi, reusing: $0) }
-        let hub = AgentHub(transport: FakeTransport(), discovery: [fake])
+        let hub = AgentHub(transport: FakeTransport(), discovery: [fake], scanDeadline: waitForLimit * 10)
         await hub.rescan()
         #expect(world.listings == 1)
         for minute in 0..<10 {
@@ -3346,7 +3389,7 @@ struct AgentHubTests {
         fake.result = .found([Self.fakeSession("f1"), other])
         let transport = FakeTransport()
         transport.live = ["fake:f1", "fake:f2"]
-        let hub = AgentHub(transport: transport, discovery: [fake])
+        let hub = AgentHub(transport: transport, discovery: [fake], scanDeadline: waitForLimit * 10)
         hub.handle(.hello(.init(protocolVersion: 3, agent: "fake", agentVersion: "", instance: "i1", session: "fake:f1", pid: 10, installation: "a")))
         hub.handle(.hello(.init(protocolVersion: 3, agent: "fake", agentVersion: "", instance: "i2", session: "fake:f2", pid: 11, installation: "b")))
         await hub.rescan()
@@ -3361,7 +3404,7 @@ struct AgentHubTests {
         fake.result = .found([Self.fakeSession("f1")])
         let transport = FakeTransport()
         transport.live = ["fake:f1"]
-        let hub = AgentHub(transport: transport, discovery: [fake])
+        let hub = AgentHub(transport: transport, discovery: [fake], scanDeadline: waitForLimit * 10)
         hub.handle(.hello(.init(protocolVersion: 3, agent: "fake", agentVersion: "", instance: "i1", session: "fake:f1", pid: 10, installation: "a")))
         await hub.rescan()
         var silenced: [String] = []
@@ -3378,7 +3421,7 @@ struct AgentHubTests {
         fake.result = .found([Self.fakeSession("f1"), other])
         let transport = FakeTransport()
         transport.live = ["fake:f1", "fake:f2"]
-        let hub = AgentHub(transport: transport, discovery: [fake], names: AgentNameStore(directory: dir))
+        let hub = AgentHub(transport: transport, discovery: [fake], names: AgentNameStore(directory: dir), scanDeadline: waitForLimit * 10)
         await hub.rescan()
         let before = hub.names
         #expect(before.count == 2)
@@ -3395,7 +3438,7 @@ struct AgentHubTests {
         fake.result = .found([Self.fakeSession("f1")])
         let transport = FakeTransport()
         transport.live = ["fake:f1"]
-        let hub = AgentHub(transport: transport, discovery: [fake], names: AgentNameStore(directory: dir))
+        let hub = AgentHub(transport: transport, discovery: [fake], names: AgentNameStore(directory: dir), scanDeadline: waitForLimit * 10)
         await hub.rescan()
         var forgotten: [String] = []
         hub.onSilence = { forgotten.append($0) }
@@ -3410,7 +3453,7 @@ struct AgentHubTests {
         guard case .names(_, _, let excluded) = AgentNameStore(directory: dir).load() else { Issue.record("not saved"); return }
         #expect(excluded == ["fake:f1"])
 
-        let reopened = AgentHub(transport: FakeTransport(), discovery: [fake], names: AgentNameStore(directory: dir))
+        let reopened = AgentHub(transport: FakeTransport(), discovery: [fake], names: AgentNameStore(directory: dir), scanDeadline: waitForLimit * 10)
         await reopened.rescan()
         #expect(reopened.isExcluded("fake:f1"))
         #expect(reopened.directory.conversations.isEmpty)
@@ -3427,7 +3470,7 @@ struct AgentHubTests {
         fake.result = .found([Self.fakeSession("f1")])
         let transport = FakeTransport()
         transport.live = ["fake:f1"]
-        let hub = AgentHub(transport: transport, discovery: [fake])
+        let hub = AgentHub(transport: transport, discovery: [fake], scanDeadline: waitForLimit * 10)
         await hub.rescan()
         hub.disconnect("fake:f1")
         var results: [String] = []
@@ -3441,7 +3484,7 @@ struct AgentHubTests {
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         let fake = FakeDiscovery()
         fake.result = .found([Self.fakeSession("f1")])
-        let hub = AgentHub(transport: FakeTransport(), discovery: [fake], names: AgentNameStore(directory: dir))
+        let hub = AgentHub(transport: FakeTransport(), discovery: [fake], names: AgentNameStore(directory: dir), scanDeadline: waitForLimit * 10)
         await hub.rescan()
         try FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: dir.path)
         defer { try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: dir.path) }
@@ -3459,7 +3502,7 @@ struct AgentHubTests {
         try Data("not json".utf8).write(to: dir.appendingPathComponent(AgentNameStore.fileName))
         let fake = FakeDiscovery()
         fake.result = .found([Self.fakeSession("f1")])
-        let hub = AgentHub(transport: FakeTransport(), discovery: [fake], names: AgentNameStore(directory: dir))
+        let hub = AgentHub(transport: FakeTransport(), discovery: [fake], names: AgentNameStore(directory: dir), scanDeadline: waitForLimit * 10)
         await hub.rescan()
         #expect(hub.isExcluded("fake:f1"))
         #expect(hub.directory.conversations.isEmpty)
@@ -3509,7 +3552,7 @@ struct AgentHubTests {
         let fake = FakeDiscovery()
         let other = FakeDiscovery(kind: AgentKind(id: "other", displayName: "Other", connectorName: "Other connector"))
         let transport = FakeTransport()
-        let hub = AgentHub(transport: transport, discovery: [fake, other])
+        let hub = AgentHub(transport: transport, discovery: [fake, other], scanDeadline: waitForLimit * 10)
         fake.result = .found((0..<count).map { AgentSession(agent: "fake", id: "f\($0)", pid: 1000 + $0, cwd: "/src/f\($0)", state: .idle) })
         other.result = .found((0..<count).map { AgentSession(agent: "other", id: "o\($0)", pid: 5000 + $0, cwd: "/src/o\($0)", state: .idle) })
         transport.live = Set((0..<count).map { "fake:f\($0)" } + (0..<count).map { "other:o\($0)" })
@@ -3535,16 +3578,15 @@ struct AgentHubTests {
     func everyRescanAskedForScansItsSourcesAfterItWasAsked(_ timing: ScanTiming, _ requests: ScanRequests) async {
         let (hub, fake, other) = await twoSources(count: 3)
         if timing == .whileTheFirstRoundRuns { fake.blocked = true }
-        let first = Task { @MainActor in await hub.rescan(rereadingTitles: false, agents: requests.first) }
+        let first = hub.requestScan(rereadingTitles: false, agents: requests.first)
         if timing == .whileTheFirstRoundRuns {
             await waitUntil { fake.scans > 1 }
         }
         let asked = (fake: fake.scans, other: other.scans)
-        let second = Task { @MainActor in await hub.rescan(rereadingTitles: false, agents: requests.second) }
-        await Task.yield()
+        let second = hub.requestScan(rereadingTitles: false, agents: requests.second)
         fake.blocked = false
-        await first.value
-        await second.value
+        await first?.value
+        await second?.value
         let wanted = requests.second ?? ["fake", "other"]
         if wanted.contains("fake") { #expect(fake.scans > asked.fake) }
         if wanted.contains("other") { #expect(other.scans > asked.other) }
@@ -3768,7 +3810,7 @@ struct AgentHubTests {
         let fake = FakeDiscovery()
         let transport = FakeTransport()
         let clock = Clock()
-        let hub = AgentHub(transport: transport, discovery: [fake], now: { clock.now })
+        let hub = AgentHub(transport: transport, discovery: [fake], scanDeadline: waitForLimit * 10, now: { clock.now })
         hub.speaks = { true }
         let listedFirst = leaving != .cameAndWentBetweenRefreshes
         fake.result = .found(listedFirst ? [AgentSession(agent: "fake", id: "f1", pid: 1001, cwd: "/src/f1", explicitName: "task", state: .idle)] : [])
@@ -3855,7 +3897,7 @@ struct AgentHubTests {
     @Test func conversationsThatCameAndWentLeaveNothingBehind() async {
         let fake = FakeDiscovery()
         let transport = FakeTransport()
-        let hub = AgentHub(transport: transport, discovery: [fake])
+        let hub = AgentHub(transport: transport, discovery: [fake], scanDeadline: waitForLimit * 10)
         for round in 0..<100 {
             let ids = (0..<20).map { "r\(round)k\($0)" }
             fake.result = .found(ids.enumerated().map { k, id in
@@ -3951,7 +3993,7 @@ struct AgentHubTests {
         let fake = FakeDiscovery()
         let transport = FakeTransport()
         transport.live = Set((0..<8).map { "fake:f\($0)" })
-        let hub = AgentHub(transport: transport, discovery: [fake])
+        let hub = AgentHub(transport: transport, discovery: [fake], scanDeadline: waitForLimit * 10)
         fake.result = .found((0..<8).map { Self.listed("f\($0)", states) })
         fake.listing = { Self.listed($0, states, named: names) }
         await hub.rescan()
@@ -3964,7 +4006,7 @@ struct AgentHubTests {
         let fresh = FakeDiscovery()
         let freshTransport = FakeTransport()
         freshTransport.live = transport.live
-        let rebuilt = AgentHub(transport: freshTransport, discovery: [fresh])
+        let rebuilt = AgentHub(transport: freshTransport, discovery: [fresh], scanDeadline: waitForLimit * 10)
         fresh.result = .found((0..<8).map { Self.listed("f\($0)", states, named: names) })
         await rebuilt.rescan()
         #expect(hub.directory.conversations == rebuilt.directory.conversations)
@@ -3995,7 +4037,7 @@ struct AgentHubTests {
     @Test func aBurstOfHellosHandledTogetherRebuildsTheRosterAndRescansOnce() async {
         let fake = FakeDiscovery()
         let transport = FakeTransport()
-        let hub = AgentHub(transport: transport, discovery: [fake])
+        let hub = AgentHub(transport: transport, discovery: [fake], scanDeadline: waitForLimit * 10)
         let count = 300
         fake.result = .found((0..<count).map { i in
             AgentSession(agent: "fake", id: "f\(i)", pid: 1000 + i, cwd: "/src/project\(i)", state: .idle)
@@ -4021,7 +4063,7 @@ struct AgentHubTests {
     @Test func aTitleThatRepeatsTheOneAlreadyKnownStartsNoRebuildOrRescan() async {
         let fake = FakeDiscovery()
         let transport = FakeTransport()
-        let hub = AgentHub(transport: transport, discovery: [fake])
+        let hub = AgentHub(transport: transport, discovery: [fake], scanDeadline: waitForLimit * 10)
         fake.result = .found([Self.fakeSession("f1")])
         transport.live = ["fake:f1"]
         await hub.rescan()
@@ -4047,7 +4089,7 @@ struct AgentHubTests {
         let fake = FakeDiscovery()
         fake.running = true
         let transport = FakeTransport()
-        let hub = AgentHub(transport: transport, discovery: [fake], names: AgentNameStore(directory: dir))
+        let hub = AgentHub(transport: transport, discovery: [fake], names: AgentNameStore(directory: dir), scanDeadline: waitForLimit * 10)
         fake.result = .found([Self.fakeSession("f1")])
         transport.live = ["fake:f1"]
         await hub.rescan()
@@ -4078,7 +4120,7 @@ struct AgentHubTests {
     @Test func aTitleRightAfterItsHelloIsSettledWithItInOneRebuild() async {
         let fake = FakeDiscovery()
         let transport = FakeTransport()
-        let hub = AgentHub(transport: transport, discovery: [fake])
+        let hub = AgentHub(transport: transport, discovery: [fake], scanDeadline: waitForLimit * 10)
         fake.result = .found([Self.fakeSession("f1")])
         transport.live = ["fake:f1"]
         await hub.rescan()
@@ -4095,7 +4137,7 @@ struct AgentHubTests {
 
     @Test func anUnreadableSessionListKeepsTheLastRosterAndSaysSo() async {
         let fake = FakeDiscovery()
-        let hub = AgentHub(transport: FakeTransport(), discovery: [fake])
+        let hub = AgentHub(transport: FakeTransport(), discovery: [fake], scanDeadline: waitForLimit * 10)
         fake.result = .found([Self.fakeSession("f1")])
         await hub.rescan()
         #expect(hub.directory.conversations.map(\.id) == ["fake:f1"])
@@ -4124,14 +4166,12 @@ struct AgentHubTests {
         fake.result = .found([])
         let waits = RequestedWaits()
         hub.sleep = { await waits.record($0); try await Task.sleep(for: $0) }
-        let started = ContinuousClock.now
-        await hub.rescan()
+        #expect(await finishes { await hub.rescan() } != nil)
         #expect(await waits.all == [.milliseconds(50)])
-        #expect(ContinuousClock.now - started < .seconds(30))
         #expect(hub.directory.conversations.map(\.id) == ["fake:f1"])
         #expect(hub.discoveryProblems == ["fake": "Fake\u{2019}s session list is not answering, so these are the sessions last seen."])
         fake.blocked = false
-        for _ in 0..<100 where !hub.directory.conversations.isEmpty { await hub.rescan() }
+        #expect(await waitFor { hub.directory.conversations.isEmpty })
         #expect(hub.directory.conversations.isEmpty)
         #expect(hub.discoveryProblems.isEmpty)
         #expect(fake.scans <= 102)
@@ -4158,13 +4198,13 @@ struct AgentHubTests {
     @Test func aRescanAskedForWhileAScanRunsRunsAgainAfterIt() async {
         let fake = FakeDiscovery()
         fake.blocked = true
-        let hub = AgentHub(transport: FakeTransport(), discovery: [fake], scanDeadline: .seconds(5))
-        async let first: Void = hub.rescan(rereadingTitles: false)
-        await waitFor { fake.scans > 0 }
-        async let second: Void = hub.rescan(rereadingTitles: false)
-        try? await Task.sleep(for: .milliseconds(20))
+        let hub = AgentHub(transport: FakeTransport(), discovery: [fake], scanDeadline: waitForLimit * 10)
+        let first = hub.requestScan(rereadingTitles: false)
+        #expect(await waitFor { fake.scans > 0 })
+        let second = hub.requestScan(rereadingTitles: false)
         fake.blocked = false
-        _ = await (first, second)
+        await first?.value
+        await second?.value
         #expect(fake.scans == 2)
     }
 
@@ -4172,7 +4212,7 @@ struct AgentHubTests {
         let fake = FakeDiscovery()
         fake.blocked = true
         fake.result = .found([Self.fakeSession("f1")])
-        let hub = AgentHub(transport: FakeTransport(), discovery: [fake], scanDeadline: .seconds(5))
+        let hub = AgentHub(transport: FakeTransport(), discovery: [fake], scanDeadline: waitForLimit * 10)
         var changes = 0
         hub.onChange = { changes += 1 }
         async let scanning: Void = hub.rescan()
@@ -4191,8 +4231,9 @@ struct AgentHubTests {
             AgentSession(agent: "fake", id: "f1", pid: 10, cwd: "/src/api", explicitName: name, state: .idle)
         }
         let transport = FakeTransport()
+        let clock = Clock()
         transport.live = ["fake:f1"]
-        let hub = AgentHub(transport: transport, discovery: [fake], scanDeadline: .seconds(5))
+        let hub = AgentHub(transport: transport, discovery: [fake], scanDeadline: waitForLimit * 10, now: { clock.now })
         fake.result = .found([session(named: "Alpha")])
         await hub.rescan()
         #expect(hub.directory.conversations.first?.handle == "alpha")
@@ -4200,12 +4241,13 @@ struct AgentHubTests {
         fake.blocked = true
         async let scanning: Void = hub.rescan()
         await waitFor { fake.scans >= 2 }
-        try? await Task.sleep(for: .milliseconds(2))
+        clock.now.addTimeInterval(1)
         hub.handle(.title(session: "fake:f1", text: "Bravo"))
         #expect(hub.directory.conversations.first?.handle == "bravo")
         fake.blocked = false
         await scanning
         #expect(hub.directory.conversations.first?.handle == "bravo")
+        clock.now.addTimeInterval(1)
         fake.result = .found([session(named: "Alpha three")])
         await hub.rescan()
         #expect(hub.directory.conversations.first?.handle == "alpha three")
@@ -4217,8 +4259,9 @@ struct AgentHubTests {
             AgentSession(agent: "fake", id: "f1", pid: 10, cwd: "/src/api", explicitName: name, state: .idle)
         }
         let transport = FakeTransport()
+        let clock = Clock()
         transport.live = ["fake:f1"]
-        let hub = AgentHub(transport: transport, discovery: [fake], scanDeadline: .milliseconds(30))
+        let hub = AgentHub(transport: transport, discovery: [fake], scanDeadline: .milliseconds(30), now: { clock.now })
         fake.result = .found([session(named: "Alpha")])
         await hub.rescan()
         #expect(hub.directory.conversations.first?.handle == "alpha")
@@ -4226,11 +4269,11 @@ struct AgentHubTests {
         fake.blocked = true
         await hub.rescan()
         #expect(hub.discoveryProblems["fake"] != nil)
-        try? await Task.sleep(for: .milliseconds(2))
+        clock.now.addTimeInterval(1)
         hub.handle(.title(session: "fake:f1", text: "Bravo"))
         #expect(hub.directory.conversations.first?.handle == "bravo")
         fake.blocked = false
-        for _ in 0..<100 where !hub.discoveryProblems.isEmpty { await hub.rescan() }
+        #expect(await waitFor { hub.discoveryProblems.isEmpty })
         #expect(fake.scans == 2)
         #expect(hub.discoveryProblems.isEmpty)
         #expect(hub.directory.conversations.first?.handle == "bravo")
@@ -4238,15 +4281,16 @@ struct AgentHubTests {
 
     @Test func aRescanAskedForWhileOneRunsIsNotStartedTwiceButRunsOnceMore() async {
         let fake = FakeDiscovery()
-        fake.stall = .milliseconds(30)
-        let hub = AgentHub(transport: FakeTransport(), discovery: [fake])
-        async let first: Void = hub.rescan()
-        try? await Task.sleep(for: .milliseconds(5))
-        async let second: Void = hub.rescan()
-        async let third: Void = hub.rescan()
-        await first
-        await second
-        await third
+        fake.blocked = true
+        let hub = AgentHub(transport: FakeTransport(), discovery: [fake], scanDeadline: waitForLimit * 10)
+        let first = hub.requestScan(rereadingTitles: true)
+        #expect(await waitFor { fake.scans > 0 })
+        let second = hub.requestScan(rereadingTitles: true)
+        let third = hub.requestScan(rereadingTitles: true)
+        fake.blocked = false
+        await first?.value
+        await second?.value
+        await third?.value
         #expect(fake.scans == 2)
     }
 
@@ -4257,7 +4301,7 @@ struct AgentHubTests {
         two.result = .found([AgentSession(agent: "two", id: "s1", pid: 11, cwd: "/src/docs", state: .idle)])
         let transport = FakeTransport()
         transport.live = ["one:s1", "two:s1"]
-        let hub = AgentHub(transport: transport, discovery: [one, two])
+        let hub = AgentHub(transport: transport, discovery: [one, two], scanDeadline: waitForLimit * 10)
         await hub.rescan()
         #expect(Set(hub.directory.conversations.map(\.id)) == ["one:s1", "two:s1"])
         #expect(Set(hub.names.keys) == ["api", "docs"])
@@ -4277,7 +4321,7 @@ struct AgentHubTests {
         fake.result = .found([Self.fakeSession("f1")])
         let transport = FakeTransport()
         transport.live = ["fake:f1"]
-        let hub = AgentHub(transport: transport, discovery: [fake])
+        let hub = AgentHub(transport: transport, discovery: [fake], scanDeadline: waitForLimit * 10)
         await hub.rescan()
         hub.handle(.hello(.init(protocolVersion: 1, agent: "fake", agentVersion: "", instance: "i1", session: "fake:f1", pid: 10)))
         #expect(await hub.focusInPlace("fake:f1", definition: "cmux") == .unsupported)
@@ -4310,7 +4354,7 @@ struct AgentHubTests {
         let registry = Registry()
         registry.set("s1", pid: 10)
         registry.set("s2", pid: 11)
-        let hub = AgentHub(transport: FakeTransport(), scan: { registry.entries }, front: front, scanDeadline: .seconds(30))
+        let hub = AgentHub(transport: FakeTransport(), scan: { registry.entries }, front: front, scanDeadline: waitForLimit * 10)
         await hub.rescan()
         hub.handle(.hello(.init(
             protocolVersion: 1, agent: "claude", agentVersion: "", instance: "i1", session: "claude:s2", pid: 0, environment: ["ZELLIJ_PANE_ID": "3"])))
@@ -4318,7 +4362,7 @@ struct AgentHubTests {
         front.answer = shown
         #expect(await hub.sessionInFront() == shown)
         #expect(front.asked == [[AgentFrontCandidate(id: "claude:s1", pid: 10), AgentFrontCandidate(id: "claude:s2", pid: 11, environment: ["ZELLIJ_PANE_ID": "3"])]])
-        let blind = AgentHub(transport: FakeTransport(), scan: { registry.entries }, scanDeadline: .seconds(30))
+        let blind = AgentHub(transport: FakeTransport(), scan: { registry.entries }, scanDeadline: waitForLimit * 10)
         await blind.rescan()
         #expect(await blind.sessionInFront() == nil)
     }
@@ -4327,7 +4371,7 @@ struct AgentHubTests {
         let focus = FakeFocus()
         let registry = Registry()
         registry.set("s1")
-        let hub = AgentHub(transport: FakeTransport(), scan: { registry.entries }, focus: focus, scanDeadline: .seconds(30))
+        let hub = AgentHub(transport: FakeTransport(), scan: { registry.entries }, focus: focus, scanDeadline: waitForLimit * 10)
         await hub.rescan()
         #expect(await hub.open("claude:s1", stillWanted: { false }) == .exact)
         #expect(focus.wanted == [false])
@@ -4337,7 +4381,7 @@ struct AgentHubTests {
         let focus = FakeFocus()
         let registry = Registry()
         registry.set("s1")
-        let hub = AgentHub(transport: FakeTransport(), scan: { registry.entries }, focus: focus, scanDeadline: .seconds(30))
+        let hub = AgentHub(transport: FakeTransport(), scan: { registry.entries }, focus: focus, scanDeadline: waitForLimit * 10)
         await hub.rescan()
         #expect(await hub.open("claude:s1") == .exact)
         #expect(focus.focused.map(\.0) == ["claude:s1"])
@@ -4622,7 +4666,7 @@ struct AgentHubTests {
         try Data(#"{"type":"ai-title","aiTitle":"Generated","sessionId":"claude:s1"}"#.utf8).write(to: folder.appendingPathComponent("s1.jsonl"))
         let registry = Registry()
         let transport = FakeTransport()
-        let hub = AgentHub(transport: transport, scan: { registry.entries }, transcriptTitles: ClaudeTranscriptTitles(configDirs: [dir]), scanDeadline: .seconds(30))
+        let hub = AgentHub(transport: transport, scan: { registry.entries }, transcriptTitles: ClaudeTranscriptTitles(configDirs: [dir]), scanDeadline: waitForLimit * 10)
         registry.set("s1")
         transport.live.insert("claude:s1")
         await hub.rescan()
@@ -4646,7 +4690,7 @@ struct AgentHubTests {
         let registry = Registry()
         let hub = AgentHub(
             transport: FakeTransport(), scan: { registry.entries },
-            transcriptTitles: ClaudeTranscriptTitles(configDirs: [dir]), scanDeadline: .seconds(30))
+            transcriptTitles: ClaudeTranscriptTitles(configDirs: [dir]), scanDeadline: waitForLimit * 10)
         registry.set("s1")
         await hub.rescan(rereadingTitles: false)
         #expect(hub.directory.conversations.first?.title == "First")
@@ -4663,7 +4707,7 @@ struct AgentHubTests {
     @Test func aConversationWhoseStateComesFromItsConnectorShowsWorkingAsSoonAsItsTurnStarts() async {
         let pi = ExtensionDiscovery(kind: .pi, processStart: { _ in .started(milliseconds: 1) }, isRunning: { _ in true }, processes: { _ in AgentProcesses.Found() })
         let transport = FakeTransport()
-        let hub = AgentHub(transport: transport, discovery: [pi], scanDeadline: .seconds(30))
+        let hub = AgentHub(transport: transport, discovery: [pi], scanDeadline: waitForLimit * 10)
         transport.live.insert("pi:s1")
         hub.handle(.hello(.init(
             protocolVersion: 2, agent: "pi", agentVersion: "", instance: "i1", session: "pi:s1", pid: 10, features: ["readiness"],
@@ -4764,9 +4808,10 @@ struct AgentHubTests {
         let sleeps = Sleeps()
         let titles = ClaudeTranscriptTitles(configDirs: [dir])
         let transport = FakeTransport()
+        let clock = Clock()
         let hub = AgentHub(
             transport: transport, scan: { scans.add(); return registry.entries }, transcriptTitles: titles,
-            transcriptWatch: { watches.watch($0, $1) }, titleSpacing: { await sleeps.sleep($0) }, scanDeadline: .seconds(30))
+            transcriptWatch: { watches.watch($0, $1) }, titleSpacing: { await sleeps.sleep($0) }, scanDeadline: waitForLimit * 10, now: { clock.now })
         registry.set("s1")
         transport.live.insert("claude:s1")
         try Data().write(to: folder.appendingPathComponent("s1.jsonl"))
@@ -4836,9 +4881,10 @@ struct AgentHubTests {
         registry.set("s1")
         let watches = TranscriptWatches()
         let sleeps = Sleeps()
+        let clock = Clock()
         let discovery = ClaudeDiscovery(
             scan: { registry.entries }, titles: ClaudeTranscriptTitles(configDirs: [dir]),
-            transcriptWatch: { watches.watch($0, $1) }, titleSpacing: { await sleeps.sleep($0) })
+            transcriptWatch: { watches.watch($0, $1) }, titleSpacing: { await sleeps.sleep($0) }, now: { clock.now })
         var retitled: [String] = []
         discovery.follow { native, _ in retitled.append(native) }
         _ = await discovery.scan(rereadingTitles: false)
@@ -4919,7 +4965,9 @@ struct AgentHubTests {
         await waitUntil { rig.watches.isOpen("s1.jsonl") }
         #expect(AgentRuntime.pace(settingsOpen: false) == nil)
         switch end {
-        case .itsTimeRunsOut: rig.sleeps.release { $0 > TitleRig.recheck }
+        case .itsTimeRunsOut:
+            #expect(await waitFor { rig.sleeps.pending.contains { $0 > TitleRig.recheck } })
+            rig.sleeps.release { $0 > TitleRig.recheck }
         case .itsConversationLeavesTheList:
             rig.registry.remove("s1")
             await rig.hub.rescan(rereadingTitles: false)
@@ -4942,7 +4990,7 @@ struct AgentHubTests {
         for index in 0..<many { rig.hub.handle(.turnComplete(session: "claude:s\(index)", reason: "answer", answer: "Done.")) }
         await rig.hub.scansSettled()
         await waitUntil { rig.watches.opened.count >= ClaudeDiscovery.titleWatchLimit }
-        try? await Task.sleep(for: .milliseconds(50))
+        await waitFor(within: .milliseconds(50)) { false }
         #expect(rig.watches.open <= ClaudeDiscovery.titleWatchLimit)
     }
 
@@ -4959,7 +5007,7 @@ struct AgentHubTests {
         ])
         let fake = FakeDiscovery()
         fake.running = true
-        let hub = AgentHub(transport: FakeTransport(), discovery: [fake], names: AgentNameStore(directory: dir))
+        let hub = AgentHub(transport: FakeTransport(), discovery: [fake], names: AgentNameStore(directory: dir), scanDeadline: waitForLimit * 10)
         var watched: [Set<Int>] = []
         hub.onProcesses = { watched.append($0) }
         fake.result = .found([Self.fakeSession("f1")])
@@ -4971,7 +5019,7 @@ struct AgentHubTests {
 
     @Test func eachRefreshTellsWhichProcessesTheListedConversationsRunIn() async {
         let fake = FakeDiscovery()
-        let hub = AgentHub(transport: FakeTransport(), discovery: [fake])
+        let hub = AgentHub(transport: FakeTransport(), discovery: [fake], scanDeadline: waitForLimit * 10)
         var watched: [Set<Int>] = []
         hub.onProcesses = { watched.append($0) }
         var second = Self.fakeSession("f2")
@@ -4986,7 +5034,7 @@ struct AgentHubTests {
 
     @Test func aPressRescansEveryAgentEvenWithNoHostTurnedOn() async {
         let fake = FakeDiscovery()
-        let hub = AgentHub(transport: FakeTransport(), discovery: [fake])
+        let hub = AgentHub(transport: FakeTransport(), discovery: [fake], scanDeadline: waitForLimit * 10)
         await hub.rescan()
         let before = fake.scans
         #expect(hub.startHostRefreshForPress() == nil)
@@ -5001,7 +5049,7 @@ struct AgentHubTests {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         try Data(#"{"type":"custom-title","customTitle":"Fix authentication retries","sessionId":"claude:s1"}"#.utf8).write(to: folder.appendingPathComponent("s1.jsonl"))
         let registry = Registry()
-        let hub = AgentHub(transport: FakeTransport(), scan: { registry.entries }, transcriptTitles: ClaudeTranscriptTitles(configDirs: [dir]), scanDeadline: .seconds(30))
+        let hub = AgentHub(transport: FakeTransport(), scan: { registry.entries }, transcriptTitles: ClaudeTranscriptTitles(configDirs: [dir]), scanDeadline: waitForLimit * 10)
         registry.set("s1")
         await hub.rescan()
         #expect(hub.names == ["fix authentication retries": "claude:s1"])
@@ -5021,7 +5069,7 @@ struct AgentHubTests {
 
     @Test func openingAConversationThatIsGoneDoesNothing() async {
         let focus = FakeFocus()
-        let hub = AgentHub(transport: FakeTransport(), scan: { [] }, focus: focus, scanDeadline: .seconds(30))
+        let hub = AgentHub(transport: FakeTransport(), scan: { [] }, focus: focus, scanDeadline: waitForLimit * 10)
         #expect(await hub.open("claude:s1") == .none)
         #expect(focus.focused.isEmpty)
     }
@@ -5259,7 +5307,7 @@ struct AgentHubTests {
         fake.result = .found([Self.fakeSession("f1")])
         let transport = FakeTransport()
         transport.live = ["fake:f1"]
-        let hub = AgentHub(transport: transport, discovery: [fake], names: AgentNameStore(directory: dir))
+        let hub = AgentHub(transport: transport, discovery: [fake], names: AgentNameStore(directory: dir), scanDeadline: waitForLimit * 10)
         await hub.rescan()
         _ = listening(hub)
         _ = hub.notify(session: "fake:f1", turn: "", on: true)
