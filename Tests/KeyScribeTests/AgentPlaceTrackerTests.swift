@@ -15,13 +15,19 @@ struct AgentPlaceTrackerTests {
             get { lock.withLock { _answers } }
             set { lock.withLock { _answers = newValue } }
         }
+        private var nextRead: Signal?
+        func holdNextRead(until signal: Signal) { lock.withLock { nextRead = signal } }
         var reads: Int { lock.withLock { _reads } }
-        func read(_ queries: [AgentPlaceQuery]) -> [String: AgentPlaceAnswer] {
-            lock.withLock {
+        func read(_ queries: [AgentPlaceQuery]) async -> [String: AgentPlaceAnswer] {
+            let gate = lock.withLock {
                 _reads += 1
                 _asked.append(queries.map(\.id))
-                return Dictionary(uniqueKeysWithValues: queries.map { ($0.id, _answers[$0.id] ?? .absent) })
+                let gate = nextRead
+                nextRead = nil
+                return gate
             }
+            await gate?.wait()
+            return lock.withLock { Dictionary(uniqueKeysWithValues: queries.map { ($0.id, _answers[$0.id] ?? .absent) }) }
         }
     }
 
@@ -44,13 +50,13 @@ struct AgentPlaceTrackerTests {
         let registry = Registry()
         registry.entries = [ClaudeRegistryEntry(pid: 10, sessionId: "a", cwd: "/src/home", name: nil, status: "idle", waitingFor: nil, startedAt: 100)]
         let hub = AgentHub(
-            transport: AgentHubTests.FakeTransport(), scan: { registry.entries }, names: names, scanDeadline: .seconds(30),
+            transport: AgentHubTests.FakeTransport(), scan: { registry.entries }, names: names, scanDeadline: waitForLimit * 10,
             places: reader, now: { clock.now }, stillRunning: { _ in false })
         return (hub, registry)
     }
 
     private func settle(_ hub: AgentHub) async {
-        await waitFor { hub.placeTracker?.reading == nil }
+        #expect(await waitFor { hub.placeTracker?.reading == nil })
     }
 
     @Test func aSessionTwoProcessesClaimIsOneConversationOfTheNewerProcessAndIsAskedAboutOnce() async {
@@ -188,20 +194,20 @@ struct AgentPlaceTrackerTests {
     }
 
     @Test func aConversationThatLeavesWhileItsPlaceIsReadKeepsNothingFromThatRead() async {
-        let reader = AgentDeliveryWiringTests.SlowReader()
+        let reader = Reader()
         let (hub, registry) = makeHub(reader)
         registry.entries.append(ClaudeRegistryEntry(pid: 11, sessionId: "b", cwd: "/src/work", name: nil, status: "idle", waitingFor: nil, startedAt: 100))
         await hub.rescan()
         await settle(hub)
         reader.answers = ["claude:a": .found(place(pane: "architect")), "claude:b": .unknown]
-        reader.blocking = true
+        let release = Signal("place read can finish after the conversation leaves")
+        reader.holdNextRead(until: release)
         let before = reader.reads
         hub.readPlaces()
-        await waitFor { reader.reads != before }
+        #expect(await waitFor { reader.reads != before })
         registry.entries.removeAll { $0.sessionId == "b" }
         await hub.rescan()
-        reader.blocking = false
-        reader.release.signal()
+        release.fire()
         await settle(hub)
         #expect(hub.names["architect"] == "claude:a")
         #expect(hub.placeTracker?.failingSince["claude:b"] == nil)
@@ -258,14 +264,14 @@ struct AgentPlaceRestartTests {
                        containers: ["/s#pane:\(pane)", "/s#tab:t1", "/s#workspace:w1"])
         }
         func settle(_ hub: AgentHub) async {
-            await waitFor { hub.placeTracker?.reading == nil }
+            #expect(await waitFor { hub.placeTracker?.reading == nil })
         }
         let firstReader = AgentPlaceTrackerTests.Reader()
         firstReader.answers = ["claude:a": .found(place("p1")), "claude:b": .found(place("p2"))]
         var entries = [entry("a", pid: 10), entry("b", pid: 20)]
         let first = AgentHub(
             transport: AgentHubTests.FakeTransport(), scan: { [entries] in entries }, names: AgentNameStore(directory: dir),
-            scanDeadline: .seconds(30), places: firstReader, stillRunning: { _ in true })
+            scanDeadline: waitForLimit * 10, places: firstReader, stillRunning: { _ in true })
         await first.rescan()
         await settle(first)
         #expect(first.names["cos claude"] == "claude:a")
@@ -276,7 +282,7 @@ struct AgentPlaceRestartTests {
         reader.answers = ["claude:a": .unknown]
         let second = AgentHub(
             transport: AgentHubTests.FakeTransport(), scan: { [entries] in entries }, names: AgentNameStore(directory: dir),
-            scanDeadline: .seconds(30), places: reader, stillRunning: { _ in true })
+            scanDeadline: waitForLimit * 10, places: reader, stillRunning: { _ in true })
         await second.rescan()
         await settle(second)
         #expect(second.names == ["cos claude": "claude:a"])
@@ -296,7 +302,7 @@ struct AgentGeneratedTitleTests {
     @Test func aConnectorTitleEqualToTheAgentsGeneratedTitleNeverNamesTheConversation() async {
         let entries = [ClaudeRegistryEntry(
             pid: 10, sessionId: "a", cwd: "/src/home", name: "Chief of staff tracking", status: "idle", waitingFor: nil, nameSource: "auto")]
-        let hub = AgentHub(transport: AgentHubTests.FakeTransport(), scan: { entries }, scanDeadline: .seconds(30), stillRunning: { _ in false })
+        let hub = AgentHub(transport: AgentHubTests.FakeTransport(), scan: { entries }, scanDeadline: waitForLimit * 10, stillRunning: { _ in false })
         await hub.rescan()
         hub.handle(.title(session: "claude:a", text: "Chief of staff tracking"))
         #expect(hub.names == ["home": "claude:a"])

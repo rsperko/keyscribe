@@ -20,7 +20,8 @@ struct AgentOutputTests {
         output.showNotice(.sent("backend"))
         output.showNotice(.uncertain("frontend"))
         output.noticesBlocked = { false }
-        await waitFor { !spy.states.isEmpty }
+        defer { withExtendedLifetime(output) {} }
+        #expect(await waitFor { !spy.states.isEmpty && !hides.isEmpty })
         #expect(spy.states.first == AgentOutput.receiptState(.uncertain("frontend"), mode: "Agent", heard: ""))
         #expect(hides.first == 4)
     }
@@ -43,8 +44,6 @@ struct AgentOutputTests {
         defer { try? FileManager.default.removeItem(at: dir) }
         let history = HistoryStore(supportDir: dir)
         let reporter = TakeReporter(history: history, replacementUsage: nil)
-        let updated = Signal()
-        reporter.onHistoryUpdated = { updated.fire() }
         let output = AgentOutput(hud: HUDChannel(hud: nil), reporter: reporter)
         output.keepsHistory = { true }
         let hub = AgentHub(transport: NoTransport(), scan: { [] }, names: AgentNameStore(directory: dir))
@@ -58,7 +57,7 @@ struct AgentOutputTests {
         let written = try #require(history.entries().first)
         output.noteRecorded(written, request: request)
         output.replayEarlyReceipts(request: request, receipt: .queued("backend"))
-        await updated.wait()
+        reporter.waitForWrites()
         #expect(history.entries().first?.summary == "Sent to backend")
     }
 
@@ -68,8 +67,6 @@ struct AgentOutputTests {
         defer { try? FileManager.default.removeItem(at: dir) }
         let history = HistoryStore(supportDir: dir)
         let reporter = TakeReporter(history: history, replacementUsage: nil)
-        let updated = Signal()
-        reporter.onHistoryUpdated = { updated.fire() }
         let output = AgentOutput(hud: HUDChannel(hud: nil), reporter: reporter)
         output.keepsHistory = { true }
         let hub = AgentHub(transport: NoTransport(), scan: { [] }, names: AgentNameStore(directory: dir))
@@ -83,10 +80,10 @@ struct AgentOutputTests {
         let written = try #require(history.entries().first)
         output.noteRecorded(written, request: request)
         output.replayEarlyReceipts(request: request, receipt: .uncertain("backend"))
-        await updated.wait()
+        reporter.waitForWrites()
         #expect(history.entries().first?.facts == [.init(label: "Command", value: "Send message"), .init(label: "Delivery", value: "early")])
         output.recordDelivery(.init(label: "Delivery", value: "later"), request: request)
-        await waitFor { history.entries().first?.facts?.last?.value == "later" }
+        reporter.waitForWrites()
         #expect(history.entries().first?.facts == [.init(label: "Command", value: "Send message"), .init(label: "Delivery", value: "later")])
     }
 

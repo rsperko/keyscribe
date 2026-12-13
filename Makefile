@@ -40,7 +40,9 @@ BUILD_SYSTEM = $(shell ./scripts/swiftpm-build-system.sh test)
 BUILD_LOCK = ./scripts/build-lock.py
 KEYSCRIBE_JOBS ?= $(shell $(BUILD_LOCK) --jobs)
 
-test: ## Run the full test suite (FILTER=<regex> narrows)
+export SWT_EXPERIMENTAL_MAXIMUM_PARALLELIZATION_WIDTH ?= 8
+
+test: ## Run the full test suite, at most 8 tests at a time (FILTER=<regex> narrows)
 	$(BUILD_LOCK) swift test -j $(KEYSCRIBE_JOBS) $(BUILD_SYSTEM) $(if $(FILTER),--filter '$(FILTER)')
 
 check: test-cheatsheet test check-min-xcode ## Before calling a change done: the cheat sheet's pages, the full suite, then the build with the oldest supported Xcode (needs uv)
