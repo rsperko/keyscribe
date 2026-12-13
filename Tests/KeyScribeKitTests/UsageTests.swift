@@ -211,21 +211,44 @@ struct UsageTests {
 
     static let shapes: [Int: UInt64] = [2: 17_927_054_778_402_704_763]
 
-    static func covers(_ event: UsageEvent) -> Bool {
+    enum EventCase: CaseIterable { case take, agentDelivery, commandResult, dropped }
+    enum OutcomeCase: CaseIterable { case inserted, copied, localFallback, noSpeech, command, answered, failed, cancelled }
+    enum DecisionCase: CaseIterable { case insert, clipboardFallback }
+    enum OriginCase: CaseIterable { case builtIn, custom }
+
+    static func eventCase(_ event: UsageEvent) -> EventCase {
         switch event {
-        case .take, .agentDelivery, .commandResult, .dropped: true
+        case .take: .take
+        case .agentDelivery: .agentDelivery
+        case .commandResult: .commandResult
+        case .dropped: .dropped
         }
     }
 
-    static func covers(_ outcome: UsageTake.Outcome) -> Bool {
+    static func outcomeCase(_ outcome: UsageTake.Outcome) -> OutcomeCase {
         switch outcome {
-        case .inserted, .copied, .localFallback, .noSpeech, .command, .answered, .failed, .cancelled: true
+        case .inserted: .inserted
+        case .copied: .copied
+        case .localFallback: .localFallback
+        case .noSpeech: .noSpeech
+        case .command: .command
+        case .answered: .answered
+        case .failed: .failed
+        case .cancelled: .cancelled
         }
     }
 
-    static func covers(_ decision: InsertionDecision) -> Bool {
+    static func decisionCase(_ decision: InsertionDecision) -> DecisionCase {
         switch decision {
-        case .insert, .clipboardFallback: true
+        case .insert: .insert
+        case .clipboardFallback: .clipboardFallback
+        }
+    }
+
+    static func originCase(_ origin: ConfigRef.Origin) -> OriginCase {
+        switch origin {
+        case .builtIn: .builtIn
+        case .custom: .custom
         }
     }
 
@@ -292,9 +315,11 @@ struct UsageTests {
     }
 
     @Test func anEventShapeChangeBumpsTheSchemaVersion() {
-        #expect(Self.shapeSample.allSatisfy(Self.covers))
-        #expect(Self.outcomes.allSatisfy(Self.covers))
-        #expect(Self.decisions.allSatisfy(Self.covers))
+        let takes = Self.shapeSample.compactMap { if case .take(let take) = $0 { take } else { nil } }
+        #expect(Set(Self.shapeSample.map(Self.eventCase)) == Set(EventCase.allCases))
+        #expect(Set(takes.map { Self.outcomeCase($0.outcome) }) == Set(OutcomeCase.allCases))
+        #expect(Set(takes.compactMap { $0.insertion.map { Self.decisionCase($0.decision) } }) == Set(DecisionCase.allCases))
+        #expect(Set(takes.compactMap { $0.agent.map { Self.originCase($0.origin) } }) == Set(OriginCase.allCases))
         let shape = Self.fingerprint(Self.shapeSample)
         #expect(
             Self.shapes[UsageEvent.schemaVersion] == shape,

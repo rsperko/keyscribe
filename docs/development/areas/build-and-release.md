@@ -118,11 +118,11 @@ as it sets `delegate.updater`; a sink set after launch is never read. Nil, the d
     name), so it is `.custom`.
     `UsageTests` checks both the public lineup and a swapped one, and `make check-catalog-contract` runs them
     against the stand-in lineup;
-  - an agent kind is built in only when it is among `AgentHub.registeredKinds`, which `ConfigRef` checks itself: the
-    agents this repository builds in and every `AgentHostIntegration` the build appends to
-    `AgentIntegrations.hosts`. Any other string a connector reports is `.custom`. Kinds are fixed values an
-    integration declares once, and `SourceInvariantsTests` pins where `AgentKind(` may appear, so a reported string
-    is never made into one;
+  - an agent kind is built in only when it is among the registered kinds `AgentTake` passes in from
+    `AgentHub.registeredKinds`: the agents this repository builds in and every `AgentHostIntegration` the build
+    appends to `AgentIntegrations.hosts`. Any other string a connector reports is `.custom`. The registry lives in
+    the app, so this check trusts its caller; kinds are fixed values an integration declares once, and
+    `SourceInvariantsTests` pins where `AgentKind(` may appear;
   - an engine is always the id from the engine catalog, which a downstream does not swap.
 - **Never in a take's way.** `UsageChannel` hands events to the sink through a buffer that keeps the newest
   `UsageChannel.bufferLimit` events and drops older ones when the sink falls behind; `send` never waits. It counts
@@ -137,8 +137,9 @@ as it sets `delegate.updater`; a sink set after launch is never read. Nil, the d
   field, or enum value added, removed, or renamed, or a value that now means something else (as when `ConfigRef`
   stopped carrying user-made ids, version 2). A sink reads it once at launch to know what it is decoding.
   `UsageTests` pins a fingerprint of a sample that walks every value of each enum an event carries to the version,
-  so a shape change without a bump fails, and exhaustive switches beside it stop compiling when a case is added to
-  an event, an outcome, or an insertion decision until the sample covers it. A change of meaning has no such check,
+  so a shape change without a bump fails. Exhaustive switches beside it map each case of an event, an outcome, an
+  insertion decision, and a reference's origin onto a list of known cases, and the test fails until the sample
+  holds every one, so a new case cannot slip past the fingerprint. A change of meaning has no such check,
   so its author bumps by hand.
 - **Order.** A follow-up can reach the sink before its take: an agent receipt that lands while the take is still
   sending is reported at once. A sink joins events on the take id.
