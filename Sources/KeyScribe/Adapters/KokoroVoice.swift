@@ -16,6 +16,10 @@ struct SpokenAudio: Sendable, Equatable {
         let audio: SpokenAudio?
     }
 
+    struct EmptyStep: Error {
+        let check: SpokenStepCheck
+    }
+
     var wav: Data
     var synthesis: SpokenAttempt.Synthesis?
     var samples: [Float] = []
@@ -43,7 +47,8 @@ struct SpokenAudio: Sendable, Equatable {
             synthesis: SpokenAttempt.Synthesis(
                 normalizedText: result.normalizedText, phonemes: result.phonemes, predictedDurations: result.predictedDurations,
                 stageMilliseconds: stages(result), sampleRate: result.sampleRate,
-                measurements: SpokenAudioCheck.measure(result.samples, sampleRate: result.sampleRate), conditions: conditions),
+                measurements: SpokenAudioCheck.measure(result.samples, sampleRate: result.sampleRate), conditions: conditions,
+                stepCheck: result.stepCheck.map(SpokenStepCheck.init)),
             samples: result.samples, sampleRate: result.sampleRate)
         if let problem { throw Unusable(problem: problem, audio: audio) }
         return audio
@@ -58,6 +63,32 @@ struct SpokenAudio: Sendable, Equatable {
         guard parts.count > 1 || parts[0].pauseAfter > 0 else { return first.wav }
         guard first.sampleRate > 0, parts.allSatisfy({ $0.audio.sampleRate == first.sampleRate }) else { return nil }
         return wav(parts.map(\.samples), sampleRate: first.sampleRate)
+    }
+}
+
+extension SpokenStepCheck {
+    init(_ check: KokoroAneStepCheck) {
+        let outcome: Outcome = switch check.outcome {
+        case .notNeeded: .notNeeded
+        case .fixedByReread: .fixedByReread
+        case .fixedByRerun: .fixedByRerun
+        case .fellBack: .fellBack
+        }
+        let step: Step? = check.step.map {
+            switch $0 {
+            case .postAlbert: .postAlbert
+            case .alignment: .alignment
+            }
+        }
+        let outputs = check.outputs.map { (output: KokoroAneStepCheck.Output) -> Output in
+            switch output {
+            case .d: .d
+            case .tEn: .tEn
+            case .en: .en
+            case .asr: .asr
+            }
+        }
+        self.init(outcome: outcome, step: step, outputs: Set(outputs), zeroShare: check.zeroShare)
     }
 }
 
@@ -158,7 +189,12 @@ actor KokoroVoice: VoiceInstalling {
     func verify() async -> Bool {
         guard !removing,
               let result = try? await speaking.runAlone(waitingUpTo: .seconds(30), {
-                  try await self.loaded().synthesizeDetailed(text: SpokenVoices.sample, voice: SpokenVoices.recommended)
+                  let manager = try await self.loaded()
+                  do {
+                      return try await manager.synthesizeDetailed(text: SpokenVoices.sample, voice: SpokenVoices.recommended)
+                  } catch KokoroAneError.emptyStageOutput {
+                      return try await manager.synthesizeDetailed(text: SpokenVoices.sample, voice: SpokenVoices.recommended)
+                  }
               })
         else { return false }
         return result.samples.count > result.sampleRate / 2 && SpokenAudioCheck.problem(in: result.samples) == nil
@@ -210,9 +246,15 @@ actor KokoroVoice: VoiceInstalling {
     func synthesize(_ text: String, voice: String) async throws -> SpokenAudio {
         guard !removing, isInstalled, isIntact else { throw NotInstalled() }
         let started = Date()
-        let result = try await speaking.runAlone { try await self.loaded().synthesizeDetailed(text: text, voice: voice) }
+        let result: KokoroAneSynthesisResult
+        do {
+            result = try await speaking.runAlone { try await self.loaded().synthesizeDetailed(text: text, voice: voice) }
+        } catch KokoroAneError.emptyStageOutput(let check) {
+            throw SpokenAudio.EmptyStep(check: SpokenStepCheck(check))
+        }
         let problem = SpokenAudioCheck.problem(in: result.samples)
-        return try SpokenAudio.made(from: result, problem: problem, conditions: conditions(for: result, healthy: problem == nil, from: started))
+        return try SpokenAudio.made(from: result, problem: problem, conditions: conditions(
+                for: result, healthy: problem == nil && (result.stepCheck?.outcome ?? .notNeeded) == .notNeeded, from: started))
     }
 
     private func conditions(for result: KokoroAneSynthesisResult, healthy: Bool, from started: Date) -> RenderConditions {
