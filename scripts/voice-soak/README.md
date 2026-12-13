@@ -13,7 +13,9 @@ It renders fixed sentences given as phonemes, so it needs no text, and prints an
 
 ## What it records
 
-Every render is one line of `log.jsonl`:
+Each start of the soak gets its own folder in the output folder, named by the time it started, holding `log.jsonl`
+and the WAV of every fault that produced audio. Every render is one line of the log, with the arm or the library that
+made it under `renderer`:
 
 - arms A and C: the check's result, `step_check`: which step came back empty, which of its outputs were empty on the
   first read, the highest share of zeros among the checked outputs on that read, the shape (A: both outputs, B: the
@@ -28,10 +30,9 @@ Every render is one line of `log.jsonl`:
   state.
 
 A render is a fault when it fails, when its audio differs in length from the reference or correlates under 0.9 with
-it, when the check found an empty step, or when an output in arm B was empty. Each start of the soak writes the WAV of
-every fault that produced audio into its own folder beside the log, named by the time it started. Before cycling, it
-renders each arm's reference; renders that fail or come back empty then are logged with `"phase": "calibration"` and
-tried again.
+it, when the check found an empty step, when an output in arm B was empty, or when arm B's rerun of an empty step
+failed. Before cycling, it renders each arm's reference next to one render through the library; renders made then are
+logged with `"phase": "calibration"`, and faulty ones are tried again.
 
 ## Build and run
 
@@ -48,8 +49,8 @@ S=scripts/voice-soak/.build/release/voice-soak
 It first checks that every arm renders both sentences as the voice library does. Then it runs up to 300 cycles with
 a gap of 60 to 600 seconds, and stops after 10 faults in arm A. `--cycles`, `--gap 30-300` and `--until-faults` change
 these. The default sentences are a short name and a neutral reply of about ten seconds. `--phonemes file` renders
-other sentences instead, one per line, as phonemes (a reply report's `Phonemes` lines); a sentence longer than one
-model call is refused. Leave the Mac doing its usual work, the app included, and note whether the app
+other sentences instead, one per line, as phonemes: a reply report's `Phonemes:` lines, copied as they are or without
+the label. A sentence longer than one model call is refused. Leave the Mac doing its usual work, the app included, and note whether the app
 was running.
 
 ## Reading it
@@ -64,4 +65,4 @@ What each result shows, without proving a cause on its own:
 - Faults in A and B with none in C over a similar number of renders: evidence that running those steps on the Neural
   Engine is involved; compare the counts before concluding.
 
-Send the `SUMMARY` line, every `FAULT` line, and `log.jsonl`.
+Send the `SUMMARY` line, every `FAULT` line, and the run's `log.jsonl`.

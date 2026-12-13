@@ -120,6 +120,7 @@ let tapped = ["d", "t_en", "en", "asr", "F0", "N", "x_source_0", "x_source_1", "
 
 struct Render {
     var failure: String?
+    var rerunFailure: String?
     var stepCheck: [String: Any]?
     var taps: [String: [Float]] = [:]
     var firstZero: [String: Double] = [:]
@@ -207,15 +208,15 @@ func render(_ store: KokoroAneModelStore, phonemes: String, voice: String) async
 
     for (key, source) in kept where Arrays.raw(source) { r.lateZero[key] = Arrays.zeroShare(Arrays.floats(source, .locked)) }
     let emptied = checked.filter { (r.firstZero[$0] ?? 0) > 0.5 }
-    if emptied.contains(where: { $0 == "d" || $0 == "t_en" }) {
+    for (keys, model, inputs) in [(["d", "t_en"], KokoroAneStage.postAlbert, postInputs), (["en", "asr"], .alignment, alignInputs)]
+    where emptied.contains(where: keys.contains) {
         var ignored = 0.0
-        let again = try await predict(store.model(for: .postAlbert), postInputs, &ignored)
-        for key in ["d", "t_en"] { r.rerunZero[key] = Arrays.zeroShare(Arrays.floats(output(again, key), .locked)) }
-    }
-    if emptied.contains(where: { $0 == "en" || $0 == "asr" }) {
-        var ignored = 0.0
-        let again = try await predict(store.model(for: .alignment), alignInputs, &ignored)
-        for key in ["en", "asr"] { r.rerunZero[key] = Arrays.zeroShare(Arrays.floats(output(again, key), .locked)) }
+        do {
+            let again = try await predict(store.model(for: model), inputs, &ignored)
+            for key in keys { r.rerunZero[key] = Arrays.zeroShare(Arrays.floats(output(again, key), .locked)) }
+        } catch {
+            r.rerunFailure = "\(model.rawValue) failed when run again"
+        }
     }
     return r
 }
@@ -332,12 +333,19 @@ func installed(_ repository: URL) -> String? {
 if let problem = installed(voiceDir.appendingPathComponent(Repo.kokoroAne.folderName)) {
     stop("The natural voice in \(voiceDir.path) can't be used as installed (\(problem)), and the soak never downloads or updates it. Pass the kokoro-voice folder under the app's models folder, after the app has spoken a reply (README).")
 }
-let run = ISO8601DateFormatter().string(from: Date()).replacingOccurrences(of: ":", with: "")
-let runDir = outDir.appendingPathComponent(run)
-try FileManager.default.createDirectory(at: runDir, withIntermediateDirectories: true)
+try FileManager.default.createDirectory(at: outDir, withIntermediateDirectories: true)
+let runDir = try {
+    let start = ISO8601DateFormatter().string(from: Date()).replacingOccurrences(of: ":", with: "")
+    for suffix in [""] + (2...99).map({ "-\($0)" }) {
+        let url = outDir.appendingPathComponent(start + suffix)
+        if (try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: false)) != nil { return url }
+    }
+    throw RenderFailure(reason: "no free run folder in \(outDir.path)")
+}()
 
 let sentences = try phonemesFile.map {
-    try String(contentsOfFile: $0, encoding: .utf8).split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+    try String(contentsOfFile: $0, encoding: .utf8).split(separator: "\n")
+        .map { ($0.hasPrefix("Phonemes:") ? $0.dropFirst("Phonemes:".count) : $0).trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
 } ?? [
     "mˈɑɹvᵊn.",
     "ˈI ˈʌpdˌATᵻd ði ɹəlˈis skɹˈɪpt sˌO ɪt ʧˈɛks ði sˈInɪŋ IdˈɛntəTi bəfˈɔɹ bˈɪldɪŋ, ænd ði nˌOTəɹəzˈAʃən stˈɛp nˈW ɹᵻtɹˈIz twˈIs wˌɛn ði sˈɜɹvəs tˈImz ˈWt. ði tˈɛsts pˈæs, ænd ˈI lˈɛft ði ʧˈAnʤɛlˌɔɡ fɔɹ ju tu ɹəvjˈu.",
@@ -394,23 +402,12 @@ let arms = [
     Arm(name: "C") { try await library(movedManager, $0) },
 ]
 
-func faulted(_ r: Render, _ reference: Render, _ corr: Double) -> [String] {
-    if let failure = r.failure { return ["render failed: \(failure)"] }
-    var why: [String] = []
-    if r.audio.count != reference.audio.count { why.append("length") } else if !(corr >= 0.9) { why.append("audio") }
-    if let check = r.stepCheck, check["outcome"] as? String != "not needed" { why.append("step check") }
-    if r.firstZero.values.contains(where: { $0 > 0.5 }) { why.append("empty output") }
-    return why
-}
-
-let logURL = outDir.appendingPathComponent("log.jsonl")
-if !FileManager.default.fileExists(atPath: logURL.path) { FileManager.default.createFile(atPath: logURL.path, contents: nil) }
-let log = try FileHandle(forWritingTo: logURL)
-try log.seekToEnd()
+let log = try FileHandle(forWritingTo: {
+    let url = runDir.appendingPathComponent("log.jsonl")
+    FileManager.default.createFile(atPath: url.path, contents: nil)
+    return url
+}())
 let stamp = ISO8601DateFormatter()
-func write(_ entry: [String: Any]) throws {
-    try log.write(contentsOf: try JSONSerialization.data(withJSONObject: entry, options: [.sortedKeys]) + Data("\n".utf8))
-}
 
 func attempt(_ arm: Arm, _ phonemes: String) async -> Render {
     do { return try await arm.render(phonemes) } catch let failure as RenderFailure {
@@ -422,39 +419,89 @@ func attempt(_ arm: Arm, _ phonemes: String) async -> Render {
     }
 }
 
-func odd(_ r: Render) -> Bool {
-    r.failure != nil || (r.stepCheck.map { $0["outcome"] as? String != "not needed" } ?? false) || r.firstZero.values.contains { $0 > 0.5 }
+var wavs = 0
+func record(_ r: Render, renderer: String, sentence: Int, phase: String, reference: Render?, extra: [String: Any] = [:]) throws -> [String] {
+    var why: [String] = []
+    let corr = reference.map { correlation(r.audio, $0.audio) } ?? .nan
+    if let failure = r.failure {
+        why.append("render failed: \(failure)")
+    } else if let reference {
+        if r.audio.count != reference.audio.count { why.append("length") } else if !(corr >= 0.9) { why.append("audio") }
+    }
+    if let check = r.stepCheck, check["outcome"] as? String != "not needed" { why.append("step check") }
+    if r.firstZero.values.contains(where: { $0 > 0.5 }) { why.append("empty output") }
+    if let rerunFailure = r.rerunFailure { why.append("rerun failed: \(rerunFailure)") }
+
+    var entry = extra.merging([
+        "phase": phase, "at": stamp.string(from: Date()), "renderer": renderer, "sentence": sentence, "fault": why,
+        "samples": r.audio.count, "stage_ms": r.stageMs,
+    ]) { $1 }
+    if let reference {
+        entry["reference_samples"] = reference.audio.count
+        entry["identical"] = r.audio == reference.audio
+        if corr.isFinite { entry["corr"] = corr }
+        if r.stepCheck == nil, r.audio != reference.audio, !r.audio.isEmpty {
+            var off: [String: Double] = [:]
+            for key in tapped {
+                if let a = r.taps[key], let b = reference.taps[key], case let value = relative(a, b), value.isFinite { off[key] = value }
+            }
+            if !off.isEmpty {
+                entry["relative_off"] = off
+                entry["first_off"] = tapped.first { (off[$0] ?? 0) > 0.01 } ?? "none"
+            }
+        }
+    }
+    if let failure = r.failure { entry["failure"] = failure }
+    if let rerunFailure = r.rerunFailure { entry["rerun_failure"] = rerunFailure }
+    if let check = r.stepCheck { entry["step_check"] = check }
+    if !r.firstZero.isEmpty {
+        entry["first_zero"] = r.firstZero
+        entry["second_zero"] = r.secondZero
+        entry["late_zero"] = r.lateZero
+        entry["rerun_zero"] = r.rerunZero
+    }
+    if !why.isEmpty, !r.audio.isEmpty {
+        wavs += 1
+        let name = "\(wavs)-\(phase)-\(renderer)-s\(sentence).wav".replacingOccurrences(of: " ", with: "-")
+        try AudioWAV.data(from: r.audio, sampleRate: Double(KokoroAneConstants.sampleRate), normalize: false)
+            .write(to: runDir.appendingPathComponent(name))
+        entry["wav"] = name
+    }
+    try log.write(contentsOf: try JSONSerialization.data(withJSONObject: entry, options: [.sortedKeys]) + Data("\n".utf8))
+    if !why.isEmpty {
+        let detail = r.stepCheck.map { "step check \($0["outcome"]!), step \($0["step"] ?? "none"), empty \($0["empty_on_first_read"]!)" }
+            ?? "empty on first read \(r.firstZero.filter { $0.value > 0.5 }.keys.sorted()), late read \(r.lateZero.filter { $0.value > 0.5 }.keys.sorted()), rerun \(r.rerunZero)"
+        let match = corr.isFinite ? String(format: "corr %.3f", corr) : "\(r.audio.count) samples against \(reference?.audio.count ?? 0)"
+        print("FAULT \(phase) \(renderer) sentence \(sentence): \(why.joined(separator: ", ")); \(match); \(detail)")
+    }
+    return why
 }
 
 var reference: [String: [Render]] = [:]
 for arm in arms {
     var refs: [Render] = []
+    let libraryRoute = arm.name == "C" ? "library on the CPU route" : "library"
+    let source = Arm(name: libraryRoute) { try await library(arm.name == "C" ? movedManager : shippedManager, $0) }
     for (index, phonemes) in sentences.enumerated() {
-        let source = Arm(name: "library") { try await library(arm.name == "C" ? movedManager : shippedManager, $0) }
         var tries = 0
         while true {
             let clean = await attempt(source, phonemes)
             let a = await attempt(arm, phonemes), b = await attempt(arm, phonemes)
-            let faulty = [clean, a, b].filter(odd)
-            for r in faulty {
-                try write([
-                    "run": run, "phase": "calibration", "at": stamp.string(from: Date()), "arm": arm.name, "sentence": index + 1,
-                    "failure": r.failure ?? "none", "step_check": r.stepCheck ?? [:], "first_zero": r.firstZero,
-                ])
+            var faulty = try record(clean, renderer: libraryRoute, sentence: index + 1, phase: "calibration", reference: nil).isEmpty ? 0 : 1
+            for r in [a, b] where clean.failure == nil {
+                if try !record(r, renderer: arm.name, sentence: index + 1, phase: "calibration", reference: clean).isEmpty { faulty += 1 }
             }
-            let worst = faulty.isEmpty ? min(correlation(a.audio, clean.audio), correlation(b.audio, clean.audio)) : .nan
-            if worst >= 0.999 {
-                print(String(format: "self-check arm %@ sentence %d: lowest correlation with the voice library %.5f", arm.name, index + 1, worst))
+            let agreement = [a, b].map { correlation($0.audio, clean.audio) }
+            if faulty == 0, agreement.allSatisfy({ $0.isFinite && $0 >= 0.999 }) {
+                print(String(format: "self-check arm %@ sentence %d: lowest correlation with the voice library %.5f", arm.name, index + 1, agreement.min()!))
                 refs.append(a)
                 break
             }
             tries += 1
-            if !faulty.isEmpty {
-                print("calibration arm \(arm.name) sentence \(index + 1): \(faulty.count) render(s) came out with an empty step or failed; trying again (logged)")
-            }
+            if faulty > 0 { print("calibration arm \(arm.name) sentence \(index + 1): trying again") }
             guard tries < 5 else {
-                stop(faulty.isEmpty
-                    ? "SELF-CHECK FAILED: arm \(arm.name) sentence \(index + 1) does not render like the voice library (lowest correlation \(worst))."
+                stop(faulty == 0
+                    ? "SELF-CHECK FAILED: arm \(arm.name) sentence \(index + 1) does not render like the voice library (correlations \(agreement))."
                     : "No clean reference render for arm \(arm.name) sentence \(index + 1) in five tries: the fault is happening on every try (see log.jsonl).")
             }
         }
@@ -462,7 +509,7 @@ for arm in arms {
     reference[arm.name] = refs
 }
 print("self-check passed: every arm renders every sentence as the voice library does")
-print("macOS \(ProcessInfo.processInfo.operatingSystemVersionString); cycles \(cycles), gap \(Int(gap[0]))-\(Int(gap[1])) s, stop after \(untilFaults) faults in arm A; WAVs in \(runDir.path)")
+print("macOS \(ProcessInfo.processInfo.operatingSystemVersionString); cycles \(cycles), gap \(Int(gap[0]))-\(Int(gap[1])) s, stop after \(untilFaults) faults in arm A; log and WAVs in \(runDir.path)")
 
 var faults: [String: Int] = ["A": 0, "B": 0, "C": 0]
 var renders: [String: Int] = ["A": 0, "B": 0, "C": 0]
@@ -474,49 +521,14 @@ for cycle in 0..<cycles {
         let started = Date()
         let r = await attempt(arm, phonemes)
         let after = System.vm()
-        let ref = reference[arm.name]![index]
-        let corr = correlation(r.audio, ref.audio)
-        let why = faulted(r, ref, corr)
         renders[arm.name, default: 0] += 1
-        var entry: [String: Any] = [
-            "run": run, "at": stamp.string(from: started), "cycle": cycle, "arm": arm.name, "sentence": index + 1,
-            "identical": r.audio == ref.audio, "fault": why, "samples": r.audio.count, "reference_samples": ref.audio.count, "idle_s": started.timeIntervalSince(lastRender), "stage_ms": r.stageMs,
+        let why = try record(r, renderer: arm.name, sentence: index + 1, phase: "cycle \(cycle)", reference: reference[arm.name]![index], extra: [
+            "cycle": cycle, "started": stamp.string(from: started), "idle_s": started.timeIntervalSince(lastRender),
             "pressure": System.pressure(), "footprint_mb": System.footprintMB(), "load": System.load(), "thermal": System.thermal(),
             "vm": after.reduce(into: [String: UInt64]()) { $0[$1.key] = $1.value &- (before[$1.key] ?? 0) },
-        ]
-        if corr.isFinite { entry["corr"] = corr }
-        if let check = r.stepCheck { entry["step_check"] = check }
-        if !r.firstZero.isEmpty {
-            entry["first_zero"] = r.firstZero
-            entry["second_zero"] = r.secondZero
-            entry["late_zero"] = r.lateZero
-            entry["rerun_zero"] = r.rerunZero
-        }
-        if r.stepCheck == nil, r.audio != ref.audio, !r.audio.isEmpty {
-            var off: [String: Double] = [:]
-            for key in tapped {
-                if let a = r.taps[key], let b = ref.taps[key], case let value = relative(a, b), value.isFinite { off[key] = value }
-            }
-            if !off.isEmpty {
-                entry["relative_off"] = off
-                entry["first_off"] = tapped.first { (off[$0] ?? 0) > 0.01 } ?? "none"
-            }
-        }
-        if !why.isEmpty {
-            faults[arm.name, default: 0] += 1
-            if !r.audio.isEmpty {
-                let name = "c\(cycle)-\(arm.name)-s\(index + 1).wav"
-                try AudioWAV.data(from: r.audio, sampleRate: Double(KokoroAneConstants.sampleRate), normalize: false)
-                    .write(to: runDir.appendingPathComponent(name))
-                entry["wav"] = "\(run)/\(name)"
-            }
-            let detail = r.stepCheck.map { "step check \($0["outcome"]!), step \($0["step"] ?? "none"), empty \($0["empty_on_first_read"]!)" }
-                ?? "empty on first read \(r.firstZero.filter { $0.value > 0.5 }.keys.sorted()), late read \(r.lateZero.filter { $0.value > 0.5 }.keys.sorted()), rerun \(r.rerunZero)"
-            print("FAULT cycle \(cycle) arm \(arm.name) sentence \(index + 1): \(why.joined(separator: ", ")); corr \(corr.isFinite ? String(format: "%.3f", corr) : "none, no audio"); \(detail)")
-        }
+        ])
+        if !why.isEmpty { faults[arm.name, default: 0] += 1 }
         lastRender = Date()
-        if let failure = r.failure { entry["failure"] = failure }
-        try write(entry)
         if index == 0 { try await Task.sleep(for: .milliseconds(400)) }
     }
     print("cycle \(cycle) arm \(arm.name) done; faults A \(faults["A"]!)/\(renders["A"]!) B \(faults["B"]!)/\(renders["B"]!) C \(faults["C"]!)/\(renders["C"]!)")
