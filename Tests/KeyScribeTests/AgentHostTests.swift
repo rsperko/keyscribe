@@ -61,7 +61,7 @@ struct AgentHostTests {
 
         private func stall() async {
             guard hangs else { return }
-            try? await Task.sleep(for: .seconds(30))
+            try? await Task.sleep(for: waitForLimit * 10)
         }
 
         func scan() async -> AgentHostScan {
@@ -162,7 +162,7 @@ struct AgentHostTests {
         let recordCancelled = Signal("stalled turn record cancelled")
         func taken(in turn: String, at location: AgentHostLocation) async -> [String]? {
             if recordStalls {
-                do { try await Task.sleep(for: .seconds(30)) } catch { recordCancelled.fire() }
+                do { try await Task.sleep(for: waitForLimit * 10) } catch { recordCancelled.fire() }
             }
             return record[turn]
         }
@@ -223,7 +223,7 @@ struct AgentHostTests {
         names: AgentNameStore? = nil, places: (any AgentPlaceReading)? = nil, allowed: @escaping @MainActor (String) -> Bool = { _ in true }, hostDeadline: Duration = .seconds(3600),
         claude: FakeDiscovery = FakeDiscovery(kind: .claude), environments: [Int: [String: String]] = [:], handOffLimit: Duration = .seconds(30),
         parents: [Int: Int] = [:], now: @escaping () -> Date = Date.init, accessibility: @escaping @MainActor () -> Bool = { true },
-        hostConfirmDelay: Duration = .seconds(3), receiptTimeout: Duration = .seconds(30),
+        hostConfirmDelay: Duration = .seconds(3), receiptTimeout: Duration = waitForLimit * 10,
         heldLimit: Duration = .milliseconds(100)
     ) -> AgentHub {
         transport.sessionsOf = { instance in
@@ -232,7 +232,7 @@ struct AgentHostTests {
         }
         return AgentHub(
             transport: transport, discovery: [claude], names: names, focus: focus, front: front,
-            receiptTimeout: receiptTimeout, handOffLimit: handOffLimit, scanDeadline: .seconds(30), places: places,
+            receiptTimeout: receiptTimeout, handOffLimit: handOffLimit, scanDeadline: waitForLimit * 10, places: places,
             hosts: [AgentHostIntegration(kind: Self.kind, make: { host })], hostAllowed: allowed, hostDeadline: hostDeadline, hostOpenDeadline: hostDeadline,
             hostConfirmDelay: hostConfirmDelay, heldLimit: heldLimit,
             processEnvironment: { pid, keys in (environments[pid] ?? [:]).filter { keys.contains($0.key) } },
@@ -589,7 +589,7 @@ struct AgentHostTests {
         #expect(transport.sent.allSatisfy { if case .status = $0.0 { true } else { false } })
     }
 
-    private func connected(_ host: FakeHost, _ transport: FakeTransport, features: [String], receiptTimeout: Duration = .seconds(5)) async -> AgentHub {
+    private func connected(_ host: FakeHost, _ transport: FakeTransport, features: [String], receiptTimeout: Duration = waitForLimit * 10) async -> AgentHub {
         host.conversations = [Self.thread("t1")]
         let hub = makeHub(host, transport: transport, receiptTimeout: receiptTimeout)
         await hub.rescan()
@@ -663,12 +663,29 @@ struct AgentHostTests {
         return first()
     }
 
+    private func pauseStillWorkingCues(on hub: AgentHub) -> AgentHubTests.Sleeps {
+        let sleeps = AgentHubTests.Sleeps()
+        let cues = [AgentHub.stillWorkingFirst, AgentHub.stillWorkingAgain]
+        hub.sleep = { delay in
+            if cues.contains(delay) { await sleeps.sleep(delay) }
+            else { try await Task.sleep(for: delay) }
+        }
+        return sleeps
+    }
+
+    private func allowTwoStillWorkingCues(_ sleeps: AgentHubTests.Sleeps) async {
+        for delay in [AgentHub.stillWorkingFirst, AgentHub.stillWorkingAgain] {
+            #expect(await waitFor { sleeps.pending.contains(delay) })
+            sleeps.release { $0 == delay }
+        }
+    }
+
     @Test func aDictatedTurnInAHostedConversationIsSaidToBeStillWorkingUntilItEnds() async throws {
         let host = FakeHost()
         host.route = .connector
         let transport = FakeTransport()
         let hub = await connected(host, transport, features: ["promptDigest", "readiness", "notify", "steer"])
-        hub.sleep = { _ in await Task.yield() }
+        let cueSleeps = pauseStillWorkingCues(on: hub)
         hub.stillWorkingWanted = { true }
         var cues: [String] = []
         var ended: [String] = []
@@ -680,7 +697,8 @@ struct AgentHostTests {
         _ = await delivery.value
         let prompt = AgentPromptDigest.of("fix the test")
         hub.handle(.turnStarted(session: Self.id("t1"), turn: "t-1", prompt: prompt))
-        await waitFor { cues.count >= 2 }
+        await allowTwoStillWorkingCues(cueSleeps)
+        #expect(await waitFor { cues.count >= 2 })
         #expect(cues.count >= 2 && Set(cues) == [Self.id("t1")])
         hub.handle(.turnComplete(session: Self.id("t1"), reason: "complete", answer: "Fixed.", after: AgentTurnInput(from: nil, prompt: prompt)))
         let after = cues.count
@@ -741,7 +759,7 @@ struct AgentHostTests {
         host.isEnabled = false
         hub.handle(.waiting(session: Self.id("t1"), prompt: nil))
         host.watcher?(.state(Self.location("t1"), .idle))
-        try? await Task.sleep(for: .milliseconds(200))
+        await waitFor(within: .milliseconds(200)) { false }
         #expect(!transport.sent.contains { if case .submit = $0.0 { true } else { false } })
         #expect(host.delivered.isEmpty)
     }
@@ -800,7 +818,7 @@ struct AgentHostTests {
 
     @Test func aDictatedTurnTheHostSaysItTookIsSaidToBeStillWorkingUntilItEnds() async {
         let (hub, _) = await accepting(FakeHost())
-        hub.sleep = { _ in await Task.yield() }
+        let cueSleeps = pauseStillWorkingCues(on: hub)
         hub.stillWorkingWanted = { true }
         var cues = 0
         var ended: [String] = []
@@ -808,7 +826,8 @@ struct AgentHostTests {
         hub.onStillWorkingEnded = { ended.append($0) }
         _ = await hub.deliver("reply with one", to: Self.id("t1"), request: "q1")
         hub.handle(.turnStarted(session: Self.id("t1"), turn: "turn-1", prompt: AgentPromptDigest.of("reply with one")))
-        await waitFor { cues >= 2 }
+        await allowTwoStillWorkingCues(cueSleeps)
+        #expect(await waitFor { cues >= 2 })
         #expect(cues >= 2)
         self.ended(hub, "Done.", took: ["reply with one"])
         let after = cues
@@ -1251,7 +1270,7 @@ struct AgentHostTests {
         hub.handle(.turnStarted(session: Self.id("t1"), turn: "turn-1", prompt: nil))
         hub.handle(.turnComplete(session: Self.id("t1"), reason: "complete", answer: "First done.", after: nil, turn: "turn-1"))
         hub.disconnect(Self.id("t1"))
-        try? await Task.sleep(for: AgentHub.turnRecordBudget + .milliseconds(500))
+        await waitFor(within: AgentHub.turnRecordBudget + .milliseconds(500)) { false }
         #expect(results.all.isEmpty)
     }
 
@@ -1339,7 +1358,7 @@ struct AgentHostTests {
 
     private func pluginJoined(
         _ host: FakeHost, transport: FakeTransport, features: [String] = ["promptDigest", "merge"], draft: Bool = true,
-        receiptTimeout: Duration = .seconds(30)
+        receiptTimeout: Duration = waitForLimit * 10
     ) async -> AgentHub {
         host.conversations = [Self.thread("t1")]
         let hub = makeHub(host, transport: transport, receiptTimeout: receiptTimeout)
@@ -1813,7 +1832,7 @@ struct AgentHostTests {
     static let window = AgentHostApp(bundle: "dev.example.app", pid: 50, name: "Example", window: "cg:7", instance: instance)
 
     private func startReady(
-        _ host: FakeHost, transport: FakeTransport, features: [String] = ["promptDigest", "merge", "start"], receiptTimeout: Duration = .seconds(30)
+        _ host: FakeHost, transport: FakeTransport, features: [String] = ["promptDigest", "merge", "start"], receiptTimeout: Duration = waitForLimit * 10
     ) async -> AgentHub {
         let hub = await pluginJoined(host, transport: transport, features: features, draft: false, receiptTimeout: receiptTimeout)
         host.window = Self.window
@@ -2232,7 +2251,7 @@ struct AgentHostTests {
         let host = FakeHost()
         host.conversations = [Self.thread("t1")]
         host.renames = hostRenames
-        let hub = makeHub(host, hostDeadline: .seconds(10))
+        let hub = makeHub(host, hostDeadline: waitForLimit * 10)
         await hub.rescan()
         let scansBefore = host.scans
         let expected: [String]
@@ -2623,7 +2642,7 @@ struct AgentHostTests {
         let host = FakeHost()
         host.queuesInHub = true
         host.conversations = [waiting("t1", .waitingApproval)]
-        let hub = makeHub(host, receiptTimeout: .seconds(5))
+        let hub = makeHub(host, receiptTimeout: waitForLimit * 10)
         await hub.rescan()
         var notices: [AgentReceipt] = []
         hub.onNotice = { receipt, _, _ in notices.append(receipt) }
@@ -2636,7 +2655,7 @@ struct AgentHostTests {
         await settled { !host.delivered.isEmpty }
         host.watcher?(.listing)
         await hub.rescan()
-        try? await Task.sleep(for: .milliseconds(50))
+        await waitFor(within: .milliseconds(50)) { false }
         #expect(host.delivered.map(\.1) == ["q1"])
         host.openGate()
         await settled { notices.count == 2 }
@@ -2647,7 +2666,7 @@ struct AgentHostTests {
         let host = FakeHost()
         host.queuesInHub = true
         host.conversations = [waiting("t1", .waitingApproval)]
-        let hub = makeHub(host, receiptTimeout: .seconds(5))
+        let hub = makeHub(host, receiptTimeout: waitForLimit * 10)
         await hub.rescan()
         for (text, request) in [("one", "q1"), ("two", "q2"), ("three", "q3")] { _ = await hub.deliver(text, to: Self.id("t1"), request: request) }
         host.gated = true
@@ -2657,10 +2676,9 @@ struct AgentHostTests {
         await settled { host.delivered.count == 1 }
         host.passOne()
         await settled { host.delivered.count == 2 }
-        try? await Task.sleep(for: .milliseconds(20))
         host.watcher?(.listing)
         await hub.rescan()
-        try? await Task.sleep(for: .milliseconds(50))
+        await waitFor(within: .milliseconds(50)) { false }
         #expect(host.delivered.map(\.1) == ["q1", "q2"])
         host.openGate()
         await settled { host.delivered.count == 3 }
@@ -2671,7 +2689,7 @@ struct AgentHostTests {
         let host = FakeHost()
         host.queuesInHub = true
         host.conversations = [waiting("t1", .working)]
-        let hub = makeHub(host, receiptTimeout: .seconds(5))
+        let hub = makeHub(host, receiptTimeout: waitForLimit * 10)
         await hub.rescan()
         host.gated = true
         let first = Task { await hub.deliver("run the tests", to: Self.id("t1"), request: "q1") }
@@ -2690,7 +2708,7 @@ struct AgentHostTests {
         let host = FakeHost()
         host.queuesInHub = true
         host.conversations = [waiting("t1", .working)]
-        let hub = makeHub(host, receiptTimeout: .seconds(5))
+        let hub = makeHub(host, receiptTimeout: waitForLimit * 10)
         await hub.rescan()
         var notices: [AgentReceipt] = []
         hub.onNotice = { receipt, _, _ in notices.append(receipt) }
@@ -2710,7 +2728,7 @@ struct AgentHostTests {
         let host = FakeHost()
         host.queuesInHub = true
         host.conversations = [waiting("t1", .working)]
-        let hub = makeHub(host, receiptTimeout: .seconds(5))
+        let hub = makeHub(host, receiptTimeout: waitForLimit * 10)
         await hub.rescan()
         host.gated = true
         host.replies = [.queued]
@@ -2722,7 +2740,7 @@ struct AgentHostTests {
         hub.reconnect(Self.id("t1"))
         host.watcher?(.listing)
         await hub.rescan()
-        try? await Task.sleep(for: .milliseconds(100))
+        await waitFor(within: .milliseconds(100)) { false }
         #expect(host.delivered.map(\.1) == ["q1"])
     }
 
@@ -2730,7 +2748,7 @@ struct AgentHostTests {
         let host = FakeHost()
         host.queuesInHub = true
         host.conversations = [waiting("t1", .working)]
-        let hub = makeHub(host, receiptTimeout: .seconds(5))
+        let hub = makeHub(host, receiptTimeout: waitForLimit * 10)
         await hub.rescan()
         host.gated = true
         host.replies = [.queued]
@@ -2752,7 +2770,7 @@ struct AgentHostTests {
         for ending in ["timeout", "stop"] {
             let host = FakeHost()
             host.conversations = [waiting("t1", .idle)]
-            let hub = makeHub(host, receiptTimeout: ending == "timeout" ? .milliseconds(50) : .seconds(30))
+            let hub = makeHub(host, receiptTimeout: ending == "timeout" ? .milliseconds(50) : waitForLimit * 10)
             await hub.rescan()
             host.gated = true
             let first = Task { await hub.deliver("run the tests", to: Self.id("t1"), request: "q1") }
@@ -2774,7 +2792,7 @@ struct AgentHostTests {
     @Test func aHostSendCancelledByItsTakePostsNoLateOutcome() async {
         let host = FakeHost()
         host.conversations = [waiting("t1", .idle)]
-        let hub = makeHub(host, receiptTimeout: .seconds(30))
+        let hub = makeHub(host, receiptTimeout: waitForLimit * 10)
         await hub.rescan()
         var notices: [AgentReceipt] = []
         hub.onNotice = { receipt, _, _ in notices.append(receipt) }
@@ -2809,7 +2827,7 @@ struct AgentHostTests {
         host.conversations = [waiting("t1", .idle)]
         let hub = makeHub(host, receiptTimeout: .milliseconds(30))
         await hub.rescan()
-        hub.sleep = { _ in try await Task.sleep(for: .seconds(30)) }
+        hub.sleep = { _ in try await Task.sleep(for: waitForLimit * 10) }
         host.gated = true
         let first = Task { await hub.deliver("run the tests", to: Self.id("t1"), request: "q1") }
         await settled { host.delivered.count == 1 }
@@ -2862,16 +2880,18 @@ struct AgentHostTests {
         host.queuesInHub = true
         host.delivery = .queued
         host.conversations = [waiting("t1", .idle)]
-        let hub = makeHub(host, heldLimit: .milliseconds(200))
+        let clock = AgentHubTests.Clock()
+        let hub = makeHub(host, now: { clock.now }, heldLimit: .milliseconds(200))
         await hub.rescan()
         var notices: [AgentReceipt] = []
         hub.onNotice = { receipt, _, _ in notices.append(receipt) }
         guard case .queued = await hub.deliver("run the tests", to: Self.id("t1"), request: "q1") else { Issue.record("not held"); return }
-        try? await Task.sleep(for: .milliseconds(100))
+        await waitFor(within: .milliseconds(100)) { false }
         #expect(notices.isEmpty)
+        clock.now.addTimeInterval(0.25)
         await settled { !notices.isEmpty }
         let tries = host.delivered.count
-        try? await Task.sleep(for: .milliseconds(100))
+        await waitFor(within: .milliseconds(100)) { false }
         #expect(host.delivered.count == tries)
         #expect(notices == [.notSent(hub.directory.conversations[0].handle, reason: .expired)])
     }
@@ -2886,7 +2906,7 @@ struct AgentHostTests {
         var notices: [AgentReceipt] = []
         hub.onNotice = { receipt, _, _ in notices.append(receipt) }
         _ = await hub.deliver("run the tests", to: Self.id("t1"), request: "q1")
-        try? await Task.sleep(for: .milliseconds(300))
+        await waitFor(within: .milliseconds(300)) { false }
         #expect(notices.isEmpty)
         #expect(host.delivered.count <= 4)
         host.delivery = .accepted
@@ -2902,7 +2922,7 @@ struct AgentHostTests {
         host.queuesInHub = true
         host.delivery = .queued
         host.conversations = [waiting("t1", .idle)]
-        let hub = makeHub(host, heldLimit: .seconds(30))
+        let hub = makeHub(host, heldLimit: waitForLimit * 10)
         await hub.rescan()
         _ = await hub.deliver("run the tests", to: Self.id("t1"), request: "q1")
         for _ in 0..<5 {
@@ -2919,12 +2939,13 @@ struct AgentHostTests {
         host.queuesInHub = true
         host.replies = [.queued, .queued]
         host.conversations = [waiting("t1", .working)]
-        let hub = makeHub(host, heldLimit: .milliseconds(100))
+        let clock = AgentHubTests.Clock()
+        let hub = makeHub(host, now: { clock.now }, heldLimit: .milliseconds(100))
         await hub.rescan()
         var notices: [AgentReceipt] = []
         hub.onNotice = { receipt, _, _ in notices.append(receipt) }
         _ = await hub.deliver("run the tests", to: Self.id("t1"), request: "q1")
-        try? await Task.sleep(for: .milliseconds(250))
+        clock.now.addTimeInterval(0.25)
         host.conversations = [waiting("t1", .idle)]
         host.watcher?(.listing)
         await hub.rescan()
@@ -2938,7 +2959,7 @@ struct AgentHostTests {
         host.queuesInHub = true
         host.replies = [.queued, .queued]
         host.conversations = [waiting("t1", .idle)]
-        let hub = makeHub(host, receiptTimeout: .seconds(5), heldLimit: .seconds(60))
+        let hub = makeHub(host, receiptTimeout: waitForLimit * 10, heldLimit: waitForLimit * 10)
         await hub.rescan()
         var notices: [AgentReceipt] = []
         hub.onNotice = { receipt, _, _ in notices.append(receipt) }
@@ -2958,7 +2979,7 @@ struct AgentHostTests {
         let host = FakeHost()
         host.queuesInHub = true
         host.conversations = [waiting("t1", .waitingApproval)]
-        let hub = makeHub(host, receiptTimeout: .seconds(5))
+        let hub = makeHub(host, receiptTimeout: waitForLimit * 10)
         await hub.rescan()
         _ = await hub.deliver("run the tests", to: Self.id("t1"), request: "q1")
         host.gated = true
@@ -2980,7 +3001,7 @@ struct AgentHostTests {
         let host = FakeHost()
         host.queuesInHub = true
         host.conversations = [waiting("t1", .waitingApproval)]
-        let hub = makeHub(host, receiptTimeout: .seconds(5))
+        let hub = makeHub(host, receiptTimeout: waitForLimit * 10)
         await hub.rescan()
         var notices: [AgentReceipt] = []
         hub.onNotice = { receipt, _, _ in notices.append(receipt) }
@@ -3062,7 +3083,7 @@ struct AgentHostTests {
         host.watcher?(.listing)
         await hub.rescan()
         await settled { !notices.isEmpty }
-        try? await Task.sleep(for: .milliseconds(50))
+        await waitFor(within: .milliseconds(50)) { false }
         #expect(host.delivered.isEmpty)
         #expect(notices.count == 1)
         if case .notSent(_, reason: .disconnected) = notices.first {} else { Issue.record("not reported as disconnected: \(notices)") }
@@ -3086,7 +3107,7 @@ struct AgentHostTests {
         allowed = true
         host.watcher?(.listing)
         await hub.rescan()
-        try? await Task.sleep(for: .milliseconds(50))
+        await waitFor(within: .milliseconds(50)) { false }
         #expect(host.delivered.isEmpty)
         #expect(notices.count == 1)
         if case .notSent = notices.first {} else { Issue.record("not reported as not sent: \(notices)") }
@@ -3103,7 +3124,7 @@ struct AgentHostTests {
         host.conversations = [waiting("t1", .working)]
         host.watcher?(.listing)
         await hub.rescan()
-        try? await Task.sleep(for: .milliseconds(100))
+        await waitFor(within: .milliseconds(100)) { false }
         #expect(host.delivered.isEmpty)
     }
 
@@ -3203,7 +3224,7 @@ struct AgentHostTests {
         hub.onNotice = { receipt, request, _ in notices.append((receipt, request)) }
         #expect(await hub.deliver("run the tests", to: Self.id("t1"), request: "q1") == .uncertain(hub.directory.conversations[0].handle))
         await settled { !notices.isEmpty }
-        try? await Task.sleep(for: .milliseconds(60))
+        await waitFor(within: .milliseconds(60)) { false }
         #expect(host.confirmed == ["q1"])
         #expect(notices.map(\.0) == [.sent(hub.directory.conversations[0].handle)])
         #expect(notices.map(\.1) == ["q1"])
@@ -3417,11 +3438,12 @@ struct AgentHostTests {
     @Test func aDictationTheHostQueuesIsStillFollowedWhenItsTurnStartsLongAfterTheHandOffLimit() async throws {
         let host = FakeHost()
         host.delivery = .queued
-        let hub = await joined(host, handOffLimit: .milliseconds(5))
+        let clock = AgentHubTests.Clock()
+        let hub = await joined(host, handOffLimit: .milliseconds(5), now: { clock.now })
         var replies: [String] = []
         hub.onResult = { _, _, reply, _, _, _ in replies.append(reply) }
         _ = await hub.deliver("later", to: Self.id("t1"), request: "q1")
-        try await Task.sleep(for: .milliseconds(60))
+        clock.now.addTimeInterval(0.06)
         hub.handle(.turnStarted(session: Self.id("t1"), turn: "a", prompt: AgentPromptDigest.of("later")))
         hub.handle(.turnComplete(session: Self.id("t1"), reason: "complete", answer: "done"))
         #expect(replies == ["done"])
@@ -4448,7 +4470,7 @@ struct AgentHostTests {
     @Test func cancellingAnOpenWhileTheHostIsWorkingCancelsTheHostsWorkAndReturnsAtOnce() async {
         let host = FakeHost()
         host.conversations = [Self.thread("t1")]
-        let hub = makeHub(host, hostDeadline: .seconds(30))
+        let hub = makeHub(host, hostDeadline: waitForLimit * 10)
         await hub.rescan()
         host.hangs = true
         let open = Task { await hub.open(Self.id("t1")) }
