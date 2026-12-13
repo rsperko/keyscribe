@@ -1,4 +1,4 @@
-public enum PressStyle: String, Sendable {
+public enum PressStyle: String, Sendable, CaseIterable {
     case holdOrTap = "hold-or-tap"
     case holdOnly = "hold-only"
     case tapToToggle = "tap-to-toggle"

@@ -437,9 +437,12 @@ connectors) delivers dictated text to another program, so every rule above appli
   after a stop, or a preview) waits a bounded time for the earlier work to settle, inside its own deadline, and only
   then goes to the macOS voice; the cap on unfinished syntheses keeps a wedged one from making every later reply
   wait. Removal closes admission, including warming, before it waits. The output device is read off the main actor
-  and only when the natural voice made audio. Audio with invalid samples, none, or no audible level never plays. The
-  check cannot tell intelligible speech from right-length noise, so never word a fallback as having detected
-  garbling.
+  and only when the natural voice made audio. Audio with invalid samples, none, or no audible level never plays. That
+  audio check cannot tell intelligible speech from right-length noise, so never word a fallback as having detected
+  garbling. The voice library also checks two of its steps (postAlbert and alignment) for an empty result, an output
+  more than half exact zeros: it reads the output again, then runs the step again, and only then gives up, and the
+  macOS voice reads the reply. Say what that checked, an empty step result, not that the speech was garbled. Each
+  render's report records the result (`SpokenStepCheck`), fixed or not.
 - **Clipboard files reach an agent by path.** In an agent take, copied files become their paths, and an
   image or PDF is saved to a folder of the app's and becomes its path. Saved files past their age are pruned at
   launch, periodically, and on each save. A saved image also rides the `submit` command's `images`, and is sent only

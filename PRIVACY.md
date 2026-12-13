@@ -25,8 +25,10 @@ not a legal privacy policy.
   your machine.
 - **No telemetry, no analytics, no crash reporting.** KeyScribe does not collect or transmit speech,
   transcripts, usage data, or diagnostics. There is no account and no sign-in. The source has a hook another
-  build made from it can use to count usage, such as how many dictations used each mode and how long they took;
-  it never carries your words, audio, or the apps you dictate into, and the KeyScribe published here leaves it empty.
+  build made from it can use to count usage, such as how many dictations used each built-in mode, how they were
+  started, and how long they took; it never carries your words, audio, the apps you dictate into, your microphone's
+  name, or the names you give your own modes and AI services or the model names you type, and the KeyScribe
+  published here leaves it empty.
 - **History stays local.** Past dictations are stored as plain JSONL files under
   `~/Library/Application Support/KeyScribe/` and KeyScribe never uploads them. History is on by default and
   keeps a limited number of days, which you can change or turn off in Settings. Older days are deleted only

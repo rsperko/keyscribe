@@ -127,14 +127,14 @@ struct CaptureReadinessTests {
     }
 
     private func record(targetIsBluetooth: Bool, target: String) -> CaptureStartRecord {
-        CaptureStartRecord(targetIsBluetooth: targetIsBluetooth, explicitDevice: false, target: target)
+        CaptureStartRecord(targetTransport: targetIsBluetooth ? .bluetooth : .builtIn, explicitDevice: false, target: target)
     }
 
     @Test func firstBufferRecordsTimingAndPreventsLaterRebinds() {
         let record = record(targetIsBluetooth: false, target: "MacBook Pro Microphone")
-        record.noteBound("Pan", isBluetooth: true)     // rebound to Bluetooth during arming
+        record.noteBound("Pan", transport: .bluetooth)
         record.noteFirstBuffer()                       // ...which then delivered the first buffer
-        record.noteBound("Some Dock", isBluetooth: false)  // a later restart must not overwrite that
+        record.noteBound("Some Dock", transport: .usb)
         let summary = record.summary(outcome: "ready")
         #expect(summary.contains("bound=Pan"))
         #expect(summary.contains("bound-transport=bluetooth"))
@@ -144,13 +144,25 @@ struct CaptureReadinessTests {
 
     @Test func aFailedStartReportsTheLastDeviceItBound() {
         let record = record(targetIsBluetooth: false, target: "MacBook Pro Microphone")
-        record.noteBound("Pan", isBluetooth: true)
+        record.noteBound("Pan", transport: .bluetooth)
         #expect(record.summary(outcome: "never-ready").contains("bound=Pan"))
+    }
+
+    @Test func theTransportThatDeliveredIsTheLastBoundBeforeTheFirstBufferElseTheTargets() {
+        let unbound = record(targetIsBluetooth: true, target: "Pan")
+        #expect(unbound.deliveringTransport == .bluetooth)
+        let rebound = record(targetIsBluetooth: false, target: "MacBook Pro Microphone")
+        rebound.noteBound("Pan", transport: .bluetooth)
+        rebound.noteBound("Some Dock", transport: .usb)
+        rebound.noteFirstBuffer()
+        rebound.noteBound("MacBook Pro Microphone", transport: .builtIn)
+        #expect(rebound.deliveringTransport == .usb)
+        #expect(CaptureStartRecord(targetTransport: nil, explicitDevice: false, target: nil).deliveringTransport == nil)
     }
 
     @Test func aStartThatNeverRebindsReportsOneTransport() {
         let record = record(targetIsBluetooth: true, target: "Pan")
-        record.noteBound("Pan", isBluetooth: true)
+        record.noteBound("Pan", transport: .bluetooth)
         let summary = record.summary(outcome: "ready")
         #expect(summary.contains("transport=bluetooth"))
         #expect(!summary.contains("bound-transport="))

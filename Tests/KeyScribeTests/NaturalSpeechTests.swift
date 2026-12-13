@@ -38,6 +38,7 @@ struct NaturalSpeechTests {
         var holdsOn: String?
         var busyOn: String?
         var unusableOn: String?
+        var emptyStepOn: String?
         var error: (any Error)?
         var exclusive = false
         var detailed = false
@@ -66,6 +67,7 @@ struct NaturalSpeechTests {
             }
             if let error { throw error }
             if fails || failsOn.map({ text.contains($0) }) == true { throw CocoaError(.fileReadCorruptFile) }
+            if emptyStepOn.map({ text.contains($0) }) == true { throw SpokenAudio.EmptyStep(check: NaturalSpeechTests.emptyStep) }
             if unusableOn.map({ text.contains($0) }) == true {
                 throw SpokenAudio.Unusable(problem: .silent, audio: SpokenReplyDiagnosticsTests.audio(text))
             }
@@ -595,6 +597,43 @@ struct NaturalSpeechTests {
         #expect(recorded(speech, in: attempts)?.playback == .playing)
         fallback.finish()
         #expect(recorded(speech, in: attempts)?.playback == .finished)
+    }
+
+    nonisolated static let emptyStep = SpokenStepCheck(outcome: .fellBack, step: .alignment, outputs: [.asr], zeroShare: 1)
+
+    @Test func anEmptyStepResultIsReadByTheMacOSVoiceAndKeptWithItsCheck() async throws {
+        let attempts = SpokenAttempts()
+        let synth = Synth()
+        synth.emptyStepOn = "Done"
+        var reasons: [String?] = []
+        let (speech, player, fallback, _) = make(synth: synth, outcome: { _, reason, _ in reasons.append(reason) }, attempts: attempts)
+        speech.speak("Done.", voice: nil)
+        await until { fallback.spoken.map(\.text) == ["Done."] }
+        #expect(player.played.isEmpty)
+        #expect(reasons == ["the natural voice returned an empty step result"])
+        let attempt = try #require(recorded(speech, in: attempts))
+        #expect(attempt.reader == .macOS)
+        #expect(attempt.macOSReason == "the natural voice returned an empty step result")
+        #expect(attempt.fallbackStepCheck == Self.emptyStep)
+        #expect(attempt.stepCheck == Self.emptyStep)
+        #expect(attempt.report(appName: "KeyScribe").contains(Self.emptyStep.reportLine))
+    }
+
+    @Test func aLaterSentenceWithAnEmptyStepResultIsReadByTheMacOSVoiceAndKeptWithItsCheck() async throws {
+        let attempts = SpokenAttempts()
+        let synth = Synth()
+        synth.emptyStepOn = "ship"
+        let (speech, player, fallback, _) = make(synth: synth, attempts: attempts, sentenceAtATime: true)
+        speech.speak(answer, voice: nil)
+        await until { player.isPlaying }
+        await until { synth.calls.count >= 2 }
+        await settled()
+        player.finish()
+        await until { fallback.isSpeaking }
+        #expect(fallback.spoken.map(\.text) == ["Then ship the release. Ask Sam about the date."])
+        let attempt = try #require(recorded(speech, in: attempts))
+        #expect(attempt.macOSReason == "the natural voice returned an empty step result")
+        #expect(attempt.fallbackStepCheck == Self.emptyStep)
     }
 
     @Test func aVoiceStillBusyWithAnEarlierReplySaysSo() async {

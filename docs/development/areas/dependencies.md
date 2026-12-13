@@ -21,13 +21,24 @@ Vapor/openapi out of resolution (gated behind `BUILD_ALL`).
 
 ## FluidAudio and the pinned VAD artifact
 
-**FluidAudio** → `rsperko/FluidAudio`, a **one-commit fork** of `FluidInference/FluidAudio` at the
-revision `Package.swift` pins: the English lexicon the spoken result voice loads is kept as one joined string per
-word (`JoinedLexiconAssetCache`, which Paradee uses too) and released when the voice is (`KokoroAneManager.cleanup`). Upstream holds
-each word as an array of one-character strings, about 51 MB for the 178,546-word lexicon against about 14 MB joined
-(measured 2026-11-26), and keeps it for the manager's life. Retire the fork by moving the pin to an upstream revision
-that contains the change, then re-run the voice checks below. A bump on the fork
-rebases that one commit onto the new upstream revision. FluidAudio provides Parakeet TDT
+**FluidAudio** → `rsperko/FluidAudio`, a fork of `FluidInference/FluidAudio` at the revision `Package.swift` pins,
+carrying these changes for the spoken result voice:
+
+- **The English lexicon** the voice loads is kept as one joined string per
+  word (`JoinedLexiconAssetCache`, which Paradee uses too) and released when the voice is (`KokoroAneManager.cleanup`).
+  Upstream holds each word as an array of one-character strings, about 51 MB for the 178,546-word lexicon against
+  about 14 MB joined (measured 2026-11-26), and keeps it for the manager's life.
+- **The empty step result check** (`KokoroAneStepCheck`). PostAlbert and alignment both run on the Neural Engine, and
+  the garbled replies reported so far match one of them handing back outputs that are entirely zeros: emptying those
+  outputs by hand renders the same right-length speech nobody can understand. After each of those steps the chain counts exact zeros in its outputs (`d`, `t_en`, `en`, `asr`); when one
+  is more than half zeros, both of that step's outputs are read again through the locked read (`withUnsafeBytes`), then
+  the step is run again with the same inputs, and only then does synthesis throw `KokoroAneError.emptyStageOutput`, which sends the reply to the macOS voice. Measured
+  2026-12-13 on an M5 Pro (macOS 27): whole outputs held at most 0.3% zeros, the check took about 0.1 ms for the largest output
+  (about 262,000 values) and at most 0.21 ms, a good render came out sample-identical to the previous pin, and a render
+  recovered by either path matched it too.
+
+Retire the fork by moving the pin to an upstream revision that contains the changes, then re-run the voice checks
+below. A bump on the fork rebases its commits onto the new upstream revision. FluidAudio provides Parakeet TDT
 transcription. Historical: KeyScribe once paired it with FluidAudio's **CTC-WS** keyword spotter
 (NeMo constrained-CTC) for Parakeet recognition bias, gated by `spotterRescueEnabled`. That spotter
 was **removed** (2026-07-09) — it false-fired a dictionary term into a majority of ordinary
@@ -93,6 +104,9 @@ cannot tell us these at runtime, so a bump re-checks them by hand:
   macOS 26.x, where the default route differs and the CoreML compiler is different: a garbled reply reported there
   needs the sweep run on that OS, with `--route gpu`, before anything is concluded. Keep private reply text out of
   committed files. A route change ships only after a sweep and a soak on the OS it targets.
+- **That the empty step result check still fits the model.** A model update could produce outputs with many exact
+  zeros, which the check would take for empty: every render would run its step twice and then fall back. On a bump,
+  render a few replies and confirm each report's "highest zero share" stays far below one half.
 - **That loading an installed voice still downloads nothing.** `KokoroVoice.isIntact` keeps a missing file
   from being fetched, but loading also runs FluidAudio's cache migration, which re-downloads any model bundle
   its compatibility check rejects. A bump that changes that check turns into a silent download at launch,

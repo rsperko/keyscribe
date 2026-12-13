@@ -1,4 +1,5 @@
 import Foundation
+import KeyScribeKit
 
 // One structured record per capture start. Written from three threads (the start task, the control queue, the
 // writer thread), so every field is lock-guarded.
@@ -8,22 +9,24 @@ import Foundation
 final class CaptureStartRecord: @unchecked Sendable {
     private let lock = NSLock()
     private let origin = DispatchTime.now()
-    private let transport: String
+    private let targetTransport: InputTransport?
     private let policy: String
     private var stages: [(name: String, ms: Double)] = []
     private var events: [String] = []
     private var target: String?
     private var bound: String?
-    private var boundTransport: String?
+    private var boundTransport: InputTransport?
     private var deliveringFrozen = false
 
-    private static func transportName(isBluetooth: Bool) -> String { isBluetooth ? "bluetooth" : "other" }
+    private static func transportName(_ transport: InputTransport?) -> String { transport == .bluetooth ? "bluetooth" : "other" }
 
-    init(targetIsBluetooth: Bool, explicitDevice: Bool, target: String?) {
-        transport = Self.transportName(isBluetooth: targetIsBluetooth)
+    init(targetTransport: InputTransport?, explicitDevice: Bool, target: String?) {
+        self.targetTransport = targetTransport
         policy = explicitDevice ? "explicit" : "default"
         self.target = target
     }
+
+    var deliveringTransport: InputTransport? { lock.withLock { boundTransport ?? targetTransport } }
 
     func stage(_ name: String) {
         let ms = millisSinceOrigin()
@@ -39,11 +42,11 @@ final class CaptureStartRecord: @unchecked Sendable {
     }
 
     // Ignored once frozen.
-    func noteBound(_ name: String?, isBluetooth: Bool) {
+    func noteBound(_ name: String?, transport: InputTransport) {
         lock.withLock {
             guard !deliveringFrozen else { return }
             bound = name
-            boundTransport = Self.transportName(isBluetooth: isBluetooth)
+            boundTransport = transport
         }
     }
 
@@ -60,8 +63,11 @@ final class CaptureStartRecord: @unchecked Sendable {
 
     func summary(outcome: String) -> String {
         lock.withLock {
+            let transport = Self.transportName(targetTransport)
             var parts = ["outcome=\(outcome)", "policy=\(policy)", "transport=\(transport)"]
-            if let boundTransport, boundTransport != transport { parts.append("bound-transport=\(boundTransport)") }
+            if let boundTransport, Self.transportName(boundTransport) != transport {
+                parts.append("bound-transport=\(Self.transportName(boundTransport))")
+            }
             parts.append("target=\(target ?? "none")")
             if bound != target { parts.append("bound=\(bound ?? "none")") }
             parts.append(contentsOf: stages.map { "\($0.name)=\(Int($0.ms.rounded()))ms" })

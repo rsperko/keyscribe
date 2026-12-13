@@ -58,6 +58,7 @@ final class ScriptedCapture: AudioCapturing, @unchecked Sendable {
 
     var currentLevel: Float { isActive ? 0 : microphone.currentLevel }
     var currentInputName: String? { isActive ? nil : microphone.currentInputName }
+    var currentInputTransport: InputTransport? { isActive ? nil : microphone.currentInputTransport }
     var inputIsBluetooth: Bool { microphone.inputIsBluetooth }
     func prewarm() { microphone.prewarm() }
     func refreshBinding() { microphone.refreshBinding() }

@@ -139,6 +139,9 @@ final class DictationController {
         var rewriteResult = UsageTake.Rewrite.Result.unfinished
         var insertion: UsageTake.Insertion?
         var agentDelivery: UsageAgentDelivery?
+        var agent: ConfigRef?
+        var trigger: UsageTake.Trigger?
+        var inputTransport: InputTransport?
     }
     private final class PendingPress {
         let confirmed = SignalLatch()
@@ -745,8 +748,8 @@ final class DictationController {
         silencer.recordingStarted()
         activeStartTrigger = triggerKey
         hud.setKeyFocusFree(pressStyle == .doubleTap)
-        latchedTriggerName = [.tapToToggle, .doubleTap].contains(pressStyle)
-            ? triggerKey.flatMap { try? KeyDescriptor(parsing: $0) }?.displayString : nil
+        let key = triggerKey.flatMap { try? KeyDescriptor(parsing: $0) }
+        latchedTriggerName = [.tapToToggle, .doubleTap].contains(pressStyle) ? key?.displayString : nil
         hideTask?.cancel()
         help.release()
         if let engaged {
@@ -759,6 +762,7 @@ final class DictationController {
             session = DictationSession(voiceCommandStopsAtPress: commandOutput.stops, building: DictationRecord(modeName: currentModeName))
         }
         session?.pressed = true
+        session?.trigger = key.map { UsageTake.Trigger(pressStyle: pressStyle, key: $0) }
         if let pressedAt {
             session?.pressedAt = pressedAt
             building.stageMillis[.grace] = elapsedMs(since: pressedAt)
@@ -897,6 +901,7 @@ final class DictationController {
                     starting.cancel()
                 }
                 self.session?.capturedInputDevice = self.audio.currentInputName
+                self.session?.inputTransport = self.audio.currentInputTransport
             } catch {
                 // Bring-up failed or timed out (e.g. a wedged Bluetooth device). A cancel/commit may have
                 // already moved us on — only report the mic error if we are still arming.
@@ -913,6 +918,7 @@ final class DictationController {
                     return
                 }
                 self.log.error("bring-up failed: \(String(describing: error), privacy: .public)")
+                self.session?.inputTransport = self.audio.currentInputTransport
                 if case AudioCaptureError.preferredInputFailed = error {
                     let name = self.settings.audio.inputDeviceName ?? "selected microphone"
                     self.finishError("Could not start \(name)", action: .openMicrophoneSettings, failure: .microphone)
@@ -2613,8 +2619,9 @@ final class DictationController {
             id: session.usageId, mode: session.activeMode, engine: activeEngine,
             outcome: ended?.usage ?? .cancelled(afterRelease: session.releasedAt != nil),
             audioSeconds: building.audioSeconds, stageMillis: building.stageMillis, rewrite: rewrite,
-            insertion: session.insertion, agentDelivery: session.agentDelivery, command: command.flatMap(UsageCommandResult.init),
-            stoppedAtLimit: session.stoppedAtLimit)))
+            insertion: session.insertion, agentDelivery: session.agentDelivery, agent: session.agent,
+            command: command.flatMap(UsageCommandResult.init), stoppedAtLimit: session.stoppedAtLimit, trigger: session.trigger,
+            modeChoice: session.activeMode == nil ? nil : session.modeChoice, inputTransport: session.inputTransport)))
     }
 
     private func finalizeRecord(outcome: DictationRecord.Outcome, error: String? = nil) {
@@ -2846,7 +2853,10 @@ extension DictationController: EngineKeeperHost {
 extension DictationController: AgentTakeHost {
     var agentsEnabled: Bool { settings.features.isEnabled(.agents) }
     var takeIdentity: (any AnyObject & Sendable)? { session?.identity }
-    func noteAgentDelivery(_ delivery: UsageAgentDelivery) { session?.agentDelivery = delivery }
+    func noteAgentDelivery(_ delivery: UsageAgentDelivery, agent: ConfigRef?) {
+        session?.agentDelivery = delivery
+        session?.agent = agent
+    }
     var takeMode: Mode? { activeMode }
     var eligibleModes: [Mode]? { session?.eligibleModes }
     var takePlan: ResolvedConfig { plan }

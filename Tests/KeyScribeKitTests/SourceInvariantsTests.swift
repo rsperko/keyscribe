@@ -68,6 +68,9 @@ struct SourceInvariantsTests {
         #expect(found("Sources/KeyScribe/Take/TakeRecorder.swift", "usage?.send(.take(take))").count == 1)
         #expect(found(SourceInvariants.usagePath, "    public let id: String\n    public let heard: String").count == 2)
         #expect(found("Sources/KeyScribe/AppDelegate.swift", "    public var usage: (any UsageSink)?").isEmpty)
+        #expect(found("Sources/KeyScribe/DictationController.swift", "agent: .builtIn(name)").count == 1)
+        #expect(found("Sources/KeyScribe/DictationController.swift", "agent: .custom").isEmpty)
+        #expect(found("Sources/KeyScribe/Take/AgentTake.swift", "ConfigRef(AgentKind(id: name, displayName: name, connectorName: \"\"), among: kinds)").count == 1)
     }
 
     @Test func aMatchInAFileOffTheAllowlistIsAViolation() {

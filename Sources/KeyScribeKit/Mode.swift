@@ -30,14 +30,14 @@ public struct Mode: Codable, Equatable, Sendable, Identifiable {
     public var excludeFromHistory: Bool
 
     public enum Source: String, Codable, Sendable { case dictation, selection }
-    public enum Output: String, Codable, Sendable {
+    public enum Output: String, Codable, Sendable, CaseIterable {
         case cursor
         case replaceSelection = "replace_selection"
         case voiceCommand = "voice_command"
         case agent
         case speak
     }
-    public enum Insertion: String, Codable, Sendable { case paste, insert, type }
+    public enum Insertion: String, Codable, Sendable, CaseIterable { case paste, insert, type }
 
     public enum Trailing: String, Codable, Sendable {
         case none, space, newline

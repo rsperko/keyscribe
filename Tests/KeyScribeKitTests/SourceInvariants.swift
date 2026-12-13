@@ -241,9 +241,30 @@ enum SourceInvariants {
         SourceRule(
             pattern: #"\bString\b"#,
             allowed: [SourceInvariants.usagePath: 1],
-            reason: "A usage event carries no text: its one string is a ConfigRef, made only from a mode, an engine, or a "
-                + "connection, so a transcript or an error message cannot ride along (docs/development/areas/build-and-release.md).",
+            reason: "A usage event carries no text: its one string is a built-in ConfigRef, the id of a mode, engine, service, "
+                + "model, or agent kind this build ships, so a transcript, an error message, or a name the user chose cannot "
+                + "ride along (docs/development/areas/build-and-release.md).",
             exempt: { $0 != SourceInvariants.usagePath }),
+        SourceRule(
+            pattern: #"\bAgentKind\("#,
+            allowed: [
+                "Sources/KeyScribe/Integrations/BB/BBHost.swift": 1,
+                "Sources/KeyScribe/Integrations/Codex/CodexHost.swift": 1,
+                "Sources/KeyScribe/Integrations/Ultimate/UltimateHost.swift": 1,
+                "Sources/KeyScribe/HUD/HUDPreview.swift": 1,
+                "Sources/KeyScribeKit/Integrations/Claude/ClaudeRegistry.swift": 1,
+                "Sources/KeyScribeKit/Integrations/Omp/OmpAgent.swift": 1,
+                "Sources/KeyScribeKit/Integrations/Pi/PiAgent.swift": 1,
+            ],
+            reason: "Agent kinds are fixed values an integration declares once, so a usage event can report one as built in "
+                + "only when the build registered it; a kind made from a string a connector reported would pass that check "
+                + "(docs/development/areas/build-and-release.md)."),
+        SourceRule(
+            pattern: #"\.builtIn\("#,
+            allowed: [SourceInvariants.usagePath: 5],
+            reason: "Only ConfigRef's own initializers decide that a reference is built in, from this build's catalogs; a "
+                + "caller that writes .builtIn(...) itself could hand out a name the user chose "
+                + "(docs/development/areas/build-and-release.md)."),
         SourceRule(
             pattern: #"\bControlStateServer\("#,
             allowed: ["Sources/KeyScribe/AppDelegate.swift": 1],
