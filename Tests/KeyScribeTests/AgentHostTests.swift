@@ -248,6 +248,13 @@ struct AgentHostTests {
         }
     }
 
+    @Test func anAgentHostABuildAddsIsAShippedKindEvenWhileTurnedOffAndAnyOtherNameIsNot() {
+        let hub = makeHub(FakeHost(), allowed: { _ in false })
+        #expect(hub.registeredKind(Self.kind.id) == Self.kind)
+        #expect(hub.registeredKind(AgentKind.claude.id) == .claude)
+        #expect(hub.registeredKind("someones-own-agent") == nil)
+    }
+
     @Test func aConversationShowsTheAppItsHostShowsItInElseTheTerminalItsProcessRunsIn() async throws {
         let host = FakeHost()
         host.conversations = [Self.thread("t1"), Self.thread("t2", pid: 77)]

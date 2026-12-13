@@ -148,10 +148,34 @@ struct DownstreamSeamTests {
         #expect(throws: AgentSurfaces.Conflict.name("Downstream Term")) { try integrations.surfaces.resolve() }
     }
 
-    final class Counter: UsageSink {
-        let takes = Mutex<[UUID]>([])
+    final class Tally: UsageSink {
+        let lines = Mutex<[String]>([])
+        let held = Mutex(true)
+
         func record(_ event: UsageEvent) async {
-            if case .take(let take) = event { takes.withLock { $0.append(take.id) } }
+            lines.withLock { $0.append(Self.line(event)) }
+            let deadline = ContinuousClock.now + .seconds(60)
+            while held.withLock({ $0 }), ContinuousClock.now < deadline { try? await Task.sleep(for: .milliseconds(5)) }
+        }
+
+        static func line(_ event: UsageEvent) -> String {
+            switch event {
+            case .take(let take):
+                let key = take.trigger.map { "\($0.pressStyle.rawValue)/\($0.key)" } ?? "none"
+                return "take mode=\(name(take.mode)) engine=\(name(take.engine)) agent=\(name(take.agent)) key=\(key) "
+                    + "choice=\(take.modeChoice?.rawValue ?? "none") input=\(take.inputTransport.map { "\($0)" } ?? "none")"
+            case .agentDelivery(_, let delivery): return "delivery \(delivery)"
+            case .commandResult(_, let result): return "command \(result)"
+            case .dropped(let count): return "dropped \(count)"
+            }
+        }
+
+        static func name(_ ref: ConfigRef?) -> String {
+            switch ref {
+            case .builtIn(let id)?: id
+            case .custom?: "custom"
+            case nil: "none"
+            }
         }
     }
 
@@ -164,17 +188,32 @@ struct DownstreamSeamTests {
         func evict() async {}
     }
 
-    @Test @MainActor func aDownstreamUsageSinkIsSetThroughThePublicSurfaceAlone() async {
-        let counter = Counter()
+    static func take(mode: Mode?, agent: AgentKind?, key: String?) throws -> UsageEvent {
+        .take(UsageTake(
+            id: UUID(), mode: mode, engine: Engine(), outcome: .inserted, audioSeconds: nil, stageMillis: [:],
+            rewrite: nil, insertion: nil, agentDelivery: nil, agent: agent.map(ConfigRef.init), command: nil, stoppedAtLimit: false,
+            trigger: try key.map { UsageTake.Trigger(pressStyle: .doubleTap, key: try KeyDescriptor(parsing: $0)) },
+            modeChoice: mode == nil ? nil : .contextRule, inputTransport: .usb))
+    }
+
+    @Test @MainActor func aDownstreamUsageSinkIsSetThroughThePublicSurfaceAlone() async throws {
+        let tally = Tally()
         let delegate = AppDelegate()
-        delegate.usage = counter
-        #expect(delegate.usage is Counter)
-        let take = UsageTake(
-            id: UUID(), mode: nil, engine: Engine(), outcome: .cancelled(afterRelease: false), audioSeconds: nil, stageMillis: [:],
-            rewrite: nil, insertion: nil, agentDelivery: nil, command: nil, stoppedAtLimit: false)
-        UsageChannel(sink: counter).send(.take(take))
+        delegate.usage = tally
+        #expect(delegate.usage is Tally)
+        let channel = UsageChannel(sink: tally, bufferLimit: 1)
+        channel.send(try Self.take(mode: Mode(id: "standup-notes", name: "Standup Notes"), agent: nil, key: "mouse4"))
         let deadline = ContinuousClock.now + .seconds(60)
-        while counter.takes.withLock({ $0.isEmpty }), ContinuousClock.now < deadline { try? await Task.sleep(for: .milliseconds(5)) }
-        #expect(counter.takes.withLock { $0 } == [take.id])
+        while tally.lines.withLock({ $0.isEmpty }), ContinuousClock.now < deadline { try? await Task.sleep(for: .milliseconds(5)) }
+        channel.send(.commandResult(take: UUID(), .done))
+        channel.send(try Self.take(
+            mode: Mode.agentMode, agent: AgentKind(id: "downstream-agent", displayName: "Downstream", connectorName: ""), key: "cmd+shift+d"))
+        tally.held.withLock { $0 = false }
+        while tally.lines.withLock({ $0.count }) < 3, ContinuousClock.now < deadline { try? await Task.sleep(for: .milliseconds(5)) }
+        #expect(tally.lines.withLock { $0 } == [
+            "take mode=custom engine=downstream agent=none key=double-tap/mouseButton choice=context_rule input=usb",
+            "dropped 1",
+            "take mode=_agent engine=downstream agent=downstream-agent key=double-tap/chord choice=context_rule input=usb",
+        ])
     }
 }

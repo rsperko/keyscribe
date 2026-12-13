@@ -1,22 +1,61 @@
 import Foundation
+import Synchronization
 
 public protocol UsageSink: Sendable {
     func record(_ event: UsageEvent) async
 }
 
-public struct ConfigRef: Hashable, Sendable {
-    public let id: String
+public enum ConfigRef: Hashable, Sendable {
+    case builtIn(String)
+    case custom
 
-    public init(_ mode: Mode) { id = mode.id }
-    public init(_ engine: any SpeechEngine) { id = engine.id }
-    public init(_ connection: Connection) { id = connection.id }
-    public init(model connection: Connection) { id = connection.model }
+    private static let starterModeIds = Set(ModeStore.starterModes().map(\.id))
+
+    public init(_ mode: Mode) {
+        let shipped = mode.isSystem || (mode.seedId == mode.id && Self.starterModeIds.contains(mode.id))
+        self = shipped ? .builtIn(mode.id) : .custom
+    }
+
+    public init(_ engine: any SpeechEngine) { self = .builtIn(engine.id) }
+
+    public init(_ connection: Connection) {
+        self.init(connection, lineup: AIServiceCatalog.all)
+    }
+
+    public init(model connection: Connection) {
+        self.init(model: connection, lineup: AIServiceCatalog.all)
+    }
+
+    init(_ connection: Connection, lineup: [ConnectionPreset]) {
+        self = Self.service(of: connection, in: lineup).map { .builtIn($0.id) } ?? .custom
+    }
+
+    init(model connection: Connection, lineup: [ConnectionPreset]) {
+        self = Self.service(of: connection, in: lineup) == nil ? .custom : .builtIn(connection.model)
+    }
+
+    public init(_ agent: AgentKind) { self = .builtIn(agent.id) }
+
+    private static func service(of connection: Connection, in lineup: [ConnectionPreset]) -> ConnectionPreset? {
+        let redirected = connection.provider != .openaiCompatible && !ConnectionPreset.normalize(connection.baseUrl).isEmpty
+        guard !redirected else { return nil }
+        let preset = ConnectionPreset.matching(
+            provider: connection.provider, baseURL: connection.baseUrl, authMethod: connection.authMethod, in: lineup)
+        return lineup.contains(preset) && !preset.isCustom ? preset : nil
+    }
 }
 
 public enum UsageEvent: Equatable, Sendable {
+    public static let schemaVersion = 2
+
     case take(UsageTake)
     case agentDelivery(take: UUID, UsageAgentDelivery)
     case commandResult(take: UUID, UsageCommandResult)
+    case dropped(Int)
+}
+
+public enum InputTransport: Equatable, Sendable, CaseIterable {
+    case builtIn, usb, bluetooth, other
 }
 
 public enum UsageFailure: Equatable, Sendable, CaseIterable {
@@ -70,6 +109,32 @@ public struct UsageTake: Equatable, Sendable {
         }
     }
 
+    public enum KeyKind: Equatable, Sendable, CaseIterable {
+        case modifier, chord, mouseButton
+
+        public init(_ key: KeyDescriptor) {
+            switch key {
+            case .modifiers: self = .modifier
+            case .chord: self = .chord
+            case .mouseButton: self = .mouseButton
+            }
+        }
+    }
+
+    public struct Trigger: Equatable, Sendable {
+        public let pressStyle: PressStyle
+        public let key: KeyKind
+
+        public init(pressStyle: PressStyle, key: KeyKind) {
+            self.pressStyle = pressStyle
+            self.key = key
+        }
+
+        public init(pressStyle: PressStyle, key: KeyDescriptor) {
+            self.init(pressStyle: pressStyle, key: KeyKind(key))
+        }
+    }
+
     public struct Insertion: Equatable, Sendable {
         public let method: Mode.Insertion
         public let decision: InsertionDecision
@@ -90,13 +155,18 @@ public struct UsageTake: Equatable, Sendable {
     public let rewrite: Rewrite?
     public let insertion: Insertion?
     public let agentDelivery: UsageAgentDelivery?
+    public let agent: ConfigRef?
     public let command: UsageCommandResult?
     public let stoppedAtLimit: Bool
+    public let trigger: Trigger?
+    public let modeChoice: ModeChoiceReason?
+    public let inputTransport: InputTransport?
 
     public init(
         id: UUID, mode: Mode?, engine: any SpeechEngine, outcome: Outcome, audioSeconds: Double?,
         stageMillis: [DictationRecord.Stage: Double], rewrite: Rewrite?, insertion: Insertion?,
-        agentDelivery: UsageAgentDelivery?, command: UsageCommandResult?, stoppedAtLimit: Bool
+        agentDelivery: UsageAgentDelivery?, agent: ConfigRef?, command: UsageCommandResult?, stoppedAtLimit: Bool,
+        trigger: Trigger?, modeChoice: ModeChoiceReason?, inputTransport: InputTransport?
     ) {
         self.id = id
         self.mode = mode.map(ConfigRef.init)
@@ -108,27 +178,47 @@ public struct UsageTake: Equatable, Sendable {
         self.rewrite = rewrite
         self.insertion = insertion
         self.agentDelivery = agentDelivery
+        self.agent = agent
         self.command = command
         self.stoppedAtLimit = stoppedAtLimit
+        self.trigger = trigger
+        self.modeChoice = modeChoice
+        self.inputTransport = inputTransport
     }
 }
 
 public final class UsageChannel: Sendable {
     public static let bufferLimit = 256
 
+    private final class Drops: Sendable {
+        let count = Mutex(0)
+
+        func take() -> Int {
+            count.withLock { count in
+                defer { count = 0 }
+                return count
+            }
+        }
+    }
+
     private let continuation: AsyncStream<UsageEvent>.Continuation
+    private let drops = Drops()
 
     public init(sink: any UsageSink, bufferLimit: Int = UsageChannel.bufferLimit) {
         let (events, continuation) = AsyncStream.makeStream(of: UsageEvent.self, bufferingPolicy: .bufferingNewest(bufferLimit))
         self.continuation = continuation
-        Task {
-            for await event in events { await sink.record(event) }
+        Task { [drops] in
+            for await event in events {
+                let dropped = drops.take()
+                if dropped > 0 { await sink.record(.dropped(dropped)) }
+                await sink.record(event)
+            }
         }
     }
 
     deinit { continuation.finish() }
 
     public func send(_ event: UsageEvent) {
-        continuation.yield(event)
+        if case .dropped = continuation.yield(event) { drops.count.withLock { $0 += 1 } }
     }
 }
