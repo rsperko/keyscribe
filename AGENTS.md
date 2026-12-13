@@ -272,6 +272,11 @@ keyscribe/
   engines. It skips the app tests: run `make check` before calling a change done. It checks the printed cheat sheet's
   page breaks (`make test-cheatsheet`), runs `make test`, then builds with the oldest supported Xcode
   (`make check-min-xcode`), which catches code only a newer compiler accepts.
+- **Build and test through `make` or the build scripts, never a bare `swift build`, `swift test` or
+  `xcodebuild`.** They take turns on one lock shared by every worktree of the repo (`scripts/build-lock.py`,
+  a lock file in the git common dir), so parallel branches compile one at a time, and they cap the compiler
+  at half the cores (`KEYSCRIBE_JOBS` overrides). A waiting build says whose build it waits on and gives up
+  after 30 minutes (`KEYSCRIBE_BUILD_LOCK_TIMEOUT`).
 - **A fix covers every site of the pattern.** Before reporting a review finding fixed, grep for the same
   pattern elsewhere and fix the siblings too, and make its regression test reproduce the failing window
   itself (no reload before the retry, no loosened timing, no fixture that sidesteps the bug).

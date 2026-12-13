@@ -11,6 +11,7 @@
 # target itself. A downstream distribution adds its own target to the shared template instead.
 set -euo pipefail
 cd "$(dirname "$0")"
+[ -n "${KEYSCRIBE_BUILD_LOCK_HELD:-}" ] || exec ./scripts/build-lock.py "$PWD/$(basename "$0")" "$@"
 
 VARIANT="${KEYSCRIBE_VARIANT:-dev}"
 case "$VARIANT" in
@@ -78,7 +79,7 @@ esac
 echo "== building $SCHEME (Release) =="
 xcodebuild build \
   -project App/KeyScribe.xcodeproj -scheme "$SCHEME" -configuration Release \
-  -destination 'generic/platform=macOS' -derivedDataPath "$DERIVED" \
+  -destination 'generic/platform=macOS' -derivedDataPath "$DERIVED" -jobs "$KEYSCRIBE_JOBS" \
   -disableAutomaticPackageResolution -xcconfig App/Config/Packages.xcconfig \
   "${VERSION_SETTINGS[@]}" "${SIGN_SETTINGS[@]}" "${COMPILE_SETTINGS[@]}" \
   -quiet

@@ -133,8 +133,8 @@ DERIVED=".build/xcode"
 ARCHIVE="$DERIVED/KeyScribe.xcarchive"
 EXPORT_DIR="$DERIVED/export"
 rm -rf "$ARCHIVE" "$EXPORT_DIR"
-xcodebuild archive \
-  -project App/KeyScribe.xcodeproj -scheme KeyScribe -configuration Release \
+./scripts/build-lock.py xcodebuild archive \
+  -project App/KeyScribe.xcodeproj -scheme KeyScribe -configuration Release -jobs "$(./scripts/build-lock.py --jobs)" \
   -destination 'generic/platform=macOS' -derivedDataPath "$DERIVED" -archivePath "$ARCHIVE" \
   -disableAutomaticPackageResolution -xcconfig App/Config/Packages.xcconfig \
   "${VERSION_SETTINGS[@]}" "KEYSCRIBE_RELEASE_SIGN_IDENTITY=$ID" "KEYSCRIBE_TEAM_ID=$TEAM_ID" \
