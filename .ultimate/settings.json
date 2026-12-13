@@ -7,6 +7,6 @@
     }
   },
   "lander": {
-    "checks": [{ "command": "make test", "timeout": 600 }]
+    "checks": [{ "command": "make test", "timeout": 1200 }]
   }
 }

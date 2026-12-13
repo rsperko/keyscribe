@@ -65,6 +65,11 @@ includes the build/run/test targets, the release gate (`make preflight`, `make p
 and maintenance helpers such as `make check-deps`, `make setup`, and `make clean`. It's a thin front
 door over the same scripts documented here.
 
+Builds and test runs from every worktree of one clone take turns: `make build`, `make test`, `make test-kit`,
+`make check`, and the scripts that compile wait on a shared lock file in the git common dir
+(`scripts/build-lock.py`), saying whose build they wait on, and give up after 30 minutes
+(`KEYSCRIBE_BUILD_LOCK_TIMEOUT` in seconds). They cap the compiler at half the cores; `KEYSCRIBE_JOBS=<n>` overrides it.
+
 ## Print the voice cheat sheet
 
 [What you can say](docs/cheat_sheet.md) is the editable source for the printable desk reference.

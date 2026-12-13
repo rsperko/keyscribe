@@ -31,7 +31,8 @@ require_app() {
 do_build() {
   command -v xcodegen >/dev/null || { echo "xcodegen not found -- brew install xcodegen"; exit 1; }
   ( cd "$UITESTS" && xcodegen generate )
-  xcodebuild build-for-testing -project "$PROJECT" -scheme "$SCHEME" \
+  "$ROOT/scripts/build-lock.py" xcodebuild build-for-testing -project "$PROJECT" -scheme "$SCHEME" \
+    -jobs "$("$ROOT/scripts/build-lock.py" --jobs)" \
     -destination "$DEST" -derivedDataPath "$DD" "${SIGN[@]}"
   echo
   echo "Built. Grant the runner Accessibility ONCE (holds until the next 'build'):"

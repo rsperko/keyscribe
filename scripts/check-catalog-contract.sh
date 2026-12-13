@@ -11,6 +11,7 @@
 # Runs take turns on a lock, and the test run is bounded by KEYSCRIBE_CATALOG_CONTRACT_TIMEOUT seconds.
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+[ -n "${KEYSCRIBE_BUILD_LOCK_HELD:-}" ] || exec "$ROOT/scripts/build-lock.py" "$ROOT/scripts/check-catalog-contract.sh" "$@"
 WORK="${KEYSCRIBE_CATALOG_CONTRACT_DIR:-$HOME/Library/Caches/keyscribe-catalog-contract}"
 COPY="$WORK/src"
 LOG="$WORK/swift-test.log"
@@ -79,7 +80,7 @@ echo "== swift test against the stand-in AI service catalog (log: $LOG) =="
 cd "$COPY"
 status=0
 # shellcheck disable=SC2086  # deliberate split: either empty or the two flag tokens
-timeout --foreground -k 30 "$TEST_LIMIT" swift test $BUILD_SYSTEM >"$LOG" 2>&1 || status=$?
+timeout --foreground -k 30 "$TEST_LIMIT" swift test -j "$KEYSCRIBE_JOBS" $BUILD_SYSTEM >"$LOG" 2>&1 || status=$?
 case "$status" in
   0)
     echo "catalog contract: the suite passes under the stand-in catalog" ;;
