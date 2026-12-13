@@ -195,9 +195,13 @@ func parseReport(_ text: String) -> Reply {
     let lines = text.split(separator: "\n", omittingEmptySubsequences: false)
     func next(_ index: Int, startsWith prefix: String) -> Bool { index + 1 < lines.count && lines[index + 1].hasPrefix(prefix) }
     func previous(_ index: Int, startsWith prefix: String) -> Bool { index > 0 && lines[index - 1].hasPrefix(prefix) }
-    let blocks = lines.indices.first { lines[$0].hasPrefix("Phonemes:") && next($0, startsWith: "Predicted durations:") } ?? lines.count
-    let header = lines.indices.prefix(blocks).last { lines[$0].hasPrefix("Voice:") && next($0, startsWith: "Read by:") }
-    let announcement = lines.indices.prefix(blocks).last { lines[$0].hasPrefix("Sentence: ") || lines[$0].hasPrefix("Sentence 1 of ") }
+    func isBlock(_ index: Int) -> Bool { lines[index].hasPrefix("Phonemes:") && next(index, startsWith: "Predicted durations:") }
+    let header = lines.indices.last { index in
+        lines[index].hasPrefix("Voice:") && next(index, startsWith: "Read by:") && lines.indices.suffix(from: index).contains(where: isBlock)
+    }
+    let start = header ?? 0
+    let blocks = lines.indices.suffix(from: start).first(where: isBlock) ?? lines.count
+    let announcement = lines.indices[start..<blocks].last { lines[$0].hasPrefix("Sentence: ") || lines[$0].hasPrefix("Sentence 1 of ") }
     if let header {
         reply.voice = value(lines[header], after: "Voice:") ?? reply.voice
         for line in lines[(header + 1)..<blocks] {
@@ -211,8 +215,8 @@ func parseReport(_ text: String) -> Reply {
         let line = lines[announcement]
         announced = line.hasPrefix("Sentence: ") ? 1 : Int(line.dropFirst("Sentence 1 of ".count).prefix { $0.isNumber })
     }
-    for (index, line) in lines.enumerated() {
-        if let v = value(line, after: "Phonemes:"), next(index, startsWith: "Predicted durations:") {
+    for (index, line) in lines.enumerated() where index >= start {
+        if let v = value(line, after: "Phonemes:"), isBlock(index) {
             let durations = value(lines[index + 1], after: "Predicted durations:")?.split(separator: " ").map { Int32($0) }
             reply.sentences.append(Sentence(
                 phonemes: v, durations: durations?.isEmpty == false && durations?.contains(nil) == false ? durations?.compactMap { $0 } : nil,
@@ -302,7 +306,17 @@ func usage() -> Never {
     exit(2)
 }
 
+var setAside = 0
+var setAsideShapes: Set<String> = []
+
+func reportSetAside() {
+    if setAside > 0 {
+        print("NOTE: \(setAside) render(s) during this replay came out with an empty step (\(setAsideShapes.sorted().joined(separator: ", "))) and were set aside: this Mac shows the fault right now.")
+    }
+}
+
 func stop(_ message: String) -> Never {
+    reportSetAside()
     print(message)
     exit(1)
 }
@@ -387,8 +401,6 @@ func agreement(_ a: [Float], _ b: [Float]) throws -> Double {
     return a.map(\.bitPattern) == b.map(\.bitPattern) ? 1 : try correlation(encoded(a, normalized: false)[...], encoded(b, normalized: false)[...])
 }
 
-var setAside = 0
-var setAsideShapes: Set<String> = []
 
 func clean(_ phonemes: String, emptied: Set<String>) async throws -> Rendered {
     for _ in 0..<6 {
@@ -427,8 +439,9 @@ for (index, sentence) in reply.sentences.enumerated() {
         stop("SELF-CHECK FAILED: the voice library and this tool each render sentence \(index + 1) the same every time, but differently from each other, so this tool's copy of the chain no longer matches the library.")
     }
     let lowest = try (library + [own[1].samples]).map { try agreement($0, own[0].samples) }.min()!
-    if !matched, lowest < nearMatch {
-        stop(String(format: "SELF-CHECK FAILED: no render through the voice library matches this tool's render of sentence %d, and the closest correlation is only %.5f.", index + 1, lowest))
+    let closest = try library.map { try max(agreement($0, own[0].samples), agreement($0, own[1].samples)) }.max()!
+    if !matched, closest < nearMatch {
+        stop(String(format: "SELF-CHECK FAILED: no render through the voice library matches this tool's render of sentence %d, and the closest correlation is only %.5f.", index + 1, closest))
     }
     if lowest < 1 {
         print(String(format: "sentence %d: its clean renders vary slightly on this Mac (lowest correlation %.5f), so a match may be near rather than bit for bit.", index + 1, lowest))
@@ -439,11 +452,6 @@ for (index, sentence) in reply.sentences.enumerated() {
 print(spread.allSatisfy { $0 == 1 } ? "self-check: this tool renders as the voice library does, sample for sample"
     : "self-check: this tool renders as the voice library does, within this Mac's variation")
 
-func reportSetAside() {
-    if setAside > 0 {
-        print("NOTE: \(setAside) render(s) during this replay came out with an empty step (\(setAsideShapes.sorted().joined(separator: ", "))) and were set aside: this Mac shows the fault right now.")
-    }
-}
 
 func pause(_ index: Int) -> Int { Int((reply.sentences[index].pauseAfter * Double(KokoroAneConstants.sampleRate)).rounded()) }
 
@@ -505,11 +513,11 @@ for index in 0...covered {
     }
     let exact = scores.filter(\.identical).map(\.name)
     let near = scores.filter { $0.correlation >= nearMatch }
-    let nearOnly = spread[index] < 1 && near.count == 1 && scores.filter { $0.correlation < 0.9 }.count == scores.count - 1
+    let nearOnly = near.count == 1 && scores.filter { $0.correlation < 0.9 }.count == scores.count - 1
     if !exact.isEmpty {
         results.append("sentence \(index + 1): " + exact.joined(separator: ", "))
     } else if nearOnly {
-        results.append("sentence \(index + 1): \(near[0].name) (near: this Mac's renders of it vary)")
+        results.append("sentence \(index + 1): \(near[0].name) (near" + (spread[index] < 1 ? ": this Mac's renders of it vary)" : ")"))
     } else {
         results.append("sentence \(index + 1): no variant matched")
     }

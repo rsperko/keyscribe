@@ -60,9 +60,9 @@ replaying that file names that variant.
 
 Each sentence gets one line per variant: the share of its samples identical to the kept audio, their correlation,
 and `BIT-IDENTICAL` when every sample of that sentence matches. The `RESULT` line names, for each sentence, the
-variant it matches, or says none does. Some Macs render a longer sentence slightly differently each time; for such a
-sentence, the tool says so and names a variant as a near match when it alone correlates 0.999 or more with the kept
-audio and every other variant is below 0.9. A reply kept while it was still playing holds only its first sentences; the
+variant it matches, or says none does. Some Macs render a longer sentence slightly differently each time, and the
+tool says so for such a sentence. When no variant matches a sentence bit for bit, it names a near match if one
+variant alone correlates 0.999 or more with the kept audio and every other variant is below 0.9. A reply kept while it was still playing holds only its first sentences; the
 tool says so and compares those.
 
 Only a bit-identical or near match names a step. A sentence whose predicted durations differ from the report's is called
