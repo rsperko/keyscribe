@@ -34,12 +34,14 @@ public struct SpokenAttempt: Sendable, Equatable, Identifiable {
         public var sampleRate: Int
         public var measurements: SpokenAudioCheck.Measurements
         public var conditions: RenderConditions?
+        public var stepCheck: SpokenStepCheck?
 
         public init(
             normalizedText: String?, phonemes: String, predictedDurations: [Int32], stageMilliseconds: [Detail], sampleRate: Int,
-            measurements: SpokenAudioCheck.Measurements, conditions: RenderConditions? = nil
+            measurements: SpokenAudioCheck.Measurements, conditions: RenderConditions? = nil, stepCheck: SpokenStepCheck? = nil
         ) {
             self.conditions = conditions
+            self.stepCheck = stepCheck
             self.normalizedText = normalizedText
             self.phonemes = phonemes
             self.predictedDurations = predictedDurations
@@ -72,6 +74,10 @@ public struct SpokenAttempt: Sendable, Equatable, Identifiable {
     public var audio: Data?
     public var segments: [Segment] = []
     public var check: SpokenReplyCheck.Result?
+    public var fallbackStepCheck: SpokenStepCheck?
+    public var stepCheck: SpokenStepCheck? {
+        SpokenStepCheck.mostSevere(segments.compactMap(\.synthesis.stepCheck) + [fallbackStepCheck].compactMap { $0 })
+    }
     public var synthesis: Synthesis? { segments.first?.synthesis }
     public var normalizedText: String? {
         let parts = segments.compactMap(\.synthesis.normalizedText)
@@ -114,6 +120,7 @@ public struct SpokenAttempt: Sendable, Equatable, Identifiable {
         ]
         lines += details.map { "\($0.label): \($0.value)" }
         lines += notes.map { "Note: \($0)" }
+        if let fallbackStepCheck { lines.append(fallbackStepCheck.reportLine) }
         if let check { lines.append(Self.checkLine(check)) }
         for (index, segment) in segments.enumerated() {
             let synthesis = segment.synthesis
@@ -129,6 +136,7 @@ public struct SpokenAttempt: Sendable, Equatable, Identifiable {
                     format: "Audio: %.2f s at %d Hz, peak %.3f, RMS %.3f, clipped samples %d", measured.seconds, synthesis.sampleRate,
                     measured.peak, measured.rms, measured.clippedSamples),
             ]
+            if let stepCheck = synthesis.stepCheck { lines.append(stepCheck.reportLine) }
             if segment.pauseAfter > 0 { lines.append(String(format: "Silence after it: %.2f s", segment.pauseAfter)) }
             lines += (synthesis.conditions?.details ?? []).map { "\($0.label): \($0.value)" }
         }

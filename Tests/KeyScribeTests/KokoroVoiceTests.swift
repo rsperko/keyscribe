@@ -96,6 +96,41 @@ struct KokoroVoiceTests {
         #expect(abs(synthesis.measurements.seconds - 1) < 0.001)
     }
 
+    @Test func aResultsStepCheckIsKeptWithItsAudioAndReachesTheReport() throws {
+        let samples = (0..<24000).map { 0.3 * sin(Float($0) * 0.05) }
+        var timings = KokoroAneStageTimings()
+        timings.alignment = 4.2
+        let fixed = KokoroAneStepCheck(outcome: .fixedByRerun, step: .alignment, outputs: [.en, .asr], zeroShare: 1)
+        let audio = try SpokenAudio.made(from: KokoroAneSynthesisResult(
+            samples: samples, sampleRate: 24000, encoderTokens: 4, acousticFrames: 7, timings: timings, stepCheck: fixed))
+        let synthesis = try #require(audio.synthesis)
+        #expect(synthesis.stepCheck == SpokenStepCheck(outcome: .fixedByRerun, step: .alignment, outputs: [.en, .asr], shape: .a, zeroShare: 1))
+        var attempt = SpokenAttempt(at: Date(), text: "Done.", voice: "af_heart")
+        attempt.segments = [.init(text: "Done.", synthesis: synthesis)]
+        #expect(attempt.report(appName: "KeyScribe").contains(
+            "Empty step result check: fixed by rerun, alignment en and asr empty (shape A), zero share 1.0000"))
+        #expect(try SpokenAudio.made(from: result(samples)).synthesis?.stepCheck == nil)
+    }
+
+    @Test func everyStepCheckValueMapsToTheSameNamedValue() {
+        for outcome in KokoroAneStepCheck.Outcome.allCases {
+            for step in KokoroAneStepCheck.Step.allCases {
+                for outputs in [[step.outputs[0]], [step.outputs[1]], step.outputs] {
+                    let check = KokoroAneStepCheck(outcome: outcome, step: step, outputs: Set(outputs), zeroShare: 0.75)
+                    let mapped = SpokenStepCheck(check)
+                    #expect("\(mapped.outcome)" == "\(outcome)")
+                    #expect(mapped.step.map { "\($0)" } == "\(step)")
+                    #expect(Set(mapped.outputs.map { "\($0)" }) == Set(outputs.map { "\($0)" }))
+                    #expect(mapped.shape.map { "\($0)" } == check.shape.map { "\($0)" })
+                    #expect(mapped.zeroShare == 0.75)
+                }
+            }
+        }
+        let notNeeded = SpokenStepCheck(KokoroAneStepCheck.notNeeded(zeroShare: 0.002))
+        #expect(notNeeded == SpokenStepCheck(outcome: .notNeeded, step: nil, outputs: [], shape: nil, zeroShare: 0.002))
+        #expect(KokoroAneStepCheck.Shape.allCases.count == SpokenStepCheck.Shape.allCases.count)
+    }
+
     @Test func invalidOrSilentAudioIsRejectedBeforeItPlaysAndSilentAudioIsKeptAsEvidence() throws {
         var invalid = (0..<24000).map { 0.3 * sin(Float($0) * 0.05) }
         invalid[10] = .nan

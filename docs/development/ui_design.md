@@ -2572,7 +2572,8 @@ natural voice took too long."), until the natural voice plays again. It covers r
 **Preview Voice** that falls back says so on its own line ("The preview used the macOS voice because …") and never
 changes that advisory. That includes audio the voice made that is
 unusable (invalid samples, none, or no audible level): it never plays, and the reason names what was wrong with it,
-never that garbled speech was detected. A reply or a preview that arrives while
+never that garbled speech was detected. A step of the voice that still returns an empty result after it is run again
+reads "because the natural voice returned an empty step result". A reply or a preview that arrives while
 earlier audio is still being made, for example just after a stop, waits up to two seconds for it before the macOS
 voice reads it instead. A macOS voice that is cancelled, or
 never finishes, ends playback; one that never reports finishing is ended after a limit
