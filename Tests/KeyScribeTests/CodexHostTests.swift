@@ -95,7 +95,8 @@ struct CodexHostTests {
 
     private func rig(
         _ script: Script = Script(), front: (app: AgentHostApp, title: String)? = nil, panes: CodexHost.Panes? = nil, changes: Changes = Changes(),
-        confirmFor: TimeInterval = 0.2, connect: CodexHost.Connect? = nil
+        confirmFor: TimeInterval = Double((waitForLimit * 10).components.seconds), connect: CodexHost.Connect? = nil,
+        now: @escaping () -> Date = Date.init
     ) throws -> (CodexHost, FakeCodexDaemon, Script) {
         let daemon = try FakeCodexDaemon()
         daemon.answer { script.reply($0, $1) }
@@ -103,7 +104,7 @@ struct CodexHostTests {
         let home = daemon.home.path
         let host = CodexHost(
             enrolled: { [home] }, installed: { true }, connect: connect ?? CodexHost.connect, panes: panes, frontmost: { front },
-            confirmEvery: 0.01, confirmFor: confirmFor)
+            confirmEvery: 0.01, confirmFor: confirmFor, now: now)
         host.watch { changes.all.append($0) }
         return (host, daemon, script)
     }
@@ -211,7 +212,7 @@ struct CodexHostTests {
     @Test func aMessageTheTurnRecordsAMomentAfterItStartsIsStillSent() async throws {
         let script = Script()
         script.emptyReads = 3
-        let (host, daemon, _) = try rig(script, confirmFor: 5)
+        let (host, daemon, _) = try rig(script)
         defer { daemon.stop() }
         _ = await host.scan()
         #expect(await host.deliver("run the tests", images: [], request: "r1", to: location(daemon)) == .accepted)
@@ -220,7 +221,7 @@ struct CodexHostTests {
     @Test func aTurnListThatFailsBeforeTheRolloutIsWrittenIsAskedAgainUntilItShowsTheMessage() async throws {
         let script = Script()
         script.failedReads = 3
-        let (host, daemon, _) = try rig(script, confirmFor: 5)
+        let (host, daemon, _) = try rig(script)
         defer { daemon.stop() }
         _ = await host.scan()
         #expect(await host.deliver("run the tests", images: [], request: "r1", to: location(daemon)) == .accepted)
@@ -230,12 +231,10 @@ struct CodexHostTests {
         let script = Script()
         script.failedReads = 1000
         script.failure = "no thread"
-        let (host, daemon, _) = try rig(script, confirmFor: 5)
+        let (host, daemon, _) = try rig(script)
         defer { daemon.stop() }
         _ = await host.scan()
-        let started = Date()
         #expect(await host.deliver("run the tests", images: [], request: "r1", to: location(daemon)) == .uncertain)
-        #expect(Date().timeIntervalSince(started) < 2)
         #expect(daemon.methods().filter { $0 == "thread/turns/list" }.count == 1)
     }
 
@@ -257,13 +256,15 @@ struct CodexHostTests {
 
     @Test func aMessageTheTurnNeverRecordsIsUncertainAfterABoundedWait() async throws {
         let script = Script()
-        script.emptyReads = 1000
-        let (host, daemon, _) = try rig(script)
+        let readsBeforeRecording = 21
+        script.emptyReads = readsBeforeRecording
+        let (host, daemon, _) = try rig(script, confirmFor: 20, now: {
+            let reads = script.lock.withLock { readsBeforeRecording - script.emptyReads }
+            return Date(timeIntervalSince1970: Double(1000 + reads))
+        })
         defer { daemon.stop() }
         _ = await host.scan()
-        let started = Date()
         #expect(await host.deliver("run the tests", images: [], request: "r1", to: location(daemon)) == .uncertain)
-        #expect(Date().timeIntervalSince(started) < 2)
         #expect(daemon.methods().filter { $0 == "thread/turns/list" }.count <= 21)
         #expect(daemon.methods().filter { $0 == "turn/start" }.count == 1)
     }
@@ -317,7 +318,7 @@ struct CodexHostTests {
         defer { daemon.stop() }
         _ = await host.scan()
         script.set(Self.one, status: #"{"type":"idle"}"#)
-        let authority = AgentSendAuthority(deadline: .now + .seconds(60))
+        let authority = AgentSendAuthority(deadline: .now + waitForLimit * 10)
         script.onSteer = { authority.revoke() }
         let answer = await AgentSendAuthority.$current.withValue(authority) {
             await host.deliver("also check the docs", images: [], request: "r1", to: location(daemon), stillWanted: { true })
@@ -374,26 +375,37 @@ struct CodexHostTests {
     @Test func twoCallersReachingTheAppServerAtOnceShareOneConnection() async throws {
         final class Count: @unchecked Sendable { var connects = 0 }
         let count = Count()
+        let connecting = Signal("scan is connecting")
+        let renameStarted = Signal("rename started while the scan is connecting")
+        let finishConnecting = Signal("connection can finish")
         let (host, daemon, _) = try rig(connect: { home, notified, closed in
             count.connects += 1
-            try? await Task.sleep(for: .milliseconds(200))
+            connecting.fire()
+            await finishConnecting.wait()
             return await CodexHost.connect(home: home, onNotification: notified, onClose: closed)
         })
         defer { daemon.stop() }
         async let scanned = host.scan()
-        async let renamed = host.rename(location(daemon), to: "release prep")
-        let (scan, rename) = await (scanned, renamed)
+        await connecting.wait()
+        let renamed = Task { @MainActor in
+            renameStarted.fire()
+            return await host.rename(location(daemon), to: "release prep")
+        }
+        await renameStarted.wait()
+        finishConnecting.fire()
+        let (scan, rename) = await (scanned, renamed.value)
         guard case .found = scan else { Issue.record("scan failed: \(scan)"); return }
         #expect(rename)
         #expect(count.connects == 1)
     }
 
     @Test func aStatusChangeIsAppliedWithoutListingEveryThreadAgainButANewThreadIsListed() async throws {
-        let (host, daemon, script) = try rig()
+        let changes = Changes()
+        let (host, daemon, script) = try rig(changes: changes)
         defer { daemon.stop() }
         _ = await host.scan()
         push(daemon, Self.working)
-        try? await Task.sleep(for: .milliseconds(100))
+        #expect(await waitFor { changes.all.contains(.state(location(daemon), .working)) })
         guard case .found(let sessions, _, _, _, _, _) = await host.scan() else { Issue.record("no listing"); return }
         #expect(sessions.first?.state == .working)
         #expect(daemon.methods().filter { $0 == "thread/loaded/list" }.count == 1)
@@ -402,7 +414,7 @@ struct CodexHostTests {
             script.threads[Self.two] = Script.thread(Self.two, status: #"{"type":"idle"}"#)
         }
         daemon.push(#"{"method":"thread/started","params":{"thread":\#(Script.thread(Self.two, status: #"{"type":"idle"}"#))}}"#)
-        try? await Task.sleep(for: .milliseconds(100))
+        #expect(await waitFor { changes.all.contains(.listing) })
         _ = await host.scan()
         #expect(daemon.methods().filter { $0 == "thread/loaded/list" }.count == 2)
     }
@@ -435,7 +447,8 @@ struct CodexHostTests {
     }
 
     @Test func aStatusChangeForAThreadNotYetListedListsAgain() async throws {
-        let (host, daemon, script) = try rig()
+        let changes = Changes()
+        let (host, daemon, script) = try rig(changes: changes)
         defer { daemon.stop() }
         _ = await host.scan()
         script.lock.withLock {
@@ -443,7 +456,7 @@ struct CodexHostTests {
             script.threads[Self.two] = Script.thread(Self.two, status: Self.working)
         }
         daemon.push(#"{"method":"thread/status/changed","params":{"threadId":"\#(Self.two)","status":\#(Self.working)}}"#)
-        try? await Task.sleep(for: .milliseconds(100))
+        #expect(await waitFor { changes.all.contains(.listing) })
         guard case .found(let sessions, _, _, _, _, _) = await host.scan() else { Issue.record("no listing"); return }
         #expect(sessions.count == 2)
     }
@@ -554,7 +567,7 @@ struct CodexHostTests {
         push(daemon, #"{"type":"idle"}"#)
         let working = AgentHostChange.state(location(daemon), .working)
         await eventually { changes.all.contains(working) && daemon.methods().contains("thread/turns/list") }
-        try? await Task.sleep(for: .milliseconds(200))
+        await waitFor(within: .milliseconds(200)) { false }
         #expect(changes.all.last { if case .state = $0 { true } else { false } } == working)
         guard case .found(let sessions, _, _, _, _, _) = await host.scan() else { Issue.record("no listing"); return }
         #expect(sessions.first?.state == .working)
@@ -570,7 +583,7 @@ struct CodexHostTests {
         _ = await host.scan()
         push(daemon, #"{"type":"idle"}"#)
         await eventually { daemon.methods().contains("thread/turns/list") }
-        try await Task.sleep(for: .milliseconds(100))
+        await waitFor(within: .milliseconds(100)) { false }
         #expect(!changes.all.contains { if case .event(.turnComplete) = $0 { true } else { false } })
     }
 
@@ -620,7 +633,7 @@ struct CodexHostTests {
         _ = await host.scan()
         host.unwatch()
         push(daemon, Self.working)
-        try await Task.sleep(for: .milliseconds(300))
+        await waitFor(within: .milliseconds(300)) { false }
         #expect(changes.all.isEmpty)
     }
 
@@ -640,7 +653,7 @@ struct CodexHostTests {
         #expect(changes.all.contains(.event(.waiting(session: location(daemon).conversationKey, prompt: explained))))
         let before = changes.all.count
         host.observe(.waiting(session: location(daemon).conversationKey, prompt: explained))
-        try await Task.sleep(for: .milliseconds(100))
+        await waitFor(within: .milliseconds(100)) { false }
         #expect(changes.all.count == before)
     }
 
@@ -671,15 +684,16 @@ struct CodexHostTests {
     @Test func aPaneWhoseTitleCouldNotBeReadKeepsItsLastKnownProcessAndIsReadAgainNextTime() async throws {
         final class Reads: @unchecked Sendable { var count = 0 }
         let reads = Reads()
+        let clock = AgentHubTests.Clock()
         let (host, daemon, _) = try rig(panes: { _ in
             reads.count += 1
             return reads.count == 1
                 ? HostPanes(panes: [HostPane(pid: 101, title: "⠋ app | 019a8b2c-1111-7abc-8def-01234...")])
                 : HostPanes(panes: [], unread: [101])
-        })
+        }, now: { clock.now })
         defer { daemon.stop() }
         _ = await host.scan()
-        try? await Task.sleep(for: .seconds(CodexHost.paneLifetime + 0.1))
+        clock.now.addTimeInterval(CodexHost.paneLifetime + 0.1)
         guard case .found(let sessions, _, _, _, _, _) = await host.scan() else { Issue.record("unreadable"); return }
         #expect(sessions.first?.pid == 101)
         _ = await host.scan()

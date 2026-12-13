@@ -1,7 +1,7 @@
 import Foundation
 
 public enum SpokenAudioCheck {
-    public enum Problem: String, Sendable, Equatable {
+    public enum Problem: String, Sendable, Equatable, CaseIterable {
         case empty = "no audio"
         case invalidSamples = "invalid samples"
         case silent = "silent audio"

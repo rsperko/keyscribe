@@ -601,6 +601,154 @@ struct NaturalSpeechTests {
 
     nonisolated static let emptyStep = SpokenStepCheck(outcome: .fellBack, step: .alignment, outputs: [.asr], zeroShare: 1)
 
+    @Test func aWholeReplyTheNaturalVoiceReadsKeepsItsRenderTimeAndHowItEnded() async throws {
+        let (speech, player, _, _) = make()
+        speech.speak("The tests pass.", voice: nil)
+        await until { player.isPlaying }
+        player.finish()
+        let reading = try #require(speech.reading)
+        #expect(reading.reader == .natural)
+        #expect(reading.fallback == nil)
+        #expect((reading.renderMillis ?? -1) >= 0)
+        #expect(reading.end == .finished)
+        #expect(speech.macOSReason == nil)
+    }
+
+    @Test func aReplyTheMacOSVoiceReadsFromTheStartKeepsWhyAndNoRenderTime() async throws {
+        let (speech, _, fallback, _) = make(ready: false)
+        speech.speak("The tests pass.", voice: nil)
+        #expect(fallback.isSpeaking)
+        fallback.finish()
+        let reading = try #require(speech.reading)
+        #expect(reading.reader == .macOS)
+        #expect(reading.fallback == .notInstalled)
+        #expect(reading.renderMillis == nil)
+        #expect(reading.end == .finished)
+        #expect(speech.macOSReason == "the natural voice isn\u{2019}t installed")
+    }
+
+    @Test func audioThatWillNotPlayAtTheStartIsReadByTheMacOSVoiceWithThatReason() async throws {
+        let (speech, player, fallback, _) = make()
+        player.accepts = false
+        speech.speak("The tests pass.", voice: nil)
+        await until { fallback.isSpeaking }
+        let reading = try #require(speech.reading)
+        #expect(reading.reader == .macOS)
+        #expect(reading.fallback == .couldNotPlay)
+        #expect(reading.end == nil)
+    }
+
+    @Test func aSentenceThatComesBackEmptyPartwayKeepsTheNaturalReaderAndTheCheck() async throws {
+        let synth = Synth()
+        synth.emptyStepOn = "ship"
+        let (speech, player, fallback, _) = make(synth: synth, sentenceAtATime: true)
+        speech.speak(answer, voice: nil)
+        await until { player.isPlaying }
+        await until { synth.calls.count >= 2 }
+        await settled()
+        player.finish()
+        await until { fallback.isSpeaking }
+        fallback.finish()
+        let reading = try #require(speech.reading)
+        #expect(reading.reader == .natural)
+        #expect(reading.fallback == .emptyStep)
+        #expect(reading.stepCheck == Self.emptyStep)
+        #expect(reading.end == .finished)
+    }
+
+    enum FailureArrives: CaseIterable { case whileTheFirstSentencePlays, afterItEnds }
+    enum Then: CaseIterable { case macOSFinishes, stoppedDuringTheMacOSVoice, stoppedBeforeTheFailedSentence }
+
+    nonisolated static var partwayGrid: [(FailureArrives, Then)] { FailureArrives.allCases.flatMap { when in Then.allCases.map { (when, $0) } } }
+
+    @Test(arguments: partwayGrid)
+    func aSentenceThatComesBackEmptyCountsOnlyOnceItsFallbackStarts(arrives: FailureArrives, then: Then) async throws {
+        let synth = Synth()
+        synth.emptyStepOn = "ship"
+        if arrives == .afterItEnds { synth.holdsOn = "ship" }
+        let (speech, player, fallback, _) = make(synth: synth, sentenceAtATime: true)
+        speech.speak(answer, voice: nil)
+        await until { player.isPlaying }
+        await until { synth.calls.count >= 2 }
+        switch arrives {
+        case .whileTheFirstSentencePlays:
+            await until { speech.unfinishedSyntheses == 0 }
+            await settled()
+            if then == .stoppedBeforeTheFailedSentence { speech.stop() } else { player.finish() }
+        case .afterItEnds:
+            player.finish()
+            if then == .stoppedBeforeTheFailedSentence { speech.stop() }
+            synth.release()
+            await until { speech.unfinishedSyntheses == 0 }
+        }
+        if then != .stoppedBeforeTheFailedSentence {
+            await until { fallback.isSpeaking }
+            if then == .macOSFinishes { fallback.finish() } else { speech.stop() }
+        }
+        let reached = then != .stoppedBeforeTheFailedSentence
+        let reading = try #require(speech.reading)
+        #expect(reading.reader == .natural)
+        #expect(reading.fallback == (reached ? .emptyStep : nil))
+        #expect(reading.stepCheck == (reached ? Self.emptyStep : nil))
+        #expect(reading.end == (then == .macOSFinishes ? .finished : .interrupted))
+        #expect(!speech.isSpeaking)
+    }
+
+    @Test func aReplyStoppedPartwayEndsInterruptedAndLaterSentencesChangeNothing() async throws {
+        let synth = Synth()
+        synth.holdsOn = "ship"
+        let (speech, player, _, _) = make(synth: synth, sentenceAtATime: true)
+        speech.speak(answer, voice: nil)
+        await until { player.isPlaying }
+        await until { synth.calls.count == 2 }
+        speech.stop()
+        synth.failsOn = "ship"
+        synth.release()
+        await until { speech.unfinishedSyntheses == 0 }
+        let reading = try #require(speech.reading)
+        #expect(reading.reader == .natural)
+        #expect(reading.fallback == nil)
+        #expect(reading.end == .interrupted)
+    }
+
+    @Test func aMacOSVoiceThatNeverFinishesEndsFailedWhenItsWatchdogStopsIt() async throws {
+        let attempts = SpokenAttempts()
+        let (speech, _, fallback, _) = make(ready: false, fallbackLimit: { _ in .milliseconds(20) }, attempts: attempts)
+        speech.speak("The tests pass.", voice: nil)
+        attempts.awaitLink(speech.attempt)
+        #expect(fallback.isSpeaking)
+        fallback.start()
+        await until { !speech.isSpeaking }
+        #expect(speech.reading?.end == .failed)
+        #expect(attempts.attempt(speech.attempt ?? "")?.playback == .failed)
+        #expect(speech.reading?.reader == .macOS)
+    }
+
+    @Test func aWholeReplyWhosePlaybackFailsEndsFailed() async throws {
+        let (speech, player, _, _) = make()
+        speech.speak("The tests pass.", voice: nil)
+        await until { player.isPlaying }
+        player.lastPlaybackFailed = true
+        player.finish()
+        #expect(speech.reading?.end == .failed)
+        #expect(speech.reading?.reader == .natural)
+    }
+
+    @Test func theNextReplyStartsAFreshReading() async throws {
+        let (speech, player, fallback, synth) = make()
+        synth.fails = true
+        speech.speak("First.", voice: nil)
+        await until { fallback.isSpeaking }
+        fallback.finish()
+        #expect(speech.reading?.fallback == .failed)
+        synth.fails = false
+        speech.speak("Second.", voice: nil)
+        #expect(speech.reading == SpokenReading())
+        await until { player.isPlaying }
+        #expect(speech.reading?.reader == .natural)
+        #expect(speech.reading?.fallback == nil)
+    }
+
     @Test func anEmptyStepResultIsReadByTheMacOSVoiceAndKeptWithItsCheck() async throws {
         let attempts = SpokenAttempts()
         let synth = Synth()

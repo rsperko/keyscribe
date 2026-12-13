@@ -51,6 +51,7 @@ struct SpokenResultOutputTests {
         var attempt: String?
         var reader: SpokenAttempt.Reader?
         var macOSReason: String?
+        var reading: SpokenReading?
         var onStarted: (() -> Void)?
         var onFinished: (() -> Void)?
         var isSpeaking = false
@@ -62,16 +63,22 @@ struct SpokenResultOutputTests {
             lines.append(line)
             spoken.append((line.text, voice))
             isSpeaking = !refuses
+            reading = SpokenReading()
         }
         func stop() {
             stops += 1
             guard isSpeaking else { return }
             isSpeaking = false
+            reading?.apply(.ended(.interrupted))
             onFinished?()
         }
-        func start() { onStarted?() }
-        func finish() {
+        func start() {
+            reading?.apply(.naturalStarted(renderMillis: 50))
+            onStarted?()
+        }
+        func finish(_ end: SpokenReading.End = .finished) {
             isSpeaking = false
+            reading?.apply(.ended(end))
             onFinished?()
         }
     }
@@ -414,7 +421,13 @@ struct SpokenResultOutputTests {
         await settled()
         #expect(heard().isEmpty)
         speech.start()
-        #expect(heard() == [.init(conversation: "pi:s1", name: "api", text: "api: Done.", connection: nil, origin: "r1")])
+        let unnumbered: [SpokenResultOutput.Heard] = heard().map { heard in
+            var unnumbered = heard
+            unnumbered.reply = nil
+            return unnumbered
+        }
+        #expect(unnumbered == [.init(conversation: "pi:s1", name: "api", text: "api: Done.", connection: nil, origin: "r1")])
+        #expect(heard().first?.reply != nil)
         speech.finish()
         #expect(heard().count == 1)
     }
