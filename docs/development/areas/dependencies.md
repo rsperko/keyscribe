@@ -31,8 +31,10 @@ carrying these changes for the spoken result voice:
 - **The empty step result check** (`KokoroAneStepCheck`). PostAlbert and alignment both run on the Neural Engine, and
   the garbled replies reported so far match one of them handing back outputs that are entirely zeros: emptying those
   outputs by hand renders the same right-length speech nobody can understand. After each of those steps the chain counts exact zeros in its outputs (`d`, `t_en`, `en`, `asr`); when one
-  is more than half zeros, both of that step's outputs are read again through the locked read (`withUnsafeBytes`), then
-  the step is run again with the same inputs, and only then does synthesis throw `KokoroAneError.emptyStageOutput`, which sends the reply to the macOS voice. Measured
+  is more than half zeros, that step's outputs are read again through the locked read (`withUnsafeBytes`) where that
+  read can copy them, then the step is run again with the same inputs, and only then does synthesis throw
+  `KokoroAneError.emptyStageOutput`, which sends the reply to the macOS voice. The check after an install renders its
+  sample once more when that error comes back, so one empty step does not leave a fresh install needing attention. Measured
   2026-12-13 on an M5 Pro (macOS 27): whole outputs held at most 0.3% zeros, the check took about 0.1 ms for the largest output
   (about 262,000 values) and at most 0.21 ms, a good render came out sample-identical to the previous pin, and a render
   recovered by either path matched it too.
