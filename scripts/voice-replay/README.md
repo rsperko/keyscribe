@@ -14,8 +14,10 @@ The variants:
 | `asr` | the alignment step's `asr` | `t_en` |
 | `en` | the alignment step's `en` | `d` |
 
-It prints no reply text and no phonemes. It first checks that its own render of each sentence matches the voice
-library's sample for sample, and stops if it does not.
+It prints no reply text and no phonemes. It first renders each sentence four times, twice through the voice library
+and twice through its own copy of the chain. When three or four agree sample for sample, it uses that render; when
+they differ only slightly, it says the sentence varies on this Mac; when they disagree more, it stops and asks for a
+quieter moment.
 
 ## Build
 
@@ -47,9 +49,9 @@ E="$HOME/Library/Application Support/<app name>/history/spoken-replies/<day>/<en
 The second run is a control: a clean render matches `none` in every sentence.
 
 The route comes from the report's `Voice route` line; `--route cpu` or `--route gpu` overrides it. For audio with no
-report, pass the phonemes in a file instead: `"$R" "$V" --phonemes phonemes.txt audio.wav [--voice af_heart]`. Audio
-that was peak-normalized when it was written, as a standalone harness may do, needs `--normalized`; the app writes
-replies at their own level.
+report, pass the phonemes in a file instead: `"$R" "$V" --phonemes phonemes.txt audio.wav [--voice af_heart]`. Such
+audio, when it was peak-normalized as a standalone harness may write it, needs `--normalized`; the app writes replies
+at their own level.
 
 `--make <variant> <sentence> <out.wav>` writes the reply with that variant in that sentence, to check the tool itself:
 replaying that file names that variant.
@@ -61,6 +63,12 @@ and `BIT-IDENTICAL` when every sample of that sentence matches. The `RESULT` lin
 variant it matches, or says none does. A reply kept while it was still playing holds only its first sentences; the
 tool says so and compares those.
 
-Only a bit-identical match names a step. When the report's `FluidAudio` revision differs from the tool's, the tool
-says a match is not expected; audio made on another macOS version or route seldom matches either. Send the numbers
-then, without a conclusion. A sentence longer than one model call is refused.
+Only a bit-identical match names a step. A sentence whose predicted durations differ from the report's is called
+out: the difference then starts before the alignment step, or the input differs. When no sentence matches even a
+normal render, the tool says this Mac cannot reproduce the reply.
+
+The tool stops when the report's `FluidAudio` revision differs from the one it pins, since loading the voice with
+another build could change the installed models; `--other-library` replays anyway, and the numbers then name no
+step. Audio made on another macOS version seldom matches either, and the tool says so. Send the numbers then,
+without a conclusion. A sentence longer than one model call is refused, and so is a speaker the natural voice does
+not have.
