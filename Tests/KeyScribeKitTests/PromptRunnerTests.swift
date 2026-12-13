@@ -144,9 +144,25 @@ struct PromptRunnerTests {
         let body = Data(#"{"systemInstruction": {"parts": [{"text": "s"}]}, "contents": [{"role": "user", "parts": [{"text": "u"}]}], "generationConfig": {"maxOutputTokens": 8192, "temperature": 0, "thinkingConfig": {"thinkingLevel": "minimal"}}}"#.utf8)
         let requested = try #require(try object(PromptRunner.settingsJSON(
             built, body: body, variant: "temp-0", stage: .raw, resolvedModel: nil))["requested"] as? [String: Any])
-        #expect(Set(requested.keys) == ["generationConfig", "provider", "model", "endpoint", "wire_api", "variant", "stage"])
+        #expect(Set(requested.keys) == ["generationConfig", "service", "model", "endpoint", "wire_api", "variant", "stage"])
         let generation = try #require(requested["generationConfig"] as? [String: Any])
         #expect(generation["maxOutputTokens"] as? Int == 8192)
+    }
+
+    @Test func aRouterConstraintInTheBodySurvivesBesideTheService() throws {
+        let c = try PromptRunner.decodeCase(Self.inputs)
+        var router = connection
+        router.baseUrl = "https://openrouter.ai/api/v1"
+        let built = try PromptRunner.build(c, variant: "baseline", connection: router)
+        for body in [
+            #"{"model": "qwen", "messages": [], "reasoning": {"effort": "low"}, "provider": {"require_parameters": true}}"#,
+            #"{"model": "qwen", "instructions": "s", "input": "u", "provider": {"require_parameters": true}}"#,
+        ] {
+            let requested = try #require(try object(PromptRunner.settingsJSON(
+                built, body: Data(body.utf8), variant: "baseline", stage: .raw, resolvedModel: nil))["requested"] as? [String: Any])
+            #expect((requested["provider"] as? [String: Any])?["require_parameters"] as? Bool == true)
+            #expect(requested["service"] as? String == "openai_compatible")
+        }
     }
 
     @Test func anUncompilablePatternIsNamedByPositionNotQuoted() {

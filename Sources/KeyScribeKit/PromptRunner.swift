@@ -150,7 +150,7 @@ public enum PromptRunner {
         let conn = built.connection
         var requested = try requestObject(body).filter { !promptKeys.contains($0.key) }
         requested.merge([
-            "provider": conn.provider.rawValue,
+            "service": conn.provider.rawValue,
             "model": conn.model,
             "endpoint": try endpoint(for: conn),
             "wire_api": conn.wireAPI.rawValue,
