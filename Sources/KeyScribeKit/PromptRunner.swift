@@ -105,8 +105,8 @@ public enum PromptRunner {
         }
         guard let i = file.inputs else { throw PromptRunnerError.badInputs("missing inputs") }
         let c = file.checks
-        if let bad = c?.regexAbsent?.first(where: { RegexCache.regex($0) == nil }) {
-            throw PromptRunnerError.badInputs("regexAbsent pattern does not compile: \(bad)")
+        if let bad = c?.regexAbsent?.firstIndex(where: { RegexCache.regex($0) == nil }) {
+            throw PromptRunnerError.badInputs("checks.regexAbsent[\(bad)] does not compile")
         }
         if (c?.reference == nil) != (c?.maxWer == nil) {
             throw PromptRunnerError.badInputs("reference and maxWer go together")
@@ -141,28 +141,22 @@ public enum PromptRunner {
     }
 
     public static func requestJSON(body: Data) throws -> Data {
-        guard let object = try? JSONSerialization.jsonObject(with: body) as? [String: Any] else {
-            throw PromptRunnerError.badConnection("the request body is not a JSON object")
-        }
-        return json(object)
+        json(try requestObject(body))
     }
 
     public static func settingsJSON(
-        _ built: Built, variant: String, stage: PromptRunnerStage, resolvedModel: String?
+        _ built: Built, body: Data, variant: String, stage: PromptRunnerStage, resolvedModel: String?
     ) throws -> Data {
         let conn = built.connection
-        var requested: [String: Any] = [
+        var requested = try requestObject(body).filter { !promptKeys.contains($0.key) }
+        requested.merge([
             "provider": conn.provider.rawValue,
             "model": conn.model,
             "endpoint": try endpoint(for: conn),
             "wire_api": conn.wireAPI.rawValue,
-            "temperature": shortest(conn.params.temperature),
-            "max_tokens": conn.params.maxTokens,
-            "reasoning": conn.params.reasoning.storedValue,
             "variant": variant,
             "stage": stage.rawValue,
-        ]
-        if let ceiling = conn.params.outputCeiling { requested["output_ceiling"] = ceiling }
+        ]) { _, identity in identity }
         var resolved: [String: Any] = [:]
         if let resolvedModel { resolved["model"] = resolvedModel }
         return json(["requested": requested, "resolved": resolved])
@@ -190,13 +184,34 @@ public enum PromptRunner {
         }
     }
 
-    private static func shortest(_ value: Double) -> Decimal {
-        Decimal(string: String(value), locale: Locale(identifier: "en_US_POSIX")) ?? Decimal(value)
+    private static let promptKeys: Set<String> = [
+        "messages", "system", "instructions", "input", "contents", "systemInstruction",
+    ]
+
+    private static func requestObject(_ body: Data) throws -> [String: Any] {
+        guard let object = try? JSONSerialization.jsonObject(with: body) as? [String: Any] else {
+            throw PromptRunnerError.badConnection("the request body is not a JSON object")
+        }
+        return object
+    }
+
+    private static func shortestNumbers(_ value: Any) -> Any {
+        switch value {
+        case let object as [String: Any]:
+            return object.mapValues(shortestNumbers)
+        case let array as [Any]:
+            return array.map(shortestNumbers)
+        case let number as NSNumber where String(cString: number.objCType) == "d":
+            let text = String(number.doubleValue)
+            return Decimal(string: text, locale: Locale(identifier: "en_US_POSIX")) ?? number
+        default:
+            return value
+        }
     }
 
     private static func json(_ object: [String: Any]) -> Data {
         let data = (try? JSONSerialization.data(
-            withJSONObject: object, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes])) ?? Data()
+            withJSONObject: shortestNumbers(object), options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes])) ?? Data()
         return data + Data("\n".utf8)
     }
 

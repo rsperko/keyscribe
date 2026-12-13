@@ -32,8 +32,8 @@ $RUNNER run    --inputs inputs.json --variant baseline --stage raw --out DIR [--
 `inputs.json` is `{"case", "task", "inputs", "checks"}` with `inputs` and `checks` copied from a
 `case.yaml`. The runner builds the prompt through the variant above (and its temperature) and
 writes `request.json`, the body the connection's first send carries before any adaptation the
-provider asks for, and `settings.json` (`requested`: provider, model, endpoint, sampling, variant,
-stage; `resolved`: the model the provider reported). `run` calls the connection and writes
+provider asks for, and `settings.json` (`requested`: provider, model, endpoint, wire, variant, stage,
+and every field of that body except the prompt; `resolved`: the model the provider reported). `run` calls the connection and writes
 `reply.txt` and `checks.json` (one entry per applicable check above). The raw reply is the answer
 text the app's transport returns, with any reasoning block already removed: the text `--rewrite-eval`
 records. `--reply FILE` takes such a text instead of calling anything. `--stage shipped` also strips

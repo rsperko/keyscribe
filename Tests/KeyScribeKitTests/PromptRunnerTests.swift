@@ -114,20 +114,45 @@ struct PromptRunnerTests {
             id: "g", name: "G", provider: .gemini, model: "flash", keyRef: "k")) == "https://generativelanguage.googleapis.com/v1beta")
     }
 
-    @Test func settingsEchoTheFlagsAndCarryNoKey() throws {
+    @Test func settingsAreTheSentRequestWithoutThePromptAndEchoTheFlags() throws {
         let c = try PromptRunner.decodeCase(Self.inputs)
         let built = try PromptRunner.build(c, variant: "baseline", connection: connection)
-        let settingsData = try PromptRunner.settingsJSON(built, variant: "baseline", stage: .shipped, resolvedModel: "qwen-4bit")
+        let body = Data(#"{"model": "qwen", "max_tokens": 4096, "temperature": 0.2, "reasoning_effort": "none", "messages": [{"role": "user", "content": "hi maria"}]}"#.utf8)
+        let settingsData = try PromptRunner.settingsJSON(
+            built, body: body, variant: "baseline", stage: .shipped, resolvedModel: "qwen-4bit")
         let settings = try object(settingsData)
         let requested = try #require(settings["requested"] as? [String: Any])
         #expect(requested["variant"] as? String == "baseline")
         #expect(requested["stage"] as? String == "shipped")
         #expect(requested["model"] as? String == "qwen")
         #expect(requested["endpoint"] as? String == "http://127.0.0.1:11234/v1")
+        #expect(requested["max_tokens"] as? Int == 4096)
+        #expect(requested["reasoning_effort"] as? String == "none")
+        #expect(requested["messages"] == nil)
         #expect(requested["temperature"] as? Double == 0.2)
         #expect((settings["resolved"] as? [String: Any])?["model"] as? String == "qwen-4bit")
         let text = String(decoding: settingsData, as: UTF8.self)
         #expect(text.contains(/"temperature" : 0.2\b(?!\d)/))
         #expect(!text.contains(connection.keyRef))
+        #expect(!text.contains("hi maria"))
+    }
+
+    @Test func geminiSettingsKeepItsGenerationConfigAndDropItsPrompt() throws {
+        let c = try PromptRunner.decodeCase(Self.inputs)
+        let gemini = Connection(id: "g", name: "G", provider: .gemini, model: "flash", keyRef: "k")
+        let built = try PromptRunner.build(c, variant: "temp-0", connection: gemini)
+        let body = Data(#"{"systemInstruction": {"parts": [{"text": "s"}]}, "contents": [{"role": "user", "parts": [{"text": "u"}]}], "generationConfig": {"maxOutputTokens": 8192, "temperature": 0, "thinkingConfig": {"thinkingLevel": "minimal"}}}"#.utf8)
+        let requested = try #require(try object(PromptRunner.settingsJSON(
+            built, body: body, variant: "temp-0", stage: .raw, resolvedModel: nil))["requested"] as? [String: Any])
+        #expect(Set(requested.keys) == ["generationConfig", "provider", "model", "endpoint", "wire_api", "variant", "stage"])
+        let generation = try #require(requested["generationConfig"] as? [String: Any])
+        #expect(generation["maxOutputTokens"] as? Int == 8192)
+    }
+
+    @Test func anUncompilablePatternIsNamedByPositionNotQuoted() {
+        let data = Data(#"{"inputs": {"transcript": "a", "modePrompt": "b"}, "checks": {"regexAbsent": ["ok", "HTTP 503("]}}"#.utf8)
+        #expect(throws: PromptRunnerError.badInputs("checks.regexAbsent[1] does not compile")) {
+            try PromptRunner.decodeCase(data)
+        }
     }
 }

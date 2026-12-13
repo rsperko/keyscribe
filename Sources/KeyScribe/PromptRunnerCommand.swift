@@ -33,12 +33,14 @@ enum PromptRunnerCommand {
 
         let client = HTTPLLMClient()
         var files: [String: Data]
+        let body: Data
         do {
+            body = try client.initialRequestBody(
+                system: built.prompt.system, user: built.prompt.user, connection: built.connection)
             files = [
-                "request.json": try PromptRunner.requestJSON(body: client.initialRequestBody(
-                    system: built.prompt.system, user: built.prompt.user, connection: built.connection)),
+                "request.json": try PromptRunner.requestJSON(body: body),
                 "settings.json": try PromptRunner.settingsJSON(
-                    built, variant: parsed.variant, stage: parsed.stage, resolvedModel: nil),
+                    built, body: body, variant: parsed.variant, stage: parsed.stage, resolvedModel: nil),
             ]
         } catch {
             fail(String(describing: error))
@@ -59,7 +61,7 @@ enum PromptRunnerCommand {
                         system: built.prompt.system, user: built.prompt.user, connection: built.connection)
                     raw = reply.text
                     files["settings.json"] = try PromptRunner.settingsJSON(
-                        built, variant: parsed.variant, stage: parsed.stage, resolvedModel: reply.model)
+                        built, body: body, variant: parsed.variant, stage: parsed.stage, resolvedModel: reply.model)
                 } catch {
                     fail(providerFailure(error))
                     return 1
