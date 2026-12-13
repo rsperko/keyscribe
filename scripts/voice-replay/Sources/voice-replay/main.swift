@@ -121,6 +121,14 @@ func predict(_ model: MLModel, _ inputs: [String: MLMultiArray]) async throws ->
 struct Rendered {
     var samples: [Float]
     var durations: [Int32]
+    var emptyFromModel: [String]
+}
+
+let checkedOutputs = ["d", "t_en", "en", "asr"]
+
+func isEmpty(_ a: MLMultiArray) -> Bool {
+    let values = Arrays.read(a)
+    return !values.isEmpty && Double(values.reduce(0) { $1 == 0 ? $0 + 1 : $0 }) / Double(values.count) > 0.5
 }
 
 func render(_ store: KokoroAneModelStore, phonemes: String, voice: String, emptied: Set<String>) async throws -> Rendered {
@@ -132,8 +140,10 @@ func render(_ store: KokoroAneModelStore, phonemes: String, voice: String, empti
     let sArr = try Arrays.f16([1, 128], styleS)
     let tF32 = try Arrays.f32([1, 128], styleTimbre), tF16 = try Arrays.f16([1, 128], styleTimbre)
     let speed = try Arrays.f16([1], [KokoroAneConstants.defaultSpeed])
+    var emptyFromModel: [String] = []
     func take16(_ p: MLFeatureProvider, _ key: String) throws -> MLMultiArray {
         let a = try Arrays.rebuild16(outputs(p, key))
+        if checkedOutputs.contains(key), isEmpty(a) { emptyFromModel.append(key) }
         if emptied.contains(key) { Arrays.empty(a) }
         return a
     }
@@ -158,7 +168,7 @@ func render(_ store: KokoroAneModelStore, phonemes: String, voice: String, empti
             "x_source_0": try take16(noise, "x_source_0"), "x_source_1": try take16(noise, "x_source_1"), "style_timbre": tF16,
         ])
     let tail = try await predict(store.model(for: .tail), ["x_pre": try Arrays.rebuild32(outputs(vocoder, "x_pre"))])
-    return Rendered(samples: Arrays.read(outputs(tail, "audio")), durations: durations)
+    return Rendered(samples: Arrays.read(outputs(tail, "audio")), durations: durations, emptyFromModel: emptyFromModel)
 }
 
 struct Sentence {
@@ -185,7 +195,12 @@ func parseReport(_ text: String) -> Reply {
     func next(_ index: Int, startsWith prefix: String) -> Bool { index + 1 < lines.count && lines[index + 1].hasPrefix(prefix) }
     func previous(_ index: Int, startsWith prefix: String) -> Bool { index > 0 && lines[index - 1].hasPrefix(prefix) }
     var header: Int?
+    var announced: Int?
     for (index, line) in lines.enumerated() {
+        if announced == nil {
+            if line.hasPrefix("Sentence: ") { announced = 1 }
+            if line.hasPrefix("Sentence 1 of "), let n = Int(line.dropFirst("Sentence 1 of ".count).prefix { $0.isNumber }) { announced = n }
+        }
         if header == nil, let v = value(line, after: "Voice:"), next(index, startsWith: "Read by:") {
             reply.voice = v
             header = index
@@ -205,6 +220,7 @@ func parseReport(_ text: String) -> Reply {
             reply.sentences[reply.sentences.count - 1].pauseAfter = Double(v.replacingOccurrences(of: " s", with: "")) ?? 0
         }
     }
+    if let announced, announced != reply.sentences.count { reply.sentences = [] }
     return reply
 }
 
@@ -321,22 +337,26 @@ if let phonemesFile {
     reply = parseReport(try String(contentsOfFile: args.removeFirst(), encoding: .utf8))
 }
 if let voiceOverride { reply.voice = voiceOverride }
-guard !reply.sentences.isEmpty else { stop("No phonemes found. Pass the report written beside the kept reply, or --phonemes.") }
+guard !reply.sentences.isEmpty else {
+    stop("No sentences could be read unambiguously. Pass the report written beside the kept reply, or --phonemes.")
+}
 guard KokoroAneConstants.englishVoices.contains(reply.voice) else {
     stop("The voice is not one of the natural voice's English speakers. Pass --voice with the id the report names.")
 }
 if let long = reply.sentences.firstIndex(where: { KokoroAneVocab.phonemeLength($0.phonemes) > KokoroAneConstants.maxPhonemeLength }) {
     stop("Sentence \(long + 1) is longer than one model call, which this tool does not split.")
 }
-if let library = reply.library {
-    guard library.allSatisfy(\.isHexDigit) || library == "unknown" else { stop("The report's FluidAudio line is not a revision.") }
+let library = reply.library?.split(separator: " ").first.map(String.init).flatMap { $0.count >= 7 && $0.allSatisfy(\.isHexDigit) ? $0 : nil }
+if let library {
     print("voice library in the report: \(library); this tool: \(pinnedLibrary)")
-    if library != "unknown", !pinnedLibrary.hasPrefix(library), !library.hasPrefix(pinnedLibrary) {
+    if !pinnedLibrary.hasPrefix(library), !library.hasPrefix(pinnedLibrary) {
         guard otherLibrary else {
             stop("The reply was made by another voice library build, so a match is not expected, and loading the voice with this one could change the installed models. Pass --other-library to replay it anyway; the numbers then name no step.")
         }
         print("NOTE: replaying with another voice library build; the numbers name no step.")
     }
+} else if phonemesFile == nil {
+    print("NOTE: the report does not name the voice library build that made the reply.")
 }
 if let made = reply.macOS, made != ProcessInfo.processInfo.operatingSystemVersionString {
     print("NOTE: the reply was made on another macOS version; a bit-identical match is not expected.")
@@ -362,35 +382,56 @@ func agreement(_ a: [Float], _ b: [Float]) throws -> Double {
     return a.map(\.bitPattern) == b.map(\.bitPattern) ? 1 : try correlation(encoded(a, normalized: false)[...], encoded(b, normalized: false)[...])
 }
 
+var setAside = 0
+var setAsideShapes: Set<String> = []
+
+func clean(_ phonemes: String, emptied: Set<String>) async throws -> Rendered {
+    for _ in 0..<6 {
+        let rendered = try await render(store, phonemes: phonemes, voice: reply.voice, emptied: emptied)
+        if rendered.emptyFromModel.isEmpty { return rendered }
+        setAside += 1
+        setAsideShapes.insert(rendered.emptyFromModel.joined(separator: "+"))
+    }
+    stop("Six renders in a row came out with an empty step, so no clean render could be made here.")
+}
+
+var durationsDiffer = false
 var normal: [[Float]] = []
-var repeatable: [Bool] = []
+var spread: [Double] = []
 for (index, sentence) in reply.sentences.enumerated() {
-    var renders: [[Float]] = []
-    for _ in 0..<2 {
-        renders.append(try await manager.synthesizeFromPhonemesDetailed(sentence.phonemes, voice: reply.voice).samples)
-        let own = try await render(store, phonemes: sentence.phonemes, voice: reply.voice, emptied: [])
-        if let reported = sentence.durations, reported != own.durations, renders.count == 1 {
-            print("sentence \(index + 1): its predicted durations differ from the report's, so the difference starts before the alignment step, or the input differs.")
+    let own = [try await clean(sentence.phonemes, emptied: []), try await clean(sentence.phonemes, emptied: [])]
+    if let reported = sentence.durations, reported != own[0].durations {
+        durationsDiffer = true
+        print("sentence \(index + 1): its predicted durations differ from the report's, so the difference starts before the alignment step, or the input differs.")
+    }
+    var library: [[Float]] = []
+    for _ in 0..<3 {
+        let made = try await manager.synthesizeFromPhonemesDetailed(sentence.phonemes, voice: reply.voice).samples
+        if try agreement(made, own[0].samples) < 0.9 {
+            setAside += 1
+            setAsideShapes.insert("a library render far from a clean one")
+        } else {
+            library.append(made)
         }
-        renders.append(own.samples)
     }
-    let agreeing = try renders.map { candidate in try renders.filter { try agreement($0, candidate) == 1 }.count }
-    let best = agreeing.indices.max { agreeing[$0] < agreeing[$1] }!
-    let lowest = try renders.map { try agreement($0, renders[best]) }.min()!
-    if agreeing[best] == renders.count {
-        repeatable.append(true)
-    } else if agreeing[best] >= 3 {
-        print(String(format: "sentence %d: one of four renders differed (correlation %.4f) and was set aside.", index + 1, lowest))
-        repeatable.append(true)
-    } else if lowest > 0.999 {
-        print("sentence \(index + 1): its renders vary slightly on this Mac, so it may not match bit for bit; without a match its numbers name no step.")
-        repeatable.append(false)
-    } else {
-        stop(String(format: "SELF-CHECK FAILED: four renders of sentence %d disagree (lowest correlation %.4f), so this tool's render cannot be trusted on this Mac right now. Run it again when the Mac is quieter.", index + 1, lowest))
+    guard !library.isEmpty else { stop("SELF-CHECK FAILED: no render through the voice library came close to this tool's render of sentence \(index + 1).") }
+    let ownSame = own[0].samples.map(\.bitPattern) == own[1].samples.map(\.bitPattern)
+    let librarySame = try library.allSatisfy { try agreement($0, library[0]) == 1 }
+    let matched = try library.contains { try agreement($0, own[0].samples) == 1 || agreement($0, own[1].samples) == 1 }
+    if !matched, ownSame, librarySame {
+        stop("SELF-CHECK FAILED: the voice library and this tool each render sentence \(index + 1) the same every time, but differently from each other, so this tool's copy of the chain no longer matches the library.")
     }
-    normal.append(renders[best])
+    let lowest = try (library + [own[1].samples]).map { try agreement($0, own[0].samples) }.min()!
+    if lowest < 1 {
+        print(String(format: "sentence %d: its clean renders vary slightly on this Mac (lowest correlation %.5f), so a match may be near rather than bit for bit.", index + 1, lowest))
+    }
+    normal.append(own[0].samples)
+    spread.append(lowest)
 }
 print("self-check: this tool renders as the voice library does")
+if setAside > 0 {
+    print("NOTE: \(setAside) render(s) during this replay came out with an empty step (\(setAsideShapes.sorted().joined(separator: ", "))) and were set aside: this Mac shows the fault right now.")
+}
 
 func pause(_ index: Int) -> Int { Int((reply.sentences[index].pauseAfter * Double(KokoroAneConstants.sampleRate)).rounded()) }
 
@@ -411,7 +452,7 @@ func span(_ index: Int) -> Range<Int> {
 if let make {
     guard let variant = variants.first(where: { $0.name == make }), args.count >= 2, let sentence = Int(args[0]),
           (1...reply.sentences.count).contains(sentence) else { usage() }
-    let samples = try await render(store, phonemes: reply.sentences[sentence - 1].phonemes, voice: reply.voice, emptied: variant.emptied).samples
+    let samples = try await clean(reply.sentences[sentence - 1].phonemes, emptied: variant.emptied).samples
     try AudioWAV.data(from: whole(replacing: sentence - 1, with: samples), sampleRate: Double(KokoroAneConstants.sampleRate), normalize: normalized)
         .write(to: URL(fileURLWithPath: args[1]))
     print("wrote \(args[1]) with \(variant.name) emptied in sentence \(sentence)")
@@ -425,7 +466,9 @@ print("kept audio: \(kept.count) samples; a normal render of the same input: \(e
 let covered = reply.sentences.indices.first { span($0).upperBound + pause($0) == kept.count }
     ?? reply.sentences.indices.first { span($0).upperBound == kept.count }
 guard let covered else {
-    stop("The kept audio's length fits neither this input nor a leading run of its sentences. It was made from another input, by another voice library build or route, or a step before the alignment step changed its length.")
+    let durationsAgree = !durationsDiffer && reply.sentences.allSatisfy { $0.durations != nil }
+    stop("The kept audio's length fits neither this input nor a leading run of its sentences. It was made from another input, by another voice library build or route"
+        + (durationsAgree ? "." : ", or a step before the alignment step changed its length."))
 }
 if covered < reply.sentences.count - 1 {
     print("The kept audio holds the first \(covered + 1) of \(reply.sentences.count) sentences, as a reply kept while it was still playing does. Comparing those.")
@@ -435,23 +478,33 @@ var results: [String] = []
 var matchedAny = false
 for index in 0...covered {
     let range = span(index)
-    print("\nsentence \(index + 1): samples \(range.lowerBound)..<\(range.upperBound)\(repeatable[index] ? "" : " (not repeatable on this Mac)")")
-    var matches: [String] = []
+    print("\nsentence \(index + 1): samples \(range.lowerBound)..<\(range.upperBound)")
+    var scores: [(name: String, identical: Bool, correlation: Double)] = []
     for variant in variants {
-        let samples = variant.emptied.isEmpty
-            ? normal[index] : try await render(store, phonemes: reply.sentences[index].phonemes, voice: reply.voice, emptied: variant.emptied).samples
+        let samples = variant.emptied.isEmpty ? normal[index] : try await clean(reply.sentences[index].phonemes, emptied: variant.emptied).samples
         let candidate = try encoded(whole(replacing: index, with: samples), normalized: normalized)
         let same = zip(candidate[range], kept[range]).filter { $0 == $1 }.count
-        let identical = same == range.count
+        let score = (name: variant.name, identical: same == range.count, correlation: correlation(candidate[range], kept[range]))
         print("  " + variant.name.padding(toLength: 7, withPad: " ", startingAt: 0) + String(
             format: " identical samples %6.2f%%, correlation %7.4f%@  (%@)", 100 * Double(same) / Double(range.count),
-            correlation(candidate[range], kept[range]), identical ? ", BIT-IDENTICAL" : "", variant.note))
-        if identical { matches.append(variant.name) }
+            score.correlation, score.identical ? ", BIT-IDENTICAL" : "", variant.note))
+        scores.append(score)
     }
-    matchedAny = matchedAny || !matches.isEmpty
-    results.append("sentence \(index + 1): " + (matches.isEmpty ? "no variant bit-identical" : matches.joined(separator: ", ")))
+    let exact = scores.filter(\.identical).map(\.name)
+    let near = scores.filter { $0.correlation >= spread[index] - 1e-6 }
+    let others = scores.filter { $0.correlation < 0.9 }.count == scores.count - 1
+    if !exact.isEmpty {
+        results.append("sentence \(index + 1): " + exact.joined(separator: ", "))
+    } else if spread[index] < 1, near.count == 1, others {
+        results.append("sentence \(index + 1): \(near[0].name) (near: within this Mac's spread between clean renders)")
+    } else {
+        results.append("sentence \(index + 1): no variant matched")
+    }
+    matchedAny = matchedAny || !exact.isEmpty || (spread[index] < 1 && near.count == 1 && others)
 }
 print("\nRESULT: " + results.joined(separator: "; "))
 if !matchedAny {
-    print("Not even a normal render matched any sentence, so this Mac, macOS version, route or voice library build cannot reproduce this reply; the numbers name no step.")
+    print("No sentence matched any variant, not even a normal render: this Mac, macOS version, route or voice library build cannot reproduce the reply, or the change is in a step this tool does not empty.")
+} else if results.contains(where: { $0.hasSuffix("no variant matched") }) {
+    print("A sentence that matched no variant while others matched changed in a step this tool does not empty.")
 }

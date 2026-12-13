@@ -14,10 +14,10 @@ The variants:
 | `asr` | the alignment step's `asr` | `t_en` |
 | `en` | the alignment step's `en` | `d` |
 
-It prints no reply text and no phonemes. It first renders each sentence four times, twice through the voice library
-and twice through its own copy of the chain. When three or four agree sample for sample, it uses that render; when
-they differ only slightly, it says the sentence varies on this Mac; when they disagree more, it stops and asks for a
-quieter moment.
+It prints no reply text and no phonemes. Before comparing, it checks itself: it renders each sentence twice through
+its own copy of the chain and three times through the voice library, and stops when the two do not render alike.
+A render whose `d`, `t_en`, `en` or `asr` came back empty from the model is the fault itself: the tool sets it aside,
+renders again, and says how often that happened, since it means the Mac shows the fault right now.
 
 ## Build
 
@@ -60,12 +60,15 @@ replaying that file names that variant.
 
 Each sentence gets one line per variant: the share of its samples identical to the kept audio, their correlation,
 and `BIT-IDENTICAL` when every sample of that sentence matches. The `RESULT` line names, for each sentence, the
-variant it matches, or says none does. A reply kept while it was still playing holds only its first sentences; the
+variant it matches, or says none does. Some Macs render a longer sentence slightly differently each time; for such a
+sentence, the tool says so and names a variant as a near match when it falls within the spread between clean renders
+and every other variant is far below. A reply kept while it was still playing holds only its first sentences; the
 tool says so and compares those.
 
-Only a bit-identical match names a step. A sentence whose predicted durations differ from the report's is called
+Only a bit-identical or near match names a step. A sentence whose predicted durations differ from the report's is called
 out: the difference then starts before the alignment step, or the input differs. When no sentence matches even a
-normal render, the tool says this Mac cannot reproduce the reply.
+normal render, the tool says this Mac cannot reproduce the reply; a sentence that matches nothing while the others
+match changed in a step the tool does not empty.
 
 The tool stops when the report's `FluidAudio` revision differs from the one it pins, since loading the voice with
 another build could change the installed models; `--other-library` replays anyway, and the numbers then name no
