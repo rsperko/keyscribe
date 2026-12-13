@@ -65,22 +65,30 @@ struct UsageTests {
             + [.dropped(3)]
     }
 
-    static func textOrUnfilledOptionalsOutsideConfigRefs(_ value: Any, path: String = "event") -> [String] {
+    static let emptyStyles: [Mirror.DisplayStyle] = [.optional, .collection, .dictionary, .set]
+
+    static func textOutsideConfigRefs(_ value: Any, path: String = "event", orEmpty: Bool = true) -> [String] {
         if value is ConfigRef { return [] }
         if value is String || value is Substring || value is Character { return [path] }
         let mirror = Mirror(reflecting: value)
-        if mirror.displayStyle == .optional && mirror.children.isEmpty { return [path] }
+        if orEmpty, mirror.children.isEmpty, let style = mirror.displayStyle, emptyStyles.contains(style) { return [path] }
         return mirror.children.enumerated().flatMap { index, child in
-            textOrUnfilledOptionalsOutsideConfigRefs(child.value, path: "\(path).\(child.label ?? String(index))")
+            textOutsideConfigRefs(child.value, path: "\(path).\(child.label ?? String(index))", orEmpty: orEmpty)
         }
     }
 
     @Test func anEventHoldsNoTextOutsideAConfigReference() {
         for event in Self.everyEvent {
-            #expect(Self.textOrUnfilledOptionalsOutsideConfigRefs(event).isEmpty, "\(event)")
+            #expect(Self.textOutsideConfigRefs(event).isEmpty, "\(event)")
         }
-        #expect(Self.textOrUnfilledOptionalsOutsideConfigRefs(["plain words"]) == ["event.0"])
-        #expect(Self.textOrUnfilledOptionalsOutsideConfigRefs(nil as String? as Any) == ["event"])
+        for event in Self.shapeSample {
+            #expect(Self.textOutsideConfigRefs(event, orEmpty: false).isEmpty, "\(event)")
+        }
+        #expect(Self.textOutsideConfigRefs(["plain words"]) == ["event.0"])
+        #expect(Self.textOutsideConfigRefs(nil as String? as Any) == ["event"])
+        #expect(Self.textOutsideConfigRefs([] as [String]) == ["event"])
+        #expect(Self.textOutsideConfigRefs([:] as [String: Int]) == ["event"])
+        #expect(Self.textOutsideConfigRefs(Set<String>()) == ["event"])
     }
 
     @Test func aTakeNamesItsModeEngineConnectionAndAgentByReference() {

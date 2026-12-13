@@ -9,7 +9,7 @@ let packageDependencies: [Package.Dependency] = [
     // v0.17.7. The VAD artifact is pinned separately in SpeechPresenceDetector: 0.15.5 moved the SDK's
     // default Silero model to v6.2.1 (PR #734, a one-line artifact swap), which FAILS the blips gate —
     // so KeyScribe names the v6.0.0 artifact itself. See docs/development/areas/dependencies.md "FluidAudio".
-    .package(url: "https://github.com/rsperko/FluidAudio.git", revision: "b8782d864bfe09805ae2247e9d23f033ae3f0ce5"),
+    .package(url: "https://github.com/rsperko/FluidAudio.git", revision: "3d59a7b1c9e713f334017df25c2dc3a09d051c43"),
     .package(url: "https://github.com/rsperko/TOMLKit.git", revision: "6f35401dfcc971becdbe671d2db4ba16c1498c50"),
     .package(url: "https://github.com/argmaxinc/argmax-oss-swift.git", exact: "1.1.1"),
     .package(url: "https://github.com/rsperko/speech-swift.git", revision: "96273cd375783531129e5bb97a7ec25a7e717994"),

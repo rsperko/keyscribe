@@ -128,7 +128,7 @@ as it sets `delegate.updater`; a sink set after launch is never read. Nil, the d
   `UsageChannel.bufferLimit` events and drops older ones when the sink falls behind; `send` never waits. It counts
   what it drops, and the draining task delivers one `.dropped(count)` event ahead of the next event it delivers,
   so a sink knows how many it missed. A drop counted while that event was already being handed over waits for the
-  one after it. `SourceInvariantsTests` pins where the sink and channel types may be named and where takes,
+  one after it. `SourceInvariantsTests` pins where the sink, channel, and event types may be named and where takes,
   late agent receipts, and late command results may be built; none is built on the capture path. `AudioCapture.start`
   reads the target device's transport off the main thread before arming. `publishBoundInputName` reads the bound
   device's transport on the control queue into that start's record. A take reports the transport of the device

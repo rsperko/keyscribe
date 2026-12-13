@@ -241,20 +241,22 @@ enum SourceInvariants {
             reason: "Only the composition root wires the usage channel and only the usage senders hold it; nothing on "
                 + "the capture path sends an event (docs/development/areas/build-and-release.md)."),
         SourceRule(
-            pattern: #"\bUsageTake\("#,
-            allowed: ["Sources/KeyScribe/DictationController.swift": 1],
-            reason: "The dictation controller builds a take usage event only at the end of a pressed take "
-                + "(docs/development/areas/build-and-release.md)."),
+            pattern: #"\bUsageEvent\b"#,
+            allowed: [:],
+            reason: "Only the usage seam names UsageEvent: a closure or stream of events outside it would let a component "
+                + "the sender pins do not cover send one (docs/development/areas/build-and-release.md).",
+            exempt: { $0 == SourceInvariants.usagePath }),
         SourceRule(
-            pattern: #"\bagentDelivery\(take:"#,
-            allowed: [SourceInvariants.usagePath: 1, "Sources/KeyScribe/Take/AgentOutput.swift": 1],
-            reason: "Only AgentOutput builds a follow-up usage event for a late agent receipt "
-                + "(docs/development/areas/build-and-release.md)."),
-        SourceRule(
-            pattern: #"\bcommandResult\(take:"#,
-            allowed: [SourceInvariants.usagePath: 1, "Sources/KeyScribe/Take/VoiceCommandOutput.swift": 1],
-            reason: "Only VoiceCommandOutput builds a follow-up usage event for a late command result "
-                + "(docs/development/areas/build-and-release.md)."),
+            pattern: #"\.(take|agentDelivery|commandResult)\("#,
+            allowed: [
+                "Sources/KeyScribe/DictationController.swift": 1,
+                "Sources/KeyScribe/Take/AgentOutput.swift": 1,
+                "Sources/KeyScribe/Take/VoiceCommandOutput.swift": 1,
+            ],
+            reason: "Usage events are built in three places only: a take's end, a late agent receipt, and a late command "
+                + "result. Every event names its case, so this holds however the channel or the payload is spelled; "
+                + "nothing on the capture path builds one (docs/development/areas/build-and-release.md).",
+            exempt: { $0 == SourceInvariants.usagePath }),
         SourceRule(
             pattern: #"\bString\b"#,
             allowed: [SourceInvariants.usagePath: 1],
@@ -263,7 +265,7 @@ enum SourceInvariants {
                 + "ride along (docs/development/areas/build-and-release.md).",
             exempt: { $0 != SourceInvariants.usagePath }),
         SourceRule(
-            pattern: #"\bAgentKind\("#,
+            pattern: #"\bAgentKind(\.init)?\("#,
             allowed: [
                 "Sources/KeyScribe/Integrations/BB/BBHost.swift": 1,
                 "Sources/KeyScribe/Integrations/Codex/CodexHost.swift": 1,

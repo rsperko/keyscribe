@@ -11,7 +11,7 @@ extension ConfigRef {
 @MainActor
 struct UsageWiringTests {
     private final class FixedEngine: SpeechEngine, @unchecked Sendable {
-        let id = "fixed"
+        let id = "parakeet"
         let displayName = "Fixed"
         let supportsRecognitionBias = false
         private let text: String?
@@ -96,11 +96,11 @@ struct UsageWiringTests {
         }
         try ModeStore.write(mode, to: modesDir)
         var settings = Settings.defaults
-        settings.stt = .init(engine: "fixed", eviction: .frugal)
+        settings.stt = .init(engine: "parakeet", eviction: .frugal)
         settings.duringDictation = .init(otherAudio: .unchanged, keepDisplayAwake: false, sounds: false)
         settings.history = .init(enabled: false, retentionDays: 7)
         let controller = DictationController(
-            settings: settings, provider: try SpeechEngineProvider(engines: [FixedEngine(text: transcript)], activeId: "fixed"),
+            settings: settings, provider: try SpeechEngineProvider(engines: [FixedEngine(text: transcript)], activeId: "parakeet"),
             config: ConfigCache(supportDir: supportDir), history: nil, hud: nil, permits: { _ in true },
             audio: (audio ?? { FakeAudio(url: $0) })(supportDir.appendingPathComponent("capture.wav")),
             insert: { _, _, _, _, _ in true },
@@ -128,7 +128,7 @@ struct UsageWiringTests {
         #expect(reported.outcome == .inserted)
         #expect(reported.mode == .custom)
         #expect(reported.output == .cursor)
-        #expect(reported.engine == .custom)
+        #expect(reported.engine == .builtIn("parakeet"))
         #expect(reported.insertion == .init(method: .paste, decision: .insert))
         #expect(reported.rewrite == nil)
         #expect(reported.trigger == nil)

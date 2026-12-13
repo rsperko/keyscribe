@@ -70,6 +70,8 @@ struct SourceInvariantsTests {
         #expect(found("Sources/KeyScribe/Sink.swift", "typealias S = UsageSink\nfinal class FileSink: S {}").count == 1)
         let recorder = "Sources/KeyScribe/Take/TakeRecorder.swift"
         #expect(found(recorder, "channel.send(.take(UsageTake(id: id)))").count == 1)
+        #expect(found(recorder, "controller.usage?.send(.take(.init(id: id)))").count == 1)
+        #expect(found(recorder, "let send: (UsageEvent) -> Void").count == 1)
         #expect(found(recorder, "usageChannel?.send(.agentDelivery(take: id, .sent))").count == 1)
         #expect(found(recorder, "channel.send(.commandResult(take: id, .done))").count == 1)
         #expect(found(recorder, "var channel: UsageChannel?").count == 1)
@@ -78,6 +80,7 @@ struct SourceInvariantsTests {
         #expect(found("Sources/KeyScribe/DictationController.swift", "agent: .builtIn(name)").count == 1)
         #expect(found("Sources/KeyScribe/DictationController.swift", "agent: .custom").isEmpty)
         #expect(found("Sources/KeyScribe/Take/AgentTake.swift", "ConfigRef(AgentKind(id: name, displayName: name, connectorName: \"\"), among: kinds)").count == 1)
+        #expect(found("Sources/KeyScribe/Take/AgentTake.swift", "ConfigRef(AgentKind.init(id: name, displayName: name, connectorName: \"\"), among: kinds)").count == 1)
     }
 
     @Test func aMatchInAFileOffTheAllowlistIsAViolation() {
