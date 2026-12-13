@@ -34,7 +34,7 @@ The tool is then `scripts/voice-replay/.build/release/voice-replay`.
 
 Every build of the app keeps the natural voice's models in the same place,
 `~/Library/Application Support/KeyScribe/models/kokoro-voice`. The tool stops when that folder holds no installed
-voice, so it never downloads one. A reply kept with Sounded Wrong or Render Again is under the support folder of the
+voice, or one older than its voice library expects, so it never downloads or updates one. A reply kept with Sounded Wrong or Render Again is under the support folder of the
 app that kept it, `~/Library/Application Support/<app name>/history/spoken-replies/<day>/<entry id>/`, as `reply.wav`
 and `reply report.txt`, with `render 2.wav` and `render 2 report.txt` beside them for a Render Again.
 

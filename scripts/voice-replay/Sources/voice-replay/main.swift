@@ -400,6 +400,14 @@ let needed = ModelNames.KokoroAne.requiredModels.union(["\(reply.voice).bin", "\
 guard needed.allSatisfy({ FileManager.default.fileExists(atPath: repository.appendingPathComponent($0).path) }) else {
     stop("No installed natural voice with this speaker in \(voiceDir.path). Pass the kokoro-voice folder under the app's models folder (README).")
 }
+let current = ModelNames.KokoroAne.requiredCoreMLModels.allSatisfy { name in
+    let mil = try? Data(contentsOf: repository.appendingPathComponent(name).appendingPathComponent("model.mil"), options: .mappedIfSafe)
+    return mil?.range(of: Data("[FlexibleShapeInformation =".utf8)) != nil
+        && !FileManager.default.fileExists(atPath: repository.appendingPathComponent(name + ".pre-flexible-shape-migration").path)
+}
+guard current else {
+    stop("The installed natural voice is older than this tool's voice library expects, and loading it would update it. Speak one reply with an up-to-date app first.")
+}
 
 let store = KokoroAneModelStore(directory: voiceDir, computeUnits: computeUnits, variant: .english, version: .legacy)
 try await store.loadIfNeeded()
