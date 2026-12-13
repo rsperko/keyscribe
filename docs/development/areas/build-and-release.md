@@ -120,7 +120,7 @@ as it sets `delegate.updater`; a sink set after launch is never read. Nil, the d
   or a read of the whole reply is not a new reply; a notice, a refusal, or an answer to a spoken question is not a
   reply. A heard reply carries who started reading it, its voice and the voice route (an enum from the compute
   units the natural voice runs on, `KokoroVoice.usageRoute`) when the natural voice read it, why the macOS voice
-  took over (`SpokenFallback`), whether its summary failed so the notice saying so was read instead, the render
+  took over (`SpokenFallback`), whether its summary failed so the notice saying so was read or shown instead (false on a reply not read), the render
   time of its first audio, the time from the reply arriving to its first sound, and the empty step result check
   mapped from `SpokenStepCheck` with its zero share rounded to hundredths. The speaker keeps what happened in a
   `SpokenReading`, which keeps the first reader and the first fallback and ignores anything after the reading

@@ -673,6 +673,7 @@ struct NaturalSpeechTests {
         switch arrives {
         case .whileTheFirstSentencePlays:
             await until { speech.unfinishedSyntheses == 0 }
+            await settled()
             if then == .stoppedBeforeTheFailedSentence { speech.stop() } else { player.finish() }
         case .afterItEnds:
             player.finish()
@@ -711,11 +712,15 @@ struct NaturalSpeechTests {
     }
 
     @Test func aMacOSVoiceThatNeverFinishesEndsFailedWhenItsWatchdogStopsIt() async throws {
-        let (speech, _, fallback, _) = make(ready: false, fallbackLimit: { _ in .milliseconds(20) })
+        let attempts = SpokenAttempts()
+        let (speech, _, fallback, _) = make(ready: false, fallbackLimit: { _ in .milliseconds(20) }, attempts: attempts)
         speech.speak("The tests pass.", voice: nil)
+        attempts.awaitLink(speech.attempt)
         #expect(fallback.isSpeaking)
+        fallback.start()
         await until { !speech.isSpeaking }
         #expect(speech.reading?.end == .failed)
+        #expect(attempts.attempt(speech.attempt ?? "")?.playback == .failed)
         #expect(speech.reading?.reader == .macOS)
     }
 

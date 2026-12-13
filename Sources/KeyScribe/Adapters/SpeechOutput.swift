@@ -592,6 +592,7 @@ final class NaturalSpeech: SpeechSynthesizing {
             try? await Task.sleep(for: limit)
             guard !Task.isCancelled, let self, self.watchdog == started.task, self.active == .fallback else { return }
             Log.agents.error("system voice did not finish; ending it")
+            self.record { $0.playback = .failed }
             self.current.apply(.ended(.failed))
             self.stop()
         }
