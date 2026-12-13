@@ -61,8 +61,8 @@ replaying that file names that variant.
 Each sentence gets one line per variant: the share of its samples identical to the kept audio, their correlation,
 and `BIT-IDENTICAL` when every sample of that sentence matches. The `RESULT` line names, for each sentence, the
 variant it matches, or says none does. Some Macs render a longer sentence slightly differently each time; for such a
-sentence, the tool says so and names a variant as a near match when it falls within the spread between clean renders
-and every other variant is far below. A reply kept while it was still playing holds only its first sentences; the
+sentence, the tool says so and names a variant as a near match when it alone correlates 0.999 or more with the kept
+audio and every other variant is below 0.9. A reply kept while it was still playing holds only its first sentences; the
 tool says so and compares those.
 
 Only a bit-identical or near match names a step. A sentence whose predicted durations differ from the report's is called
@@ -70,7 +70,7 @@ out: the difference then starts before the alignment step, or the input differs.
 normal render, the tool says this Mac cannot reproduce the reply; a sentence that matches nothing while the others
 match changed in a step the tool does not empty.
 
-The tool stops when the report's `FluidAudio` revision differs from the one it pins, since loading the voice with
+The tool stops when the report's `FluidAudio` revision differs from the one it pins or is missing, since loading the voice with
 another build could change the installed models; `--other-library` replays anyway, and the numbers then name no
 step. Audio made on another macOS version seldom matches either, and the tool says so. Send the numbers then,
 without a conclusion. A sentence longer than one model call is refused, and so is a speaker the natural voice does

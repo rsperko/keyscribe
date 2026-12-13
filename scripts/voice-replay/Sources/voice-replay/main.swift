@@ -103,6 +103,7 @@ struct Variant {
     let note: String
 }
 
+let nearMatch = 0.999
 let pinnedLibrary = "45656095521d78850951009a8e3ab5fdee7df748"
 
 let variants = [
@@ -194,22 +195,23 @@ func parseReport(_ text: String) -> Reply {
     let lines = text.split(separator: "\n", omittingEmptySubsequences: false)
     func next(_ index: Int, startsWith prefix: String) -> Bool { index + 1 < lines.count && lines[index + 1].hasPrefix(prefix) }
     func previous(_ index: Int, startsWith prefix: String) -> Bool { index > 0 && lines[index - 1].hasPrefix(prefix) }
-    var header: Int?
-    var announced: Int?
-    for (index, line) in lines.enumerated() {
-        if announced == nil {
-            if line.hasPrefix("Sentence: ") { announced = 1 }
-            if line.hasPrefix("Sentence 1 of "), let n = Int(line.dropFirst("Sentence 1 of ".count).prefix { $0.isNumber }) { announced = n }
-        }
-        if header == nil, let v = value(line, after: "Voice:"), next(index, startsWith: "Read by:") {
-            reply.voice = v
-            header = index
-        }
-        if let header, index > header, reply.sentences.isEmpty {
+    let blocks = lines.indices.first { lines[$0].hasPrefix("Phonemes:") && next($0, startsWith: "Predicted durations:") } ?? lines.count
+    let header = lines.indices.prefix(blocks).last { lines[$0].hasPrefix("Voice:") && next($0, startsWith: "Read by:") }
+    let announcement = lines.indices.prefix(blocks).last { lines[$0].hasPrefix("Sentence: ") || lines[$0].hasPrefix("Sentence 1 of ") }
+    if let header {
+        reply.voice = value(lines[header], after: "Voice:") ?? reply.voice
+        for line in lines[(header + 1)..<blocks] {
             if reply.route == nil, let v = value(line, after: "Voice route:") { reply.route = v }
             if reply.library == nil, let v = value(line, after: "FluidAudio:") { reply.library = v }
             if reply.macOS == nil, let v = value(line, after: "macOS:") { reply.macOS = v }
         }
+    }
+    var announced: Int?
+    if let announcement {
+        let line = lines[announcement]
+        announced = line.hasPrefix("Sentence: ") ? 1 : Int(line.dropFirst("Sentence 1 of ".count).prefix { $0.isNumber })
+    }
+    for (index, line) in lines.enumerated() {
         if let v = value(line, after: "Phonemes:"), next(index, startsWith: "Predicted durations:") {
             let durations = value(lines[index + 1], after: "Predicted durations:")?.split(separator: " ").map { Int32($0) }
             reply.sentences.append(Sentence(
@@ -356,7 +358,10 @@ if let library {
         print("NOTE: replaying with another voice library build; the numbers name no step.")
     }
 } else if phonemesFile == nil {
-    print("NOTE: the report does not name the voice library build that made the reply.")
+    guard otherLibrary else {
+        stop("The report does not name the voice library build that made the reply, and loading the voice with another build could change the installed models. Pass --other-library to replay it anyway.")
+    }
+    print("NOTE: the report does not name the voice library build; the numbers name no step unless a sentence matches.")
 }
 if let made = reply.macOS, made != ProcessInfo.processInfo.operatingSystemVersionString {
     print("NOTE: the reply was made on another macOS version; a bit-identical match is not expected.")
@@ -365,7 +370,7 @@ guard let computeUnits = units(route: reply.route, override: routeOverride) else
     stop(routeOverride == nil ? "The report's voice route is not one this tool knows. Pass --route cpu or --route gpu." : "--route takes cpu or gpu.")
 }
 let repository = voiceDir.appendingPathComponent(Repo.kokoroAne.folderName)
-let needed = ModelNames.KokoroAne.requiredModels.union(["\(reply.voice).bin"])
+let needed = ModelNames.KokoroAne.requiredModels.union(["\(reply.voice).bin", "\(KokoroAneConstants.defaultVoice).bin"])
 guard needed.allSatisfy({ FileManager.default.fileExists(atPath: repository.appendingPathComponent($0).path) }) else {
     stop("No installed natural voice with this speaker in \(voiceDir.path). Pass the kokoro-voice folder under the app's models folder (README).")
 }
@@ -416,21 +421,28 @@ for (index, sentence) in reply.sentences.enumerated() {
     }
     guard !library.isEmpty else { stop("SELF-CHECK FAILED: no render through the voice library came close to this tool's render of sentence \(index + 1).") }
     let ownSame = own[0].samples.map(\.bitPattern) == own[1].samples.map(\.bitPattern)
-    let librarySame = try library.allSatisfy { try agreement($0, library[0]) == 1 }
+    let librarySame = try library.count > 1 && library.allSatisfy { try agreement($0, library[0]) == 1 }
     let matched = try library.contains { try agreement($0, own[0].samples) == 1 || agreement($0, own[1].samples) == 1 }
     if !matched, ownSame, librarySame {
         stop("SELF-CHECK FAILED: the voice library and this tool each render sentence \(index + 1) the same every time, but differently from each other, so this tool's copy of the chain no longer matches the library.")
     }
     let lowest = try (library + [own[1].samples]).map { try agreement($0, own[0].samples) }.min()!
+    if !matched, lowest < nearMatch {
+        stop(String(format: "SELF-CHECK FAILED: no render through the voice library matches this tool's render of sentence %d, and the closest correlation is only %.5f.", index + 1, lowest))
+    }
     if lowest < 1 {
         print(String(format: "sentence %d: its clean renders vary slightly on this Mac (lowest correlation %.5f), so a match may be near rather than bit for bit.", index + 1, lowest))
     }
     normal.append(own[0].samples)
     spread.append(lowest)
 }
-print("self-check: this tool renders as the voice library does")
-if setAside > 0 {
-    print("NOTE: \(setAside) render(s) during this replay came out with an empty step (\(setAsideShapes.sorted().joined(separator: ", "))) and were set aside: this Mac shows the fault right now.")
+print(spread.allSatisfy { $0 == 1 } ? "self-check: this tool renders as the voice library does, sample for sample"
+    : "self-check: this tool renders as the voice library does, within this Mac's variation")
+
+func reportSetAside() {
+    if setAside > 0 {
+        print("NOTE: \(setAside) render(s) during this replay came out with an empty step (\(setAsideShapes.sorted().joined(separator: ", "))) and were set aside: this Mac shows the fault right now.")
+    }
 }
 
 func pause(_ index: Int) -> Int { Int((reply.sentences[index].pauseAfter * Double(KokoroAneConstants.sampleRate)).rounded()) }
@@ -456,6 +468,7 @@ if let make {
     try AudioWAV.data(from: whole(replacing: sentence - 1, with: samples), sampleRate: Double(KokoroAneConstants.sampleRate), normalize: normalized)
         .write(to: URL(fileURLWithPath: args[1]))
     print("wrote \(args[1]) with \(variant.name) emptied in sentence \(sentence)")
+    reportSetAside()
     exit(0)
 }
 
@@ -491,20 +504,21 @@ for index in 0...covered {
         scores.append(score)
     }
     let exact = scores.filter(\.identical).map(\.name)
-    let near = scores.filter { $0.correlation >= spread[index] - 1e-6 }
-    let others = scores.filter { $0.correlation < 0.9 }.count == scores.count - 1
+    let near = scores.filter { $0.correlation >= nearMatch }
+    let nearOnly = spread[index] < 1 && near.count == 1 && scores.filter { $0.correlation < 0.9 }.count == scores.count - 1
     if !exact.isEmpty {
         results.append("sentence \(index + 1): " + exact.joined(separator: ", "))
-    } else if spread[index] < 1, near.count == 1, others {
-        results.append("sentence \(index + 1): \(near[0].name) (near: within this Mac's spread between clean renders)")
+    } else if nearOnly {
+        results.append("sentence \(index + 1): \(near[0].name) (near: this Mac's renders of it vary)")
     } else {
         results.append("sentence \(index + 1): no variant matched")
     }
-    matchedAny = matchedAny || !exact.isEmpty || (spread[index] < 1 && near.count == 1 && others)
+    matchedAny = matchedAny || !exact.isEmpty || nearOnly
 }
+reportSetAside()
 print("\nRESULT: " + results.joined(separator: "; "))
 if !matchedAny {
     print("No sentence matched any variant, not even a normal render: this Mac, macOS version, route or voice library build cannot reproduce the reply, or the change is in a step this tool does not empty.")
 } else if results.contains(where: { $0.hasSuffix("no variant matched") }) {
-    print("A sentence that matched no variant while others matched changed in a step this tool does not empty.")
+    print("A sentence that matched no variant while others matched most likely changed in a step this tool does not empty.")
 }
