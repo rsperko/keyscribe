@@ -171,7 +171,7 @@ struct DownstreamSeamTests {
         }
 
         static func name(_ ref: ConfigRef?) -> String {
-            switch ref {
+            switch ref?.origin {
             case .builtIn(let id)?: id
             case .custom?: "custom"
             case nil: "none"
@@ -191,7 +191,7 @@ struct DownstreamSeamTests {
     static func take(mode: Mode?, agent: AgentKind?, key: String?) throws -> UsageEvent {
         .take(UsageTake(
             id: UUID(), mode: mode, engine: Engine(), outcome: .inserted, audioSeconds: nil, stageMillis: [:],
-            rewrite: nil, insertion: nil, agentDelivery: nil, agent: agent.map(ConfigRef.init), command: nil, stoppedAtLimit: false,
+            rewrite: nil, insertion: nil, agentDelivery: nil, agent: agent.map { ConfigRef($0, among: [$0]) }, command: nil, stoppedAtLimit: false,
             trigger: try key.map { UsageTake.Trigger(pressStyle: .doubleTap, key: try KeyDescriptor(parsing: $0)) },
             modeChoice: mode == nil ? nil : .contextRule, inputTransport: .usb))
     }

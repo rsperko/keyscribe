@@ -101,37 +101,45 @@ as it sets `delegate.updater`; a sink set after launch is never read. Nil, the d
   key started), why its mode was chosen (`ModeChoiceReason`), the input's transport (built in, USB, Bluetooth, or
   other), and for an agent take the kind of agent it went to. Events hold closed enums, numbers, and `ConfigRef`s.
   They never hold transcripts, audio, selected text, text fingerprints, error messages, device names, or the app
-  dictated into. `SourceInvariantsTests` pins the file to one string, the id inside `ConfigRef.builtIn`, and
-  `UsageTests` walks every case for text.
-- **Built in or custom, decided by the build.** A `ConfigRef` is `.builtIn(id)` only for something this build ships,
-  and `.custom` for anything a user made, so a name someone chose never reaches a sink. "Ships" means the catalogs
-  the build compiled, through each one's swap seam, so a downstream lineup reports its own entries and nothing of
-  the public one. Only `ConfigRef`'s own initializers decide (`SourceInvariantsTests` pins `.builtIn(` to
-  `Usage.swift`):
+  dictated into. `SourceInvariantsTests` pins the file to one string, the id inside `ConfigRef.Origin.builtIn`,
+  and `UsageTests` walks every case for text.
+- **Built in or custom, decided by the build.** A `ConfigRef`'s `origin` is `.builtIn(id)` only for something this
+  build ships, and `.custom` for anything a user made, so a name someone chose never reaches a sink. "Ships" means
+  the catalogs the build compiled, through each one's swap seam, so a downstream lineup reports its own entries and
+  nothing of the public one. Only `ConfigRef`'s own public initializers decide: the one that takes an origin is
+  internal to KeyScribeKit, so the app cannot make a built-in reference itself.
   - a mode is built in when it is a system mode, or when its id is in `ModeStore.starterModes()` and its `seedId`
     equals that id. A copy or duplicate drops `seedId`, and `seedId` alone comes from the user's file, so neither
     counts by itself;
   - a connection is the service it matches in the compiled `AIServiceCatalog.all` through
     `ConnectionPreset.matching`, and `.custom` for the catalog's custom entry, an endpoint no entry has, or a
-    first-party provider pointed at another base URL. Its model is reported only on a matched service.
+    first-party provider with any base URL set. Its model is built in only when it is that service's compiled
+    `defaultModel`; any other model is a string the user typed or picked (a fine-tune id carries an organization
+    name), so it is `.custom`.
     `UsageTests` checks both the public lineup and a swapped one, and `make check-catalog-contract` runs them
     against the stand-in lineup;
-  - an agent kind is built in only when it is registered with `AgentHub`: the agents this repository builds in and
-    every `AgentHostIntegration` the build appends to `AgentIntegrations.hosts`. Any other string a connector
-    reports is `.custom`;
+  - an agent kind is built in only when it is among `AgentHub.registeredKinds`, which `ConfigRef` checks itself: the
+    agents this repository builds in and every `AgentHostIntegration` the build appends to
+    `AgentIntegrations.hosts`. Any other string a connector reports is `.custom`. Kinds are fixed values an
+    integration declares once, and `SourceInvariantsTests` pins where `AgentKind(` may appear, so a reported string
+    is never made into one;
   - an engine is always the id from the engine catalog, which a downstream does not swap.
 - **Never in a take's way.** `UsageChannel` hands events to the sink through a buffer that keeps the newest
   `UsageChannel.bufferLimit` events and drops older ones when the sink falls behind; `send` never waits. It counts
   what it drops, and the draining task delivers one `.dropped(count)` event ahead of the next event it delivers,
-  so a sink knows how many it missed. The files allowed to send are pinned by `SourceInvariantsTests`, and the
+  so a sink knows how many it missed. A drop counted while that event was already being handed over waits for the
+  one after it. The files allowed to send are pinned by `SourceInvariantsTests`, and the
   capture path is not among them. The input transport is read where capture binds the device, on the control
-  queue during bring-up (`publishBoundInputName`), never with a HAL call on the main thread; a bring-up that fails
-  reports the transport of the device it was starting.
+  queue during bring-up (`publishBoundInputName`, into that start's own record), never with a HAL call on the main
+  thread. A take reports the device that delivered its first buffer, not one a later restart moved to; a bring-up
+  that fails reports the transport of the device it was starting.
 - **Schema version.** `UsageEvent.schemaVersion` changes whenever an event's shape or meaning changes: a case,
   field, or enum value added, removed, or renamed, or a value that now means something else (as when `ConfigRef`
   stopped carrying user-made ids, version 2). A sink reads it once at launch to know what it is decoding.
-  `UsageTests` pins a fingerprint of every case's shape to the version, so a shape change without a bump fails; a
-  change of meaning has no such check, so its author bumps by hand.
+  `UsageTests` pins a fingerprint of a sample that walks every value of each enum an event carries to the version,
+  so a shape change without a bump fails, and exhaustive switches beside it stop compiling when a case is added to
+  an event, an outcome, or an insertion decision until the sample covers it. A change of meaning has no such check,
+  so its author bumps by hand.
 - **Order.** A follow-up can reach the sink before its take: an agent receipt that lands while the take is still
   sending is reported at once. A sink joins events on the take id.
 - **No sink in this repository.** No type in `Sources/` conforms to `UsageSink`; what a downstream sink keeps or

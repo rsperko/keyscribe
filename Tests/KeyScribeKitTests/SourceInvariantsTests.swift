@@ -70,6 +70,7 @@ struct SourceInvariantsTests {
         #expect(found("Sources/KeyScribe/AppDelegate.swift", "    public var usage: (any UsageSink)?").isEmpty)
         #expect(found("Sources/KeyScribe/DictationController.swift", "agent: .builtIn(name)").count == 1)
         #expect(found("Sources/KeyScribe/DictationController.swift", "agent: .custom").isEmpty)
+        #expect(found("Sources/KeyScribe/Take/AgentTake.swift", "ConfigRef(AgentKind(id: name, displayName: name, connectorName: \"\"), among: kinds)").count == 1)
     }
 
     @Test func aMatchInAFileOffTheAllowlistIsAViolation() {

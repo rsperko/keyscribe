@@ -4,6 +4,10 @@ import Testing
 @testable import KeyScribeApp
 @testable import KeyScribeKit
 
+extension ConfigRef {
+    static func builtIn(_ id: String) -> ConfigRef { ConfigRef(origin: .builtIn(id)) }
+}
+
 @MainActor
 struct UsageWiringTests {
     private final class FixedEngine: SpeechEngine, @unchecked Sendable {
@@ -78,7 +82,7 @@ struct UsageWiringTests {
 
     private func fixture(
         transcript: String?, rewrite: Bool = false, llm: any LLMClient = EchoLLM(), sink: Collected?,
-        trigger: String? = nil, audio: ((URL) -> FakeAudio)? = nil
+        trigger: String? = nil, audio: ((URL) -> any AudioCapturing)? = nil
     ) throws -> Fixture {
         let supportDir = FileManager.default.temporaryDirectory.appendingPathComponent("keyscribe-usage-\(UUID().uuidString)", isDirectory: true)
         let modesDir = supportDir.appendingPathComponent("modes", isDirectory: true)
@@ -175,6 +179,26 @@ struct UsageWiringTests {
         let reported = try #require(sink.takes.first)
         #expect(reported.outcome == .failed(.microphone))
         #expect(reported.inputTransport == .bluetooth)
+    }
+
+    @Test func aDevBuildsScriptedCaptureReportsTheMicrophonesTransportAndNoneForAScriptedClip() async throws {
+        let sink = Collected()
+        var scripted: ScriptedCapture?
+        let fixture = try fixture(transcript: "hello world", sink: sink, audio: { url in
+            let capture = ScriptedCapture(FakeAudio(url: url))
+            scripted = capture
+            return capture
+        })
+        defer { try? FileManager.default.removeItem(at: fixture.supportDir) }
+        await take(fixture.controller)
+        await waitFor { sink.takes.count == 1 }
+        let clip = fixture.supportDir.appendingPathComponent("clip.wav")
+        try Data().write(to: clip)
+        try #require(scripted).arm(clip)
+        fixture.controller.setNextModeOverride(id: "notes")
+        await take(fixture.controller)
+        await waitFor { sink.takes.count == 2 }
+        #expect(sink.takes.map(\.inputTransport) == [.usb, nil])
     }
 
     @Test func aFailedTranscriptionReportsItsKind() async throws {

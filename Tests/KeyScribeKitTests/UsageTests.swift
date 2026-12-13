@@ -3,6 +3,10 @@ import Synchronization
 import Testing
 @testable import KeyScribeKit
 
+extension ConfigRef {
+    static func builtIn(_ id: String) -> ConfigRef { ConfigRef(origin: .builtIn(id)) }
+}
+
 private struct NamedEngine: SpeechEngine {
     let id: String
     var displayName: String { id }
@@ -38,6 +42,7 @@ struct UsageTests {
     static let connection = Connection(id: "fast", name: "Fast", provider: .openaiCompatible, model: "flash", keyRef: "keyscribe.llm.fast")
 
     static let email = ModeStore.starterModes().first { $0.id == "email" }!
+    static let claude = AgentKind(id: "claude", displayName: "Claude", connectorName: "")
 
     static func take(_ outcome: UsageTake.Outcome = .inserted) -> UsageTake {
         UsageTake(
@@ -45,7 +50,7 @@ struct UsageTests {
             stageMillis: [.transcribe: 120, .rewrite: 800],
             rewrite: .init(connection, result: .fellBack, redaction: true, issuedTokens: 2),
             insertion: .init(method: .paste, decision: .clipboardFallback(reason: .focusChanged)),
-            agentDelivery: .queued, agent: ConfigRef(AgentKind(id: "claude", displayName: "Claude", connectorName: "")),
+            agentDelivery: .queued, agent: ConfigRef(claude, among: [claude]),
             command: .started, stoppedAtLimit: true,
             trigger: .init(pressStyle: .holdOrTap, key: try! KeyDescriptor(parsing: "right_option")),
             modeChoice: .triggerKey, inputTransport: .bluetooth)
@@ -137,21 +142,39 @@ struct UsageTests {
     static let swappedLineup = [proxy, openProxy]
 
     static let connectionOrigins: [(Connection, [ConnectionPreset], ConfigRef, ConfigRef)] = [
-        (connection(.gemini, model: "flash"), openLineup, .builtIn("first-gemini"), .builtIn("flash")),
-        (connection(.anthropic), openLineup, .builtIn("first-anthropic"), .builtIn("m")),
-        (connection(.openai, baseUrl: "  "), openLineup, .builtIn("first-openai"), .builtIn("m")),
-        (connection(.openai, baseUrl: "http://127.0.0.1:11234/v1"), openLineup, .custom, .custom),
-        (connection(.openaiCompatible, baseUrl: "HTTPS://api.hosted.example/v1/"), openLineup, .builtIn("hosted"), .builtIn("m")),
-        (connection(.openaiCompatible, model: "my-finetune", baseUrl: "http://127.0.0.1:11234/v1"), openLineup, .custom, .custom),
-        (connection(.openaiCompatible, baseUrl: nil, auth: Connection.AuthMethod.none), openLineup, .custom, .custom),
-        (connection(.gemini, model: "flash"), swappedLineup, .custom, .custom),
-        (connection(.openaiCompatible, baseUrl: "https://api.hosted.example/v1"), swappedLineup, .custom, .custom),
-        (connection(.openaiCompatible, baseUrl: "https://proxy.example.com/v1", auth: .tokenCommand), swappedLineup,
-         .builtIn("proxy"), .builtIn("m")),
-        (connection(.openaiCompatible, baseUrl: "https://proxy.example.com/v1", auth: Connection.AuthMethod.none), swappedLineup,
-         .builtIn("proxy-open"), .builtIn("m")),
+        (connection(.gemini, model: "default"), openLineup, .builtIn("first-gemini"), .builtIn("default")),
+        (connection(.gemini, model: "flash"), openLineup, .builtIn("first-gemini"), .custom),
+        (connection(.anthropic), openLineup, .builtIn("first-anthropic"), .custom),
+        (connection(.openai, model: "ft:gpt-4o-mini:acme-corp:client-x:abc"), openLineup, .builtIn("first-openai"), .custom),
+        (connection(.openai, model: "default", baseUrl: "  "), openLineup, .builtIn("first-openai"), .builtIn("default")),
+        (connection(.openai, model: "default", baseUrl: "http://127.0.0.1:11234/v1"), openLineup, .custom, .custom),
+        (connection(.openaiCompatible, model: "small", baseUrl: "HTTPS://api.hosted.example/v1/"), openLineup,
+         .builtIn("hosted"), .builtIn("small")),
+        (connection(.openaiCompatible, model: "my-deployment", baseUrl: "https://api.hosted.example/v1"), openLineup,
+         .builtIn("hosted"), .custom),
+        (connection(.openaiCompatible, model: "small", baseUrl: "http://127.0.0.1:11234/v1"), openLineup, .custom, .custom),
+        (connection(.openaiCompatible, model: "", baseUrl: nil, auth: Connection.AuthMethod.none), openLineup, .custom, .custom),
+        (connection(.gemini, model: "default"), swappedLineup, .custom, .custom),
+        (connection(.openaiCompatible, model: "small", baseUrl: "https://api.hosted.example/v1"), swappedLineup, .custom, .custom),
+        (connection(.openaiCompatible, model: "standard", baseUrl: "https://proxy.example.com/v1", auth: .tokenCommand), swappedLineup,
+         .builtIn("proxy"), .builtIn("standard")),
+        (connection(.openaiCompatible, model: "m", baseUrl: "https://proxy.example.com/v1", auth: Connection.AuthMethod.none),
+         swappedLineup, .builtIn("proxy-open"), .custom),
         (connection(.openaiCompatible, baseUrl: nil, auth: .tokenCommand), swappedLineup, .custom, .custom),
     ]
+
+    static let agentOrigins: [(AgentKind?, [AgentKind], ConfigRef)] = [
+        (claude, [claude], .builtIn("claude")),
+        (claude, [], .custom),
+        (AgentKind(id: "claude", displayName: "Someone's", connectorName: ""), [claude], .custom),
+        (AgentKind(id: "my-own-agent", displayName: "Mine", connectorName: ""), [claude], .custom),
+        (nil, [claude], .custom),
+    ]
+
+    @Test(arguments: agentOrigins)
+    func anAgentKindIsBuiltInOnlyWhenTheBuildRegisteredIt(agent: AgentKind?, registered: [AgentKind], expected: ConfigRef) {
+        #expect(ConfigRef(agent, among: registered) == expected)
+    }
 
     @Test(arguments: connectionOrigins)
     func aConnectionIsTheServiceItMatchesInTheLineupTheBuildShipsAndItsModelIsReportedOnlyThere(
@@ -186,42 +209,79 @@ struct UsageTests {
         #expect(trigger.pressStyle == .doubleTap)
     }
 
-    static let shapes: [Int: UInt64] = [2: 8_473_493_065_947_820_548]
+    static let shapes: [Int: UInt64] = [2: 17_927_054_778_402_704_763]
+
+    static func covers(_ event: UsageEvent) -> Bool {
+        switch event {
+        case .take, .agentDelivery, .commandResult, .dropped: true
+        }
+    }
+
+    static func covers(_ outcome: UsageTake.Outcome) -> Bool {
+        switch outcome {
+        case .inserted, .copied, .localFallback, .noSpeech, .command, .answered, .failed, .cancelled: true
+        }
+    }
+
+    static func covers(_ decision: InsertionDecision) -> Bool {
+        switch decision {
+        case .insert, .clipboardFallback: true
+        }
+    }
+
+    static let sampleTake = UUID(uuid: (1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16))
+
+    static func sample(
+        mode: Mode? = nil, outcome: UsageTake.Outcome = .inserted, stage: DictationRecord.Stage? = nil,
+        rewrite: UsageTake.Rewrite? = nil, insertion: UsageTake.Insertion? = nil, delivery: UsageAgentDelivery? = nil,
+        agent: ConfigRef? = nil, command: UsageCommandResult? = nil, trigger: UsageTake.Trigger? = nil,
+        modeChoice: ModeChoiceReason? = nil, transport: InputTransport? = nil
+    ) -> UsageEvent {
+        .take(UsageTake(
+            id: sampleTake, mode: mode, engine: NamedEngine(id: "parakeet"), outcome: outcome, audioSeconds: 2.5,
+            stageMillis: stage.map { [$0: 120] } ?? [:], rewrite: rewrite, insertion: insertion, agentDelivery: delivery,
+            agent: agent, command: command, stoppedAtLimit: true, trigger: trigger, modeChoice: modeChoice,
+            inputTransport: transport))
+    }
+
+    static var outcomes: [UsageTake.Outcome] {
+        [.inserted, .copied, .localFallback, .noSpeech, .command, .answered, .cancelled(afterRelease: true), .cancelled(afterRelease: false)]
+            + UsageFailure.allCases.map { .failed($0) }
+    }
+
+    static var decisions: [InsertionDecision] { [.insert] + FallbackReason.allCases.map { .clipboardFallback(reason: $0) } }
 
     static var shapeSample: [UsageEvent] {
-        let take = UUID(uuid: (1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16))
-        let outcomes: [UsageTake.Outcome] = [.inserted, .copied, .localFallback, .noSpeech, .command, .answered, .cancelled(afterRelease: true)]
-            + UsageFailure.allCases.map { .failed($0) }
-        let full = { (outcome: UsageTake.Outcome) in
-            UsageEvent.take(UsageTake(
-                id: take, mode: email, engine: NamedEngine(id: "parakeet"), outcome: outcome, audioSeconds: 2.5,
-                stageMillis: [.transcribe: 120], rewrite: .init(connection, result: .fellBack, redaction: true, issuedTokens: 2),
-                insertion: .init(method: .paste, decision: .clipboardFallback(reason: .focusChanged)), agentDelivery: .queued,
-                agent: ConfigRef(AgentKind(id: "claude", displayName: "Claude", connectorName: "")), command: .started,
-                stoppedAtLimit: true, trigger: .init(pressStyle: .holdOrTap, key: .chord), modeChoice: .triggerKey,
-                inputTransport: .bluetooth))
+        let claude = AgentKind(id: "claude", displayName: "Claude", connectorName: "")
+        let outputs: [UsageEvent] = Mode.Output.allCases.map { output in
+            var mode = email
+            mode.output = output
+            return sample(mode: mode)
         }
-        let bare = UsageEvent.take(UsageTake(
-            id: take, mode: nil, engine: NamedEngine(id: "parakeet"), outcome: .noSpeech, audioSeconds: nil, stageMillis: [:],
-            rewrite: nil, insertion: nil, agentDelivery: nil, agent: nil, command: nil, stoppedAtLimit: false, trigger: nil,
-            modeChoice: nil, inputTransport: nil))
-        return outcomes.map(full) + [bare]
-            + UsageAgentDelivery.allCases.map { .agentDelivery(take: take, $0) }
-            + UsageCommandResult.allCases.map { .commandResult(take: take, $0) }
-            + UsageTake.Rewrite.Result.allCases.map { .take(UsageTake(
-                id: take, mode: nil, engine: NamedEngine(id: "parakeet"), outcome: .inserted, audioSeconds: nil, stageMillis: [:],
-                rewrite: .init(connection, result: $0, redaction: false, issuedTokens: 0), insertion: nil, agentDelivery: nil,
-                agent: .custom, command: nil, stoppedAtLimit: false,
-                trigger: .init(pressStyle: .holdOrTap, key: UsageTake.KeyKind.allCases[0]), modeChoice: nil,
-                inputTransport: InputTransport.allCases.last)) }
-            + UsageTake.KeyKind.allCases.map { key in .take(UsageTake(
-                id: take, mode: nil, engine: NamedEngine(id: "parakeet"), outcome: .inserted, audioSeconds: nil, stageMillis: [:],
-                rewrite: nil, insertion: nil, agentDelivery: nil, agent: nil, command: nil, stoppedAtLimit: false,
-                trigger: .init(pressStyle: .tapToToggle, key: key), modeChoice: nil, inputTransport: nil)) }
-            + InputTransport.allCases.map { transport in .take(UsageTake(
-                id: take, mode: nil, engine: NamedEngine(id: "parakeet"), outcome: .inserted, audioSeconds: nil, stageMillis: [:],
-                rewrite: nil, insertion: nil, agentDelivery: nil, agent: nil, command: nil, stoppedAtLimit: false, trigger: nil,
-                modeChoice: nil, inputTransport: transport)) }
+        let rewrites: [UsageEvent] = Connection.Provider.allCases.flatMap { provider in
+            UsageTake.Rewrite.Result.allCases.map { result in
+                sample(rewrite: .init(
+                    Connection(id: "fast", name: "Fast", provider: provider, model: "flash", keyRef: "k", baseUrl: "http://127.0.0.1:1/v1"),
+                    result: result, redaction: true, issuedTokens: 2))
+            }
+        }
+        let insertions: [UsageEvent] = Mode.Insertion.allCases.flatMap { method in
+            decisions.map { sample(insertion: .init(method: method, decision: $0)) }
+        }
+        let triggers: [UsageEvent] = PressStyle.allCases.flatMap { style in
+            UsageTake.KeyKind.allCases.map { sample(trigger: .init(pressStyle: style, key: $0)) }
+        }
+        let agents: [UsageEvent] = [
+            sample(agent: ConfigRef(claude, among: [claude])), sample(agent: ConfigRef(claude, among: [])), sample(agent: .custom),
+        ]
+        return [sample()] + outcomes.map { sample(outcome: $0) } + outputs + rewrites + insertions + triggers + agents
+            + DictationRecord.Stage.allCases.map { sample(stage: $0) }
+            + UsageAgentDelivery.allCases.map { sample(delivery: $0) }
+            + UsageCommandResult.allCases.map { sample(command: $0) }
+            + ModeChoiceReason.allCases.map { sample(modeChoice: $0) }
+            + InputTransport.allCases.map { sample(transport: $0) }
+            + UsageAgentDelivery.allCases.map { .agentDelivery(take: sampleTake, $0) }
+            + UsageCommandResult.allCases.map { .commandResult(take: sampleTake, $0) }
             + [.dropped(7)]
     }
 
@@ -232,6 +292,9 @@ struct UsageTests {
     }
 
     @Test func anEventShapeChangeBumpsTheSchemaVersion() {
+        #expect(Self.shapeSample.allSatisfy(Self.covers))
+        #expect(Self.outcomes.allSatisfy(Self.covers))
+        #expect(Self.decisions.allSatisfy(Self.covers))
         let shape = Self.fingerprint(Self.shapeSample)
         #expect(
             Self.shapes[UsageEvent.schemaVersion] == shape,

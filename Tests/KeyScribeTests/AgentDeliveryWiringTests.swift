@@ -456,8 +456,7 @@ struct AgentDeliveryWiringTests {
         let reported = try #require(sink.takes.withLock { $0 }.first)
         #expect(reported.agent == .builtIn("claude"))
         #expect(reported.mode == .builtIn(Mode.agentModeId))
-        #expect(rig.hub.registeredKind("claude")?.id == "claude")
-        #expect(rig.hub.registeredKind("my-own-agent") == nil)
+        #expect(rig.hub.registeredKinds.contains(.claude))
     }
 
     @Test func aCopiedImageReachesTheAgentAsAFileItCanOpen() async throws {

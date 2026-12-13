@@ -506,9 +506,7 @@ final class AgentHub {
         Dictionary(kinds.compactMap { kind in kind.symbol.map { (kind.id, $0) } }, uniquingKeysWith: { first, _ in first })
     }
 
-    func registeredKind(_ id: String) -> AgentKind? {
-        kinds.first { $0.id == id }
-    }
+    var registeredKinds: [AgentKind] { kinds }
 
     func kind(of id: String) -> AgentKind? {
         guard let conversation = directory.listed(id: id) else { return nil }

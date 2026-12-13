@@ -5,18 +5,26 @@ public protocol UsageSink: Sendable {
     func record(_ event: UsageEvent) async
 }
 
-public enum ConfigRef: Hashable, Sendable {
-    case builtIn(String)
-    case custom
+public struct ConfigRef: Hashable, Sendable {
+    public enum Origin: Hashable, Sendable {
+        case builtIn(String)
+        case custom
+    }
+
+    public let origin: Origin
+
+    public static let custom = ConfigRef(origin: .custom)
 
     private static let starterModeIds = Set(ModeStore.starterModes().map(\.id))
 
+    init(origin: Origin) { self.origin = origin }
+
     public init(_ mode: Mode) {
         let shipped = mode.isSystem || (mode.seedId == mode.id && Self.starterModeIds.contains(mode.id))
-        self = shipped ? .builtIn(mode.id) : .custom
+        origin = shipped ? .builtIn(mode.id) : .custom
     }
 
-    public init(_ engine: any SpeechEngine) { self = .builtIn(engine.id) }
+    public init(_ engine: any SpeechEngine) { origin = .builtIn(engine.id) }
 
     public init(_ connection: Connection) {
         self.init(connection, lineup: AIServiceCatalog.all)
@@ -26,15 +34,18 @@ public enum ConfigRef: Hashable, Sendable {
         self.init(model: connection, lineup: AIServiceCatalog.all)
     }
 
+    public init(_ agent: AgentKind?, among registered: [AgentKind]) {
+        origin = agent.flatMap { registered.contains($0) ? .builtIn($0.id) : nil } ?? .custom
+    }
+
     init(_ connection: Connection, lineup: [ConnectionPreset]) {
-        self = Self.service(of: connection, in: lineup).map { .builtIn($0.id) } ?? .custom
+        origin = Self.service(of: connection, in: lineup).map { .builtIn($0.id) } ?? .custom
     }
 
     init(model connection: Connection, lineup: [ConnectionPreset]) {
-        self = Self.service(of: connection, in: lineup) == nil ? .custom : .builtIn(connection.model)
+        let shipped = Self.service(of: connection, in: lineup)?.defaultModel == connection.model
+        origin = shipped ? .builtIn(connection.model) : .custom
     }
-
-    public init(_ agent: AgentKind) { self = .builtIn(agent.id) }
 
     private static func service(of connection: Connection, in lineup: [ConnectionPreset]) -> ConnectionPreset? {
         let redirected = connection.provider != .openaiCompatible && !ConnectionPreset.normalize(connection.baseUrl).isEmpty

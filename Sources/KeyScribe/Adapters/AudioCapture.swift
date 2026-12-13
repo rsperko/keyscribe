@@ -259,15 +259,11 @@ final class AudioCapture: AudioCapturing, @unchecked Sendable {
 
     // THE chokepoint for "a device is now bound" — armSync's initial bind, its failed-default retry, and the
     // arming-time restart all land here, and it must run BEFORE the unit that delivers is started.
-    private func publishBoundInputName(for deviceID: AudioDeviceID) {
+    private func publishBoundInputName(for deviceID: AudioDeviceID, record: CaptureStartRecord?) {
         let name = AudioInputDevices.name(forDeviceID: deviceID)
         let transport = AudioInputDevices.transport(of: deviceID)
-        let arming = lock.withLock { () -> ArmingContext? in
-            boundInputName = name
-            return self.arming
-        }
-        guard let arming else { return }
-        arming.record.noteBound(name, transport: transport)
+        lock.withLock { boundInputName = name }
+        record?.noteBound(name, transport: transport)
     }
 
     func start(sampleRate: Int) async throws -> URL {
@@ -484,7 +480,7 @@ final class AudioCapture: AudioCapturing, @unchecked Sendable {
             throw error
         }
         record.stage("configure")
-        publishBoundInputName(for: boundDeviceID)
+        publishBoundInputName(for: boundDeviceID, record: record)
         if let native = lock.withLock({ unit?.clientFormat?.channelCount }), Int(native) > Self.recordedInputChannels {
             Log.audio.info(
                 "input has \(native, privacy: .public) channels; recording inputs 1-\(Self.recordedInputChannels, privacy: .public)")
@@ -1389,7 +1385,7 @@ final class AudioCapture: AudioCapturing, @unchecked Sendable {
                 }
                 // Before start, not after: start can deliver a buffer immediately and the record freezes the
                 // delivering device at that instant. configure() has already bound it, so this is also true here.
-                publishBoundInputName(for: deviceID)
+                publishBoundInputName(for: deviceID, record: lock.withLock { arming?.record })
                 // The restart keeps the capture's ring: this is a new unit for the SAME session, so its slot is
                 // seeded with the ring already being written and drained, not a new one — a fresh ring here
                 // would strand the frames the outgoing unit had queued and confuse the writer's drain gate.
