@@ -316,7 +316,12 @@ func usage() -> Never {
 var setAside = 0
 var setAsideShapes: Set<String> = []
 
+var repaired = 0
+
 func reportSetAside() {
+    if repaired > 0 {
+        print("NOTE: the voice library's own check repaired an empty step in \(repaired) of its render(s) during this replay: this Mac shows the fault right now.")
+    }
     if setAside > 0 {
         print("NOTE: \(setAside) render(s) during this replay came out with an empty step (\(setAsideShapes.sorted().joined(separator: ", "))) and were set aside: this Mac shows the fault right now.")
     }
@@ -439,8 +444,7 @@ for (index, sentence) in reply.sentences.enumerated() {
             continue
         }
         if let check = result.stepCheck, check.outcome != .notNeeded {
-            setAside += 1
-            setAsideShapes.insert("a library render its own check repaired")
+            repaired += 1
         }
         let made = result.samples
         if try agreement(made, own[0].samples) < 0.9 {
