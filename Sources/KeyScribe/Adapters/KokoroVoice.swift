@@ -88,14 +88,7 @@ extension SpokenStepCheck {
             case .asr: .asr
             }
         }
-        let shape: Shape? = check.shape.map {
-            switch $0 {
-            case .a: .a
-            case .b: .b
-            case .firstOutputOnly: .firstOutputOnly
-            }
-        }
-        self.init(outcome: outcome, step: step, outputs: Set(outputs), shape: shape, zeroShare: check.zeroShare)
+        self.init(outcome: outcome, step: step, outputs: Set(outputs), zeroShare: check.zeroShare)
     }
 }
 
@@ -196,7 +189,12 @@ actor KokoroVoice: VoiceInstalling {
     func verify() async -> Bool {
         guard !removing,
               let result = try? await speaking.runAlone(waitingUpTo: .seconds(30), {
-                  try await self.loaded().synthesizeDetailed(text: SpokenVoices.sample, voice: SpokenVoices.recommended)
+                  let manager = try await self.loaded()
+                  do {
+                      return try await manager.synthesizeDetailed(text: SpokenVoices.sample, voice: SpokenVoices.recommended)
+                  } catch KokoroAneError.emptyStageOutput {
+                      return try await manager.synthesizeDetailed(text: SpokenVoices.sample, voice: SpokenVoices.recommended)
+                  }
               })
         else { return false }
         return result.samples.count > result.sampleRate / 2 && SpokenAudioCheck.problem(in: result.samples) == nil
@@ -255,7 +253,8 @@ actor KokoroVoice: VoiceInstalling {
             throw SpokenAudio.EmptyStep(check: SpokenStepCheck(check))
         }
         let problem = SpokenAudioCheck.problem(in: result.samples)
-        return try SpokenAudio.made(from: result, problem: problem, conditions: conditions(for: result, healthy: problem == nil, from: started))
+        return try SpokenAudio.made(from: result, problem: problem, conditions: conditions(
+                for: result, healthy: problem == nil && (result.stepCheck?.outcome ?? .notNeeded) == .notNeeded, from: started))
     }
 
     private func conditions(for result: KokoroAneSynthesisResult, healthy: Bool, from started: Date) -> RenderConditions {

@@ -9,21 +9,21 @@ struct SpokenStepCheckTests {
             measurements: .init(seconds: 1, peak: 0.5, rms: 0.1, clippedSamples: 0), stepCheck: check)
     }
 
-    private let notNeeded = SpokenStepCheck(outcome: .notNeeded, step: nil, outputs: [], shape: nil, zeroShare: 0.003)
-    private let rerun = SpokenStepCheck(outcome: .fixedByRerun, step: .alignment, outputs: [.en, .asr], shape: .a, zeroShare: 1)
-    private let fellBack = SpokenStepCheck(outcome: .fellBack, step: .alignment, outputs: [.asr], shape: .b, zeroShare: 0.9999)
+    private let notNeeded = SpokenStepCheck(outcome: .notNeeded, step: nil, outputs: [], zeroShare: 0.003)
+    private let rerun = SpokenStepCheck(outcome: .fixedByRerun, step: .alignment, outputs: [.en, .asr], zeroShare: 1)
+    private let fellBack = SpokenStepCheck(outcome: .fellBack, step: .alignment, outputs: [.asr], zeroShare: 0.9999)
 
     @Test func eachOutcomeReadsAsWhatWasChecked() {
         #expect(notNeeded.reportLine == "Empty step result check: not needed, highest zero share 0.0030")
         #expect(
-            SpokenStepCheck(outcome: .fixedByReread, step: .postAlbert, outputs: [.tEn, .d], shape: .a, zeroShare: 1).reportLine
+            SpokenStepCheck(outcome: .fixedByReread, step: .postAlbert, outputs: [.tEn, .d], zeroShare: 1).reportLine
                 == "Empty step result check: fixed by re-read, postAlbert d and t_en empty (shape A), zero share 1.0000")
         #expect(rerun.reportLine == "Empty step result check: fixed by rerun, alignment en and asr empty (shape A), zero share 1.0000")
         #expect(
             fellBack.reportLine
-                == "Empty step result check: fell back to the macOS voice, alignment asr empty (shape B), zero share 0.9999")
+                == "Empty step result check: fell back, still empty after a rerun, alignment asr empty (shape B), zero share 0.9999")
         #expect(
-            SpokenStepCheck(outcome: .fixedByRerun, step: .alignment, outputs: [.en], shape: .firstOutputOnly, zeroShare: 1).reportLine
+            SpokenStepCheck(outcome: .fixedByRerun, step: .alignment, outputs: [.en], zeroShare: 1).reportLine
                 == "Empty step result check: fixed by rerun, alignment en empty (first output only), zero share 1.0000")
     }
 
@@ -45,8 +45,28 @@ struct SpokenStepCheckTests {
         #expect(attempt.stepCheck == nil)
     }
 
+    @Test func shapesFollowWhichOfTheStepsOutputsCameBackEmpty() {
+        func shape(_ step: SpokenStepCheck.Step, _ outputs: Set<SpokenStepCheck.Output>) -> SpokenStepCheck.Shape? {
+            SpokenStepCheck(outcome: .fixedByRerun, step: step, outputs: outputs, zeroShare: 1).shape
+        }
+        #expect(shape(.alignment, [.en, .asr]) == .a)
+        #expect(shape(.postAlbert, [.d, .tEn]) == .a)
+        #expect(shape(.alignment, [.asr]) == .b)
+        #expect(shape(.postAlbert, [.tEn]) == .b)
+        #expect(shape(.alignment, [.en]) == .firstOutputOnly)
+        #expect(notNeeded.shape == nil)
+    }
+
+    @Test func checksThatWereNotNeededCombineToTheHighestZeroShare() {
+        let first = SpokenStepCheck(outcome: .notNeeded, step: nil, outputs: [], zeroShare: 0.001)
+        #expect(SpokenStepCheck.combined([first, notNeeded]) == notNeeded)
+        var attempt = SpokenAttempt(at: Date(timeIntervalSince1970: 0), text: "Done.", voice: "af_heart")
+        attempt.segments = [first, notNeeded].map { .init(text: "Done.", synthesis: synthesis($0)) }
+        #expect(attempt.stepCheck == notNeeded)
+    }
+
     @Test func theAttemptsCheckIsTheFirstMostSevere() {
-        let reread = SpokenStepCheck(outcome: .fixedByReread, step: .postAlbert, outputs: [.d], shape: .firstOutputOnly, zeroShare: 1)
+        let reread = SpokenStepCheck(outcome: .fixedByReread, step: .postAlbert, outputs: [.d], zeroShare: 1)
         var attempt = SpokenAttempt(at: Date(timeIntervalSince1970: 0), text: "Done.", voice: "af_heart")
         attempt.segments = [notNeeded, reread, rerun, rerun].map { .init(text: "Done.", synthesis: synthesis($0)) }
         #expect(attempt.stepCheck == rerun)

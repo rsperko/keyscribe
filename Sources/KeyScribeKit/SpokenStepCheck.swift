@@ -14,27 +14,46 @@ public struct SpokenStepCheck: Sendable, Hashable {
     public let outcome: Outcome
     public let step: Step?
     public let outputs: Set<Output>
-    public let shape: Shape?
     public let zeroShare: Double
 
-    public init(outcome: Outcome, step: Step?, outputs: Set<Output>, shape: Shape?, zeroShare: Double) {
+    public init(outcome: Outcome, step: Step?, outputs: Set<Output>, zeroShare: Double) {
         self.outcome = outcome
         self.step = step
         self.outputs = outputs
-        self.shape = shape
         self.zeroShare = zeroShare
     }
 
-    public static func mostSevere(_ checks: [SpokenStepCheck]) -> SpokenStepCheck? {
-        guard let worst = checks.map(\.outcome).max() else { return nil }
-        return checks.first { $0.outcome == worst }
+    public var shape: Shape? {
+        guard let step, !outputs.isEmpty else { return nil }
+        switch (outputs.contains(step.outputs[0]), outputs.contains(step.outputs[1])) {
+        case (true, true): return .a
+        case (false, true): return .b
+        default: return .firstOutputOnly
+        }
     }
 
-    public var reportLine: String {
+    public static func combined(_ checks: [SpokenStepCheck]) -> SpokenStepCheck? {
+        guard let worst = checks.map(\.outcome).max() else { return nil }
+        guard worst == .notNeeded else { return checks.first { $0.outcome == worst } }
+        return SpokenStepCheck(outcome: .notNeeded, step: nil, outputs: [], zeroShare: checks.map(\.zeroShare).max() ?? 0)
+    }
+
+    public var detail: String {
         let share = String(format: "%.4f", zeroShare)
-        guard outcome != .notNeeded, let step else { return "Empty step result check: not needed, highest zero share \(share)" }
+        guard let step else { return "highest zero share \(share)" }
         let names = Output.allCases.filter(outputs.contains).map(\.name).joined(separator: " and ")
-        return "Empty step result check: \(outcome.name), \(step.name) \(names) empty\(shape.map { " (\($0.name))" } ?? ""), zero share \(share)"
+        return "\(step.name) \(names) empty\(shape.map { " (\($0.name))" } ?? ""), zero share \(share)"
+    }
+
+    public var reportLine: String { "Empty step result check: \(outcome.name), \(detail)" }
+}
+
+public extension SpokenStepCheck.Step {
+    var outputs: [SpokenStepCheck.Output] {
+        switch self {
+        case .postAlbert: [.d, .tEn]
+        case .alignment: [.en, .asr]
+        }
     }
 }
 
@@ -44,7 +63,7 @@ private extension SpokenStepCheck.Outcome {
         case .notNeeded: "not needed"
         case .fixedByReread: "fixed by re-read"
         case .fixedByRerun: "fixed by rerun"
-        case .fellBack: "fell back to the macOS voice"
+        case .fellBack: "fell back, still empty after a rerun"
         }
     }
 }

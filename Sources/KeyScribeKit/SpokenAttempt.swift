@@ -76,7 +76,7 @@ public struct SpokenAttempt: Sendable, Equatable, Identifiable {
     public var check: SpokenReplyCheck.Result?
     public var fallbackStepCheck: SpokenStepCheck?
     public var stepCheck: SpokenStepCheck? {
-        SpokenStepCheck.mostSevere(segments.compactMap(\.synthesis.stepCheck) + [fallbackStepCheck].compactMap { $0 })
+        SpokenStepCheck.combined(segments.compactMap(\.synthesis.stepCheck) + [fallbackStepCheck].compactMap { $0 })
     }
     public var synthesis: Synthesis? { segments.first?.synthesis }
     public var normalizedText: String? {

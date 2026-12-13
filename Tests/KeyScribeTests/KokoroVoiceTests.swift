@@ -104,7 +104,7 @@ struct KokoroVoiceTests {
         let audio = try SpokenAudio.made(from: KokoroAneSynthesisResult(
             samples: samples, sampleRate: 24000, encoderTokens: 4, acousticFrames: 7, timings: timings, stepCheck: fixed))
         let synthesis = try #require(audio.synthesis)
-        #expect(synthesis.stepCheck == SpokenStepCheck(outcome: .fixedByRerun, step: .alignment, outputs: [.en, .asr], shape: .a, zeroShare: 1))
+        #expect(synthesis.stepCheck == SpokenStepCheck(outcome: .fixedByRerun, step: .alignment, outputs: [.en, .asr], zeroShare: 1))
         var attempt = SpokenAttempt(at: Date(), text: "Done.", voice: "af_heart")
         attempt.segments = [.init(text: "Done.", synthesis: synthesis)]
         #expect(attempt.report(appName: "KeyScribe").contains(
@@ -127,7 +127,7 @@ struct KokoroVoiceTests {
             }
         }
         let notNeeded = SpokenStepCheck(KokoroAneStepCheck.notNeeded(zeroShare: 0.002))
-        #expect(notNeeded == SpokenStepCheck(outcome: .notNeeded, step: nil, outputs: [], shape: nil, zeroShare: 0.002))
+        #expect(notNeeded == SpokenStepCheck(outcome: .notNeeded, step: nil, outputs: [], zeroShare: 0.002))
         #expect(KokoroAneStepCheck.Shape.allCases.count == SpokenStepCheck.Shape.allCases.count)
     }
 

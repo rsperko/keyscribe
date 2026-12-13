@@ -177,8 +177,8 @@ final class SpokenReplyDiagnostics {
                 guard let audio = unusable.audio else { return .failed("The natural voice made \(unusable.problem.rawValue).") }
                 notes.append("The natural voice made \(unusable.problem.rawValue) for \u{201C}\(text)\u{201D}.")
                 parts.append(SpokenPart(text: text, audio: audio, pauseAfter: pauseAfter))
-            case .failure(is SpokenAudio.EmptyStep):
-                return .failed("The natural voice returned an empty step result.")
+            case .failure(let empty as SpokenAudio.EmptyStep):
+                return .failed("The natural voice returned an empty step result: \(empty.check.detail).")
             case .failure(is KokoroVoice.NotInstalled):
                 return .failed("The natural voice isn\u{2019}t installed.")
             case .failure(is WorkBusy):

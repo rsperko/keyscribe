@@ -599,7 +599,7 @@ struct NaturalSpeechTests {
         #expect(recorded(speech, in: attempts)?.playback == .finished)
     }
 
-    nonisolated static let emptyStep = SpokenStepCheck(outcome: .fellBack, step: .alignment, outputs: [.asr], shape: .b, zeroShare: 1)
+    nonisolated static let emptyStep = SpokenStepCheck(outcome: .fellBack, step: .alignment, outputs: [.asr], zeroShare: 1)
 
     @Test func anEmptyStepResultIsReadByTheMacOSVoiceAndKeptWithItsCheck() async throws {
         let attempts = SpokenAttempts()
