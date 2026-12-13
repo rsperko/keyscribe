@@ -147,9 +147,11 @@ final class AgentTake {
     private(set) var lastRecipient: ScriptedTakeRecipient?
 
     private func note(_ receipt: AgentReceipt, for conversation: String, agent: String?, request: String) {
-        let kinds = host?.agents?.registeredKinds ?? []
-        let kind = agent.map { name in ConfigRef(kinds.first { $0.id == name }, among: kinds) }
-        host?.noteAgentDelivery(AgentOutput.usage(receipt), agent: kind)
+        if let host, host.usageTake != nil {
+            let kinds = host.agents?.registeredKinds ?? []
+            let kind = agent.map { name in ConfigRef(kinds.first { $0.id == name }, among: kinds) }
+            host.noteAgentDelivery(UsageAgentDelivery(receipt), agent: kind)
+        }
         receiptCount += 1
         lastReceipt = receipt
         lastRecipient = ScriptedTakeRecipient(conversation: conversation, agent: agent, request: request)

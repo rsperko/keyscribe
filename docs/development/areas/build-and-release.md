@@ -123,16 +123,17 @@ as it sets `delegate.updater`; a sink set after launch is never read. Nil, the d
     appends to `AgentIntegrations.hosts`. Any other string a connector reports is `.custom`. The registry lives in
     the app, so this check trusts its caller; kinds are fixed values an integration declares once, and
     `SourceInvariantsTests` pins where `AgentKind(` may appear;
-  - an engine is always the id from the engine catalog, which a downstream does not swap.
+  - an engine is built in only when its id is in `SpeechModelCatalog.all`; any other engine is `.custom`.
 - **Never in a take's way.** `UsageChannel` hands events to the sink through a buffer that keeps the newest
   `UsageChannel.bufferLimit` events and drops older ones when the sink falls behind; `send` never waits. It counts
   what it drops, and the draining task delivers one `.dropped(count)` event ahead of the next event it delivers,
   so a sink knows how many it missed. A drop counted while that event was already being handed over waits for the
-  one after it. The files allowed to send are pinned by `SourceInvariantsTests`, and the
-  capture path is not among them. The input transport is read where capture binds the device, on the control
-  queue during bring-up (`publishBoundInputName`, into that start's own record), never with a HAL call on the main
-  thread. A take reports the device that delivered its first buffer, not one a later restart moved to; a bring-up
-  that fails reports the transport of the device it was starting.
+  one after it. `SourceInvariantsTests` pins where the sink and channel types may be named and where takes,
+  late agent receipts, and late command results may be built; none is built on the capture path. `AudioCapture.start`
+  reads the target device's transport off the main thread before arming. `publishBoundInputName` reads the bound
+  device's transport on the control queue into that start's record. A take reports the transport of the device
+  that delivered its first buffer, not one a later restart moved to; a failure before binding reports the target's
+  transport, if known.
 - **Schema version.** `UsageEvent.schemaVersion` changes whenever an event's shape or meaning changes: a case,
   field, or enum value added, removed, or renamed, or a value that now means something else (as when `ConfigRef`
   stopped carrying user-made ids, version 2). A sink reads it once at launch to know what it is decoding.

@@ -128,7 +128,7 @@ struct UsageWiringTests {
         #expect(reported.outcome == .inserted)
         #expect(reported.mode == .custom)
         #expect(reported.output == .cursor)
-        #expect(reported.engine == .builtIn("fixed"))
+        #expect(reported.engine == .custom)
         #expect(reported.insertion == .init(method: .paste, decision: .insert))
         #expect(reported.rewrite == nil)
         #expect(reported.trigger == nil)
@@ -308,7 +308,7 @@ struct UsageWiringTests {
         let take = UUID()
         for step in steps {
             switch step {
-            case .register: output.noteUsageTake(take, request: "r1")
+            case .register: output.rememberSentWords("hi", request: "r1", take: take)
             case .notice(let receipt): output.showNotice(receipt, request: "r1")
             case .otherRequest:
                 output.showNotice(.sent("b"), request: "r2")
@@ -331,7 +331,7 @@ struct UsageWiringTests {
         output.usage = channel
         let hub = AgentHub(transport: NoTransport(), scan: { [] }, names: AgentNameStore(directory: dir))
         let (request, receipt) = await output.deliver("hi", to: "s1", via: hub, take: UUID())
-        #expect(AgentOutput.usage(receipt) == .notSent)
+        #expect(UsageAgentDelivery(receipt) == .notSent)
         output.showNotice(.sent("backend"), request: request)
         #expect(await sink.drained(through: channel).isEmpty)
     }

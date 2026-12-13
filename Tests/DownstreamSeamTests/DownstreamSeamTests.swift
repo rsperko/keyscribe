@@ -211,9 +211,9 @@ struct DownstreamSeamTests {
         tally.held.withLock { $0 = false }
         while tally.lines.withLock({ $0.count }) < 3, ContinuousClock.now < deadline { try? await Task.sleep(for: .milliseconds(5)) }
         #expect(tally.lines.withLock { $0 } == [
-            "take mode=custom engine=downstream agent=none key=double-tap/mouseButton choice=context_rule input=usb",
+            "take mode=custom engine=custom agent=none key=double-tap/mouseButton choice=context_rule input=usb",
             "dropped 1",
-            "take mode=_agent engine=downstream agent=downstream-agent key=double-tap/chord choice=context_rule input=usb",
+            "take mode=_agent engine=custom agent=downstream-agent key=double-tap/chord choice=context_rule input=usb",
         ])
     }
 }

@@ -73,7 +73,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
     private var lockMonitor: SessionLockMonitor?
 
     // Optional extension seams, nil by default — a build injects these (e.g. from main.swift) before
-    // launch. With neither set, lifecycle and bootstrap behave exactly as without them.
+    // launch. With none set, lifecycle and bootstrap behave exactly as without them.
     public var updater: AppUpdater?
     public var usage: (any UsageSink)?
     var legacyImporter: LegacyConfigImporter?

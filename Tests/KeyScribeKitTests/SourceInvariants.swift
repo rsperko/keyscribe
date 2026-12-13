@@ -225,19 +225,36 @@ enum SourceInvariants {
         ),
         SourceInvariants.controlStateOnlyPublishes,
         SourceRule(
-            pattern: #"\b(class|struct|actor|enum|extension)\s+[^{]*:[^{]*\bUsageSink\b"#,
-            allowed: [:],
-            reason: "The app ships no usage collector: UsageSink is a seam a separate build fills from its own entry file, "
-                + "nil by default, so nothing in this repository records or sends usage (docs/development/areas/build-and-release.md)."),
+            pattern: #"\bUsageSink\b"#,
+            allowed: [SourceInvariants.usagePath: 2, "Sources/KeyScribe/AppDelegate.swift": 1],
+            reason: "The app ships no usage collector: only the seam and its wiring name UsageSink, which a separate build "
+                + "fills from its own entry file (docs/development/areas/build-and-release.md)."),
         SourceRule(
-            pattern: #"\busage\??\.send\("#,
+            pattern: #"\bUsageChannel\b"#,
             allowed: [
+                SourceInvariants.usagePath: 2,
+                "Sources/KeyScribe/AppDelegate.swift": 1,
                 "Sources/KeyScribe/DictationController.swift": 1,
                 "Sources/KeyScribe/Take/AgentOutput.swift": 1,
                 "Sources/KeyScribe/Take/VoiceCommandOutput.swift": 1,
             ],
-            reason: "Usage events leave from three places only: a take's end, a late agent receipt, and a late command result. "
-                + "Nothing on the capture path sends one (docs/development/areas/build-and-release.md)."),
+            reason: "Only the composition root wires the usage channel and only the usage senders hold it; nothing on "
+                + "the capture path sends an event (docs/development/areas/build-and-release.md)."),
+        SourceRule(
+            pattern: #"\bUsageTake\("#,
+            allowed: ["Sources/KeyScribe/DictationController.swift": 1],
+            reason: "The dictation controller builds a take usage event only at the end of a pressed take "
+                + "(docs/development/areas/build-and-release.md)."),
+        SourceRule(
+            pattern: #"\bagentDelivery\(take:"#,
+            allowed: [SourceInvariants.usagePath: 1, "Sources/KeyScribe/Take/AgentOutput.swift": 1],
+            reason: "Only AgentOutput builds a follow-up usage event for a late agent receipt "
+                + "(docs/development/areas/build-and-release.md)."),
+        SourceRule(
+            pattern: #"\bcommandResult\(take:"#,
+            allowed: [SourceInvariants.usagePath: 1, "Sources/KeyScribe/Take/VoiceCommandOutput.swift": 1],
+            reason: "Only VoiceCommandOutput builds a follow-up usage event for a late command result "
+                + "(docs/development/areas/build-and-release.md)."),
         SourceRule(
             pattern: #"\bString\b"#,
             allowed: [SourceInvariants.usagePath: 1],

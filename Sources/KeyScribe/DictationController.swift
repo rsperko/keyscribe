@@ -748,8 +748,9 @@ final class DictationController {
         silencer.recordingStarted()
         activeStartTrigger = triggerKey
         hud.setKeyFocusFree(pressStyle == .doubleTap)
-        let key = triggerKey.flatMap { try? KeyDescriptor(parsing: $0) }
-        latchedTriggerName = [.tapToToggle, .doubleTap].contains(pressStyle) ? key?.displayString : nil
+        let latches = pressStyle == .tapToToggle || pressStyle == .doubleTap
+        let key = latches || usage != nil ? triggerKey.flatMap { try? KeyDescriptor(parsing: $0) } : nil
+        latchedTriggerName = latches ? key?.displayString : nil
         hideTask?.cancel()
         help.release()
         if let engaged {
@@ -762,7 +763,7 @@ final class DictationController {
             session = DictationSession(voiceCommandStopsAtPress: commandOutput.stops, building: DictationRecord(modeName: currentModeName))
         }
         session?.pressed = true
-        session?.trigger = key.map { UsageTake.Trigger(pressStyle: pressStyle, key: $0) }
+        if usage != nil { session?.trigger = key.map { UsageTake.Trigger(pressStyle: pressStyle, key: $0) } }
         if let pressedAt {
             session?.pressedAt = pressedAt
             building.stageMillis[.grace] = elapsedMs(since: pressedAt)
@@ -2574,9 +2575,6 @@ final class DictationController {
         Double(DispatchTime.now().uptimeNanoseconds - start.uptimeNanoseconds) / 1e6
     }
 
-    // Publish the in-flight `building` record to `lastRecord` and emit its textless one-line summary.
-    // Called at every terminal point (finishInsertion, finishError) UNCONDITIONALLY — the diagnostics
-    // record is not gated on history. humanSummary() carries hashes/counts/ms only, never transcript.
     private enum TakeEnd {
         case inserted, copied, localFallback, noSpeech, command, answered
         case failed(UsageFailure, String?)
@@ -2624,6 +2622,9 @@ final class DictationController {
             modeChoice: session.activeMode == nil ? nil : session.modeChoice, inputTransport: session.inputTransport)))
     }
 
+    // Publish the in-flight `building` record to `lastRecord` and emit its textless one-line summary.
+    // Called at every terminal point (finishInsertion, finishError) UNCONDITIONALLY — the diagnostics
+    // record is not gated on history. humanSummary() carries hashes/counts/ms only, never transcript.
     private func finalizeRecord(outcome: DictationRecord.Outcome, error: String? = nil) {
         building.modeName = currentModeName
         building.outcome = outcome

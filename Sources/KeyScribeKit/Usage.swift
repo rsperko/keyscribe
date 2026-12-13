@@ -24,7 +24,9 @@ public struct ConfigRef: Hashable, Sendable {
         origin = shipped ? .builtIn(mode.id) : .custom
     }
 
-    public init(_ engine: any SpeechEngine) { origin = .builtIn(engine.id) }
+    public init(_ engine: any SpeechEngine) {
+        origin = SpeechModelCatalog.entry(for: engine.id).map { .builtIn($0.id) } ?? .custom
+    }
 
     public init(_ connection: Connection) {
         self.init(connection, lineup: AIServiceCatalog.all)

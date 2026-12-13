@@ -65,19 +65,22 @@ struct UsageTests {
             + [.dropped(3)]
     }
 
-    static func textOutsideConfigRefs(_ value: Any, path: String = "event") -> [String] {
+    static func textOrUnfilledOptionalsOutsideConfigRefs(_ value: Any, path: String = "event") -> [String] {
         if value is ConfigRef { return [] }
         if value is String || value is Substring || value is Character { return [path] }
-        return Mirror(reflecting: value).children.enumerated().flatMap { index, child in
-            textOutsideConfigRefs(child.value, path: "\(path).\(child.label ?? String(index))")
+        let mirror = Mirror(reflecting: value)
+        if mirror.displayStyle == .optional && mirror.children.isEmpty { return [path] }
+        return mirror.children.enumerated().flatMap { index, child in
+            textOrUnfilledOptionalsOutsideConfigRefs(child.value, path: "\(path).\(child.label ?? String(index))")
         }
     }
 
     @Test func anEventHoldsNoTextOutsideAConfigReference() {
         for event in Self.everyEvent {
-            #expect(Self.textOutsideConfigRefs(event).isEmpty, "\(event)")
+            #expect(Self.textOrUnfilledOptionalsOutsideConfigRefs(event).isEmpty, "\(event)")
         }
-        #expect(Self.textOutsideConfigRefs(["plain words"]) == ["event.0"])
+        #expect(Self.textOrUnfilledOptionalsOutsideConfigRefs(["plain words"]) == ["event.0"])
+        #expect(Self.textOrUnfilledOptionalsOutsideConfigRefs(nil as String? as Any) == ["event"])
     }
 
     @Test func aTakeNamesItsModeEngineConnectionAndAgentByReference() {
@@ -92,6 +95,11 @@ struct UsageTests {
         #expect(take.trigger == .init(pressStyle: .holdOrTap, key: .modifier))
         #expect(take.modeChoice == .triggerKey)
         #expect(take.inputTransport == .bluetooth)
+    }
+
+    @Test func anEngineIsBuiltInOnlyWhenItsIDIsInTheCatalog() {
+        #expect(ConfigRef(NamedEngine(id: "parakeet")) == .builtIn("parakeet"))
+        #expect(ConfigRef(NamedEngine(id: "downstream")) == .custom)
     }
 
     static func mode(_ id: String, seed: String?) -> Mode {
