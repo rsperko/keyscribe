@@ -292,7 +292,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
             },
             isSessionLocked: { SessionLockMonitor.isSessionLocked() },
             llmClient: llmClient)
-        controller.usage = usage.map { UsageChannel(sink: $0) }
+        controller.attach(usage: usage.map { UsageChannel(sink: $0) })
         controller.preloadActiveEngineIfNeeded()
         if let scriptedCapture {
             let engines = ScriptedEngines()

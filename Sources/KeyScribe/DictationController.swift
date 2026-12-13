@@ -308,11 +308,12 @@ final class DictationController {
 
     var onDictationCompleted: ((DictationCompletion) -> Void)?
 
-    var usage: UsageChannel? {
-        didSet {
-            agentOutput.usage = usage
-            commandOutput.usage = usage
-        }
+    private var usage: UsageChannel?
+
+    func attach(usage channel: UsageChannel?) {
+        usage = channel
+        agentOutput.attach(usage: channel)
+        commandOutput.attach(usage: channel)
     }
     var usageTake: UUID? { usage == nil ? nil : session?.usageId }
 

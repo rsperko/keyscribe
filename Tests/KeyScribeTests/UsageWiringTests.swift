@@ -78,6 +78,7 @@ struct UsageWiringTests {
     private struct Fixture {
         let controller: DictationController
         let supportDir: URL
+        let channel: UsageChannel?
     }
 
     private func fixture(
@@ -106,9 +107,10 @@ struct UsageWiringTests {
             insert: { _, _, _, _, _ in true },
             snapshot: { TargetSnapshot(bundleId: "test.bundle") },
             micStatus: { .granted }, accessibilityGranted: { true }, llmClient: llm)
-        controller.usage = sink.map { UsageChannel(sink: $0) }
+        let channel = sink.map { UsageChannel(sink: $0) }
+        controller.attach(usage: channel)
         if trigger == nil { controller.setNextModeOverride(id: mode.id) }
-        return Fixture(controller: controller, supportDir: supportDir)
+        return Fixture(controller: controller, supportDir: supportDir, channel: channel)
     }
 
     private func take(_ controller: DictationController, key: String? = nil, style: PressStyle = .holdOrTap) async {
@@ -136,7 +138,7 @@ struct UsageWiringTests {
         #expect(reported.inputTransport == .usb)
         #expect(reported.agent == nil)
         #expect(reported.stageMillis[.transcribe] != nil)
-        #expect(await sink.drained(through: fixture.controller.usage).count == 1)
+        #expect(await sink.drained(through: fixture.channel).count == 1)
     }
 
     @Test(arguments: [true, false])
@@ -229,7 +231,7 @@ struct UsageWiringTests {
         fixture.controller.handleEngageDropped(triggerKey: nil)
         await waitFor { !fixture.controller.isBusy }
         await take(fixture.controller)
-        let events = await sink.drained(through: fixture.controller.usage)
+        let events = await sink.drained(through: fixture.channel)
         #expect(events.count == 1, "\(events)")
         #expect(sink.takes.first?.outcome == .inserted)
     }
@@ -273,7 +275,7 @@ struct UsageWiringTests {
             runner: VoiceCommandRunner(findsInApps: { false }), hud: HUDChannel(hud: nil),
             reporter: TakeReporter(history: nil, replacementUsage: nil))
         let channel = UsageChannel(sink: sink)
-        output.usage = channel
+        output.attach(usage: channel)
         let take = UUID()
         let late = VoiceCommandOutput.LateResult()
         late.take = take
@@ -304,7 +306,7 @@ struct UsageWiringTests {
         let output = AgentOutput(hud: HUDChannel(hud: nil), reporter: TakeReporter(history: nil, replacementUsage: nil))
         output.noticesBlocked = { true }
         let channel = UsageChannel(sink: sink)
-        output.usage = channel
+        output.attach(usage: channel)
         let take = UUID()
         for step in steps {
             switch step {
@@ -328,7 +330,7 @@ struct UsageWiringTests {
         let output = AgentOutput(hud: HUDChannel(hud: nil), reporter: TakeReporter(history: nil, replacementUsage: nil))
         output.noticesBlocked = { true }
         let channel = UsageChannel(sink: sink)
-        output.usage = channel
+        output.attach(usage: channel)
         let hub = AgentHub(transport: NoTransport(), scan: { [] }, names: AgentNameStore(directory: dir))
         let (request, receipt) = await output.deliver("hi", to: "s1", via: hub, take: UUID())
         #expect(UsageAgentDelivery(receipt) == .notSent)

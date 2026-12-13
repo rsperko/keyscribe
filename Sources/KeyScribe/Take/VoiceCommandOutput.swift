@@ -41,7 +41,7 @@ final class VoiceCommandOutput {
     private let hud: HUDChannel
     private let reporter: TakeReporter
     weak var host: VoiceCommandHost?
-    var usage: UsageChannel?
+    private var usage: UsageChannel?
     private(set) var prompt: VoiceCommandChoicePrompt?
     private var entry: HistoryEntry?
     private var expiryTask: Task<Void, Never>?
@@ -56,6 +56,8 @@ final class VoiceCommandOutput {
         self.hud = hud
         self.reporter = reporter
     }
+
+    func attach(usage channel: UsageChannel?) { usage = channel }
 
     private var isBusy: Bool { host?.isBusy ?? false }
 

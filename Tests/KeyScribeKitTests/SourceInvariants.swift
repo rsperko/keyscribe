@@ -234,29 +234,34 @@ enum SourceInvariants {
             allowed: [
                 SourceInvariants.usagePath: 2,
                 "Sources/KeyScribe/AppDelegate.swift": 1,
-                "Sources/KeyScribe/DictationController.swift": 1,
-                "Sources/KeyScribe/Take/AgentOutput.swift": 1,
-                "Sources/KeyScribe/Take/VoiceCommandOutput.swift": 1,
+                "Sources/KeyScribe/DictationController.swift": 2,
+                "Sources/KeyScribe/Take/AgentOutput.swift": 2,
+                "Sources/KeyScribe/Take/VoiceCommandOutput.swift": 2,
             ],
-            reason: "Only the composition root wires the usage channel and only the usage senders hold it; nothing on "
+            reason: "Only the composition root makes the usage channel and only the three senders hold it; nothing on "
                 + "the capture path sends an event (docs/development/areas/build-and-release.md)."),
+        SourceRule(
+            pattern: #"^(?!\s*private\b).*\b(var|let)\s+\w+\s*:\s*UsageChannel\b"#,
+            allowed: [:],
+            reason: "A sender keeps its usage channel private and receives it through attach(usage:), so no other file can "
+                + "reach send() through it (docs/development/areas/build-and-release.md)."),
         SourceRule(
             pattern: #"\bUsageEvent\b"#,
             allowed: [:],
             reason: "Only the usage seam names UsageEvent: a closure or stream of events outside it would let a component "
-                + "the sender pins do not cover send one (docs/development/areas/build-and-release.md).",
+                + "that holds no channel send one (docs/development/areas/build-and-release.md).",
             exempt: { $0 == SourceInvariants.usagePath }),
         SourceRule(
-            pattern: #"\.(take|agentDelivery|commandResult)\("#,
+            pattern: #"\.`?(take|agentDelivery|commandResult|dropped)`?\s*\("#,
             allowed: [
+                SourceInvariants.usagePath: 1,
                 "Sources/KeyScribe/DictationController.swift": 1,
                 "Sources/KeyScribe/Take/AgentOutput.swift": 1,
                 "Sources/KeyScribe/Take/VoiceCommandOutput.swift": 1,
             ],
-            reason: "Usage events are built in three places only: a take's end, a late agent receipt, and a late command "
-                + "result. Every event names its case, so this holds however the channel or the payload is spelled; "
-                + "nothing on the capture path builds one (docs/development/areas/build-and-release.md).",
-            exempt: { $0 == SourceInvariants.usagePath }),
+            reason: "Usage events are built in three places, a take's end, a late agent receipt, and a late command result, "
+                + "and the channel builds the drop count. Every event names its case. A method that shares a case's name "
+                + "trips this rule too; rename the method (docs/development/areas/build-and-release.md)."),
         SourceRule(
             pattern: #"\bString\b"#,
             allowed: [SourceInvariants.usagePath: 1],

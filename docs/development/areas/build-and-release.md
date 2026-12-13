@@ -122,14 +122,16 @@ as it sets `delegate.updater`; a sink set after launch is never read. Nil, the d
     `AgentHub.registeredKinds`: the agents this repository builds in and every `AgentHostIntegration` the build
     appends to `AgentIntegrations.hosts`. Any other string a connector reports is `.custom`. The registry lives in
     the app, so this check trusts its caller; kinds are fixed values an integration declares once, and
-    `SourceInvariantsTests` pins where `AgentKind(` may appear;
+    `SourceInvariantsTests` pins where `AgentKind(` and `AgentKind.init(` may appear;
   - an engine is built in only when its id is in `SpeechModelCatalog.all`; any other engine is `.custom`.
 - **Never in a take's way.** `UsageChannel` hands events to the sink through a buffer that keeps the newest
   `UsageChannel.bufferLimit` events and drops older ones when the sink falls behind; `send` never waits. It counts
   what it drops, and the draining task delivers one `.dropped(count)` event ahead of the next event it delivers,
   so a sink knows how many it missed. A drop counted while that event was already being handed over waits for the
-  one after it. `SourceInvariantsTests` pins where the sink, channel, and event types may be named and where takes,
-  late agent receipts, and late command results may be built; none is built on the capture path. `AudioCapture.start`
+  one after it. Only the three senders hold the channel, each privately, handed to them through
+  `attach(usage:)`, so no other file can reach `send`. `SourceInvariantsTests` pins where the sink, channel, and event
+  types may be named and where each event case may be written; none is built on the capture path. These pins catch
+  accidental drift, not every spelling; that an event carries no text rests on the event types and `UsageTests`. `AudioCapture.start`
   reads the target device's transport off the main thread before arming. `publishBoundInputName` reads the bound
   device's transport on the control queue into that start's record. A take reports the transport of the device
   that delivered its first buffer, not one a later restart moved to; a failure before binding reports the target's

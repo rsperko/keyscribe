@@ -447,7 +447,7 @@ struct AgentDeliveryWiringTests {
         let rig = await rig("run the tests", focused: "claude:s1")
         defer { rig.cleanUp() }
         let sink = UsageTakes()
-        rig.controller.usage = UsageChannel(sink: sink)
+        rig.controller.attach(usage: UsageChannel(sink: sink))
         await take(rig)
         guard case .submit(let request, _, _, _, _, _, _, _) = rig.sent.last?.0 else { Issue.record("nothing handed off"); return }
         rig.hub.handle(.submitted(request: request, turn: ""))

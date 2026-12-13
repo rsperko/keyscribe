@@ -206,7 +206,7 @@ public final class UsageChannel: Sendable {
     private final class Drops: Sendable {
         let count = Mutex(0)
 
-        func take() -> Int {
+        func drain() -> Int {
             count.withLock { count in
                 defer { count = 0 }
                 return count
@@ -222,7 +222,7 @@ public final class UsageChannel: Sendable {
         self.continuation = continuation
         Task { [drops] in
             for await event in events {
-                let dropped = drops.take()
+                let dropped = drops.drain()
                 if dropped > 0 { await sink.record(.dropped(dropped)) }
                 await sink.record(event)
             }

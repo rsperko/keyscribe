@@ -19,7 +19,7 @@ final class AgentOutput {
     private var awaited: [String: AwaitedReceipt] = [:]
     private var recordedTakes: [(request: String, id: String, at: Date)] = []
     private var sentWords: [(request: String, words: String, take: UUID?)] = []
-    var usage: UsageChannel?
+    private var usage: UsageChannel?
     private static let rememberedTakes = 64
     private var noticeTask: Task<Void, Never>?
     var noticeDelayOverride: Duration?
@@ -37,6 +37,8 @@ final class AgentOutput {
         awaited = [:]
         sentWords = []
     }
+
+    func attach(usage channel: UsageChannel?) { usage = channel }
 
     func deliver(
         _ text: String, to id: String, via agents: AgentHub, images: [String] = [], inFront: Bool = false, since: Int? = nil,
