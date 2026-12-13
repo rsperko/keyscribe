@@ -241,7 +241,7 @@ enum SourceInvariants {
             reason: "Only the composition root makes the usage channel and only the three senders hold it; nothing on "
                 + "the capture path sends an event (docs/development/areas/build-and-release.md)."),
         SourceRule(
-            pattern: #"^(?!\s*(?:\S+\s+)*?private\s+(?:var|let)\b).*\b(var|let)\s+\w+\s*:\s*UsageChannel\b"#,
+            pattern: #"^(?=.*\bUsageChannel\b)(?!\s*(?:[@\w()]+\s+)*?private\s+(?:\w+\s+)*?(?:var|let)\b).*\b(var|let)\s+\w+\s*:\s*UsageChannel\b"#,
             allowed: [:],
             reason: "A sender keeps its usage channel private and receives it through attach(usage:), so no other file can "
                 + "reach send() through it; a typed local trips this rule too, so let a local's type be inferred "

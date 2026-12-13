@@ -81,6 +81,8 @@ struct SourceInvariantsTests {
         #expect(found("Sources/KeyScribe/DictationController.swift", "    private var usage: UsageChannel?").isEmpty)
         #expect(found("Sources/KeyScribe/DictationController.swift", "    private(set) var usage: UsageChannel?").count == 1)
         #expect(found("Sources/KeyScribe/DictationController.swift", "    nonisolated(unsafe) private var usage: UsageChannel?").isEmpty)
+        #expect(found("Sources/KeyScribe/DictationController.swift", "    private weak var usage: UsageChannel?").isEmpty)
+        #expect(found("Sources/KeyScribe/DictationController.swift", "    var usage: UsageChannel? // private let").count == 1)
         #expect(found(recorder, "usageChannel?.send(.agentDelivery(take: id, .sent))").count == 1)
         #expect(found(recorder, "channel.send(.commandResult(take: id, .done))").count == 1)
         #expect(found(recorder, "var channel: UsageChannel?").count == 2)
