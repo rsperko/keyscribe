@@ -946,7 +946,7 @@ struct AgentDeliveryWiringTests {
         spoken.reader = .macOS
         spoken.reason = "the natural voice made silent audio"
         var recorded: [(String?, String)] = []
-        rig.controller.onSpokenReplyRecorded = { recorded.append(($0, $1)) }
+        rig.controller.onSpokenReplyRecorded = { recorded.append(($0.attempt, $1)) }
         rig.controller.recordSpokenReply(spoken)
         attempts.ended(original)
         let entry = try #require(await replied(rig))

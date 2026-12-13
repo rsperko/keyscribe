@@ -67,6 +67,12 @@ struct SourceInvariantsTests {
         #expect(found("Sources/KeyScribe/Sink.swift", "extension Uploader: Sendable, UsageSink {}").count == 1)
         #expect(found("Sources/KeyScribe/Take/TakeRecorder.swift", "usage?.send(.take(take))").count == 1)
         #expect(found(SourceInvariants.usagePath, "    public let id: String\n    public let heard: String").count == 2)
+        #expect(found("Sources/KeyScribeKit/UsageSettings.swift", "    public let historyFolder: String?") == [
+            "Sources/KeyScribeKit/UsageSettings.swift:1:     public let historyFolder: String?",
+        ])
+        #expect(found("Sources/KeyScribeKit/UsageSpokenReply.swift", "    case voiceNamed(String)").count == 1)
+        #expect(found("Sources/KeyScribe/Adapters/SpeechOutput.swift", "usage?.send(.spokenReply(reply))").count == 1)
+        #expect(found("Sources/KeyScribeKit/UsageSettings.swift", "        origin = .builtIn(path)").count == 1)
         #expect(found("Sources/KeyScribe/AppDelegate.swift", "    public var usage: (any UsageSink)?").isEmpty)
         #expect(found("Sources/KeyScribe/DictationController.swift", "agent: .builtIn(name)").count == 1)
         #expect(found("Sources/KeyScribe/DictationController.swift", "agent: .custom").isEmpty)
