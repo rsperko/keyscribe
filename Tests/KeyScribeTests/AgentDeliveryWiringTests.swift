@@ -364,6 +364,7 @@ struct AgentDeliveryWiringTests {
         controller.frontReadingGrace = frontGrace
         let inputs = Inputs()
         controller.inputAfter = { inputs.latest > $0 }
+        controller.windowOwner = { _ in nil }
         inputs.onInput = { [weak controller] in controller?.noteUserInput(at: $0) }
         hub.onNotice = { [weak controller] in controller?.showAgentNotice($0, request: $1, conversation: $2) }
         hub.onForget = { [weak controller] in controller?.forgetAgentReceipt(request: $0) }
@@ -2967,6 +2968,7 @@ struct AgentDeliveryWiringTests {
         }
         if origin == .addressRecheckOutlastsTheWait { rig.controller.frontHoldLimit = .milliseconds(50) }
         rig.controller.frontApp = { FrontApp(bundle: browser.bundle, pid: browser.pid, name: browser.name, window: browser.window) }
+        rig.controller.windowOwner = { ["cg:1": 40, "cg:2": 40][$0] }
         func id(_ native: String) -> String {
             AgentSessionID.make(agent: "ultimate", native: AgentHostLocation(host: "ultimate", instance: home, native: native).conversationKey)
         }
@@ -3022,7 +3024,12 @@ struct AgentDeliveryWiringTests {
             return
         }
         #expect(dropped?.hasPrefix("admits:") == true, "\(facts)")
-        #expect(dropped?.contains("shown app com.google.Chrome.app.x/40/cg:1") == true, "\(facts)")
+        #expect(dropped?.contains("shown app com.google.Chrome.app.x/40/cg:1 (owner 40)") == true, "\(facts)")
+        switch origin {
+        case .anotherWindow: #expect(dropped?.contains("leaving: origin com.google.Chrome.app.x/40/cg:2 (owner 40),") == true, "\(facts)")
+        case .anotherPid: #expect(dropped?.contains("leaving: origin com.google.Chrome.app.x/41/cg:1 (owner 40),") == true, "\(facts)")
+        default: break
+        }
         let windowChanged = [.anotherWindow, .anotherPid, .anotherWindowThenAClickAndSeveralBoxes].contains(origin)
         #expect(errors.contains { $0.hasPrefix(AgentTake.windowChangedLine) } == windowChanged, "\(errors)")
         #expect(facts.first { $0.label == FrontReadTrace.reportLabel }?.value.hasPrefix("conversation 77, page 93, focused, choices 93 77, seq 4") == true, "\(facts)")

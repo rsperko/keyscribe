@@ -74,11 +74,11 @@ enum ContextProbe {
         guard let app = AXApplication.element(pid) else { return (nil, false, false) }
         AXUIElementSetMessagingTimeout(app, 0.1)
         guard let focused = axChild(app, attribute: kAXFocusedUIElementAttribute) else {
-            return (appFocusedWindowId(app: app, excluding: excluded), false, false)
+            return (appFocusedWindowId(app: app, pid: pid, excluding: excluded), false, false)
         }
         let isSecure = subrole(of: focused) == (kAXSecureTextFieldSubrole as String)
         let noText = readsText && plainlyTakesNoText(focused)
-        return (windowId(ofElement: focused, app: app, excluding: excluded), isSecure, noText)
+        return (windowId(ofElement: focused, app: app, pid: pid, excluding: excluded), isSecure, noText)
     }
 
     nonisolated private static func plainlyTakesNoText(_ element: AXUIElement) -> Bool {
@@ -101,24 +101,24 @@ enum ContextProbe {
 
     // The window id string for a given element's containing window, honoring the HUD exclusion. Falls back to
     // the app's focused window when the element exposes no window attribute.
-    nonisolated private static func windowId(ofElement element: AXUIElement, app: AXUIElement, excluding excluded: CGWindowID?) -> String? {
+    nonisolated private static func windowId(ofElement element: AXUIElement, app: AXUIElement, pid: pid_t, excluding excluded: CGWindowID?) -> String? {
         guard let window = axChild(element, attribute: kAXWindowAttribute) else {
-            return appFocusedWindowId(app: app, excluding: excluded)
+            return appFocusedWindowId(app: app, pid: pid, excluding: excluded)
         }
-        if let excluded, cgWindowID(of: window) == excluded {
+        if let excluded, AXWindowID.of(window) == excluded {
             guard let main = axChild(app, attribute: kAXMainWindowAttribute) else { return nil }
-            return windowIdString(of: main)
+            return windowIdString(of: main, app: app, pid: pid, excluding: excluded)
         }
-        return windowIdString(of: window)
+        return windowIdString(of: window, app: app, pid: pid, excluding: excluded)
     }
 
-    nonisolated private static func appFocusedWindowId(app: AXUIElement, excluding excluded: CGWindowID?) -> String? {
+    nonisolated private static func appFocusedWindowId(app: AXUIElement, pid: pid_t, excluding excluded: CGWindowID?) -> String? {
         guard let focused = axChild(app, attribute: kAXFocusedWindowAttribute) else { return nil }
-        if let excluded, cgWindowID(of: focused) == excluded {
+        if let excluded, AXWindowID.of(focused) == excluded {
             guard let main = axChild(app, attribute: kAXMainWindowAttribute) else { return nil }
-            return windowIdString(of: main)
+            return windowIdString(of: main, app: app, pid: pid, excluding: excluded)
         }
-        return windowIdString(of: focused)
+        return windowIdString(of: focused, app: app, pid: pid, excluding: excluded)
     }
 
     nonisolated private static func subrole(of element: AXUIElement) -> String? {
@@ -139,12 +139,8 @@ enum ContextProbe {
         return child
     }
 
-    nonisolated private static func cgWindowID(of window: AXUIElement) -> CGWindowID? {
-        AXWindowID.of(window)
-    }
-
-    nonisolated private static func windowIdString(of window: AXUIElement) -> String? {
-        if let windowID = cgWindowID(of: window) { return "cg:\(windowID)" }
+    nonisolated private static func windowIdString(of window: AXUIElement, app: AXUIElement, pid: pid_t, excluding excluded: CGWindowID?) -> String? {
+        if let windowID = AXWindowID.of(window) { return AXWindowID.owned(windowID, by: pid, in: app, excluding: excluded).map { "cg:\($0)" } }
 
         var components: [String] = []
         var titleRef: CFTypeRef?
@@ -180,8 +176,10 @@ enum ContextProbe {
         let app = AXApplication.onMain(pid)
         AXUIElementSetMessagingTimeout(app, 0.1)
         guard let window = axChild(app, attribute: kAXFocusedWindowAttribute) else { return nil }
+        let current = AXWindowID.of(window)
+        if let current, AXWindowID.owner(current) != pid { return nil }
         if let expectedWindowId, expectedWindowId.hasPrefix("cg:") {
-            guard let current = cgWindowID(of: window), "cg:\(current)" == expectedWindowId else { return nil }
+            guard let current, "cg:\(current)" == expectedWindowId else { return nil }
         }
         var titleRef: CFTypeRef?
         guard AXUIElementCopyAttributeValue(window, kAXTitleAttribute as CFString, &titleRef) == .success,
@@ -241,7 +239,7 @@ enum ContextProbe {
         guard let expected else { return true }
         guard expected.hasPrefix("cg:"),
               let window = axChild(element, attribute: kAXWindowAttribute),
-              let current = cgWindowID(of: window) else { return false }
+              let current = AXWindowID.of(window) else { return false }
         return "cg:\(current)" == expected
     }
 

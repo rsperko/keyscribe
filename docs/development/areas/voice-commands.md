@@ -106,7 +106,10 @@ review keeps finding the same few of them.
   report ever replaces a fresh answer. Every answer, at the press or later, is accepted by one rule: it is dropped
   after the cutoff or once input followed the release; input after the ask reads again rather than taking an answer
   the input may have changed; a recipient must be in the window the take started in, and so must a problem that
-  clears it. During an Agent take, input while the user still speaks reads again, one read at a time; a read that
+  clears it. A window counts as an app's only when the window server says that app's process owns it: an installed
+  web app's process can name its browser's window as the focused element's window, so the take then uses the app's
+  focused window, or its only on-screen window, and otherwise knows the process but not the window, and the dropped
+  read's fact names each window's owning pid. During an Agent take, input while the user still speaks reads again, one read at a time; a read that
   does not answer (another app in front, no answer in time) keeps the target it had, and input after release reads
   nothing. A take that ends with nothing focused, when the last read answered for another window than the take
   started in (the host's window check, or the take's own window check, dropped it, or its page problem came from that

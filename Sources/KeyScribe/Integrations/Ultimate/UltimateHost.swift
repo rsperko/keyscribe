@@ -694,7 +694,7 @@ final class UltimateHost: AgentHost {
         var focused: CFTypeRef?
         let window = AXUIElementCopyAttributeValue(process, kAXFocusedWindowAttribute as CFString, &focused) == .success
             && focused.map { CFGetTypeID($0) == AXUIElementGetTypeID() } == true
-            ? AXWindowID.of(focused as! AXUIElement).map { "cg:\($0)" } : nil
+            ? AXWindowID.of(focused as! AXUIElement).flatMap { AXWindowID.owned($0, by: app.processIdentifier, in: process) }.map { "cg:\($0)" } : nil
         return AgentHostApp(bundle: bundle, pid: Int(app.processIdentifier), name: app.localizedName ?? bundle, window: window, path: app.bundleURL?.path)
     }
 
@@ -710,7 +710,7 @@ final class UltimateHost: AgentHost {
             guard AXUIElementCopyAttributeValue(process, kAXFocusedWindowAttribute as CFString, &focused) == .success,
                   let focused, CFGetTypeID(focused) == AXUIElementGetTypeID() else { return nil }
             let window = focused as! AXUIElement
-            guard AXWindowID.of(window).map({ "cg:\($0)" }) == app.window else { return nil }
+            guard let id = AXWindowID.of(window), AXWindowID.owner(id) == pid_t(app.pid), "cg:\(id)" == app.window else { return nil }
             var queue: [(AXUIElement, Int)] = [(window, 0)]
             let deadline = Date().addingTimeInterval(0.3)
             var visited = 0

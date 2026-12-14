@@ -178,6 +178,7 @@ final class AgentTake {
     var promptBoxConfirmation: Duration = .seconds(2)
     var frontApp: @MainActor () -> FrontApp? = { AgentFront.frontmost() }
     var appName: @MainActor (Int32) -> String? = { NSRunningApplication(processIdentifier: $0)?.localizedName }
+    var windowOwner: @MainActor (String) -> Int32? = { AXWindowID.owner(of: $0) }
     var inputAfter: @MainActor (UInt64) -> Bool? = { UserInput.any(after: $0) }
 
     init(
@@ -498,14 +499,18 @@ final class AgentTake {
 
     private func noteNotAdmitted(_ shown: FrontSession, _ rejected: Rejection, trace: Int?) {
         guard let host else { return }
-        let origin = host.captureOrigin.map { "\($0.bundleId)/\($0.pid.map(String.init) ?? "any pid")/\($0.windowId ?? "any window")" } ?? "none"
-        let app = "\(shown.app.bundle)/\(shown.app.pid)/\(shown.app.window ?? "no window")"
+        let origin = host.captureOrigin.map { "\($0.bundleId)/\($0.pid.map(String.init) ?? "any pid")/\(owned($0.windowId) ?? "any window")" } ?? "none"
+        let app = "\(shown.app.bundle)/\(shown.app.pid)/\(owned(shown.app.window) ?? "no window")"
         Log.agents.notice(
             "front read dropped: shown=\(shown.id, privacy: .private) app=\(app, privacy: .public) origin=\(origin, privacy: .public) listed=\(rejected.listed, privacy: .public) directory=\(rejected.directory, privacy: .public)")
         let judged = trace.map { host.agentFrontReader.traces.indices.contains($0) && host.agentFrontReader.traces[$0].dropped == nil } ?? false
         noteDrop(trace, "admits: listed \(rejected.listed), directory \(rejected.directory), "
             + (rejected.sameWindow ? "same window" : "leaving: origin \(origin), shown app \(app)"))
         if judged, !rejected.sameWindow { noteWindowChanged(trace) }
+    }
+
+    private func owned(_ window: String?) -> String? {
+        window.map { "\($0) (owner \(windowOwner($0).map(String.init) ?? "unknown"))" }
     }
 
     private func noteWindowChanged(_ trace: Int?) {

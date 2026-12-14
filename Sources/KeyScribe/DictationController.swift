@@ -1840,6 +1840,9 @@ final class DictationController {
     var appName: @MainActor (Int32) -> String? {
         get { agentTake.appName } set { agentTake.appName = newValue }
     }
+    var windowOwner: @MainActor (String) -> Int32? {
+        get { agentTake.windowOwner } set { agentTake.windowOwner = newValue }
+    }
 
     static func unconnectedLine(_ meant: [AgentHub.Unconnected]) -> String { AgentTake.unconnectedLine(meant) }
 
