@@ -142,16 +142,16 @@ public enum SpeechModelCatalog {
             approxMemoryBytes: 3_300_000_000, maxRecordingSeconds: 720),
         SpeechModelInfo(
             id: "cohere-transcribe-2-nano", kind: .cohere, displayName: "Cohere Transcribe 2 Nano",
-            summary: "Accurate in noise, in 14 languages it detects by itself.",
+            summary: "Small and fast, and accurate in noise.",
             languageCount: cohereLanguageCodes.count, approxDownloadBytes: 585_000_000, systemManaged: false,
             isDefaultEnglish: false, supportsRecognitionBias: false, averageWER: 7.0, realTimeFactor: 0.022,
-            approxMemoryBytes: 120_000_000, languageCodes: cohereLanguageCodes),
+            approxMemoryBytes: 500_000_000, languageCodes: cohereLanguageCodes),
         SpeechModelInfo(
             id: "cohere-transcribe-2", kind: .cohere, displayName: "Cohere Transcribe 2",
-            summary: "Larger than Cohere Transcribe 2 Nano, with higher accuracy and high memory use.",
+            summary: "The most accurate, with high memory use.",
             languageCount: cohereLanguageCodes.count, approxDownloadBytes: 4_340_000_000, systemManaged: false,
-            isDefaultEnglish: false, supportsRecognitionBias: false, averageWER: 5.95, realTimeFactor: 0.042,
-            approxMemoryBytes: 2_100_000_000, languageCodes: cohereLanguageCodes),
+            isDefaultEnglish: false, supportsRecognitionBias: false, averageWER: 5.95, realTimeFactor: 0.043,
+            approxMemoryBytes: 4_400_000_000, languageCodes: cohereLanguageCodes),
         SpeechModelInfo(
             id: "apple", kind: .apple, displayName: "Apple Speech",
             summary: "Native macOS transcription. No download, fastest startup.",

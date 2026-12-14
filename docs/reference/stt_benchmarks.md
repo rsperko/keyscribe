@@ -10,21 +10,32 @@
 ## Current comparison — no dictionary
 
 As measured, 2026-10-13, every model on the same day and machine, with an **empty dictionary** — what a
-new user gets before adding any terms. "Quiet" is `corpus/stt`; "noisy" is the same sentences re-recorded
+new user gets before adding any terms; the two Cohere Transcribe models were added 2026-12-14 on the same
+machine and corpora. "Quiet" is `corpus/stt`; "noisy" is the same sentences re-recorded
 with real background noise (`corpus/stt-noisy`, see *Noisy environments* below). The accuracy and speed
 columns are the labels Settings shows (rules under *Accuracy and speed labels*).
 
 | Model | Quiet | Noisy | Average | Behind best | Accuracy | RTF | Speed |
 |---|---|---|---|---|---|---|---|
-| Whisper Large v3 Turbo | 6.9% | 8.8% | 7.85% | — | Top | 0.116 | Slower |
-| Qwen3-ASR 1.7B | 6.9% | 9.5% | 8.2% | 0.35 | Top | 0.039 | Fast |
-| Parakeet Ultra | 7.1% | 9.3% | 8.2% | 0.35 | Top | 0.009 | Fastest |
-| Parakeet Unified 0.6B (English) | 7.4% | 9.8% | 8.6% | 0.75 | Top | 0.009 | Fastest |
-| Parakeet TDT v3 | 8.3% | 12.0% | 10.15% | 2.3 | High | 0.009 | Fastest |
-| Whisper Small (English) | 7.7% | 14.4% | 11.05% | 3.2 | Good | 0.059 | Fast |
-| Qwen3-ASR 0.6B | 10.1% | 14.8% | 12.45% | 4.6 | Good | 0.015 | Fastest |
-| Apple Speech | 10.5% | 15.9% | 13.2% | 5.35 | Lower | 0.019 | Fastest |
-| Parakeet TDT-CTC 110M (legacy) | 12.0% | 18.9% | 15.45% | 7.6 | Lower | 0.003 | Fastest |
+| Cohere Transcribe 2 | 5.6% | 6.3% | 5.95% | — | Top | 0.043 | Fast |
+| Cohere Transcribe 2 Nano | 6.6% | 7.4% | 7.0% | 1.05 | High | 0.022 | Fastest |
+| Whisper Large v3 Turbo | 6.9% | 8.8% | 7.85% | 1.9 | High | 0.116 | Slower |
+| Qwen3-ASR 1.7B | 6.9% | 9.5% | 8.2% | 2.25 | High | 0.039 | Fast |
+| Parakeet Ultra | 7.1% | 9.3% | 8.2% | 2.25 | High | 0.009 | Fastest |
+| Parakeet Unified 0.6B (English) | 7.4% | 9.8% | 8.6% | 2.65 | Good | 0.009 | Fastest |
+| Parakeet TDT v3 | 8.3% | 12.0% | 10.15% | 4.2 | Good | 0.009 | Fastest |
+| Whisper Small (English) | 7.7% | 14.4% | 11.05% | 5.1 | Lower | 0.059 | Fast |
+| Qwen3-ASR 0.6B | 10.1% | 14.8% | 12.45% | 6.5 | Lower | 0.015 | Fastest |
+| Apple Speech | 10.5% | 15.9% | 13.2% | 7.25 | Lower | 0.019 | Fastest |
+| Parakeet TDT-CTC 110M (legacy) | 12.0% | 18.9% | 15.45% | 9.5 | Lower | 0.003 | Fastest |
+
+The Cohere models were measured only on an M5 Pro under macOS 27; their speed and behavior on M1–M4 and
+under macOS 26 are unverified. Both lose the least to noise of any model here (under a point), and both
+cover only 14 languages, which they detect by themselves: speech in any other language comes out as
+unrelated text rather than an error. They take no language hint and no prompt, so they cannot use the
+dictionary while recognizing speech. They transcribe verbatim rather than in the models' cleaned-up mode. Cohere Transcribe 2 runs on
+the GPU, at RTF 0.043 against 0.156 on the Neural Engine, and its first transcription after a load takes
+about 1.7 s, so it runs the warm-up clip; Nano runs on the Neural Engine and needs none.
 
 Apple Speech measured 8.7% / 14.2% on 2026-09-25; the drop coincides with macOS 27 but its cause is
 unconfirmed.
@@ -68,6 +79,14 @@ cell says otherwise.
 | Apple Dictation (fallback) | 15.7% | 12.9% | 12.6% | 13.9% | 9.5% |
 | Qwen3-ASR 1.7B | 8.5% | 9.8% | 10.5% | 15.2%, drops short words | 98.7%, degenerates |
 | Qwen3-ASR 0.6B | 9.7% | 8.8% | 28.2% | 54.5% | 67.3%, degenerates |
+| Cohere Transcribe 2 Nano | 4.2% | 6.0% | 5.5% | — | — |
+| Cohere Transcribe 2 | 3.9% | 5.5% | 5.1% | — | — |
+
+The Cohere rows were measured 2026-12-14 on the same joined takes, plus a 17.5-minute joined take (the
+13.4-minute take, then the 4-minute one), which both transcribed through to the end at 5.3% (Nano) and 4.8%
+(Cohere Transcribe 2), and a 12.1-minute continuous `say` take at 2.3% and 2.1%. Neither needs a recording
+limit of its own. A 13.4-minute take took about 10 s to transcribe on Nano and about 20 s on Cohere
+Transcribe 2.
 
 Transcription is batch only. A streaming path for Apple Speech was measured on 2026-11-11 over 107
 real-voice clips (`corpus/stt`): word error rate matched batch (10.5% both ways), and over the 84 clips long
@@ -186,23 +205,6 @@ These were weighed from published numbers only. Vendor figures are the vendor's,
 - **Voxtral Mini 3B** (on-device, through speech-swift), reviewed 2026-10-13. It is larger than what ships
   with no evidence that it is more accurate. **Reopen if** a published comparison puts it ahead of
   Qwen3-ASR 1.7B.
-
-### Still open
-
-**Cohere Transcribe 2B** (`cohere-transcribe-03-2026`, Apache 2.0, 14 languages) is queued, not rejected.
-Cohere reports 5.42% average English WER on the Open ASR Leaderboard. It earns a place only if it clearly
-beats Qwen3-ASR 1.7B on our corpus. As reviewed, 2026-11-12, from each port's published numbers:
-
-- **MLX, through speech-swift (the route to take).** The int8 build is 2.25 GB with a 3.3 GB footprint
-  and runs at RTF 0.016 on an M5 Pro, near Qwen3-ASR 1.7B. It needs our speech-swift fork rebased onto an
-  upstream that pulls in `mlx-swift-lm` from a branch rather than a release.
-- **CoreML, through FluidAudio (already in our pin, but too slow for dictation).** Its encoder always
-  processes a padded 35 s window, so every dictation, however short, costs about 1.5 s warm on an M5 Pro;
-  throughput is under 2× real time on an M2, the first call takes about 10 s, and the first load compiles
-  for minutes.
-- **Both need the language up front.** The model is conditioned on a language prompt: FluidAudio requires
-  it and speech-swift takes it as a hint. KeyScribe has no language setting, so first establish what the
-  model does with no hint.
 
 ## What to read into this (and what not to)
 

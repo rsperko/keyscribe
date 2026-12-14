@@ -11,7 +11,7 @@
 #   bash corpus/compare.sh --bin /path/to/KeyScribe              # use a specific build
 #
 # Engine ids: parakeet · parakeet-tdt-ctc-110m · whisper · whisper-small-en · apple ·
-#             qwen3-asr-0.6b · qwen3-asr-1.7b
+#             qwen3-asr-0.6b · qwen3-asr-1.7b · cohere-transcribe-2-nano · cohere-transcribe-2
 # Engines whose models you have not installed are skipped — install the ones you want to compare from
 # Settings → Speech Models first, or limit the set with --engines to avoid downloading all of them.
 set -euo pipefail
@@ -69,13 +69,14 @@ res = res.get("engines", res)   # results.json wraps the engine map beside "fuzz
 SIZE = {  # approx download (MB), from SpeechModelCatalog — powers the "lightest that works" pick
     "whisper-small-en": 217, "parakeet-tdt-ctc-110m": 440,
     "whisper": 632, "qwen3-asr-0.6b": 1500, "parakeet": 1800, "qwen3-asr-1.7b": 2000,
-    "apple": 0,
+    "cohere-transcribe-2-nano": 585, "cohere-transcribe-2": 4340, "apple": 0,
 }
 NAME = {
     "whisper-small-en": "Whisper Small (EN)",
     "parakeet-tdt-ctc-110m": "Parakeet TDT-CTC 110M", "whisper": "Whisper Large v3 Turbo",
     "qwen3-asr-0.6b": "Qwen3-ASR 0.6B", "parakeet": "Parakeet TDT v3",
     "qwen3-asr-1.7b": "Qwen3-ASR 1.7B", "apple": "Apple Speech",
+    "cohere-transcribe-2-nano": "Cohere Transcribe 2 Nano", "cohere-transcribe-2": "Cohere Transcribe 2",
 }
 
 rows = [(eid, r) for eid, r in res.items() if r.get("clips", 0) > 0]
