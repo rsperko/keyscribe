@@ -138,6 +138,13 @@ the second. `WarmupClipChoiceTests` lists the measured choice for every catalog 
 none. Measured 2026-11-11 (first / second run): Whisper Large v3 Turbo 3,627 / 476 ms, Whisper Small 444 / 194 ms,
 Parakeet TDT-CTC 110M 187 / 16 ms keep it; the other Parakeet models (≤ 56 / 35 ms) and Qwen3-ASR (110 / 47 ms
 and 216 / 129 ms) do not.
+Measured 2026-12-14: Cohere Transcribe 2 1,650 / 171 ms keeps it; Cohere Transcribe 2 Nano 117 / 92 ms does not.
+
+**Pin a Hugging Face revision when the model repo is re-exported in place.** The Cohere Transcribe Core ML
+repos have been re-exported under the same name, so `CohereModelProfile` carries the commit each model
+downloads and `DevCLI.handleFlags` registers it in FluidAudio's `ModelRegistry.revisionOverrides` before
+anything downloads. Moving a pin is a model change: `verifyInstalled` stops accepting the old download, so
+every user downloads the model again. Re-measure it like a new model.
 
 ## Silence / no-speech behavior — exercise every new model
 
@@ -218,6 +225,8 @@ Empirically observed no-speech output (2026-07-01, one machine — deterministic
 | Qwen3-ASR 1.7B | lexical, e.g. `嗯。` / `哦。` (CJK), and on a biased mode an echoed dictionary term |
 | Apple Speech (`SpeechTranscriber`) | `""` on silence (swept 2026-09-25 over 1/2/3/5/7 s); **lexical on white noise**: `.`, `I`, `So` at amplitude 0.02–0.03, `""` at 0.01 and 0.05 (swept 2026-09-26, 4 s and 6 s × three seeds — every clip that emitted text was suppressed by the gate here, but a lone `-` on 6 s of 0.02 noise that passed the gate was reported from another generator) |
 | Apple Dictation (`DictationTranscriber`, the fallback) | rare lexical, e.g. `No` (reproduced 2026-09-25 on 3 s silence) |
+| Cohere Transcribe 2 Nano | `""` on silence and hiss (swept 2026-12-14 over 1/2/3/5/7 s silence + hiss at 0.01–0.05 and 6 s hiss); **lexical on empty trigger presses**: `Okay.` or `Thank you.` on every `corpus/blips` blip, all suppressed by the gate |
+| Cohere Transcribe 2 | the same sweep `""`, the same `Okay.` / `Thank you.` on every blip, and `ハハハ!` on `dbl_tight`, all suppressed by the gate. A standalone run that forced English made up a full sentence from 2 s of silence, so its silence output is content- and setting-dependent |
 
 Qwen3's CJK output is its **language head auto-detecting** on ambiguous noise (`Qwen3DecodingOptions.language`
 is deliberately left `nil`; KeyScribe has no language setting and the engine ships multilingual). The fix

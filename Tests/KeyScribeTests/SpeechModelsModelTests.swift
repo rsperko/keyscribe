@@ -647,8 +647,8 @@ final class SpeechModelsModelTests: XCTestCase {
     func testAccuracyLineCarriesTheDictionaryBenefitWhereItApplies() {
         XCTAssertEqual(
             SpeechModelChoiceCopy.accuracyLine(SpeechModelCatalog.entry(for: "whisper")!),
-            "Top accuracy · Better with names and jargon you add to your dictionary")
-        XCTAssertEqual(SpeechModelChoiceCopy.accuracyLine(SpeechModelCatalog.entry(for: "parakeet-ultra")!), "Top accuracy")
+            "High accuracy · Better with names and jargon you add to your dictionary")
+        XCTAssertEqual(SpeechModelChoiceCopy.accuracyLine(SpeechModelCatalog.entry(for: "parakeet-ultra")!), "High accuracy")
     }
 
     func testSpeedCopyNamesProcessingSpeed() {
@@ -662,10 +662,10 @@ final class SpeechModelsModelTests: XCTestCase {
         let v3 = SpeechModelCatalog.entry(for: "parakeet")!
         XCTAssertEqual(
             SpeechModelChoiceCopy.setupChoiceLabel(ultra),
-            "Recommended: Parakeet Ultra — Top accuracy · 25 languages · 630 MB")
+            "Recommended: Parakeet Ultra — High accuracy · 25 languages · 630 MB")
         XCTAssertEqual(
             SpeechModelChoiceCopy.setupChoiceLabel(v3),
-            "Parakeet TDT v3 — High accuracy · 25 languages · 480 MB")
+            "Parakeet TDT v3 — Good accuracy · 25 languages · 480 MB")
     }
 
     func testBuiltInSpeechIsAnOrdinarySetupChoiceThatStatesItsAccuracy() {

@@ -178,8 +178,8 @@ measured (`principles.md` §1):
   twice; this matches the vendor SDKs' policy.
 
 A single `SpeechEngine` interface; concrete engines (the user selects exactly one as active).
-A **curated set** of models ships across the **Parakeet**, **Whisper**, **Apple Speech**, and
-**Qwen3-ASR** families — `SpeechModelCatalog.all` is the list — all with in-app download/install
+A **curated set** of models ships across the **Parakeet**, **Whisper**, **Apple Speech**,
+**Qwen3-ASR**, and **Cohere Transcribe** families — `SpeechModelCatalog.all` is the list — all with in-app download/install
 except the system-managed Apple engine:
 - **FluidAudio / Parakeet Ultra** — **default for English** (`isDefaultEnglish`). A retrained TDT v3:
   same architecture, API and 25 languages, more accurate at the same speed, larger download.
@@ -209,6 +209,11 @@ except the system-managed Apple engine:
 - **Qwen3-ASR 0.6B** — compact multilingual (52 languages) with native recognition bias.
 - **Qwen3-ASR 1.7B** — largest multilingual model (52 languages); the strongest Qwen tier in the
   current benchmark.
+- **FluidAudio / Cohere Transcribe 2 Nano** and **Cohere Transcribe 2** — 14 languages, detected per
+  take, with no language setting and no recognition bias (the model takes no prompt). Speech in any
+  other language comes out as unrelated text, so Settings names the 14 before download. Transcribed
+  verbatim, not in the model's cleaned-up mode. The downloads are pinned to a Hugging Face revision
+  (`CohereModelProfile`), because the Core ML repos are re-exported in place.
 
 Engines are wired through a single **`EngineRegistry`** descriptor list (catalog ↔ constructor) that
 the provider, download path, install reconcile/delete, and the benchmark all derive from — adding an
@@ -236,7 +241,7 @@ KeyScribe ships a **small curated list** of the best STT models, not arbitrary m
 Custom/other STTs are a later option; the seam stays clean (YAGNI).
 
 **Transcription language follows the active engine.** With one engine active globally, supported
-languages are whatever that engine supports (Parakeet 25 / Whisper 99 / Apple 20 / Qwen3 52).
+languages are whatever that engine supports (Parakeet 25 / Whisper 99 / Apple 20 / Qwen3 52 / Cohere 14).
 A user who needs a language their engine lacks switches engines. There is no STT
 language setting and no per-mode language override.
 

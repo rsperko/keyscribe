@@ -60,6 +60,8 @@ enum EngineRegistry {
             fatalError("EngineRegistry: Apple Speech engine requires macOS 26")
         case "qwen3-asr-0.6b": return Qwen3ASREngine(profile: .small, modelsDir: modelsDir)
         case "qwen3-asr-1.7b": return Qwen3ASREngine(profile: .large, modelsDir: modelsDir)
+        case "cohere-transcribe-2-nano": return CohereEngine(profile: .nano, modelsDir: modelsDir)
+        case "cohere-transcribe-2": return CohereEngine(profile: .large, modelsDir: modelsDir)
         default: fatalError("EngineRegistry: no constructor for engine id '\(id)'")
         }
     }

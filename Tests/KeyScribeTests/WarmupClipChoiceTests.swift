@@ -13,6 +13,8 @@ struct WarmupClipChoiceTests {
         "parakeet-unified-en": false,
         "qwen3-asr-0.6b": false,
         "qwen3-asr-1.7b": false,
+        "cohere-transcribe-2-nano": false,
+        "cohere-transcribe-2": true,
         "apple": false,
     ]
 

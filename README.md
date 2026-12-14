@@ -133,10 +133,10 @@ The local pipeline handles dictionary bias/recovery, replacements, spoken edits,
 clipboard tokenization, number normalization, and best-effort redaction. Rewrite, when enabled, is
 validated before insertion so redaction/verbatim/clipboard tokens survive and restore correctly.
 
-Speech models span the Parakeet, Whisper, Apple Speech, and Qwen3-ASR families, from compact
-English-only models of a few hundred megabytes up to multi-gigabyte multilingual ones. Settings ▸
-Speech Models has the current list with sizes and language coverage. Availability depends on macOS
-version and model download state.
+Speech models span the Parakeet, Whisper, Apple Speech, Qwen3-ASR, and Cohere Transcribe families,
+from compact English-only models of a few hundred megabytes up to multi-gigabyte multilingual ones.
+Settings ▸ Speech Models has the current list with sizes and language coverage. Availability depends on
+macOS version and model download state.
 
 ## Build From Source
 

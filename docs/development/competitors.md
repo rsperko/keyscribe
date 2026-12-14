@@ -101,13 +101,12 @@ pipeline stages cannot stay purely theoretical until late in the build (cf. `roa
 
 ## B. Underlying STT model families (our pluggable engines)
 
-KeyScribe ships a curated set of models across four engine families — **Parakeet**, **Whisper**,
-**Apple Speech** (macOS 26+), and **Qwen3-ASR**. The shipped roster, with sizes and per-model
+KeyScribe ships a curated set of models across the **Parakeet**, **Whisper**, **Apple Speech** (macOS
+26+), **Qwen3-ASR**, and **Cohere Transcribe** engine families. The shipped roster, with sizes and per-model
 language coverage, is in `../reference/stt_benchmarks.md`. Here is the state of each family as of
 2026. A 13,000-recording shootout by Dictato first flagged **Qwen3** as a rising option; on the
-current KeyScribe 107-clip single-speaker benchmark, Whisper Large v3 Turbo, Qwen3-ASR 1.7B, and
-Whisper Small are effectively the top accuracy cluster. See `../reference/stt_benchmarks.md` instead of
-treating this table as a personal ranking.
+current KeyScribe 107-clip single-speaker benchmark the ranking has since moved; see
+`../reference/stt_benchmarks.md` instead of treating this table as a personal ranking.
 
 | Engine | Speed (Apple Silicon) | Accuracy (English WER) | Languages | Notes |
 |---|---|---|---|---|
@@ -115,11 +114,12 @@ treating this table as a personal ranking.
 | **OpenAI Whisper** (Large v3 Turbo + Small English) | ~146x realtime for Large v3 Turbo | ~12.6% WER for Large v3 Turbo | **99** / **1** | The multilingual workhorse plus a compact English tier. Best when language coverage matters. WhisperKit makes on-device easy. |
 | **Apple Speech** (SpeechAnalyzer, macOS 26+) | Faster than real time on our corpus; see `../reference/stt_benchmarks.md` | Behind the downloadable models on our English corpus; Apple's earlier dictation model is markedly worse, especially in noise | Set by macOS; differs by model | Zero-install, OS-native, system-managed. Runs Apple Speech (`SpeechTranscriber`) where this Mac and language support it, and falls back to Apple Dictation (`DictationTranscriber`) where they do not. |
 | **Qwen3-ASR** (0.6B + 1.7B) | 0.6B is the compact tier; both bias natively toward dictionary terms | Near the top accuracy cluster on the current KeyScribe real-voice corpus; 1.7B is the stronger Qwen tier | **52** | Two shipping tiers. Native on-device bias (`Qwen3DecodingOptions.context`). |
+| **Cohere Transcribe 2** (Nano + 2B) | Faster than real time on our corpus; see `../reference/stt_benchmarks.md` | Leads the downloadable models on our English corpus and loses the least to noise | **14** | Two shipping tiers through FluidAudio. Detects the language itself; no prompt, so no recognition bias. |
 
 **Implications for KeyScribe's pluggable-STT design (as shipped):**
 - The families cover different needs: **Parakeet** is the fast, low-memory default family and
   includes the only tier that punctuates; **Whisper** and **Qwen3-ASR** carry the broad multilingual
-  coverage; **Apple** is zero-footprint on macOS 26+ (no download, good EU-language accuracy). Tier
+  coverage; **Cohere Transcribe** leads our English corpus, in quiet and in noise, but covers only 14 languages; **Apple** is zero-footprint on macOS 26+ (no download, good EU-language accuracy). Tier
   names, sizes, and language counts live in `../reference/stt_benchmarks.md`.
 - Model **download/compile-with-progress + select + delete** is the shipped UX — every serious local app does this; engines are wired through a single `EngineRegistry` descriptor.
 - Diarization is a Parakeet-v3 capability we get largely "for free" and could expose.

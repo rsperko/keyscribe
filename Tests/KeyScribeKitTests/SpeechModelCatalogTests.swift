@@ -6,7 +6,22 @@ struct SpeechModelCatalogTests {
         #expect(
             Set(SpeechModelCatalog.all.map(\.id))
                 == ["parakeet", "parakeet-unified-en", "parakeet-ultra", "parakeet-tdt-ctc-110m", "whisper",
-                    "whisper-small-en", "apple", "qwen3-asr-0.6b", "qwen3-asr-1.7b"])
+                    "whisper-small-en", "apple", "qwen3-asr-0.6b", "qwen3-asr-1.7b",
+                    "cohere-transcribe-2-nano", "cohere-transcribe-2"])
+    }
+
+    @Test func cohereModelsListTheirSupportedLanguages() throws {
+        let expected = ["en", "fr", "de", "it", "es", "pt", "el", "nl", "pl", "zh", "ja", "ko", "vi", "ar"]
+        for id in ["cohere-transcribe-2-nano", "cohere-transcribe-2"] {
+            let info = try #require(SpeechModelCatalog.entry(for: id))
+            let codes = try #require(info.languageCodes)
+            #expect(info.kind == .cohere)
+            #expect(codes == expected)
+            #expect(info.languageCount == codes.count)
+        }
+        let ids = SpeechModelCatalog.all.map(\.id)
+        let start = try #require(ids.firstIndex(of: "qwen3-asr-1.7b"))
+        #expect(Array(ids.dropFirst(start + 1).prefix(3)) == ["cohere-transcribe-2-nano", "cohere-transcribe-2", "apple"])
     }
 
     @Test func retiredModelsAreNamedButNoLongerOffered() {

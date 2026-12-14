@@ -69,6 +69,14 @@ enum SpeechModelChoiceCopy {
         return count <= 1 ? "English" : "\(count) languages"
     }
 
+    static func languageNames(_ info: SpeechModelInfo) -> String? {
+        guard let codes = info.languageCodes else { return nil }
+        let locale = Locale.current
+        let names = codes.map { locale.localizedString(forLanguageCode: $0) ?? $0 }
+            .sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+        return ListFormatter.localizedString(byJoining: names)
+    }
+
     static func appleModelStatus(_ choice: AppleSpeechModelChoice, languageName: String) -> String {
         guard choice.model != nil else { return "Apple Speech isn’t available for \(languageName)" }
         let fallback = "Using Apple Dictation (compatibility mode) — "

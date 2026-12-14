@@ -1612,7 +1612,9 @@ shared detail header (icon + name + **Recommended** or **Legacy** badge), with i
 its accuracy label (`Top` / `High` / `Good` / `Lower accuracy` — graded without a dictionary against the
 best offered model, never a WER figure, so a single-voice benchmark is not presented as a score) followed,
 on models that use the dictionary while recognizing speech, by that benefit on the same line; a processing
-speed label (`Fastest` / `Fast` / `Slower processing`, never seconds), language coverage, disk requirement, and
+speed label (`Fastest` / `Fast` / `Slower processing`, never seconds), language coverage (the count, and for a
+model that turns unsupported languages into unrelated text, the languages named in the user's locale on a
+secondary line beneath it), disk requirement, and
 light/moderate/high memory use, and the one primary lifecycle action:
 **Current**, **Use This Model**, **Download**, or its live install/test state. A model in
 **Available to Download** shows an `AVAILABLE TO DOWNLOAD` label and a reduced read-only preview — the
