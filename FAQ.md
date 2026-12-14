@@ -71,7 +71,7 @@ summaries reads aloud. Both are off unless you enable them. See [PRIVACY.md](PRI
 Every offered model runs fully on-device. **Settings ▸ Speech Models** lists what is available, with
 each model's accuracy (Top, High, Good, or Lower), processing speed, size, and language coverage. Both
 labels compare a model with the current models on the list (models marked Legacy aside), so "Top
-accuracy" means no current model does noticeably better. Models with the same accuracy label were roughly tied in our tests — choose among them by
+accuracy" means no current model does noticeably better. Within one accuracy label, choose by
 speed, languages, punctuation, or dictionary use. What to look for:
 
 - **Good default:** the one marked **Recommended** — accurate, fast, and multilingual. Start there
@@ -84,8 +84,8 @@ speed, languages, punctuation, or dictionary use. What to look for:
   trying things out, not the best choice for everyday dictation.
 - **Punctuation without AI rewrite:** one English-only model writes punctuation and capitalization
   for you; its description says so.
-- **Noisy places:** the most accurate models also hold up best with real background noise; smaller
-  models lose noticeably more, and the built-in system model degrades the most.
+- **Noisy places:** models differ most in how much real background noise costs them. The Cohere
+  Transcribe models lose the least, and the built-in system model degrades the most.
 - **Legacy:** a model marked Legacy still works but is being phased out; switch to the recommended
   model when convenient.
 

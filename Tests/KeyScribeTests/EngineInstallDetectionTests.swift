@@ -162,6 +162,23 @@ final class EngineInstallDetectionTests: XCTestCase {
         }
     }
 
+    func testCohereDictationLoadOfADamagedInstallFailsWithoutRemovingIt() async throws {
+        let engine = CohereEngine(profile: .nano, modelsDir: dir)
+        let target = dir.appendingPathComponent("cohere-transcribe-2.0-nano/q8", isDirectory: true)
+        for bundle in ["cohere_encoder_v3.mlmodelc", "cohere_decoder_cache_external_v4.mlmodelc"] {
+            try writeFiles(["coremldata.bin", "model.mil"], into: target.appendingPathComponent(bundle, isDirectory: true))
+        }
+        try writeFiles(["vocab.json"], into: target)
+        try Data(CohereModelProfile.nano.revision.utf8).write(to: target.appendingPathComponent(".fluidaudio-revision"))
+        XCTAssertEqual(engine.verifyInstalled(in: dir), true)
+
+        do {
+            try await engine.loadIfNeeded()
+            XCTFail("a damaged install loaded")
+        } catch {}
+        XCTAssertEqual(engine.verifyInstalled(in: dir), true)
+    }
+
     func testCohereLanguageListMatchesTheModelsLanguages() {
         let codes = Set(CohereAsrConfig.Language.allCases.map(\.rawValue))
         for id in ["cohere-transcribe-2-nano", "cohere-transcribe-2"] {

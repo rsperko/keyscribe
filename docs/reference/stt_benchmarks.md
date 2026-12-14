@@ -247,10 +247,9 @@ sample of it.
 | Parakeet TDT-CTC 110M | 9.8% | 18.1% | +8.3 pts | 0.72 |
 | Apple Dictation (fallback) | 12.6% | 29.6% | +17.0 pts | 0.47 |
 
-- **The large models are the noisy-environment picks.** In this run Qwen3-ASR 1.7B and Whisper Large v3
-  Turbo lost ~2 points and kept dictionary recall at 96–97%; every smaller model paid 2–7× that
-  penalty. The Cohere models, measured later on the same two corpora, lose under a point (see the
-  current comparison). Apple Speech's penalty is in line with the smaller downloadable models; its Apple Dictation
+- **The Cohere models lose the least to noise.** Measured later on the same two corpora, both lose under
+  a point (see the current comparison). In this run Qwen3-ASR 1.7B and Whisper Large v3 Turbo lost
+  ~2 points and kept dictionary recall at 96–97%; every other model here paid 2–7× that penalty. Apple Speech's penalty is in line with the smaller downloadable models; its Apple Dictation
   fallback more than doubles its error rate.
 - **Noise-suppression preprocessing was tested and rejected.** Running the noisy clips through
   three denoisers (DeepFilterNet3, RNNoise, a Demucs-based enhancer) before transcription made

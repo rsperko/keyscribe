@@ -84,22 +84,28 @@ actor CohereEngine: SpeechEngine {
         progress: (@Sendable (ModelLoadProgress) -> Void)?, allowDownload: Bool
     ) async throws {
         guard loaded == nil else { return }
-        guard allowDownload || verifyInstalled(in: modelsDir) == true else { throw EngineError.notInitialized }
         let profile = self.profile
         let target = modelsDir.appendingPathComponent(profile.model.repo.folderName, isDirectory: true)
-        var handler: ProgressHandler?
-        if let progress {
-            handler = { snapshot in
-                progress(.init(phase: "Downloading speech model…", fraction: min(snapshot.fractionCompleted * 2, 1) * 0.9))
-            }
-        }
-        let models = try await ModelHub.loadWithRecovery(
-            profile.model.repo, directory: modelsDir, requiredFiles: Self.requiredFiles, progressHandler: handler
-        ) {
+        let compile: @Sendable () async throws -> CoherePipeline.LoadedModels = {
             progress?(.init(phase: "Compiling speech model…", fraction: 0.95))
             return try await CoherePipeline.loadModels(
                 encoderDir: target, decoderDir: target, vocabDir: target, model: profile.model,
                 computeUnits: profile.computeUnits, wordTimestamps: false)
+        }
+        let models: CoherePipeline.LoadedModels
+        if allowDownload {
+            var handler: ProgressHandler?
+            if let progress {
+                handler = { snapshot in
+                    progress(.init(phase: "Downloading speech model…", fraction: min(snapshot.fractionCompleted * 2, 1) * 0.9))
+                }
+            }
+            models = try await ModelHub.loadWithRecovery(
+                profile.model.repo, directory: modelsDir, requiredFiles: Self.requiredFiles, progressHandler: handler,
+                load: compile)
+        } else {
+            guard verifyInstalled(in: modelsDir) == true else { throw EngineError.notInitialized }
+            models = try await compile()
         }
         loaded = (models, CoherePipeline())
     }

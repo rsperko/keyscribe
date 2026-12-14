@@ -143,7 +143,8 @@ Measured 2026-12-14: Cohere Transcribe 2 1,650 / 171 ms keeps it; Cohere Transcr
 **Pin a Hugging Face revision when the model repo is re-exported in place.** The Cohere Transcribe Core ML
 repos have been re-exported under the same name, so `CohereModelProfile` carries the commit each model
 downloads and `DevCLI.handleFlags` registers it in FluidAudio's `ModelRegistry.revisionOverrides` before
-anything downloads. Moving a pin is a model change: re-measure it like a new model.
+anything downloads. Moving a pin is a model change: `verifyInstalled` stops accepting the old download, so
+every user downloads the model again. Re-measure it like a new model.
 
 ## Silence / no-speech behavior — exercise every new model
 
