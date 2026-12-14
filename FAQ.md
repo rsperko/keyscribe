@@ -84,8 +84,8 @@ speed, languages, punctuation, or dictionary use. What to look for:
   trying things out, not the best choice for everyday dictation.
 - **Punctuation without AI rewrite:** one English-only model writes punctuation and capitalization
   for you; its description says so.
-- **Noisy places:** models differ most in how much real background noise costs them. The Cohere
-  Transcribe models lose the least, and the built-in system model degrades the most.
+- **Noisy places:** in our tests the Cohere Transcribe models lost the least accuracy to real background
+  noise, and the built-in system model's older fallback lost the most.
 - **Legacy:** a model marked Legacy still works but is being phased out; switch to the recommended
   model when convenient.
 

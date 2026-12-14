@@ -249,8 +249,9 @@ sample of it.
 
 - **The Cohere models lose the least to noise.** Measured later on the same two corpora, both lose under
   a point (see the current comparison). In this run Qwen3-ASR 1.7B and Whisper Large v3 Turbo lost
-  ~2 points and kept dictionary recall at 96–97%; every other model here paid 2–7× that penalty. Apple Speech's penalty is in line with the smaller downloadable models; its Apple Dictation
-  fallback more than doubles its error rate.
+  ~2 points and kept dictionary recall at 96–97%; the other downloadable models lost 3.7–8.3 points.
+  Apple Speech's penalty is in line with the smaller downloadable models; its Apple Dictation fallback
+  more than doubles its error rate.
 - **Noise-suppression preprocessing was tested and rejected.** Running the noisy clips through
   three denoisers (DeepFilterNet3, RNNoise, a Demucs-based enhancer) before transcription made
   accuracy *worse* on every model worth using — modern speech models are trained on noisy audio,

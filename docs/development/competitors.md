@@ -119,7 +119,7 @@ current KeyScribe 107-clip single-speaker benchmark the ranking has since moved;
 **Implications for KeyScribe's pluggable-STT design (as shipped):**
 - The families cover different needs: **Parakeet** is the fast, low-memory default family and
   includes the only tier that punctuates; **Whisper** and **Qwen3-ASR** carry the broad multilingual
-  coverage; **Cohere Transcribe** is the most accurate in its 14 languages, in quiet and in noise; **Apple** is zero-footprint on macOS 26+ (no download, good EU-language accuracy). Tier
+  coverage; **Cohere Transcribe** leads our English corpus, in quiet and in noise, but covers only 14 languages; **Apple** is zero-footprint on macOS 26+ (no download, good EU-language accuracy). Tier
   names, sizes, and language counts live in `../reference/stt_benchmarks.md`.
 - Model **download/compile-with-progress + select + delete** is the shipped UX — every serious local app does this; engines are wired through a single `EngineRegistry` descriptor.
 - Diarization is a Parakeet-v3 capability we get largely "for free" and could expose.

@@ -61,14 +61,28 @@ actor CohereEngine: SpeechEngine {
         let marker = try? String(contentsOf: target.appendingPathComponent(".fluidaudio-revision"), encoding: .utf8)
         guard marker?.trimmingCharacters(in: .whitespacesAndNewlines) == revision,
             requiredFiles.allSatisfy({ name in
-                let paths = name.hasSuffix(".mlmodelc") ? ["\(name)/coremldata.bin", "\(name)/model.mil"] : [name]
-                return paths.allSatisfy { path in
-                    (try? target.appendingPathComponent(path).resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true
-                }
+                let file = target.appendingPathComponent(name)
+                return name.hasSuffix(".mlmodelc") ? isLoadableBundle(file) : isNonEmptyFile(file)
             }), let files = FileManager.default.enumerator(at: target, includingPropertiesForKeys: nil) else {
             return false
         }
         return !files.contains { ($0 as? URL)?.pathExtension == "partial" }
+    }
+
+    private static func isLoadableBundle(_ bundle: URL) -> Bool {
+        guard isNonEmptyFile(bundle.appendingPathComponent("coremldata.bin")),
+            let program = try? String(contentsOf: bundle.appendingPathComponent("model.mil"), encoding: .utf8),
+            program.trimmingCharacters(in: .whitespacesAndNewlines).hasSuffix("}")
+        else { return false }
+        return program.components(separatedBy: "@model_path/").dropFirst().allSatisfy { reference in
+            guard let path = reference.split(separator: "\"", maxSplits: 1).first.map(String.init) else { return false }
+            return isNonEmptyFile(bundle.appendingPathComponent(path))
+        }
+    }
+
+    private static func isNonEmptyFile(_ url: URL) -> Bool {
+        let values = try? url.resolvingSymlinksInPath().resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey])
+        return values?.isRegularFile == true && (values?.fileSize ?? 0) > 0
     }
 
     func loadIfNeeded() async throws {

@@ -86,6 +86,18 @@ final class EngineInstallDetectionTests: XCTestCase {
         for name in names { try Data().write(to: folder.appendingPathComponent(name)) }
     }
 
+    private func writeNonEmptyFiles(_ names: [String], into folder: URL) throws {
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        for name in names { try Data("x".utf8).write(to: folder.appendingPathComponent(name)) }
+    }
+
+    private func writeCompiledBundle(_ bundle: URL) throws {
+        try writeNonEmptyFiles(["coremldata.bin"], into: bundle)
+        try writeNonEmptyFiles(["weight.bin"], into: bundle.appendingPathComponent("weights", isDirectory: true))
+        try Data("program(1.0)\n{\n  w = const(\"@model_path/weights/weight.bin\")\n}\n".utf8)
+            .write(to: bundle.appendingPathComponent("model.mil"))
+    }
+
     private func qwenCacheDir(profile: Qwen3ModelProfile) throws -> URL {
         return try HuggingFaceDownloader.getCacheDirectory(
             for: profile.modelId, basePath: dir.appendingPathComponent(profile.subdir, isDirectory: true))
@@ -133,16 +145,12 @@ final class EngineInstallDetectionTests: XCTestCase {
             let encoder = target.appendingPathComponent("cohere_encoder_v3.mlmodelc", isDirectory: true)
             let decoder = target.appendingPathComponent("cohere_decoder_cache_external_v4.mlmodelc", isDirectory: true)
             let marker = target.appendingPathComponent(".fluidaudio-revision")
-            try writeFiles(["coremldata.bin", "model.mil"], into: encoder)
-            try FileManager.default.createDirectory(at: decoder, withIntermediateDirectories: true)
-            try writeFiles(["vocab.json"], into: target)
+            try writeCompiledBundle(encoder)
+            try writeNonEmptyFiles(["vocab.json"], into: target)
             try Data(profile.revision.utf8).write(to: marker)
             XCTAssertEqual(engine.verifyInstalled(in: dir), false)
 
-            try writeFiles(["coremldata.bin"], into: decoder)
-            XCTAssertEqual(engine.verifyInstalled(in: dir), false)
-
-            try writeFiles(["model.mil"], into: decoder)
+            try writeCompiledBundle(decoder)
             XCTAssertEqual(engine.verifyInstalled(in: dir), true)
 
             try Data("0000000000000000000000000000000000000000\n".utf8).write(to: marker)
@@ -152,10 +160,23 @@ final class EngineInstallDetectionTests: XCTestCase {
             try Data("\(profile.revision)\n".utf8).write(to: marker)
             XCTAssertEqual(engine.verifyInstalled(in: dir), true)
 
-            let weights = decoder.appendingPathComponent("weights", isDirectory: true)
-            try writeFiles(["weight.bin.partial"], into: weights)
+            let program = decoder.appendingPathComponent("model.mil")
+            let whole = try Data(contentsOf: program)
+            try whole.dropLast(3).write(to: program)
             XCTAssertEqual(engine.verifyInstalled(in: dir), false)
-            try FileManager.default.removeItem(at: weights)
+            try whole.write(to: program)
+
+            let weight = decoder.appendingPathComponent("weights/weight.bin")
+            try Data().write(to: weight)
+            XCTAssertEqual(engine.verifyInstalled(in: dir), false)
+            try FileManager.default.removeItem(at: weight)
+            XCTAssertEqual(engine.verifyInstalled(in: dir), false)
+            try writeCompiledBundle(decoder)
+            XCTAssertEqual(engine.verifyInstalled(in: dir), true)
+
+            try writeNonEmptyFiles(["weight.bin.partial"], into: decoder.appendingPathComponent("weights", isDirectory: true))
+            XCTAssertEqual(engine.verifyInstalled(in: dir), false)
+            try FileManager.default.removeItem(at: decoder.appendingPathComponent("weights/weight.bin.partial"))
 
             try FileManager.default.removeItem(at: target.appendingPathComponent("vocab.json"))
             XCTAssertEqual(engine.verifyInstalled(in: dir), false)
@@ -166,9 +187,9 @@ final class EngineInstallDetectionTests: XCTestCase {
         let engine = CohereEngine(profile: .nano, modelsDir: dir)
         let target = dir.appendingPathComponent("cohere-transcribe-2.0-nano/q8", isDirectory: true)
         for bundle in ["cohere_encoder_v3.mlmodelc", "cohere_decoder_cache_external_v4.mlmodelc"] {
-            try writeFiles(["coremldata.bin", "model.mil"], into: target.appendingPathComponent(bundle, isDirectory: true))
+            try writeCompiledBundle(target.appendingPathComponent(bundle, isDirectory: true))
         }
-        try writeFiles(["vocab.json"], into: target)
+        try writeNonEmptyFiles(["vocab.json"], into: target)
         try Data(CohereModelProfile.nano.revision.utf8).write(to: target.appendingPathComponent(".fluidaudio-revision"))
         XCTAssertEqual(engine.verifyInstalled(in: dir), true)
 
