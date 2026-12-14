@@ -357,8 +357,8 @@ guard !sentences.isEmpty, sentences.allSatisfy({ KokoroAneVocab.phonemeLength($0
 var cpuAlign = KokoroAneComputeUnits.default
 cpuAlign.postAlbert = .cpuOnly
 cpuAlign.alignment = .cpuOnly
-let shipped = KokoroAneModelStore(directory: voiceDir, computeUnits: .default, variant: .english, version: .legacy)
-let moved = KokoroAneModelStore(directory: voiceDir, computeUnits: cpuAlign, variant: .english, version: .legacy)
+let shipped = KokoroAneModelStore(directory: voiceDir, computeUnits: .default, variant: .english, version: .legacy, vocoderPrecision: .float16)
+let moved = KokoroAneModelStore(directory: voiceDir, computeUnits: cpuAlign, variant: .english, version: .legacy, vocoderPrecision: .float16)
 try await shipped.loadIfNeeded()
 try await moved.loadIfNeeded()
 let shippedManager = KokoroAneManager(variant: .english, directory: voiceDir, modelStore: shipped)

@@ -999,9 +999,9 @@ the conversation for the result." With Read Agent Replies Aloud off, the agent s
 
 Everything is a plain file under `~/Library/Application Support/KeyScribe/` — TOML config, JSONL
 history (one file per day), and downloaded model weights under `models/`. You can inspect, back up,
-or delete any of it. Removing that folder resets KeyScribe. The spoken replies voice also keeps pronunciation
-files in `~/.cache/fluidaudio/Models/kokoro`, a folder other apps may share, so removing KeyScribe's folder
-leaves them.
+or delete any of it. Removing that folder resets KeyScribe. Versions before 0.10.8 also put the spoken replies
+voice's pronunciation files in `~/.cache/fluidaudio/Models/kokoro`, a folder other apps may share, so removing
+KeyScribe's folder leaves them.
 
 ### Can I try new features before they are released?
 

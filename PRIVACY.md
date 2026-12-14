@@ -219,10 +219,11 @@ in the same `Application Support` folder:
 - **Replacement use counts** under `usage/`: for each of your replacements, how many dictations it
   changed and the day it was last used. No dictation text is stored there, and it is kept whether or
   not History is on.
-- **Downloaded speech model weights** under `models/`, including the spoken replies voice. Part of that
-  voice, its pronunciation files, is stored in `~/.cache/fluidaudio/Models/kokoro`, a folder other apps
-  built on the same speech library can share. **Delete Voice** removes the voice and leaves that folder
-  alone, because another app may be using it; delete it yourself if nothing else needs it.
+- **Downloaded speech model weights** under `models/`, including the spoken replies voice and its
+  pronunciation files. Versions before 0.10.8 stored those pronunciation files in
+  `~/.cache/fluidaudio/Models/kokoro`, a folder other apps built on the same speech library can share.
+  **Delete Voice** leaves that folder alone, because another app may be using it; delete it yourself if
+  nothing else needs it.
 - **Agent connection** under `agents/`, only if you turn on the experimental Agent
   feature: an access token the agent connectors use to reach KeyScribe on your Mac, the Claude Code
   connector's files, the Codex plugin's files, `connectors.json`, the agent folders you connected and which connector installation
@@ -377,7 +378,7 @@ or within a few minutes of starting for a recording left by an older version.
 models and the spoken replies voice, including retained and leftover recordings, and also deletes saved API keys from the Keychain.
 One exception: a leftover recording made in the last few minutes by an older version of KeyScribe could
 still be in use by that version, so it is kept, and the next start deletes it. The voice's pronunciation
-files in `~/.cache/fluidaudio/Models/kokoro` are never touched, since other apps may share that folder.
+files an older version put in `~/.cache/fluidaudio/Models/kokoro` are never touched, since other apps may share that folder.
 
 ## What KeyScribe trusts
 

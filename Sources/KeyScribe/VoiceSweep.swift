@@ -51,7 +51,8 @@ enum VoiceSweep {
             print("The natural voice is not installed. Download it in Settings first.")
             return false
         }
-        let manager = KokoroAneManager(variant: .english, directory: voice.directory, computeUnits: units)
+        let manager = KokoroAneManager(
+            variant: .english, directory: voice.directory, computeUnits: units, vocoderPrecision: KokoroVoice.vocoderPrecision)
         do {
             try await manager.initialize()
         } catch {

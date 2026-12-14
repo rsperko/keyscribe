@@ -7,7 +7,7 @@ import Testing
 struct KokoroVoiceTests {
     @Test func aVoiceThatIsNotInstalledRefusesToSynthesizeInsteadOfReloading() async {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent("ks-kokoro-\(UUID().uuidString)")
-        let voice = KokoroVoice(directory: directory, pronunciationDirectory: { directory })
+        let voice = KokoroVoice(directory: directory)
         await #expect(throws: KokoroVoice.NotInstalled.self) {
             _ = try await voice.synthesize("All done.", voice: "af_heart")
         }
@@ -17,8 +17,8 @@ struct KokoroVoiceTests {
     private func scratch() throws -> (KokoroVoice, URL, URL) {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("ks-kokoro-\(UUID().uuidString)")
         let directory = root.appendingPathComponent("voice")
-        let pronunciation = root.appendingPathComponent("pronunciation")
-        let voice = KokoroVoice(directory: directory, pronunciationDirectory: { pronunciation })
+        let pronunciation = directory.appendingPathComponent(Repo.kokoro.folderName)
+        let voice = KokoroVoice(directory: directory)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         try voice.setInstalled(true)
         return (voice, directory, pronunciation)
@@ -48,25 +48,6 @@ struct KokoroVoiceTests {
         await #expect(throws: KokoroVoice.NotInstalled.self) {
             _ = try await voice.synthesize("All done.", voice: "af_heart")
         }
-    }
-
-    @Test func theSharedCacheFolderIsNotResolvedUntilTheVoiceIsChecked() {
-        let resolved = Counter()
-        let voice = KokoroVoice(directory: FileManager.default.temporaryDirectory.appendingPathComponent("ks-kokoro-\(UUID().uuidString)")) {
-            resolved.bump()
-            return nil
-        }
-        #expect(!voice.isInstalled)
-        #expect(resolved.value == 0)
-        #expect(!voice.isIntact)
-        #expect(resolved.value == 1)
-    }
-
-    final class Counter: @unchecked Sendable {
-        private let lock = NSLock()
-        private var _value = 0
-        var value: Int { lock.withLock { _value } }
-        func bump() { lock.withLock { _value += 1 } }
     }
 
     @Test func dependencyLogsBelowErrorReachNeitherTheConsoleNorTheSystemLog() {

@@ -104,9 +104,10 @@ struct Variant {
 }
 
 let nearMatch = 0.999
-let pinnedLibrary = "3d59a7b1c9e713f334017df25c2dc3a09d051c43"
+let pinnedLibrary = "8ef7dc3d2e94cf8de85537cb47e17235fba256df"
 let rendersAlike = [
     pinnedLibrary,
+    "3d59a7b1c9e713f334017df25c2dc3a09d051c43",
     "b8782d864bfe09805ae2247e9d23f033ae3f0ce5",
     "2c5ee11bb615068dece06869784579847a95ca66",
     "200031be20b961be0cf2089ab7445ca826b63125",
@@ -411,7 +412,7 @@ guard current else {
     stop("The installed natural voice is older than this tool's voice library expects, and loading it would update it. Speak one reply with an up-to-date app first.")
 }
 
-let store = KokoroAneModelStore(directory: voiceDir, computeUnits: computeUnits, variant: .english, version: .legacy)
+let store = KokoroAneModelStore(directory: voiceDir, computeUnits: computeUnits, variant: .english, version: .legacy, vocoderPrecision: .float16)
 try await store.loadIfNeeded()
 let manager = KokoroAneManager(variant: .english, directory: voiceDir, computeUnits: computeUnits, modelStore: store)
 

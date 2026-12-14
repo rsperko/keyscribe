@@ -105,6 +105,9 @@ struct SpokenPart: Sendable, Equatable {
 
 actor KokoroVoice: VoiceInstalling {
     struct NotInstalled: Error {}
+    struct LexiconUnavailable: Error {}
+
+    nonisolated static let vocoderPrecision = KokoroAneVocoderPrecision.float16
 
     nonisolated static var route: String { route(KokoroAneComputeUnits.default) }
 
@@ -132,15 +135,10 @@ actor KokoroVoice: VoiceInstalling {
     }
 
     static let shared = KokoroVoice(
-        directory: KeyScribePaths.modelsDir.appendingPathComponent("kokoro-voice", isDirectory: true),
-        pronunciationDirectory: {
-            (try? TtsCacheDirectory.ensure())?
-                .appendingPathComponent(KokoroAneResourceDownloader.modelsSubdirectory)
-                .appendingPathComponent(Repo.kokoro.folderName)
-        })
+        directory: KeyScribePaths.modelsDir.appendingPathComponent("kokoro-voice", isDirectory: true))
 
     nonisolated let directory: URL
-    private nonisolated let pronunciationDirectory: @Sendable () -> URL?
+    private nonisolated var pronunciationDirectory: URL { directory.appendingPathComponent(Repo.kokoro.folderName) }
     private nonisolated var marker: URL { directory.appendingPathComponent(".installed") }
     private var loading: Task<KokoroAneManager, any Error>?
     private var evicting: Task<Void, Never>?
@@ -154,19 +152,17 @@ actor KokoroVoice: VoiceInstalling {
     private let baselineStore: SynthesisBaselineStore
 
     init(
-        directory: URL, pronunciationDirectory: @escaping @Sendable () -> URL?,
+        directory: URL,
         baselineStore: SynthesisBaselineStore = SynthesisBaselineStore(
             file: KeyScribePaths.supportDir.appendingPathComponent("spoken-voice/baseline.json"))
     ) {
         self.directory = directory
-        self.pronunciationDirectory = pronunciationDirectory
         self.baselineStore = baselineStore
     }
 
     nonisolated var isInstalled: Bool { FileManager.default.fileExists(atPath: marker.path) }
 
     nonisolated var isIntact: Bool {
-        guard let pronunciationDirectory = pronunciationDirectory() else { return false }
         let repository = directory.appendingPathComponent(Repo.kokoroAne.folderName)
         let model = ModelNames.KokoroAne.requiredModels.union(SpokenVoices.all.map { "\($0.id).bin" })
         let pronunciation = ModelNames.G2P.requiredModels.union(["us_lexicon_cache.json"])
@@ -189,8 +185,11 @@ actor KokoroVoice: VoiceInstalling {
             _ = try await KokoroAneResourceDownloader.ensureVoicePack(speaker.id, repoDirectory: repository, variant: .english)
             progress(ModelLoadProgress(phase: phase, fraction: 0.55 + 0.1 * Double(index + 1) / Double(speakers.count)))
         }
-        try await KokoroAneResourceDownloader.ensureG2PAssets { snapshot in
-            progress(ModelLoadProgress(phase: phase, fraction: 0.65 + snapshot.fractionCompleted * 0.25))
+        try await KokoroAneResourceDownloader.ensureG2PAssets(directory: directory) { snapshot in
+            progress(ModelLoadProgress(phase: phase, fraction: 0.65 + snapshot.fractionCompleted * 0.2))
+        }
+        guard await KokoroAneResourceDownloader.ensureEnglishLexicon(directory: directory) != nil else {
+            throw LexiconUnavailable()
         }
         progress(ModelLoadProgress(phase: "Preparing voice\u{2026}", fraction: 0.9))
         _ = try await loaded()
@@ -298,7 +297,7 @@ actor KokoroVoice: VoiceInstalling {
         if let loading { return try await loading.value }
         let directory = directory
         let task = Task {
-            let manager = KokoroAneManager(variant: .english, directory: directory)
+            let manager = KokoroAneManager(variant: .english, directory: directory, vocoderPrecision: Self.vocoderPrecision)
             try await manager.initialize()
             return manager
         }

@@ -28,16 +28,32 @@ carrying these changes for the spoken result voice:
   word (`JoinedLexiconAssetCache`, which Paradee uses too) and released when the voice is (`KokoroAneManager.cleanup`).
   Upstream holds each word as an array of one-character strings, about 51 MB for the 178,546-word lexicon against
   about 14 MB joined (measured 2026-11-26), and keeps it for the manager's life.
-- **The empty step result check** (`KokoroAneStepCheck`). PostAlbert and alignment both run on the Neural Engine, and
-  the garbled replies reported so far match one of them handing back outputs that are entirely zeros: emptying those
-  outputs by hand renders the same right-length speech nobody can understand. After each of those steps the chain counts exact zeros in its outputs (`d`, `t_en`, `en`, `asr`); when one
+- **The empty step result check** (`KokoroAneStepCheck`). The garbled replies reported while PostAlbert and alignment
+  both ran on the Neural Engine match one of them handing back outputs that are entirely zeros: emptying those
+  outputs by hand renders the same right-length speech nobody can understand. Since 0.18.7 the shipped routes run
+  PostAlbert on the CPU and alignment is a native copy, so neither touches the Neural Engine; the check stays on both. After each of those steps the chain counts exact zeros in its outputs (`d`, `t_en`, `en`, `asr`); when one
   is more than half zeros, that step's outputs are read again through the locked read (`withUnsafeBytes`) where that
   read can copy them, then the step is run again with the same inputs, and only then does synthesis throw
   `KokoroAneError.emptyStageOutput`, which sends the reply to the macOS voice. The check after an install renders its
   sample once more when that error comes back, so one empty step does not leave a fresh install needing attention. Measured
   2026-12-13 on an M5 Pro (macOS 27): whole outputs held at most 0.3% zeros, the check took about 0.1 ms for the largest output
   (about 262,000 values) and at most 0.21 ms, a good render came out sample-identical to the previous pin, and a render
-  recovered by either path matched it too.
+  recovered by either path matched it too. Re-measured 2026-12-14 on 0.18.7 (same Mac): the highest zero share
+  was 0.29%, the short lines of a `--voice-sweep` came out sample-identical to the 0.17.7 fork (longer lines vary from
+  take to take on either pin), and the voice-replay and voice-soak self-checks passed.
+
+The fork's branch for a bump is named after the upstream release (`keyscribe/0.18.7`) and holds that release plus
+these commits. Older branches stay pushed while an older pin may still need them.
+
+Two defaults that arrived with 0.18.7 would download at launch, so the app opts out of both:
+
+- **The fp32 vocoder.** The library's `automatic` vocoder precision fetches `KokoroVocoder_v2` (about 47 MB) at load
+  on routes where the vocoder runs on the CPU path. The app, `--voice-sweep` and both voice tools pass `.float16`
+  (`KokoroVoice.vocoderPrecision`), which renders as before.
+- **The pronunciation files.** The library now reads the G2P models and the lexicon from the voice's own folder
+  (`models/kokoro-voice/kokoro`) instead of `~/.cache/fluidaudio/Models/kokoro`. Download fetches them there and
+  `KokoroVoice.isIntact` checks them there, so an install made before 0.10.8 without them shows Needs attention
+  rather than downloading them on its own. The old shared folder is left alone.
 
 Retire the fork by moving the pin to an upstream revision that contains the changes, then re-run the voice checks
 below. A bump on the fork rebases its commits onto the new upstream revision. FluidAudio provides Parakeet TDT
