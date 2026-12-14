@@ -69,9 +69,6 @@ public struct RewritePrompt: Equatable, Sendable {
 // dynamic constraints go in the system message; the instruction, opt-in context blocks, and content go in
 // the user message. Empty children are omitted; the whole <context> block drops if all are empty.
 public enum PromptAssembler {
-    // Candidate prompt changes under evaluation (`--rewrite-eval`). All off by default: `.baseline`
-    // must produce today's shipped prompt byte-for-byte. A feature that wins its eval graduates by
-    // making its branch unconditional and deleting the flag.
     public struct Options: Sendable, Equatable {
         public var appendFinalReminder: Bool
         public var fieldAffordanceRule: Bool

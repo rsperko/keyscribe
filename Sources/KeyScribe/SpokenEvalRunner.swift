@@ -13,7 +13,7 @@ enum SpokenEvalRunner {
             print("error: \(error)")
             return false
         }
-        guard let connection = RewriteEvalRunner.resolveConnection(id: connectionId) else { return false }
+        guard let connection = EvalConnection.resolve(id: connectionId) else { return false }
         print("Spoken eval: \(cases.count) cases × \(repeats) — \(connection.id) (\(connection.model))\n")
         let client = HTTPLLMClient()
         var failedCases: [String] = []

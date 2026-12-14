@@ -34,59 +34,6 @@ private func verdict(_ kind: RewriteEvalCheckResult.Kind, in results: [RewriteEv
     results.first { $0.kind == kind }?.passed
 }
 
-struct RewriteEvalManifestTests {
-    @Test func decodesInlinePromptWithDefaults() throws {
-        let json = """
-        {"schemaVersion": 1, "cases": [
-          {"id": "a", "prompt": "Clean up.", "transcript": "hi there",
-           "checks": {"mustContain": ["hi"]}}
-        ]}
-        """
-        let m = try RewriteEvalManifest.decode(Data(json.utf8))
-        #expect(m.cases.count == 1)
-        let c = try #require(m.cases.first)
-        #expect(c.modePrompt == "Clean up.")
-        #expect(c.tags.isEmpty)
-        #expect(c.screenTerms.isEmpty && c.tokens.isEmpty)
-        #expect(c.checks.mustContain == ["hi"])
-        #expect(c.checks.mustNotContain.isEmpty && c.checks.regexAbsent.isEmpty)
-    }
-
-    @Test func resolvesPromptId() throws {
-        let json = """
-        {"schemaVersion": 1,
-         "prompts": {"polish": "Polish the text."},
-         "cases": [{"id": "a", "promptId": "polish", "transcript": "hi", "checks": {}}]}
-        """
-        let m = try RewriteEvalManifest.decode(Data(json.utf8))
-        #expect(m.cases.first?.modePrompt == "Polish the text.")
-    }
-
-    @Test func unknownPromptIdThrows() {
-        let json = """
-        {"schemaVersion": 1, "cases": [{"id": "a", "promptId": "nope", "transcript": "hi", "checks": {}}]}
-        """
-        #expect(throws: (any Error).self) { try RewriteEvalManifest.decode(Data(json.utf8)) }
-    }
-
-    @Test func duplicateCaseIdThrows() {
-        let json = """
-        {"schemaVersion": 1, "cases": [
-          {"id": "a", "prompt": "p", "transcript": "hi", "checks": {}},
-          {"id": "a", "prompt": "p", "transcript": "ho", "checks": {}}
-        ]}
-        """
-        #expect(throws: (any Error).self) { try RewriteEvalManifest.decode(Data(json.utf8)) }
-    }
-
-    @Test func newerSchemaVersionThrows() {
-        let json = """
-        {"schemaVersion": 2, "cases": []}
-        """
-        #expect(throws: (any Error).self) { try RewriteEvalManifest.decode(Data(json.utf8)) }
-    }
-}
-
 struct RewriteEvalScoringTests {
     @Test func whitespaceOutputFailsNonEmpty() {
         #expect(verdict(.nonEmpty, in: results("  \n ", makeCase())) == false)

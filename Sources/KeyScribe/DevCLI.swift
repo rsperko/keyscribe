@@ -64,17 +64,8 @@ public enum DevCLI {
                 --engines <a,b,...>     Limit a recordings run to these engine ids.
                 --threshold <x>         Score cutoff (default \(AliasDiscovery.defaultThreshold)).
                 --cohort <a,b,...>      Limit a JSONL run to rows whose `cohort` is listed.
-              --rewrite-eval <dir>    Run the LLM rewrite-prompt eval over the text cases in <dir>/cases.json
-                                      against a saved BYOK connection, score each output with the corpus's
-                                      deterministic checks, and print a baseline-vs-variant report split by
-                                      scenario tag. Writes attempts to <dir>/results/ (gitignored). Headless:
-                                      network only, no mic/insertion. Exits non-zero on transport errors.
-                --connection <id>       Saved connection to call (required when more than one is saved).
-                --variants <a,b,...>    Limit to these prompt variants (default: all, including baseline).
-                --repeat <n>            Attempts per case × variant (default 1).
-                --raw                   Emit each model output as RAW <variant> <case> <verdict> <text>.
               --prompt-runner [--connection <id>] render|run --inputs FILE --variant V --stage raw|shipped --out DIR [--reply FILE]
-                                      Build one rewrite-eval case's request through a prompt variant, the runner side of
+                                      Build one rewrite case's request through a prompt variant, the runner side of
                                       an app prompt suite (evals/rewrite/README.md). render writes request.json and
                                       settings.json and calls nothing; run also calls the connection, or reads the raw
                                       reply from --reply, and writes reply.txt at the stage and checks.json. Writes no
@@ -501,33 +492,6 @@ public enum DevCLI {
             }
             done.wait()
             exit(status.load(ordering: .relaxed))
-        }
-
-        if let i = CommandLine.arguments.firstIndex(of: "--rewrite-eval"), i + 1 < CommandLine.arguments.count {
-            let dir = URL(fileURLWithPath: CommandLine.arguments[i + 1])
-            var variants = RewriteEvalVariants.all.map(\.id)
-            if let v = CommandLine.arguments.firstIndex(of: "--variants"), v + 1 < CommandLine.arguments.count {
-                variants = CommandLine.arguments[v + 1].split(separator: ",").map(String.init)
-            }
-            var connectionId: String?
-            if let c = CommandLine.arguments.firstIndex(of: "--connection"), c + 1 < CommandLine.arguments.count {
-                connectionId = CommandLine.arguments[c + 1]
-            }
-            var repeats = 1
-            if let r = CommandLine.arguments.firstIndex(of: "--repeat"), r + 1 < CommandLine.arguments.count {
-                repeats = max(1, Int(CommandLine.arguments[r + 1]) ?? 1)
-            }
-            let raw = CommandLine.arguments.contains("--raw")
-            let done = DispatchSemaphore(value: 0)
-            let ok = Atomic<Bool>(false)
-            Task.detached {
-                let passed = await RewriteEvalRunner.run(
-                    dir: dir, variantIds: variants, connectionId: connectionId, repeats: repeats, raw: raw)
-                ok.store(passed, ordering: .relaxed)
-                done.signal()
-            }
-            done.wait()
-            exit(ok.load(ordering: .relaxed) ? 0 : 1)
         }
 
         if let i = CommandLine.arguments.firstIndex(of: "--spoken-eval"), i + 1 < CommandLine.arguments.count {

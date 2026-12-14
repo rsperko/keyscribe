@@ -27,7 +27,7 @@ enum PromptRunnerCommand {
             fail("could not read \(parsed.inputs): \(error.localizedDescription)")
             return 1
         }
-        guard let connection = RewriteEvalRunner.resolveConnection(id: parsed.connectionId, report: printError) else { return 1 }
+        guard let connection = EvalConnection.resolve(id: parsed.connectionId, report: printError) else { return 1 }
         let built: PromptRunner.Built
         do {
             built = try PromptRunner.build(evalCase, variant: parsed.variant, connection: connection)

@@ -413,10 +413,10 @@ Rules:
 ### A looser candidate channel was measured and rejected (2026-10-19)
 
 A finder that offered the model every two-word window within one edit of a term (equal phonetic
-key, not an exact join), and separately within two, was run through `--rewrite-eval` with
-`--repeat 3`. Gemini 3.1 Flash Lite (preview) accepted every negative it was offered, on every
-attempt ("Please OpenAPI settings", "Datadog is done"), and also took the ChargeBee distractor;
-Qwen3-Coder 30B accepted "fast app" and "air flaw". Gemini restored "Yuga Bite" → Yugabyte with no
+key, not an exact join), and separately within two, was run through the rewrite eval
+(`evals/rewrite`) with three attempts per case. Gemini 3.1 Flash Lite (preview) accepted every
+negative it was offered, on every attempt ("Please OpenAPI settings", "Datadog is done"), and also
+took the ChargeBee distractor; Qwen3-Coder 30B accepted "fast app" and "air flaw". Gemini restored "Yuga Bite" → Yugabyte with no
 hint at all, from the prompt's ordinary cleanup. The model does not decline a sound-alike hint from
 sentence context, so the hint is never sent. The `split-word` cases in `evals/rewrite` stay as the
 bar any candidate channel has to pass.
@@ -446,7 +446,7 @@ What it broke decides it: on the model that over-accepts, "there is an air flaw 
 became "There is an Airflow in the design" on every repeat, and the hedged wording did worse than
 the blunt one.
 
-The harness run (2026-10-20, `--rewrite-eval evals/rewrite`, 51 cases, three repeats) compared each
+The harness run (2026-10-20, the rewrite eval over `evals/rewrite`, 51 cases, three repeats) compared each
 dictionary variant against production's own term handling (the local stage, then verbatim-present
 terms), not against a prompt with no terms, so a gain the stage already makes is not credited to the
 list. The dictionary was a shared 23-term developer list plus each case's terms:
@@ -564,7 +564,7 @@ Rules this supports:
 | Bias stress on entity-dense long clips; new-engine onboarding | `--benchmark corpus/bias [--raw]` | `corpus/bias/results.json` |
 | What a rule does to raw engine output | `--benchmark <dir> --raw`, then the text rule over the `RAW` lines | the corpora above |
 | Recovery rules in isolation | `FuzzyCorrectorTests` (adversarial negatives, known limitations) | — |
-| LLM term hints | `--rewrite-eval evals/rewrite --connection <id> --repeat 3` | `evals/rewrite/README.md` records each variant's verdict |
+| LLM term hints | `eval.py run --harness app --suite evals/rewrite --app-runner "KeyScribe --prompt-runner --connection <id>" --variant <v> --runs 3` | `evals/rewrite/README.md` records each variant's verdict |
 
 The Yugabyte sets, the bias re-run harness, and the word-list sweeps are local, dated artifacts;
 this file carries their numbers so they do not have to be found again.

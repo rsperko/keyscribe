@@ -224,7 +224,7 @@ Brevity is deliberately the prompt's job rather than a small answer-specific cap
 reasoning against the same limit, so a tight cap would cut answers off instead of shortening them.
 App and preceding-text context are never sent with an answer.
 
-The answering prompt has not yet been through the `--rewrite-eval` floor check; it ships behind the
+The answering prompt has not yet been through the rewrite eval's floor check (`evals/rewrite`); it ships behind the
 `ask_about_selection` flag until it has.
 
 ## Structure scope
@@ -245,10 +245,10 @@ The answering prompt has not yet been through the `--rewrite-eval` floor check; 
 
 Candidate prompt changes are **eval-gated, not adopted on judgment**: implement the change as a
 `PromptAssembler.Options` flag (off by default — `.baseline` stays byte-identical to the shipped
-prompt, test-enforced), add it as a variant in `RewriteEvalVariants`, and run
-`KeyScribe --rewrite-eval evals/rewrite` (harness, corpus, and check semantics in
-`evals/rewrite/README.md`) against a local model and the Gemini floor, or run the same cases one at a
-time through `KeyScribe --prompt-runner` from an external eval harness. A variant that wins graduates
+prompt, test-enforced), add it as a variant in `RewriteEvalVariants`, and run the case folders in
+`evals/rewrite` through `KeyScribe --prompt-runner` with skill-architect's `eval.py --harness app`
+(commands, corpus, and check semantics in `evals/rewrite/README.md`) against a local model and the
+Gemini floor, then `eval.py compare` the variant with the baseline. A variant that wins graduates
 by making its option unconditional and deleting the flag; one that loses is deleted.
 
 ## Sources

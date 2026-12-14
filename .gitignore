@@ -51,8 +51,8 @@ corpus/blips/*.wav
 # aliases/ held-out History phrase-finder corpus: your own voice stays local; manifest.json IS committed
 corpus/aliases/*.wav
 
-# rewrite-prompt eval (`KeyScribe --rewrite-eval`, `--prompt-runner`): cases.json, the case folders + README ARE committed; per-run
-# attempt dumps (model outputs, connection/model identity) stay local
+# rewrite-prompt eval (`KeyScribe --prompt-runner` under eval.py): the case folders + README ARE committed; per-run
+# results (model outputs, connection/model identity) stay local
 evals/rewrite/results/
 
 # direnv: local env (real .envrc may hold the notary API key); commit .envrc.example instead
