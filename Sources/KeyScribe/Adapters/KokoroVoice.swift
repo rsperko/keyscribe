@@ -105,7 +105,9 @@ struct SpokenPart: Sendable, Equatable {
 
 actor KokoroVoice: VoiceInstalling {
     struct NotInstalled: Error {}
-    struct LexiconUnavailable: Error {}
+    struct LexiconUnavailable: LocalizedError {
+        var errorDescription: String? { "The English pronunciation file could not be downloaded." }
+    }
 
     nonisolated static let vocoderPrecision = KokoroAneVocoderPrecision.float16
 

@@ -6,6 +6,8 @@ import Foundation
 
 enum Read: String { case pointer, locked }
 
+struct AlignmentInput: Error {}
+
 enum Arrays {
     static let tailSlackBytes = 16_384
 
@@ -69,6 +71,27 @@ enum Arrays {
         let a = try make([1, values.count], .int32)
         values.withUnsafeBufferPointer { a.dataPointer.bindMemory(to: Int32.self, capacity: values.count).update(from: $0.baseAddress!, count: values.count) }
         return a
+    }
+
+    static func align(d: MLMultiArray, tEn: MLMultiArray, durations: [Int32]) throws -> MLFeatureProvider {
+        let dShape = d.shape.map(\.intValue), tShape = tEn.shape.map(\.intValue)
+        guard d.dataType == .float16, tEn.dataType == .float16, dShape.count == 3, tShape.count == 3,
+              dShape[1] == durations.count, tShape[2] == durations.count, durations.allSatisfy({ $0 >= 0 })
+        else { throw AlignmentInput() }
+        let owners = durations.enumerated().flatMap { repeatElement($0.offset, count: Int($0.element)) }
+        let frames = owners.count, channels = dShape[2], textChannels = tShape[1]
+        let en = try make([1, channels, frames], .float16), asr = try make([1, textChannels, frames], .float16)
+        let ds = d.strides.map(\.intValue), ts = tEn.strides.map(\.intValue)
+        let dv = d.dataPointer.assumingMemoryBound(to: UInt16.self), tv = tEn.dataPointer.assumingMemoryBound(to: UInt16.self)
+        let ev = en.dataPointer.assumingMemoryBound(to: UInt16.self), av = asr.dataPointer.assumingMemoryBound(to: UInt16.self)
+        for channel in 0..<channels {
+            for (frame, token) in owners.enumerated() { ev[channel * frames + frame] = dv[token * ds[1] + channel * ds[2]] }
+        }
+        for channel in 0..<textChannels {
+            for (frame, token) in owners.enumerated() { av[channel * frames + frame] = tv[channel * ts[1] + token * ts[2]] }
+        }
+        return try MLDictionaryFeatureProvider(
+            dictionary: ["en": MLFeatureValue(multiArray: en), "asr": MLFeatureValue(multiArray: asr)])
     }
 
     static func rebuild16(_ source: MLMultiArray, _ read: Read) throws -> MLMultiArray {
@@ -182,9 +205,10 @@ func render(_ store: KokoroAneModelStore, phonemes: String, voice: String) async
         throw RenderFailure(reason: "the predicted durations exceed the model's frame limit")
     }
     let d = try take16(post, "d"), tEn = try take16(post, "t_en")
-    let alignInputs: [String: MLMultiArray] = ["pred_dur": try Arrays.i32(durations), "d": d, "t_en": tEn]
-    let alignment = try await predict(store.model(for: .alignment), alignInputs, &ms)
-    r.stageMs["alignment"] = ms
+    let alignStart = ContinuousClock.now
+    let alignment = try Arrays.align(d: d, tEn: tEn, durations: durations)
+    let aligned = alignStart.duration(to: .now)
+    r.stageMs["alignment"] = Double(aligned.components.seconds) * 1000 + Double(aligned.components.attoseconds) / 1e15
     let en = try take16(alignment, "en"), asr = try take16(alignment, "asr")
     let prosody = try await predict(store.model(for: .prosody), ["en": en, "style_s": sArr], &ms)
     r.stageMs["prosody"] = ms
@@ -208,14 +232,13 @@ func render(_ store: KokoroAneModelStore, phonemes: String, voice: String) async
 
     for (key, source) in kept where Arrays.raw(source) { r.lateZero[key] = Arrays.zeroShare(Arrays.floats(source, .locked)) }
     let emptied = checked.filter { (r.firstZero[$0] ?? 0) > 0.5 }
-    for (keys, model, inputs) in [(["d", "t_en"], KokoroAneStage.postAlbert, postInputs), (["en", "asr"], .alignment, alignInputs)]
-    where emptied.contains(where: keys.contains) {
+    if emptied.contains(where: ["d", "t_en"].contains) {
         var ignored = 0.0
         do {
-            let again = try await predict(store.model(for: model), inputs, &ignored)
-            for key in keys { r.rerunZero[key] = Arrays.zeroShare(Arrays.floats(output(again, key), .locked)) }
+            let again = try await predict(store.model(for: .postAlbert), postInputs, &ignored)
+            for key in ["d", "t_en"] { r.rerunZero[key] = Arrays.zeroShare(Arrays.floats(output(again, key), .locked)) }
         } catch {
-            r.rerunFailure = "\(model.rawValue) failed when run again"
+            r.rerunFailure = "\(KokoroAneStage.postAlbert.rawValue) failed when run again"
         }
     }
     return r
@@ -354,15 +377,14 @@ guard !sentences.isEmpty, sentences.allSatisfy({ KokoroAneVocab.phonemeLength($0
     stop("Each line of the phonemes file must be one sentence that fits one model call.")
 }
 
-var cpuAlign = KokoroAneComputeUnits.default
-cpuAlign.postAlbert = .cpuOnly
-cpuAlign.alignment = .cpuOnly
+var priorRoute = KokoroAneComputeUnits.default
+priorRoute.postAlbert = .cpuAndNeuralEngine
 let shipped = KokoroAneModelStore(directory: voiceDir, computeUnits: .default, variant: .english, version: .legacy, vocoderPrecision: .float16)
-let moved = KokoroAneModelStore(directory: voiceDir, computeUnits: cpuAlign, variant: .english, version: .legacy, vocoderPrecision: .float16)
+let moved = KokoroAneModelStore(directory: voiceDir, computeUnits: priorRoute, variant: .english, version: .legacy, vocoderPrecision: .float16)
 try await shipped.loadIfNeeded()
 try await moved.loadIfNeeded()
 let shippedManager = KokoroAneManager(variant: .english, directory: voiceDir, modelStore: shipped)
-let movedManager = KokoroAneManager(variant: .english, directory: voiceDir, computeUnits: cpuAlign, modelStore: moved)
+let movedManager = KokoroAneManager(variant: .english, directory: voiceDir, computeUnits: priorRoute, modelStore: moved)
 
 func describe(_ check: KokoroAneStepCheck?) -> [String: Any]? {
     guard let check else { return nil }
@@ -480,7 +502,7 @@ func record(_ r: Render, renderer: String, sentence: Int, phase: String, referen
 var reference: [String: [Render]] = [:]
 for arm in arms {
     var refs: [Render] = []
-    let libraryRoute = arm.name == "C" ? "library on the CPU route" : "library"
+    let libraryRoute = arm.name == "C" ? "library with PostAlbert on the Neural Engine" : "library"
     let source = Arm(name: libraryRoute) { try await library(arm.name == "C" ? movedManager : shippedManager, $0) }
     for (index, phonemes) in sentences.enumerated() {
         var tries = 0

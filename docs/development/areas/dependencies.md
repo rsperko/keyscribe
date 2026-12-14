@@ -127,6 +127,7 @@ cannot tell us these at runtime, so a bump re-checks them by hand:
   (`SourceInvariantsTests` holds the two pins together). On a bump, run `make voice-replay` and replay one kept reply:
   its self-check fails when the chain changed under it. Its `rendersAlike` list names the earlier revisions whose
   replies it still accepts: keep them only when the bump leaves a clean render sample for sample the same.
+  Both tools copy the alignment natively, as the library does since 0.18.7.
   `scripts/voice-soak` carries the same copy of the chain for its arm without the empty step check and pins the same
   revision; build it with `make voice-soak` on a bump.
 - **That the empty step result check still fits the model.** A model update could produce outputs with many exact

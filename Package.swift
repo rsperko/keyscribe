@@ -6,10 +6,10 @@ let packageDependencies: [Package.Dependency] = [
     // recognition behavior, and a bump can change transcripts with no build error to warn you. Bumping
     // one is a deliberate act that must re-run the STT benchmark and the VAD gate (--vad-probe over
     // corpus/blips AND corpus/commands) — see docs/development/areas/stt-engines.md "Silence / no-speech behavior".
-    // v0.17.7. The VAD artifact is pinned separately in SpeechPresenceDetector: 0.15.5 moved the SDK's
+    // v0.18.7. The VAD artifact is pinned separately in SpeechPresenceDetector: 0.15.5 moved the SDK's
     // default Silero model to v6.2.1 (PR #734, a one-line artifact swap), which FAILS the blips gate —
     // so KeyScribe names the v6.0.0 artifact itself. See docs/development/areas/dependencies.md "FluidAudio".
-    .package(url: "https://github.com/rsperko/FluidAudio.git", revision: "8ef7dc3d2e94cf8de85537cb47e17235fba256df"),
+    .package(url: "https://github.com/rsperko/FluidAudio.git", revision: "c2279cf4381767b68d90e483b755629ebb0fadaa"),
     .package(url: "https://github.com/rsperko/TOMLKit.git", revision: "6f35401dfcc971becdbe671d2db4ba16c1498c50"),
     .package(url: "https://github.com/argmaxinc/argmax-oss-swift.git", exact: "1.1.1"),
     .package(url: "https://github.com/rsperko/speech-swift.git", revision: "96273cd375783531129e5bb97a7ec25a7e717994"),

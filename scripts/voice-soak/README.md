@@ -7,7 +7,9 @@ cycle renders a short name, then a reply, then waits a random idle gap, and rota
 - **A**: the voice library as the app runs it, with its empty step check, on the default route.
 - **B**: the tool's own copy of the same chain without the check, reading outputs the way the library does, on the
   default route.
-- **C**: as A, with PostAlbert and Alignment on the CPU instead of the Neural Engine.
+- **C**: as A, with PostAlbert on the Neural Engine, the route the app used before FluidAudio 0.18.7.
+
+Alignment is a native copy in every arm, as in the library since 0.18.7.
 
 It renders fixed sentences given as phonemes, so it needs no text, and prints and logs none.
 
@@ -62,7 +64,7 @@ What each result shows, without proving a cause on its own:
   same inputs returned it whole.
 - Arm A's `fell back`: the step was empty after both; the app reads such a reply with the macOS voice.
 - Arm B, without the check: whether the late locked read came back whole, and whether a rerun did.
-- Faults in A and B with none in C over a similar number of renders: evidence that running those steps on the Neural
+- Faults in C with none in A and B over a similar number of renders: evidence that running PostAlbert on the Neural
   Engine is involved; compare the counts before concluding.
 
 Send the `SUMMARY` line, every `FAULT` line, and the run's `log.jsonl`.

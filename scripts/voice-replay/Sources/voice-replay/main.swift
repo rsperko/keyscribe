@@ -3,6 +3,8 @@ import Accelerate
 import FluidAudio
 import Foundation
 
+struct AlignmentInput: Error {}
+
 enum Arrays {
     static let tailSlackBytes = 16_384
 
@@ -59,6 +61,27 @@ enum Arrays {
         return a
     }
 
+    static func align(d: MLMultiArray, tEn: MLMultiArray, durations: [Int32]) throws -> MLFeatureProvider {
+        let dShape = d.shape.map(\.intValue), tShape = tEn.shape.map(\.intValue)
+        guard d.dataType == .float16, tEn.dataType == .float16, dShape.count == 3, tShape.count == 3,
+              dShape[1] == durations.count, tShape[2] == durations.count, durations.allSatisfy({ $0 >= 0 })
+        else { throw AlignmentInput() }
+        let owners = durations.enumerated().flatMap { repeatElement($0.offset, count: Int($0.element)) }
+        let frames = owners.count, channels = dShape[2], textChannels = tShape[1]
+        let en = try make([1, channels, frames], .float16), asr = try make([1, textChannels, frames], .float16)
+        let ds = d.strides.map(\.intValue), ts = tEn.strides.map(\.intValue)
+        let dv = d.dataPointer.assumingMemoryBound(to: UInt16.self), tv = tEn.dataPointer.assumingMemoryBound(to: UInt16.self)
+        let ev = en.dataPointer.assumingMemoryBound(to: UInt16.self), av = asr.dataPointer.assumingMemoryBound(to: UInt16.self)
+        for channel in 0..<channels {
+            for (frame, token) in owners.enumerated() { ev[channel * frames + frame] = dv[token * ds[1] + channel * ds[2]] }
+        }
+        for channel in 0..<textChannels {
+            for (frame, token) in owners.enumerated() { av[channel * frames + frame] = tv[channel * ts[1] + token * ts[2]] }
+        }
+        return try MLDictionaryFeatureProvider(
+            dictionary: ["en": MLFeatureValue(multiArray: en), "asr": MLFeatureValue(multiArray: asr)])
+    }
+
     static func rebuild16(_ source: MLMultiArray) throws -> MLMultiArray {
         let total = source.count
         guard contiguous(source), known(source) else { return try f16(source.shape.map(\.intValue), read(source)) }
@@ -104,7 +127,7 @@ struct Variant {
 }
 
 let nearMatch = 0.999
-let pinnedLibrary = "8ef7dc3d2e94cf8de85537cb47e17235fba256df"
+let pinnedLibrary = "c2279cf4381767b68d90e483b755629ebb0fadaa"
 let rendersAlike = [
     pinnedLibrary,
     "3d59a7b1c9e713f334017df25c2dc3a09d051c43",
@@ -167,7 +190,7 @@ func render(_ store: KokoroAneModelStore, phonemes: String, voice: String, empti
     let cap = Float(KokoroAneConstants.maxAcousticFrames)
     let durations = Arrays.read(outputs(post, "duration")).map { Int32(min(max($0.rounded(), 1), cap)) }
     let d = try take16(post, "d"), tEn = try take16(post, "t_en")
-    let alignment = try await predict(store.model(for: .alignment), ["pred_dur": try Arrays.i32(durations), "d": d, "t_en": tEn])
+    let alignment = try Arrays.align(d: d, tEn: tEn, durations: durations)
     let en = try take16(alignment, "en"), asr = try take16(alignment, "asr")
     let prosody = try await predict(store.model(for: .prosody), ["en": en, "style_s": sArr])
     let f0 = outputs(prosody, "F0"), n = outputs(prosody, "N")
