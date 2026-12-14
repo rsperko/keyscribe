@@ -24,10 +24,13 @@ struct RewriteEvalCorpusTests {
             .sorted { $0.lastPathComponent < $1.lastPathComponent }
         return try folders.map { folder in
             let yaml = try CaseYAML.parse(String(contentsOf: folder.appendingPathComponent("case.yaml"), encoding: .utf8))
-            var payload: [String: Any] = ["case": yaml["name"] ?? "", "inputs": yaml["inputs"] ?? [:]]
+            guard yaml["name"] as? String == folder.lastPathComponent, let tags = (yaml["tags"] ?? [String]()) as? [String] else {
+                throw CaseYAML.Unsupported(description: "\(folder.lastPathComponent): name must be the folder's name and tags a list")
+            }
+            var payload: [String: Any] = ["case": folder.lastPathComponent, "inputs": yaml["inputs"] ?? [:]]
             payload["checks"] = yaml["checks"]
             let evalCase = try PromptRunner.decodeCase(JSONSerialization.data(withJSONObject: payload))
-            return CorpusCase(tags: yaml["tags"] as? [String] ?? [], evalCase: evalCase)
+            return CorpusCase(tags: tags, evalCase: evalCase)
         }
     }
 
@@ -95,7 +98,11 @@ struct RewriteEvalCorpusTests {
     }
 
     @Test func caseYAMLRefusesWhatItDoesNotRead() {
-        for text in ["text: |\n  block\n", "text: \"double\"\n", "list:\n- key: value\n", "a: 1\na: 2\n"] {
+        let refused = [
+            "text: |\n  block\n", "text: \"double\"\n", "list:\n- key: value\n", "a: 1\na: 2\n",
+            "time: 9:00\n", "flag: yes\n", "flag: True\n", "none: ~\n", "day: 2026-07-10\n", "n: 010\n", "n: 1e3\n",
+        ]
+        for text in refused {
             #expect(throws: CaseYAML.Unsupported.self) { try CaseYAML.parse(text) }
         }
     }
@@ -197,8 +204,19 @@ private struct CaseYAML {
             throw unsupported("unsupported scalar \(text)")
         }
         if text == "true" || text == "false" { return text == "true" }
-        if text.wholeMatch(of: /-?[0-9]+(\.[0-9]+)?/) != nil, let number = Double(text) { return number }
+        if text.wholeMatch(of: /-?(0|[1-9][0-9]*)(\.[0-9]+)?/) != nil, let number = Double(text) { return number }
+        if Self.isYAML11Typed(text) { throw unsupported("\(text) is not a string in YAML 1.1; quote it") }
         return text
+    }
+
+    private static func isYAML11Typed(_ text: String) -> Bool {
+        text.wholeMatch(of: #/
+            y|Y|yes|Yes|YES|n|N|no|No|NO|True|TRUE|False|FALSE|on|On|ON|off|Off|OFF|~|null|Null|NULL|=|<<
+            | [-+]?(0b[01_]+ | 0[0-7_]+ | [0-9][0-9_]* | 0x[0-9a-fA-F_]+ | [0-9][0-9_]*(:[0-5]?[0-9])+)
+            | [-+]?([0-9][0-9_]*)?\.[0-9_]*([eE][-+]?[0-9]+)? | [-+]?[0-9][0-9_]*(:[0-5]?[0-9])+\.[0-9_]*
+            | [-+]?[0-9][0-9_]*[eE][-+]?[0-9]+ | [-+]?\.(inf|Inf|INF) | \.(nan|NaN|NAN)
+            | [0-9]{4}-[0-9]{1,2}-[0-9]{1,2}.*
+            /#) != nil
     }
 
     private mutating func skipBlank() {

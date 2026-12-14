@@ -20,7 +20,8 @@ python3 $EVAL compare evals/rewrite/results/baseline/result.json evals/rewrite/r
 
 Run every variant under test with the same runner command and `--runs`, then `compare` the two
 results: it pairs the cases, reports the holdout split apart, and lists each case the candidate
-regressed. `--case GLOB` and `--tag TAG` narrow a run. Results stay under `results/` (gitignored — they
+regressed. It judges a prompt change by default; compare a variant that changes the request settings
+instead, such as `temp-0`, with `--axis settings`. `--case GLOB` and `--tag TAG` narrow a run. Results stay under `results/` (gitignored — they
 embed model outputs and connection identity).
 
 ## The prompt runner
