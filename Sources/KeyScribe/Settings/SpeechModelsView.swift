@@ -144,9 +144,16 @@ struct SpeechModelsView: View {
                     Text("Speed").foregroundStyle(.secondary)
                     Text(SpeechModelChoiceCopy.speed(row.info.speed))
                 }
-                GridRow {
+                GridRow(alignment: .top) {
                     Text("Languages").foregroundStyle(.secondary)
-                    Text(languageScope(row.info))
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(languageScope(row.info))
+                        if let names = SpeechModelChoiceCopy.languageNames(row.info) {
+                            Text(names)
+                                .foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
                 }
                 GridRow {
                     Text("Storage").foregroundStyle(.secondary)

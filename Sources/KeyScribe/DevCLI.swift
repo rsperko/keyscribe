@@ -8,6 +8,7 @@ public enum DevCLI {
     // Handles any dev/admin flag present in the process arguments and exits; returns only when the
     // invocation is a plain menu-bar app launch.
     public static func handleFlags(agentIntegrations: AgentIntegrations = .builtIn) {
+        CohereModelProfile.applyRevisionPins()
         PasteboardReader.serveIfAsked()
         PasteboardReader.helper = Bundle.main.executableURL
         // `--help` / `-h`: print the CLI surface and exit. No arguments launches the menu-bar app.

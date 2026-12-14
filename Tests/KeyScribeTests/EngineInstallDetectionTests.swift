@@ -1,5 +1,6 @@
 import XCTest
 import AudioCommon
+import FluidAudio
 @testable import KeyScribeApp
 import KeyScribeKit
 
@@ -118,5 +119,46 @@ final class EngineInstallDetectionTests: XCTestCase {
         let cacheDir = try qwenCacheDir(profile: .large)
         try writeFiles(["config.json", "vocab.json", "merges.txt", "tokenizer_config.json"], into: cacheDir)
         XCTAssertEqual(Qwen3ASREngine(profile: .large, modelsDir: dir).verifyInstalled(in: dir), false)
+    }
+
+    func testCohereInstallRequiresBothCompiledModelsAndVocabWithoutStagingFiles() throws {
+        let variants: [(CohereModelProfile, String, String)] = [
+            (.nano, "cohere-transcribe-2.0-nano", "q8"),
+            (.large, "cohere-transcribe-2.0", "f16"),
+        ]
+        for (profile, folder, precision) in variants {
+            let engine = CohereEngine(profile: profile, modelsDir: dir)
+            XCTAssertEqual(engine.installDirNames, [folder])
+            let target = dir.appendingPathComponent("\(folder)/\(precision)", isDirectory: true)
+            let encoder = target.appendingPathComponent("cohere_encoder_v3.mlmodelc", isDirectory: true)
+            let decoder = target.appendingPathComponent("cohere_decoder_cache_external_v4.mlmodelc", isDirectory: true)
+            try writeFiles(["coremldata.bin"], into: encoder)
+            try FileManager.default.createDirectory(at: decoder, withIntermediateDirectories: true)
+            try writeFiles(["vocab.json"], into: target)
+            XCTAssertEqual(engine.verifyInstalled(in: dir), false)
+
+            try writeFiles(["coremldata.bin"], into: decoder)
+            XCTAssertEqual(engine.verifyInstalled(in: dir), true)
+
+            let weights = decoder.appendingPathComponent("weights", isDirectory: true)
+            try writeFiles(["weight.bin.partial"], into: weights)
+            XCTAssertEqual(engine.verifyInstalled(in: dir), false)
+            try FileManager.default.removeItem(at: weights)
+
+            try FileManager.default.removeItem(at: target.appendingPathComponent("vocab.json"))
+            XCTAssertEqual(engine.verifyInstalled(in: dir), false)
+        }
+    }
+
+    func testCohereRevisionPinsUseRepositoryRemotePaths() {
+        let previous = ModelRegistry.revisionOverrides
+        defer { ModelRegistry.revisionOverrides = previous }
+        CohereModelProfile.applyRevisionPins()
+        XCTAssertEqual(
+            ModelRegistry.revisionOverrides["FluidInference/cohere-transcribe-2.0-nano-coreml"],
+            "79acae34e5ca9a7f6c21615788db8fd67305423e")
+        XCTAssertEqual(
+            ModelRegistry.revisionOverrides["FluidInference/cohere-transcribe-2.0-coreml"],
+            "3f6bb6d6f043ce1b3f642a1e879f3aea01ece01c")
     }
 }

@@ -1,0 +1,127 @@
+import CoreML
+import FluidAudio
+import Foundation
+import KeyScribeKit
+
+struct CohereModelProfile: Sendable {
+    let id: String
+    let displayName: String
+    let model: CohereAsrConfig.Model
+    let revision: String
+    let computeUnits: MLComputeUnits?
+    let benefitsFromWarmupClip: Bool
+
+    static let nano = CohereModelProfile(
+        id: "cohere-transcribe-2-nano", displayName: "Cohere Transcribe 2 Nano",
+        model: .transcribe2Nano, revision: "79acae34e5ca9a7f6c21615788db8fd67305423e",
+        computeUnits: nil, benefitsFromWarmupClip: false)
+    static let large = CohereModelProfile(
+        id: "cohere-transcribe-2", displayName: "Cohere Transcribe 2",
+        model: .transcribe2, revision: "3f6bb6d6f043ce1b3f642a1e879f3aea01ece01c",
+        computeUnits: .cpuAndGPU, benefitsFromWarmupClip: true)
+
+    static func applyRevisionPins() {
+        for profile in [nano, large] {
+            ModelRegistry.revisionOverrides[profile.model.repo.remotePath] = profile.revision
+        }
+    }
+}
+
+actor CohereEngine: SpeechEngine {
+    nonisolated var id: String { profile.id }
+    nonisolated var displayName: String { profile.displayName }
+    nonisolated var benefitsFromWarmupClip: Bool { profile.benefitsFromWarmupClip }
+    nonisolated let supportsRecognitionBias = false
+    nonisolated let supportsSampleInput = true
+
+    nonisolated var installDirNames: [String] {
+        [String(profile.model.repo.folderName.prefix { $0 != "/" })]
+    }
+
+    private static let requiredFiles: Set<String> = [
+        ModelNames.CohereTranscribe.encoderV3CompiledFile,
+        ModelNames.CohereTranscribe.decoderCacheExternalV4CompiledFile,
+        ModelNames.CohereTranscribe.vocab,
+    ]
+
+    private let profile: CohereModelProfile
+    private let modelsDir: URL
+    private var loaded: (models: CoherePipeline.LoadedModels, pipeline: CoherePipeline)?
+
+    init(profile: CohereModelProfile, modelsDir: URL) {
+        self.profile = profile
+        self.modelsDir = modelsDir
+    }
+
+    nonisolated func verifyInstalled(in modelsDir: URL) -> Bool? {
+        Self.isComplete(at: modelsDir.appendingPathComponent(profile.model.repo.folderName, isDirectory: true))
+    }
+
+    private static func isComplete(at target: URL) -> Bool {
+        guard requiredFiles.allSatisfy({ name in
+            let path = name.hasSuffix(".mlmodelc") ? "\(name)/coremldata.bin" : name
+            let file = target.appendingPathComponent(path)
+            return (try? file.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true
+        }), let files = FileManager.default.enumerator(at: target, includingPropertiesForKeys: nil) else {
+            return false
+        }
+        return !files.contains { ($0 as? URL)?.pathExtension == "partial" }
+    }
+
+    func loadIfNeeded() async throws {
+        try await ensureLoaded(progress: nil, allowDownload: false)
+    }
+
+    func load(progress: (@Sendable (ModelLoadProgress) -> Void)?) async throws {
+        try await ensureLoaded(progress: progress, allowDownload: true)
+        progress?(.init(phase: "Ready", fraction: 1))
+    }
+
+    private func ensureLoaded(
+        progress: (@Sendable (ModelLoadProgress) -> Void)?, allowDownload: Bool
+    ) async throws {
+        guard loaded == nil else { return }
+        let profile = self.profile
+        let repo = profile.model.repo
+        let target = modelsDir.appendingPathComponent(repo.folderName, isDirectory: true)
+        let compile: @Sendable () async throws -> CoherePipeline.LoadedModels = {
+            guard Self.isComplete(at: target) else { throw EngineError.notInitialized }
+            progress?(.init(phase: "Compiling speech model…", fraction: 0.95))
+            return try await CoherePipeline.loadModels(
+                encoderDir: target, decoderDir: target, vocabDir: target, model: profile.model,
+                computeUnits: profile.computeUnits, wordTimestamps: false)
+        }
+        let models: CoherePipeline.LoadedModels
+        if Self.isComplete(at: target) {
+            models = try await compile()
+        } else {
+            guard allowDownload else { throw EngineError.notInitialized }
+            var handler: ProgressHandler?
+            if let progress {
+                handler = { snapshot in
+                    progress(.init(phase: "Downloading speech model…", fraction: min(snapshot.fractionCompleted * 2, 1) * 0.9))
+                }
+            }
+            models = try await ModelHub.loadWithRecovery(
+                repo, directory: modelsDir, requiredFiles: Self.requiredFiles, progressHandler: handler, load: compile)
+        }
+        loaded = (models, CoherePipeline())
+    }
+
+    func transcribe(wavURL: URL, biasTerms: [String]) async throws -> String {
+        let samples = try AudioDecoder.pcmMono(wavURL, sampleRate: captureSampleRate)
+        return try await transcribe(samples: samples, sampleRate: captureSampleRate, biasTerms: biasTerms)
+    }
+
+    func transcribe(samples: [Float], sampleRate: Int, biasTerms: [String]) async throws -> String {
+        try await loadIfNeeded()
+        guard let loaded else { throw EngineError.notInitialized }
+        let result = try await loaded.pipeline.transcribeLong(
+            audio: samples, models: loaded.models, language: nil, transcriptMode: .verbatim)
+        return result.text.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    func evict() async {
+        loaded = nil
+    }
+}

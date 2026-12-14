@@ -1,7 +1,7 @@
 import Foundation
 
 public enum EngineKind: String, Codable, Sendable, Equatable {
-    case parakeet, whisper, apple, qwen3asr
+    case parakeet, whisper, apple, qwen3asr, cohere
 }
 
 // Graded against the best model offered rather than a fixed scale, so the top label always means "nothing
@@ -41,6 +41,7 @@ public struct SpeechModelInfo: Equatable, Sendable, Identifiable {
     public let displayName: String
     public let summary: String
     public let languageCount: Int?
+    public let languageCodes: [String]?
     public let approxDownloadBytes: Int64
     // Resident memory while dictating (wired-inclusive, measured via `--mem-probe`). On Apple Silicon the
     // accelerator wires model weights into RAM outside this process's footprint, so this is far more honest
@@ -64,13 +65,14 @@ public struct SpeechModelInfo: Equatable, Sendable, Identifiable {
         id: String, kind: EngineKind, displayName: String, summary: String, languageCount: Int?,
         approxDownloadBytes: Int64, systemManaged: Bool, isDefaultEnglish: Bool,
         supportsRecognitionBias: Bool, averageWER: Double, realTimeFactor: Double, approxMemoryBytes: Int64 = 0,
-        isLegacy: Bool = false, maxRecordingSeconds: Double? = nil
+        isLegacy: Bool = false, maxRecordingSeconds: Double? = nil, languageCodes: [String]? = nil
     ) {
         self.id = id
         self.kind = kind
         self.displayName = displayName
         self.summary = summary
         self.languageCount = languageCount
+        self.languageCodes = languageCodes
         self.approxDownloadBytes = approxDownloadBytes
         self.approxMemoryBytes = approxMemoryBytes
         self.systemManaged = systemManaged
@@ -92,6 +94,8 @@ public struct SpeechModelInfo: Equatable, Sendable, Identifiable {
 }
 
 public enum SpeechModelCatalog {
+    private static let cohereLanguageCodes = ["en", "fr", "de", "it", "es", "pt", "el", "nl", "pl", "zh", "ja", "ko", "vi", "ar"]
+
     public static let all: [SpeechModelInfo] = [
         SpeechModelInfo(
             id: "parakeet-ultra", kind: .parakeet, displayName: "Parakeet Ultra",
@@ -136,6 +140,18 @@ public enum SpeechModelCatalog {
             languageCount: 52, approxDownloadBytes: 2_470_000_000, systemManaged: false,
             isDefaultEnglish: false, supportsRecognitionBias: true, averageWER: 8.2, realTimeFactor: 0.039,
             approxMemoryBytes: 3_300_000_000, maxRecordingSeconds: 720),
+        SpeechModelInfo(
+            id: "cohere-transcribe-2-nano", kind: .cohere, displayName: "Cohere Transcribe 2 Nano",
+            summary: "Accurate in noise, in 14 languages it detects by itself.",
+            languageCount: cohereLanguageCodes.count, approxDownloadBytes: 585_000_000, systemManaged: false,
+            isDefaultEnglish: false, supportsRecognitionBias: false, averageWER: 7.0, realTimeFactor: 0.022,
+            approxMemoryBytes: 120_000_000, languageCodes: cohereLanguageCodes),
+        SpeechModelInfo(
+            id: "cohere-transcribe-2", kind: .cohere, displayName: "Cohere Transcribe 2",
+            summary: "Larger than Cohere Transcribe 2 Nano, with higher accuracy and high memory use.",
+            languageCount: cohereLanguageCodes.count, approxDownloadBytes: 4_340_000_000, systemManaged: false,
+            isDefaultEnglish: false, supportsRecognitionBias: false, averageWER: 5.95, realTimeFactor: 0.042,
+            approxMemoryBytes: 2_100_000_000, languageCodes: cohereLanguageCodes),
         SpeechModelInfo(
             id: "apple", kind: .apple, displayName: "Apple Speech",
             summary: "Native macOS transcription. No download, fastest startup.",
