@@ -8,8 +8,9 @@ struct VoiceCommandOriginLeavingTests {
     let app: Int32 = 67915
     let owners: [UInt32: Int32] = [520: 57268, 558: 67915, 559: 67915, 700: 400]
 
-    func origin(axWindow: UInt32, frontmost: UInt32?) -> VoiceCommandOrigin? {
-        let picked = OwnedWindow.pick(axWindow, pid: app, owner: { owners[$0] }, frontmost: { frontmost })
+    func origin(axWindow: UInt32, frontmost: UInt32) -> VoiceCommandOrigin? {
+        let onScreen = [frontmost, 520].map { OwnedWindow.OnScreen(id: $0, owner: owners[$0]) }
+        let picked = OwnedWindow.pick(axWindow, pid: app, owner: { owners[$0] }, frontToBack: { onScreen })
         return DictationController.origin(of: TargetSnapshot(
             bundleId: bundle, pid: app, focusedWindowId: picked.windowId, focusedWindowIsForeign: picked.isForeign))
     }

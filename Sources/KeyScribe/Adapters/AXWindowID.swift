@@ -11,7 +11,7 @@ enum AXWindowID {
     }
 
     nonisolated static func owned(_ window: CGWindowID, by pid: pid_t, excluding excluded: CGWindowID? = nil) -> OwnedWindow {
-        OwnedWindow.pick(window, pid: pid, owner: owner, frontmost: { frontmost(excluding: excluded) })
+        OwnedWindow.pick(window, pid: pid, owner: owner, frontToBack: { onScreen(excluding: excluded) })
     }
 
     nonisolated static func owner(_ window: CGWindowID) -> pid_t? {
@@ -26,12 +26,12 @@ enum AXWindowID {
         return owner(window)
     }
 
-    nonisolated private static func frontmost(excluding excluded: CGWindowID?) -> CGWindowID? {
+    nonisolated private static func onScreen(excluding excluded: CGWindowID?) -> [OwnedWindow.OnScreen] {
         let info = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
-        return info.lazy.compactMap { entry -> CGWindowID? in
-            guard entry[kCGWindowLayer as String] as? Int == 0, let number = entry[kCGWindowNumber as String] as? CGWindowID,
-                  number != excluded else { return nil }
-            return number
-        }.first
+        return info.compactMap { entry in
+            guard let number = entry[kCGWindowNumber as String] as? CGWindowID, number != excluded,
+                  let layer = entry[kCGWindowLayer as String] as? Int else { return nil }
+            return OwnedWindow.OnScreen(id: number, owner: entry[kCGWindowOwnerPID as String] as? pid_t, layer: layer)
+        }
     }
 }

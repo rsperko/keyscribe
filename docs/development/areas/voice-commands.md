@@ -107,8 +107,9 @@ review keeps finding the same few of them.
   after the cutoff or once input followed the release; input after the ask reads again rather than taking an answer
   the input may have changed; a recipient must be in the window the take started in, and so must a problem that
   clears it. A window counts as an app's only when the window server says that app's process owns it: an installed
-  web app's process can name its browser's window as the focused element's window, so the press then takes the
-  frontmost on-screen window when the app owns it. When it does not, the press window stays foreign: insertion still
+  web app's process can name its browser's window as the focused element's window, so the press then walks the
+  on-screen windows front to back and takes the first ordinary-level one when the app owns it. When that window
+  is not the app's, or the foreign window itself comes first, the press window stays foreign: insertion still
   compares it, and the take checks only the process. The dropped read's fact names each window's owning pid and
   marks a foreign press window. During an Agent take, input while the user still speaks reads again, one read at a time; a read that
   does not answer (another app in front, no answer in time) keeps the target it had, and input after release reads
