@@ -88,6 +88,12 @@ The Cohere rows were measured 2026-12-14 on the same joined takes, plus a 17.5-m
 limit of its own. A 13.4-minute take took about 10 s to transcribe on Nano and about 20 s on Cohere
 Transcribe 2.
 
+Past 35 seconds a Cohere model cuts the audio into overlapping windows. FluidAudio measured those windows
+losing up to a quarter of long read Japanese and Chinese speech when the language is detected rather than
+named, as it is here. Synthetic `say` takes measured 2026-12-14 (2.3 minutes of Japanese, 2 minutes of
+Chinese, with and without pauses) lost nothing: at most 1.4% character error rate on either model. Long Japanese
+and Chinese dictation still needs a check with real voices.
+
 Transcription is batch only. A streaming path for Apple Speech was measured on 2026-11-11 over 107
 real-voice clips (`corpus/stt`): word error rate matched batch (10.5% both ways), and over the 84 clips long
 enough to stream, release→text fell from 110 ms to 85 ms. That gain was too small to keep a second path, so
