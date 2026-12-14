@@ -101,12 +101,12 @@ pipeline stages cannot stay purely theoretical until late in the build (cf. `roa
 
 ## B. Underlying STT model families (our pluggable engines)
 
-KeyScribe ships a curated set of models across four engine families — **Parakeet**, **Whisper**,
-**Apple Speech** (macOS 26+), and **Qwen3-ASR**. The shipped roster, with sizes and per-model
+KeyScribe ships a curated set of models across the **Parakeet**, **Whisper**, **Apple Speech** (macOS
+26+), **Qwen3-ASR**, and **Cohere Transcribe** engine families. The shipped roster, with sizes and per-model
 language coverage, is in `../reference/stt_benchmarks.md`. Here is the state of each family as of
 2026. A 13,000-recording shootout by Dictato first flagged **Qwen3** as a rising option; on the
-current KeyScribe 107-clip single-speaker benchmark, Whisper Large v3 Turbo, Qwen3-ASR 1.7B, and
-Whisper Small are effectively the top accuracy cluster. See `../reference/stt_benchmarks.md` instead of
+current KeyScribe 107-clip single-speaker benchmark, Cohere Transcribe 2 leads, with Cohere Transcribe 2
+Nano and Whisper Large v3 Turbo next. See `../reference/stt_benchmarks.md` instead of
 treating this table as a personal ranking.
 
 | Engine | Speed (Apple Silicon) | Accuracy (English WER) | Languages | Notes |

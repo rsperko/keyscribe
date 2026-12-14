@@ -54,15 +54,18 @@ actor CohereEngine: SpeechEngine {
     }
 
     nonisolated func verifyInstalled(in modelsDir: URL) -> Bool? {
-        Self.isComplete(at: modelsDir.appendingPathComponent(profile.model.repo.folderName, isDirectory: true))
+        Self.isComplete(at: modelsDir.appendingPathComponent(profile.model.repo.folderName, isDirectory: true), revision: profile.revision)
     }
 
-    private static func isComplete(at target: URL) -> Bool {
-        guard requiredFiles.allSatisfy({ name in
-            let path = name.hasSuffix(".mlmodelc") ? "\(name)/coremldata.bin" : name
-            let file = target.appendingPathComponent(path)
-            return (try? file.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true
-        }), let files = FileManager.default.enumerator(at: target, includingPropertiesForKeys: nil) else {
+    private static func isComplete(at target: URL, revision: String) -> Bool {
+        let marker = try? String(contentsOf: target.appendingPathComponent(".fluidaudio-revision"), encoding: .utf8)
+        guard marker?.trimmingCharacters(in: .whitespacesAndNewlines) == revision,
+            requiredFiles.allSatisfy({ name in
+                let paths = name.hasSuffix(".mlmodelc") ? ["\(name)/coremldata.bin", "\(name)/model.mil"] : [name]
+                return paths.allSatisfy { path in
+                    (try? target.appendingPathComponent(path).resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true
+                }
+            }), let files = FileManager.default.enumerator(at: target, includingPropertiesForKeys: nil) else {
             return false
         }
         return !files.contains { ($0 as? URL)?.pathExtension == "partial" }
@@ -81,29 +84,22 @@ actor CohereEngine: SpeechEngine {
         progress: (@Sendable (ModelLoadProgress) -> Void)?, allowDownload: Bool
     ) async throws {
         guard loaded == nil else { return }
+        guard allowDownload || verifyInstalled(in: modelsDir) == true else { throw EngineError.notInitialized }
         let profile = self.profile
-        let repo = profile.model.repo
-        let target = modelsDir.appendingPathComponent(repo.folderName, isDirectory: true)
-        let compile: @Sendable () async throws -> CoherePipeline.LoadedModels = {
-            guard Self.isComplete(at: target) else { throw EngineError.notInitialized }
+        let target = modelsDir.appendingPathComponent(profile.model.repo.folderName, isDirectory: true)
+        var handler: ProgressHandler?
+        if let progress {
+            handler = { snapshot in
+                progress(.init(phase: "Downloading speech model…", fraction: min(snapshot.fractionCompleted * 2, 1) * 0.9))
+            }
+        }
+        let models = try await ModelHub.loadWithRecovery(
+            profile.model.repo, directory: modelsDir, requiredFiles: Self.requiredFiles, progressHandler: handler
+        ) {
             progress?(.init(phase: "Compiling speech model…", fraction: 0.95))
             return try await CoherePipeline.loadModels(
                 encoderDir: target, decoderDir: target, vocabDir: target, model: profile.model,
                 computeUnits: profile.computeUnits, wordTimestamps: false)
-        }
-        let models: CoherePipeline.LoadedModels
-        if Self.isComplete(at: target) {
-            models = try await compile()
-        } else {
-            guard allowDownload else { throw EngineError.notInitialized }
-            var handler: ProgressHandler?
-            if let progress {
-                handler = { snapshot in
-                    progress(.init(phase: "Downloading speech model…", fraction: min(snapshot.fractionCompleted * 2, 1) * 0.9))
-                }
-            }
-            models = try await ModelHub.loadWithRecovery(
-                repo, directory: modelsDir, requiredFiles: Self.requiredFiles, progressHandler: handler, load: compile)
         }
         loaded = (models, CoherePipeline())
     }

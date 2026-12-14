@@ -132,12 +132,24 @@ final class EngineInstallDetectionTests: XCTestCase {
             let target = dir.appendingPathComponent("\(folder)/\(precision)", isDirectory: true)
             let encoder = target.appendingPathComponent("cohere_encoder_v3.mlmodelc", isDirectory: true)
             let decoder = target.appendingPathComponent("cohere_decoder_cache_external_v4.mlmodelc", isDirectory: true)
-            try writeFiles(["coremldata.bin"], into: encoder)
+            let marker = target.appendingPathComponent(".fluidaudio-revision")
+            try writeFiles(["coremldata.bin", "model.mil"], into: encoder)
             try FileManager.default.createDirectory(at: decoder, withIntermediateDirectories: true)
             try writeFiles(["vocab.json"], into: target)
+            try Data(profile.revision.utf8).write(to: marker)
             XCTAssertEqual(engine.verifyInstalled(in: dir), false)
 
             try writeFiles(["coremldata.bin"], into: decoder)
+            XCTAssertEqual(engine.verifyInstalled(in: dir), false)
+
+            try writeFiles(["model.mil"], into: decoder)
+            XCTAssertEqual(engine.verifyInstalled(in: dir), true)
+
+            try Data("0000000000000000000000000000000000000000\n".utf8).write(to: marker)
+            XCTAssertEqual(engine.verifyInstalled(in: dir), false)
+            try FileManager.default.removeItem(at: marker)
+            XCTAssertEqual(engine.verifyInstalled(in: dir), false)
+            try Data("\(profile.revision)\n".utf8).write(to: marker)
             XCTAssertEqual(engine.verifyInstalled(in: dir), true)
 
             let weights = decoder.appendingPathComponent("weights", isDirectory: true)
@@ -147,6 +159,13 @@ final class EngineInstallDetectionTests: XCTestCase {
 
             try FileManager.default.removeItem(at: target.appendingPathComponent("vocab.json"))
             XCTAssertEqual(engine.verifyInstalled(in: dir), false)
+        }
+    }
+
+    func testCohereLanguageListMatchesTheModelsLanguages() {
+        let codes = Set(CohereAsrConfig.Language.allCases.map(\.rawValue))
+        for id in ["cohere-transcribe-2-nano", "cohere-transcribe-2"] {
+            XCTAssertEqual(SpeechModelCatalog.entry(for: id).flatMap(\.languageCodes).map(Set.init), codes, id)
         }
     }
 
