@@ -96,6 +96,7 @@ protocol AgentTakeHost: AnyObject {
     var eligibleModes: [Mode]? { get }
     var takePlan: ResolvedConfig { get }
     var captureOrigin: VoiceCommandOrigin? { get }
+    var captureForeignWindow: String? { get }
     var captureWasLost: Bool { get }
     var stoppedAtLimit: Bool { get }
     var limitPhrase: String { get }
@@ -499,7 +500,7 @@ final class AgentTake {
 
     private func noteNotAdmitted(_ shown: FrontSession, _ rejected: Rejection, trace: Int?) {
         guard let host else { return }
-        let origin = host.captureOrigin.map { "\($0.bundleId)/\($0.pid.map(String.init) ?? "any pid")/\(owned($0.windowId) ?? "any window")" } ?? "none"
+        let origin = host.captureOrigin.map { "\($0.bundleId)/\($0.pid.map(String.init) ?? "any pid")/\(originWindow($0, host))" } ?? "none"
         let app = "\(shown.app.bundle)/\(shown.app.pid)/\(owned(shown.app.window) ?? "no window")"
         Log.agents.notice(
             "front read dropped: shown=\(shown.id, privacy: .private) app=\(app, privacy: .public) origin=\(origin, privacy: .public) listed=\(rejected.listed, privacy: .public) directory=\(rejected.directory, privacy: .public)")
@@ -507,6 +508,10 @@ final class AgentTake {
         noteDrop(trace, "admits: listed \(rejected.listed), directory \(rejected.directory), "
             + (rejected.sameWindow ? "same window" : "leaving: origin \(origin), shown app \(app)"))
         if judged, !rejected.sameWindow { noteWindowChanged(trace) }
+    }
+
+    private func originWindow(_ origin: VoiceCommandOrigin, _ host: AgentTakeHost) -> String {
+        owned(origin.windowId) ?? owned(host.captureForeignWindow).map { "foreign \($0)" } ?? "any window"
     }
 
     private func owned(_ window: String?) -> String? {

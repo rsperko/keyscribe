@@ -2911,6 +2911,7 @@ struct AgentDeliveryWiringTests {
 
     enum PressOrigin: String, CaseIterable, Sendable { case sameWindow, anotherWindow, anotherPid, none, addressNamesAnotherConversation, anotherWindowThenAClickAndAnUnansweredRead
         case anotherWindowThenAClickAndSeveralBoxes, addressRecheckOutlastsTheWait, sameWindowThenAClickAndSeveralBoxes, recheckFindsNoPage
+        case foreignWindow, foreignWindowAnotherPid
     }
 
     @Test(arguments: PressOrigin.allCases)
@@ -2958,6 +2959,8 @@ struct AgentDeliveryWiringTests {
         case .anotherWindow, .anotherWindowThenAClickAndAnUnansweredRead, .anotherWindowThenAClickAndSeveralBoxes:
             TargetSnapshot(bundleId: browser.bundle, pid: Int32(browser.pid), focusedWindowId: "cg:2")
         case .anotherPid: TargetSnapshot(bundleId: browser.bundle, pid: 41, focusedWindowId: "cg:1")
+        case .foreignWindow: TargetSnapshot(bundleId: browser.bundle, pid: Int32(browser.pid), focusedWindowId: "cg:3", focusedWindowIsForeign: true)
+        case .foreignWindowAnotherPid: TargetSnapshot(bundleId: browser.bundle, pid: 41, focusedWindowId: "cg:3", focusedWindowIsForeign: true)
         case .none: TargetSnapshot(bundleId: nil)
         }
         let rig = await rig("Ping.", front: FrontWindow(snapshot), frontGrace: .seconds(1),
@@ -2968,7 +2971,7 @@ struct AgentDeliveryWiringTests {
         }
         if origin == .addressRecheckOutlastsTheWait { rig.controller.frontHoldLimit = .milliseconds(50) }
         rig.controller.frontApp = { FrontApp(bundle: browser.bundle, pid: browser.pid, name: browser.name, window: browser.window) }
-        rig.controller.windowOwner = { ["cg:1": 40, "cg:2": 40][$0] }
+        rig.controller.windowOwner = { ["cg:1": 40, "cg:2": 40, "cg:3": 57268][$0] }
         func id(_ native: String) -> String {
             AgentSessionID.make(agent: "ultimate", native: AgentHostLocation(host: "ultimate", instance: home, native: native).conversationKey)
         }
@@ -2998,7 +3001,7 @@ struct AgentDeliveryWiringTests {
         await rig.controller.dictationTask?.value
         let sent = rig.sent.compactMap { if case .submit(_, let session, _, _, _, _, _, _) = $0.0 { session } else { nil } }
         let errors = rig.hud.states.compactMap { if case .error(let shown, _, _, _) = $0 { shown } else { nil } }
-        if origin == .sameWindow {
+        if [.sameWindow, .foreignWindow].contains(origin) {
             #expect(sent == [id("77")], "\(errors)")
             return
         }
@@ -3028,9 +3031,11 @@ struct AgentDeliveryWiringTests {
         switch origin {
         case .anotherWindow: #expect(dropped?.contains("leaving: origin com.google.Chrome.app.x/40/cg:2 (owner 40),") == true, "\(facts)")
         case .anotherPid: #expect(dropped?.contains("leaving: origin com.google.Chrome.app.x/41/cg:1 (owner 40),") == true, "\(facts)")
+        case .foreignWindowAnotherPid:
+            #expect(dropped?.contains("leaving: origin com.google.Chrome.app.x/41/foreign cg:3 (owner 57268),") == true, "\(facts)")
         default: break
         }
-        let windowChanged = [.anotherWindow, .anotherPid, .anotherWindowThenAClickAndSeveralBoxes].contains(origin)
+        let windowChanged = [.anotherWindow, .anotherPid, .anotherWindowThenAClickAndSeveralBoxes, .foreignWindowAnotherPid].contains(origin)
         #expect(errors.contains { $0.hasPrefix(AgentTake.windowChangedLine) } == windowChanged, "\(errors)")
         #expect(facts.first { $0.label == FrontReadTrace.reportLabel }?.value.hasPrefix("conversation 77, page 93, focused, choices 93 77, seq 4") == true, "\(facts)")
         #expect(facts.first { $0.label == FrontReadTrace.readLabel }?.value.contains("ms after the press") == true, "\(facts)")

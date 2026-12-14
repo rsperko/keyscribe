@@ -38,7 +38,8 @@ enum ContextProbe {
         let state = focusedState(pid: pid, excluding: excluded, readsText: true)
         return TargetSnapshot(
             bundleId: front?.bundleIdentifier, pid: pid,
-            focusedWindowId: state.windowId, isSecureField: state.isSecure, takesNoText: state.takesNoText)
+            focusedWindowId: state.windowId, focusedWindowIsForeign: state.windowIsForeign, isSecureField: state.isSecure,
+            takesNoText: state.takesNoText)
     }
 
     // Off-main variant of `snapshot`: the frontmost-app identity is read on the main actor, then the AX
@@ -51,8 +52,8 @@ enum ContextProbe {
         guard let pid else { return TargetSnapshot(bundleId: bundleId, pid: nil) }
         let snapshot = await AXApplication.read(pid) {
             let state = focusedState(pid: pid, excluding: excluded, readsText: true)
-            return TargetSnapshot(bundleId: bundleId, pid: pid,
-                                  focusedWindowId: state.windowId, isSecureField: state.isSecure, takesNoText: state.takesNoText)
+            return TargetSnapshot(bundleId: bundleId, pid: pid, focusedWindowId: state.windowId, focusedWindowIsForeign: state.windowIsForeign,
+                                  isSecureField: state.isSecure, takesNoText: state.takesNoText)
         }
         // Focus can move during the (potentially stalling) detached AX walk. If the frontmost process is no
         // longer the one we walked, the window/secure fields describe a stale target — report the CURRENT
@@ -70,15 +71,17 @@ enum ContextProbe {
     // non-secure; a nil window never blocks insertion.
     nonisolated static func focusedState(
         pid: pid_t, excluding excluded: CGWindowID? = nil, readsText: Bool = false
-    ) -> (windowId: String?, isSecure: Bool, takesNoText: Bool) {
-        guard let app = AXApplication.element(pid) else { return (nil, false, false) }
+    ) -> (windowId: String?, windowIsForeign: Bool, isSecure: Bool, takesNoText: Bool) {
+        guard let app = AXApplication.element(pid) else { return (nil, false, false, false) }
         AXUIElementSetMessagingTimeout(app, 0.1)
         guard let focused = axChild(app, attribute: kAXFocusedUIElementAttribute) else {
-            return (appFocusedWindowId(app: app, pid: pid, excluding: excluded), false, false)
+            let window = windowId(of: appFocusedWindow(app: app, excluding: excluded), pid: pid, excluding: excluded)
+            return (window.id, window.foreign, false, false)
         }
         let isSecure = subrole(of: focused) == (kAXSecureTextFieldSubrole as String)
         let noText = readsText && plainlyTakesNoText(focused)
-        return (windowId(ofElement: focused, app: app, pid: pid, excluding: excluded), isSecure, noText)
+        let window = windowId(of: window(ofElement: focused, app: app, excluding: excluded), pid: pid, excluding: excluded)
+        return (window.id, window.foreign, isSecure, noText)
     }
 
     nonisolated private static func plainlyTakesNoText(_ element: AXUIElement) -> Bool {
@@ -99,26 +102,20 @@ enum ContextProbe {
         return TextTarget.plainlyTakesNoText(role: TextTarget.page, valueSettable: valueSettable, editableAncestor: editableAncestor)
     }
 
-    // The window id string for a given element's containing window, honoring the HUD exclusion. Falls back to
-    // the app's focused window when the element exposes no window attribute.
-    nonisolated private static func windowId(ofElement element: AXUIElement, app: AXUIElement, pid: pid_t, excluding excluded: CGWindowID?) -> String? {
+    // A given element's containing window, honoring the HUD exclusion. Falls back to the app's focused window
+    // when the element exposes no window attribute.
+    nonisolated private static func window(ofElement element: AXUIElement, app: AXUIElement, excluding excluded: CGWindowID?) -> AXUIElement? {
         guard let window = axChild(element, attribute: kAXWindowAttribute) else {
-            return appFocusedWindowId(app: app, pid: pid, excluding: excluded)
+            return appFocusedWindow(app: app, excluding: excluded)
         }
-        if let excluded, AXWindowID.of(window) == excluded {
-            guard let main = axChild(app, attribute: kAXMainWindowAttribute) else { return nil }
-            return windowIdString(of: main, app: app, pid: pid, excluding: excluded)
-        }
-        return windowIdString(of: window, app: app, pid: pid, excluding: excluded)
+        if let excluded, AXWindowID.of(window) == excluded { return axChild(app, attribute: kAXMainWindowAttribute) }
+        return window
     }
 
-    nonisolated private static func appFocusedWindowId(app: AXUIElement, pid: pid_t, excluding excluded: CGWindowID?) -> String? {
+    nonisolated private static func appFocusedWindow(app: AXUIElement, excluding excluded: CGWindowID?) -> AXUIElement? {
         guard let focused = axChild(app, attribute: kAXFocusedWindowAttribute) else { return nil }
-        if let excluded, AXWindowID.of(focused) == excluded {
-            guard let main = axChild(app, attribute: kAXMainWindowAttribute) else { return nil }
-            return windowIdString(of: main, app: app, pid: pid, excluding: excluded)
-        }
-        return windowIdString(of: focused, app: app, pid: pid, excluding: excluded)
+        if let excluded, AXWindowID.of(focused) == excluded { return axChild(app, attribute: kAXMainWindowAttribute) }
+        return focused
     }
 
     nonisolated private static func subrole(of element: AXUIElement) -> String? {
@@ -139,8 +136,14 @@ enum ContextProbe {
         return child
     }
 
-    nonisolated private static func windowIdString(of window: AXUIElement, app: AXUIElement, pid: pid_t, excluding excluded: CGWindowID?) -> String? {
-        if let windowID = AXWindowID.of(window) { return AXWindowID.owned(windowID, by: pid, in: app, excluding: excluded).map { "cg:\($0)" } }
+    nonisolated private static func windowId(of window: AXUIElement?, pid: pid_t, excluding excluded: CGWindowID?) -> (id: String?, foreign: Bool) {
+        guard let window else { return (nil, false) }
+        guard let windowID = AXWindowID.of(window) else { return (windowIdString(of: window), false) }
+        let picked = AXWindowID.owned(windowID, by: pid, excluding: excluded)
+        return (picked.windowId, picked.isForeign)
+    }
+
+    nonisolated private static func windowIdString(of window: AXUIElement) -> String? {
 
         var components: [String] = []
         var titleRef: CFTypeRef?

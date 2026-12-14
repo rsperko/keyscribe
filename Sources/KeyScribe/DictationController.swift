@@ -1174,7 +1174,9 @@ final class DictationController {
     }
 
     static func origin(of snapshot: TargetSnapshot) -> VoiceCommandOrigin? {
-        snapshot.bundleId.map { VoiceCommandOrigin(bundleId: $0, pid: snapshot.pid, windowId: snapshot.focusedWindowId) }
+        snapshot.bundleId.map {
+            VoiceCommandOrigin(bundleId: $0, pid: snapshot.pid, windowId: snapshot.focusedWindowIsForeign ? nil : snapshot.focusedWindowId)
+        }
     }
 
     private func finishCommand(
@@ -2866,6 +2868,7 @@ extension DictationController: AgentTakeHost {
     var eligibleModes: [Mode]? { session?.eligibleModes }
     var takePlan: ResolvedConfig { plan }
     var captureOrigin: VoiceCommandOrigin? { capturedSnapshot.flatMap(Self.origin) }
+    var captureForeignWindow: String? { capturedSnapshot.flatMap { $0.focusedWindowIsForeign ? $0.focusedWindowId : nil } }
     var stoppedAtLimit: Bool { session?.stoppedAtLimit == true }
     var voiceCommandStopsAtPress: Int? { session?.voiceCommandStopsAtPress }
     var spokenEdits: String? {

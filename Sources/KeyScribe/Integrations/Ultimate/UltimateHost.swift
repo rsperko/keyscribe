@@ -694,7 +694,7 @@ final class UltimateHost: AgentHost {
         var focused: CFTypeRef?
         let window = AXUIElementCopyAttributeValue(process, kAXFocusedWindowAttribute as CFString, &focused) == .success
             && focused.map { CFGetTypeID($0) == AXUIElementGetTypeID() } == true
-            ? AXWindowID.of(focused as! AXUIElement).flatMap { AXWindowID.owned($0, by: app.processIdentifier, in: process) }.map { "cg:\($0)" } : nil
+            ? AXWindowID.of(focused as! AXUIElement).map { AXWindowID.owned($0, by: app.processIdentifier).windowId } : nil
         return AgentHostApp(bundle: bundle, pid: Int(app.processIdentifier), name: app.localizedName ?? bundle, window: window, path: app.bundleURL?.path)
     }
 

@@ -5,16 +5,19 @@ public struct TargetSnapshot: Equatable, Sendable {
     // Int32 (not pid_t) keeps KeyScribeKit free of a Darwin dependency; the app passes processIdentifier.
     public var pid: Int32?
     public var focusedWindowId: String?
+    public var focusedWindowIsForeign: Bool
     // Best-effort secure-field signal; secure dictation is diverted to concealed clipboard delivery.
     public var isSecureField: Bool
     public var takesNoText: Bool
 
     public init(
-        bundleId: String?, pid: Int32? = nil, focusedWindowId: String? = nil, isSecureField: Bool = false, takesNoText: Bool = false
+        bundleId: String?, pid: Int32? = nil, focusedWindowId: String? = nil, focusedWindowIsForeign: Bool = false,
+        isSecureField: Bool = false, takesNoText: Bool = false
     ) {
         self.bundleId = bundleId
         self.pid = pid
         self.focusedWindowId = focusedWindowId
+        self.focusedWindowIsForeign = focusedWindowIsForeign
         self.isSecureField = isSecureField
         self.takesNoText = takesNoText
     }
