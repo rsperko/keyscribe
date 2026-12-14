@@ -2,12 +2,14 @@
 
 Renders spoken replies the way the app makes them, for hours, under the Mac's real workload, to catch the natural
 voice's empty step: PostAlbert or Alignment handing back outputs that are mostly zeros, which garbles a reply. Each
-cycle renders a short name, then a reply, then waits a random idle gap, and rotates three arms:
+cycle renders a short name, then a reply, then waits a random idle gap, and rotates its arms:
 
 - **A**: the voice library as the app runs it, with its empty step check, on the default route.
 - **B**: the tool's own copy of the same chain without the check, reading outputs the way the library does, on the
   default route.
-- **C**: as A, with PostAlbert on the Neural Engine, the route the app used before FluidAudio 0.18.7.
+- **C**, only with `--prior-route`: as A, with PostAlbert under `.cpuAndNeuralEngine` instead of `.cpuOnly`, the route
+  the app used before FluidAudio 0.18.7. On some Macs that route fails every PostAlbert call after the first at 48
+  tokens, and the soak then stops at calibration.
 
 Alignment is a native copy in every arm, as in the library since 0.18.7.
 
@@ -24,8 +26,8 @@ made it under `renderer`:
   second alone), and how it ended (`not needed`, `fixed by re-read`, `fixed by rerun`, `fell back`). When both steps
   come back empty in one render, the check reports the first of the more severe;
 - arm B: the zero share of `d`, `t_en`, `en` and `asr` on the first read, an immediate second read, and a locked read
-  after the render (left out when an output's layout allows no locked read), and, for an empty output, the zero share
-  when its step runs again with the same inputs. When the
+  after the render (left out when an output's layout allows no locked read), and, for an empty `d` or `t_en`, their
+  zero share when PostAlbert runs again with the same inputs. When the
   audio differs from the reference, how far each step's output is from it;
 - every arm: the audio's correlation with that arm's reference render, each step's time, the seconds idle before it,
   the memory pressure level, `vm_stat` changes over the render, the process's footprint, the load average and thermal
@@ -64,7 +66,7 @@ What each result shows, without proving a cause on its own:
   same inputs returned it whole.
 - Arm A's `fell back`: the step was empty after both; the app reads such a reply with the macOS voice.
 - Arm B, without the check: whether the late locked read came back whole, and whether a rerun did.
-- Faults in C with none in A and B over a similar number of renders: evidence that running PostAlbert on the Neural
-  Engine is involved; compare the counts before concluding.
+- Faults in C with none in A and B over a similar number of renders: evidence that PostAlbert under
+  `.cpuAndNeuralEngine` (which may still run parts of it on the CPU) is involved; compare the counts before concluding.
 
 Send the `SUMMARY` line, every `FAULT` line, and the run's `log.jsonl`.

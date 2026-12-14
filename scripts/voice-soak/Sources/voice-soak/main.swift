@@ -75,7 +75,7 @@ enum Arrays {
 
     static func align(d: MLMultiArray, tEn: MLMultiArray, durations: [Int32]) throws -> MLFeatureProvider {
         let dShape = d.shape.map(\.intValue), tShape = tEn.shape.map(\.intValue)
-        guard d.dataType == .float16, tEn.dataType == .float16, dShape.count == 3, tShape.count == 3,
+        guard d.dataType == .float16, tEn.dataType == .float16, dShape.count == 3, tShape.count == 3, dShape[0] == 1, tShape[0] == 1,
               dShape[1] == durations.count, tShape[2] == durations.count, durations.allSatisfy({ $0 >= 0 })
         else { throw AlignmentInput() }
         let owners = durations.enumerated().flatMap { repeatElement($0.offset, count: Int($0.element)) }
@@ -305,11 +305,11 @@ func correlation(_ a: [Float], _ b: [Float]) -> Double {
 
 func usage() -> Never {
     print("""
-    usage: voice-soak <voice-dir> <out-dir> [--cycles N] [--until-faults K] [--gap MIN-MAX seconds] [--phonemes file]
-    Renders a short name, then a reply, the way spoken replies are made, waits a random gap, and repeats, rotating three arms:
+    usage: voice-soak <voice-dir> <out-dir> [--cycles N] [--until-faults K] [--gap MIN-MAX seconds] [--phonemes file] [--prior-route]
+    Renders a short name, then a reply, the way spoken replies are made, waits a random gap, and repeats, rotating its arms:
       A  the voice library as the app runs it, with its empty step check (default route)
       B  this tool's copy of the chain without the check, reading outputs as the library does (default route)
-      C  as A, with PostAlbert and Alignment on the CPU
+      C  with --prior-route: as A, with PostAlbert under .cpuAndNeuralEngine, the route before FluidAudio 0.18.7
     Writes log.jsonl (one line per render, no text) and the WAV of every fault.
     """)
     exit(2)
@@ -332,6 +332,8 @@ let cycles = option("--cycles").flatMap(Int.init) ?? 300
 let untilFaults = option("--until-faults").flatMap(Int.init) ?? 10
 let gap = (option("--gap") ?? "60-600").split(separator: "-").compactMap { Double($0) }
 let phonemesFile = option("--phonemes")
+let priorRouteArm = args.contains("--prior-route")
+args.removeAll { $0 == "--prior-route" }
 guard args.count == 2, gap.count == 2, gap[0] <= gap[1], cycles > 0, untilFaults > 0 else { usage() }
 let voiceDir = URL(fileURLWithPath: args[0])
 let outDir = URL(fileURLWithPath: args[1])
@@ -382,7 +384,7 @@ priorRoute.postAlbert = .cpuAndNeuralEngine
 let shipped = KokoroAneModelStore(directory: voiceDir, computeUnits: .default, variant: .english, version: .legacy, vocoderPrecision: .float16)
 let moved = KokoroAneModelStore(directory: voiceDir, computeUnits: priorRoute, variant: .english, version: .legacy, vocoderPrecision: .float16)
 try await shipped.loadIfNeeded()
-try await moved.loadIfNeeded()
+if priorRouteArm { try await moved.loadIfNeeded() }
 let shippedManager = KokoroAneManager(variant: .english, directory: voiceDir, modelStore: shipped)
 let movedManager = KokoroAneManager(variant: .english, directory: voiceDir, computeUnits: priorRoute, modelStore: moved)
 
@@ -421,8 +423,7 @@ struct Arm {
 let arms = [
     Arm(name: "A") { try await library(shippedManager, $0) },
     Arm(name: "B") { try await render(shipped, phonemes: $0, voice: voice) },
-    Arm(name: "C") { try await library(movedManager, $0) },
-]
+] + (priorRouteArm ? [Arm(name: "C") { try await library(movedManager, $0) }] : [])
 
 let log = try FileHandle(forWritingTo: {
     let url = runDir.appendingPathComponent("log.jsonl")
@@ -502,7 +503,7 @@ func record(_ r: Render, renderer: String, sentence: Int, phase: String, referen
 var reference: [String: [Render]] = [:]
 for arm in arms {
     var refs: [Render] = []
-    let libraryRoute = arm.name == "C" ? "library with PostAlbert on the Neural Engine" : "library"
+    let libraryRoute = arm.name == "C" ? "library with PostAlbert under .cpuAndNeuralEngine" : "library"
     let source = Arm(name: libraryRoute) { try await library(arm.name == "C" ? movedManager : shippedManager, $0) }
     for (index, phonemes) in sentences.enumerated() {
         var tries = 0

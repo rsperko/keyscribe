@@ -63,7 +63,7 @@ enum Arrays {
 
     static func align(d: MLMultiArray, tEn: MLMultiArray, durations: [Int32]) throws -> MLFeatureProvider {
         let dShape = d.shape.map(\.intValue), tShape = tEn.shape.map(\.intValue)
-        guard d.dataType == .float16, tEn.dataType == .float16, dShape.count == 3, tShape.count == 3,
+        guard d.dataType == .float16, tEn.dataType == .float16, dShape.count == 3, tShape.count == 3, dShape[0] == 1, tShape[0] == 1,
               dShape[1] == durations.count, tShape[2] == durations.count, durations.allSatisfy({ $0 >= 0 })
         else { throw AlignmentInput() }
         let owners = durations.enumerated().flatMap { repeatElement($0.offset, count: Int($0.element)) }
@@ -130,6 +130,7 @@ let nearMatch = 0.999
 let pinnedLibrary = "c2279cf4381767b68d90e483b755629ebb0fadaa"
 let rendersAlike = [
     pinnedLibrary,
+    "8ef7dc3d2e94cf8de85537cb47e17235fba256df",
     "3d59a7b1c9e713f334017df25c2dc3a09d051c43",
     "b8782d864bfe09805ae2247e9d23f033ae3f0ce5",
     "2c5ee11bb615068dece06869784579847a95ca66",
@@ -189,6 +190,7 @@ func render(_ store: KokoroAneModelStore, phonemes: String, voice: String, empti
         ["bert_dur": bert, "input_ids": idArr, "style_s": sArr, "speed": speed, "attention_mask": mask])
     let cap = Float(KokoroAneConstants.maxAcousticFrames)
     let durations = Arrays.read(outputs(post, "duration")).map { Int32(min(max($0.rounded(), 1), cap)) }
+    guard durations.reduce(0, { $0 + Int($1) }) <= KokoroAneConstants.maxAcousticFrames else { throw AlignmentInput() }
     let d = try take16(post, "d"), tEn = try take16(post, "t_en")
     let alignment = try Arrays.align(d: d, tEn: tEn, durations: durations)
     let en = try take16(alignment, "en"), asr = try take16(alignment, "asr")
