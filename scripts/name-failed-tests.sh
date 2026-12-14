@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 set -uo pipefail
 
+[ -t 1 ] && exec "$@"
+
 log="$(mktemp)"
 trap 'rm -f "$log"' EXIT
 
@@ -8,8 +10,9 @@ trap 'rm -f "$log"' EXIT
 status="${PIPESTATUS[0]}"
 [ "$status" -eq 0 ] && exit 0
 
-issues="$(grep -E ': error: |recorded an issue' "$log" | awk '!seen[$0]++' | cut -c1-200 | tail -n 10)"
-names="$(grep -E "^[^ ]+ Test .+ failed after|^Test Case '.+' failed" "$log" | grep -v ' Test run with ' | awk '!seen[$0]++' | cut -c1-160 | tail -n 15)"
+export LC_ALL=C
+issues="$(grep -aE ':[0-9]+(:[0-9]+)?: (error|Fatal error): |recorded an issue|Exited with unexpected signal code|ERROR: AddressSanitizer' "$log" | awk '!seen[$0]++' | cut -c1-200 | tail -n 6)"
+names="$(grep -aE "^[^ ]+ Test .+ failed after|^Test Case '.+' failed" "$log" | grep -v ' Test run with ' | awk '!seen[$0]++' | cut -c1-120 | tail -n 12)"
 if [ -n "$issues$names" ]; then
   echo
   echo "Failures:"
