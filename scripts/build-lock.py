@@ -50,7 +50,7 @@ def acquire(path, limit):
     fd = os.open(path, os.O_RDWR | os.O_CREAT, 0o644)
     if not try_lock(fd):
         started = time.monotonic()
-        say(f"waiting for another KeyScribe build ({holder(fd)}), lock {path}")
+        say(f"Waiting for the whole test run lock: another KeyScribe build holds it ({holder(fd)}), lock {path}")
         beat = started + HEARTBEAT
         while not try_lock(fd):
             now = time.monotonic()
@@ -59,7 +59,8 @@ def acquire(path, limit):
                     f"KEYSCRIBE_BUILD_LOCK_TIMEOUT raises the wait")
                 sys.exit(75)
             if now >= beat:
-                say(f"still waiting for another KeyScribe build ({holder(fd)}), {int(now - started)}s so far")
+                say(f"Waiting for the whole test run lock: still held by another KeyScribe build ({holder(fd)}), "
+                    f"{int(now - started)}s so far")
                 beat += HEARTBEAT
             time.sleep(1)
         say(f"got the KeyScribe build lock after {int(time.monotonic() - started)}s")

@@ -69,6 +69,8 @@ Builds and test runs from every worktree of one clone take turns: `make build`, 
 `make check`, and the scripts that compile wait on a shared lock file in the git common dir
 (`scripts/build-lock.py`), saying whose build they wait on, and give up after 30 minutes
 (`KEYSCRIBE_BUILD_LOCK_TIMEOUT` in seconds). They cap the compiler at half the cores; `KEYSCRIBE_JOBS=<n>` overrides it.
+A failed `make test` or `make test-kit` ends its output with the failing tests and the errors they recorded
+(`scripts/name-failed-tests.sh`).
 
 ## Print the voice cheat sheet
 

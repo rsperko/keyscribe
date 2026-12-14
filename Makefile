@@ -43,7 +43,7 @@ KEYSCRIBE_JOBS ?= $(shell $(BUILD_LOCK) --jobs)
 export SWT_EXPERIMENTAL_MAXIMUM_PARALLELIZATION_WIDTH ?= 8
 
 test: ## Run the full test suite, at most 8 tests at a time (FILTER=<regex> narrows)
-	$(BUILD_LOCK) swift test -j $(KEYSCRIBE_JOBS) $(BUILD_SYSTEM) $(if $(FILTER),--filter '$(FILTER)')
+	./scripts/name-failed-tests.sh $(BUILD_LOCK) swift test -j $(KEYSCRIBE_JOBS) $(BUILD_SYSTEM) $(if $(FILTER),--filter '$(FILTER)')
 
 check: test-cheatsheet test check-min-xcode ## Before calling a change done: the cheat sheet's pages, the full suite, then the build with the oldest supported Xcode (needs uv)
 
@@ -64,10 +64,10 @@ check-diff: ## Check uncommitted diff for stray code comments, AI attributions a
 	timeout 30 python3 -B scripts/check_diff.py --check-scratch
 
 test-kit: ## Run only the KeyScribeKit tests, without building the engine stack (FILTER=<regex> narrows)
-	$(BUILD_LOCK) swift test -j $(KEYSCRIBE_JOBS) --package-path "$$(./scripts/kit-package.sh)" $(BUILD_SYSTEM) $(if $(FILTER),--filter '$(FILTER)')
+	./scripts/name-failed-tests.sh $(BUILD_LOCK) swift test -j $(KEYSCRIBE_JOBS) --package-path "$$(./scripts/kit-package.sh)" $(BUILD_SYSTEM) $(if $(FILTER),--filter '$(FILTER)')
 
 test-kit-asan: ## Run the KeyScribeKit tests under AddressSanitizer, in their own build folder (FILTER=<regex> narrows)
-	$(BUILD_LOCK) swift test -j $(KEYSCRIBE_JOBS) --package-path "$$(./scripts/kit-package.sh)" --scratch-path .build/kit-asan --sanitize=address $(BUILD_SYSTEM) $(if $(FILTER),--filter '$(FILTER)')
+	./scripts/name-failed-tests.sh $(BUILD_LOCK) swift test -j $(KEYSCRIBE_JOBS) --package-path "$$(./scripts/kit-package.sh)" --scratch-path .build/kit-asan --sanitize=address $(BUILD_SYSTEM) $(if $(FILTER),--filter '$(FILTER)')
 
 test-release-tools: ## Check the release version math and the update feed
 	python3 -B scripts/test_release_tools.py
