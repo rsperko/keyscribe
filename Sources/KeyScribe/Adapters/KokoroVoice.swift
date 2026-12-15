@@ -176,7 +176,7 @@ actor KokoroVoice: VoiceInstalling {
 
     func download(progress: @escaping @Sendable (ModelLoadProgress) -> Void) async throws {
         removing = false
-        KeyScribePaths.ensureModelsDir()
+        if directory == Self.shared.directory { KeyScribePaths.ensureModelsDir() }
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let phase = "Downloading voice\u{2026}"
         let repository = try await KokoroAneResourceDownloader.ensureModels(variant: .english, directory: directory) { snapshot in

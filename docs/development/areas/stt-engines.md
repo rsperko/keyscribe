@@ -2,6 +2,27 @@
 
 Read before adding or changing a speech model, an engine adapter, the no-speech gate, the empty-transcript recovery, or recognition bias.
 
+## Compute units
+
+**A Core ML model never predicts on the GPU without three things.** A GPU route is any route whose predictions
+can reach the GPU: `.cpuAndGPU`, `.all`, or a library default that includes the GPU. It ships only with all of:
+
+1. a measured reason, written next to the route;
+2. a check on an M1–M4 Mac, not only the Mac it was measured on;
+3. every prediction it runs behind the exception catch (`MLModel.checkedPrediction` in the FluidAudio fork). The
+   catch is needed, not enough: it turns an exception into an error, but an MPSGraph assert still ends the app.
+
+Core ML's GPU path runs through MPSGraph, which on the macOS 27 line has raised exceptions and asserted inside
+predictions (FluidAudio #843 and #1103, FB24243070). Swift cannot catch either, so one bad prediction ends the
+app. Cohere Transcribe 2 measured 3.9× faster on the GPU of an M5 Pro, then aborted a downstream app on an M3 Pro
+under macOS 27.2.1 during its post-download self-test (2026-12-15); it now runs on the Neural Engine.
+
+Three routes predate the rule and do not meet it yet: Whisper (`WhisperEngine.loadPipe`, `.cpuAndGPU` for load
+time; its predictions run inside WhisperKit, out of reach of the catch), Parakeet TDT-CTC 110M
+(`ParakeetEngine.modelConfiguration`, `.cpuAndGPU` because its Neural Engine compile fails on macOS 27), and the
+spoken result voice before macOS 27, whose library default (`KokoroAneComputeUnits.default`) runs its noise and
+tail stages on the GPU; on macOS 27 it keeps them off the GPU. Do not add a fourth.
+
 ## Platform facts
 
 - **STT (Parakeet/FluidAudio):** reload-from-cache ~0.13s, transcribe 74–90ms, resident
@@ -23,7 +44,7 @@ Read before adding or changing a speech model, an engine adapter, the no-speech 
   entitlement is iOS-only, which is why this is easy to dismiss as inapplicable).
   **Why KeyScribe is exposed:** it is `LSUIElement` and by construction dictates into *another* app,
   so it is essentially never frontmost; Parakeet (both TDT and Unified) and the Silero VAD run
-  `.cpuAndNeuralEngine` by FluidAudio default, and Qwen3's CoreML encoder is `.all`. (Whisper is
+  `.cpuAndNeuralEngine` by FluidAudio default, and Qwen3 runs on MLX, not Core ML. (Whisper is
   already `.cpuAndGPU`, but for load-time reasons — `WhisperEngine.swift` — not entitlements.)
   **What is NOT known** (searched 2026-09-09, no evidence either way — do not invent an answer):
   whether an actively hotkey-driven menu-bar agent counts as "background" at all; whether the
@@ -138,7 +159,8 @@ the second. `WarmupClipChoiceTests` lists the measured choice for every catalog 
 none. Measured 2026-11-11 (first / second run): Whisper Large v3 Turbo 3,627 / 476 ms, Whisper Small 444 / 194 ms,
 Parakeet TDT-CTC 110M 187 / 16 ms keep it; the other Parakeet models (≤ 56 / 35 ms) and Qwen3-ASR (110 / 47 ms
 and 216 / 129 ms) do not.
-Measured 2026-12-14: Cohere Transcribe 2 1,650 / 171 ms keeps it; Cohere Transcribe 2 Nano 117 / 92 ms does not.
+Measured 2026-12-14: Cohere Transcribe 2 Nano 117 / 92 ms does not keep it. Re-measured 2026-12-15 on the Neural
+Engine: Cohere Transcribe 2 966 / 690 ms keeps it.
 
 **Pin a Hugging Face revision when the model repo is re-exported in place.** The Cohere Transcribe Core ML
 repos have been re-exported under the same name, so `CohereModelProfile` carries the commit each model

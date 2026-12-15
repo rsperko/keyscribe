@@ -22,9 +22,14 @@ Vapor/openapi out of resolution (gated behind `BUILD_ALL`).
 ## FluidAudio and the pinned VAD artifact
 
 **FluidAudio** → `rsperko/FluidAudio`, a fork of `FluidInference/FluidAudio` at the revision `Package.swift` pins,
-carrying these changes for the spoken result voice:
+carrying these changes:
 
-- **The English lexicon** the voice loads is kept as one joined string per
+- **Checked Cohere predictions** (`MLModel.checkedPrediction`). Every Core ML prediction in the Cohere Transcribe
+  pipeline first checks each input against the model's input descriptions, then runs inside an Objective-C
+  `@try/@catch` (the `CoreMLExceptionCatcher` target), so a mismatched input or an exception Core ML raises becomes
+  a thrown Swift error: the self-test fails and the model is marked as needing attention, instead of the app
+  aborting, since Swift cannot catch an exception Core ML raises.
+- **The English lexicon** the spoken result voice loads is kept as one joined string per
   word (`JoinedLexiconAssetCache`, which Paradee uses too) and released when the voice is (`KokoroAneManager.cleanup`).
   Upstream holds each word as an array of one-character strings, about 51 MB for the 178,546-word lexicon against
   about 14 MB joined (measured 2026-11-26), and keeps it for the manager's life.
