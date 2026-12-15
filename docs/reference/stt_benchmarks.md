@@ -17,7 +17,7 @@ columns are the labels Settings shows (rules under *Accuracy and speed labels*).
 
 | Model | Quiet | Noisy | Average | Behind best | Accuracy | RTF | Speed |
 |---|---|---|---|---|---|---|---|
-| Cohere Transcribe 2 | 5.6% | 6.3% | 5.95% | — | Top | 0.043 | Fast |
+| Cohere Transcribe 2 | 5.6% | 6.3% | 5.95% | — | Top | 0.167 | Slower |
 | Cohere Transcribe 2 Nano | 6.6% | 7.4% | 7.0% | 1.05 | High | 0.022 | Fastest |
 | Whisper Large v3 Turbo | 6.9% | 8.8% | 7.85% | 1.9 | High | 0.116 | Slower |
 | Qwen3-ASR 1.7B | 6.9% | 9.5% | 8.2% | 2.25 | High | 0.039 | Fast |
@@ -33,9 +33,11 @@ The Cohere models were measured only on an M5 Pro under macOS 27; their speed an
 under macOS 26 are unverified. Both lose the least to noise of any model here (under a point), and both
 cover only 14 languages, which they detect by themselves: speech in any other language comes out as
 unrelated text rather than an error. They take no language hint and no prompt, so they cannot use the
-dictionary while recognizing speech. They transcribe verbatim rather than in the models' cleaned-up mode. Cohere Transcribe 2 runs on
-the GPU, at RTF 0.043 against 0.156 on the Neural Engine, and its first transcription after a load takes
-about 1.7 s, so it runs the warm-up clip; Nano runs on the Neural Engine and needs none.
+dictionary while recognizing speech. They transcribe verbatim rather than in the models' cleaned-up mode. Both run on the Neural
+Engine. Cohere Transcribe 2 measured RTF 0.043 on the GPU, but Core ML's GPU path aborted the app on another Mac
+under macOS 27.2.1, so it does not use the GPU; its Neural Engine RTF is 0.167 (re-measured 2026-12-15, same Mac and
+corpus, same accuracy), and its first transcription after a load is slower than the next, so it runs the warm-up
+clip. Nano needs none.
 
 Apple Speech measured 8.7% / 14.2% on 2026-09-25; the drop coincides with macOS 27 but its cause is
 unconfirmed.

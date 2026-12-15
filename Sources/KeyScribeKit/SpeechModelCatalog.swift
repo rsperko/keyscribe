@@ -150,7 +150,7 @@ public enum SpeechModelCatalog {
             id: "cohere-transcribe-2", kind: .cohere, displayName: "Cohere Transcribe 2",
             summary: "More accurate than Cohere Transcribe 2 Nano, with high memory use.",
             languageCount: cohereLanguageCodes.count, approxDownloadBytes: 4_340_000_000, systemManaged: false,
-            isDefaultEnglish: false, supportsRecognitionBias: false, averageWER: 5.95, realTimeFactor: 0.043,
+            isDefaultEnglish: false, supportsRecognitionBias: false, averageWER: 5.95, realTimeFactor: 0.167,
             approxMemoryBytes: 4_400_000_000, languageCodes: cohereLanguageCodes),
         SpeechModelInfo(
             id: "apple", kind: .apple, displayName: "Apple Speech",

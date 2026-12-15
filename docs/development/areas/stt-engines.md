@@ -138,7 +138,8 @@ the second. `WarmupClipChoiceTests` lists the measured choice for every catalog 
 none. Measured 2026-11-11 (first / second run): Whisper Large v3 Turbo 3,627 / 476 ms, Whisper Small 444 / 194 ms,
 Parakeet TDT-CTC 110M 187 / 16 ms keep it; the other Parakeet models (≤ 56 / 35 ms) and Qwen3-ASR (110 / 47 ms
 and 216 / 129 ms) do not.
-Measured 2026-12-14: Cohere Transcribe 2 1,650 / 171 ms keeps it; Cohere Transcribe 2 Nano 117 / 92 ms does not.
+Measured 2026-12-14: Cohere Transcribe 2 Nano 117 / 92 ms does not keep it. Re-measured 2026-12-15 on the Neural
+Engine: Cohere Transcribe 2 966 / 690 ms keeps it.
 
 **Pin a Hugging Face revision when the model repo is re-exported in place.** The Cohere Transcribe Core ML
 repos have been re-exported under the same name, so `CohereModelProfile` carries the commit each model

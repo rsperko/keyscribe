@@ -1,4 +1,3 @@
-import CoreML
 import FluidAudio
 import Foundation
 import KeyScribeKit
@@ -8,17 +7,14 @@ struct CohereModelProfile: Sendable {
     let displayName: String
     let model: CohereAsrConfig.Model
     let revision: String
-    let computeUnits: MLComputeUnits?
     let benefitsFromWarmupClip: Bool
 
     static let nano = CohereModelProfile(
         id: "cohere-transcribe-2-nano", displayName: "Cohere Transcribe 2 Nano",
-        model: .transcribe2Nano, revision: "79acae34e5ca9a7f6c21615788db8fd67305423e",
-        computeUnits: nil, benefitsFromWarmupClip: false)
+        model: .transcribe2Nano, revision: "79acae34e5ca9a7f6c21615788db8fd67305423e", benefitsFromWarmupClip: false)
     static let large = CohereModelProfile(
         id: "cohere-transcribe-2", displayName: "Cohere Transcribe 2",
-        model: .transcribe2, revision: "3f6bb6d6f043ce1b3f642a1e879f3aea01ece01c",
-        computeUnits: .cpuAndGPU, benefitsFromWarmupClip: true)
+        model: .transcribe2, revision: "3f6bb6d6f043ce1b3f642a1e879f3aea01ece01c", benefitsFromWarmupClip: true)
 
     static func applyRevisionPins() {
         for profile in [nano, large] {
@@ -103,8 +99,7 @@ actor CohereEngine: SpeechEngine {
         let compile: @Sendable () async throws -> CoherePipeline.LoadedModels = {
             progress?(.init(phase: "Compiling speech model…", fraction: 0.95))
             return try await CoherePipeline.loadModels(
-                encoderDir: target, decoderDir: target, vocabDir: target, model: profile.model,
-                computeUnits: profile.computeUnits, wordTimestamps: false)
+                encoderDir: target, decoderDir: target, vocabDir: target, model: profile.model, wordTimestamps: false)
         }
         let models: CoherePipeline.LoadedModels
         if allowDownload {
