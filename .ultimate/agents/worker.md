@@ -1,5 +1,6 @@
 ---
 name: worker
+addTools: []
 ---
 
 ## Commits in KeyScribe
