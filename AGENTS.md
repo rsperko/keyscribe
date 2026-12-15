@@ -125,7 +125,7 @@ are the ones that must never break; the guide explains why and what else applies
   - Do not raise `minSpeechChunks` without the measurements the guide names.
   - A Core ML model never predicts on the GPU (`.cpuAndGPU`, `.all`, or a default that includes it) without a
     measured reason, a check on an M1–M4 Mac, and every prediction behind the exception catch: MPSGraph aborts
-    end the app. Whisper and Parakeet TDT-CTC 110M are the two known exceptions the guide names; add no third.
+    end the app. The guide names the three routes that predate the rule; add no fourth.
 - **Dependencies** → `docs/development/areas/dependencies.md` (forks, pins, upstream mutation, MLX shaders).
   - Never bump WhisperKit below 1.1.0. Keep the Silero VAD artifact pinned. The speech-swift fork is
     still required.

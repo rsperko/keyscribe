@@ -9,17 +9,19 @@ can reach the GPU: `.cpuAndGPU`, `.all`, or a library default that includes the 
 
 1. a measured reason, written next to the route;
 2. a check on an M1–M4 Mac, not only the Mac it was measured on;
-3. every prediction it runs behind the exception catch (`MLModel.checkedPrediction` in the FluidAudio fork).
+3. every prediction it runs behind the exception catch (`MLModel.checkedPrediction` in the FluidAudio fork). The
+   catch is needed, not enough: it turns an exception into an error, but an MPSGraph assert still ends the app.
 
 Core ML's GPU path runs through MPSGraph, which on the macOS 27 line has raised exceptions and asserted inside
 predictions (FluidAudio #843 and #1103, FB24243070). Swift cannot catch either, so one bad prediction ends the
 app. Cohere Transcribe 2 measured 3.9× faster on the GPU of an M5 Pro, then aborted a downstream app on an M3 Pro
 under macOS 27.2.1 during its post-download self-test (2026-12-15); it now runs on the Neural Engine.
 
-Two routes predate the rule and do not meet it yet: Whisper (`WhisperEngine.loadPipe`, `.cpuAndGPU` for load
-time; its predictions run inside WhisperKit, out of reach of the catch) and Parakeet TDT-CTC 110M
-(`ParakeetEngine.modelConfiguration`, `.cpuAndGPU` because its Neural Engine compile fails on macOS 27). Do not
-add a third.
+Three routes predate the rule and do not meet it yet: Whisper (`WhisperEngine.loadPipe`, `.cpuAndGPU` for load
+time; its predictions run inside WhisperKit, out of reach of the catch), Parakeet TDT-CTC 110M
+(`ParakeetEngine.modelConfiguration`, `.cpuAndGPU` because its Neural Engine compile fails on macOS 27), and the
+spoken result voice before macOS 27, whose library default (`KokoroAneComputeUnits.default`) runs its noise and
+tail stages on the GPU; on macOS 27 it keeps them off the GPU. Do not add a fourth.
 
 ## Platform facts
 
@@ -42,7 +44,7 @@ add a third.
   entitlement is iOS-only, which is why this is easy to dismiss as inapplicable).
   **Why KeyScribe is exposed:** it is `LSUIElement` and by construction dictates into *another* app,
   so it is essentially never frontmost; Parakeet (both TDT and Unified) and the Silero VAD run
-  `.cpuAndNeuralEngine` by FluidAudio default, and Qwen3's CoreML encoder is `.all`. (Whisper is
+  `.cpuAndNeuralEngine` by FluidAudio default, and Qwen3 runs on MLX, not Core ML. (Whisper is
   already `.cpuAndGPU`, but for load-time reasons — `WhisperEngine.swift` — not entitlements.)
   **What is NOT known** (searched 2026-09-09, no evidence either way — do not invent an answer):
   whether an actively hotkey-driven menu-bar agent counts as "background" at all; whether the
