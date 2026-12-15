@@ -2,6 +2,20 @@
 
 Read before adding or changing a speech model, an engine adapter, the no-speech gate, the empty-transcript recovery, or recognition bias.
 
+## Compute units
+
+**A Core ML model runs on FluidAudio's default compute units.** A GPU route (`.cpuAndGPU` or `.all`) ships
+only with all three of:
+
+1. a measured reason, written next to the route;
+2. a check on an M1–M4 Mac, not only the Mac it was measured on;
+3. every prediction it runs behind the exception catch (`MLModel.checkedPrediction` in the FluidAudio fork).
+
+Core ML's GPU path runs through MPSGraph, which on the macOS 27 line has raised exceptions and asserted inside
+predictions (FluidAudio #843 and #1103, FB24243070). Swift cannot catch either, so one bad prediction ends the
+app. Cohere Transcribe 2 measured 3.9× faster on the GPU of an M5 Pro, then aborted a downstream app on an M3 Pro
+under macOS 27.2.1 during its post-download self-test (2026-12-15); it now runs on the Neural Engine.
+
 ## Platform facts
 
 - **STT (Parakeet/FluidAudio):** reload-from-cache ~0.13s, transcribe 74–90ms, resident

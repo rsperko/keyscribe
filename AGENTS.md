@@ -123,6 +123,8 @@ are the ones that must never break; the guide explains why and what else applies
   - Sweep every new model, and every dependency bump, over silence. The audio-side gate fails open.
   - A bias-capable engine passes the distractor false-fire sweep before bias ships enabled.
   - Do not raise `minSpeechChunks` without the measurements the guide names.
+  - A Core ML model runs on FluidAudio's default compute units. A GPU route ships only with a measured reason,
+    a check on an M1–M4 Mac, and every prediction behind the exception catch: MPSGraph aborts end the app.
 - **Dependencies** → `docs/development/areas/dependencies.md` (forks, pins, upstream mutation, MLX shaders).
   - Never bump WhisperKit below 1.1.0. Keep the Silero VAD artifact pinned. The speech-swift fork is
     still required.
