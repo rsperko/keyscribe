@@ -81,7 +81,7 @@ xcodebuild build \
   -project App/KeyScribe.xcodeproj -scheme "$SCHEME" -configuration Release \
   -destination 'generic/platform=macOS' -derivedDataPath "$DERIVED" -jobs "$KEYSCRIBE_JOBS" \
   -disableAutomaticPackageResolution -xcconfig App/Config/Packages.xcconfig \
-  "${VERSION_SETTINGS[@]}" "${SIGN_SETTINGS[@]}" "${COMPILE_SETTINGS[@]}" \
+  "${VERSION_SETTINGS[@]}" ${SIGN_SETTINGS[@]+"${SIGN_SETTINGS[@]}"} "${COMPILE_SETTINGS[@]}" \
   -quiet
 
 # Qwen3-ASR runs on MLX, which terminates the app ("Failed to load the default metallib") without its
