@@ -127,14 +127,9 @@ actor CohereEngine: SpeechEngine {
     func transcribe(samples: [Float], sampleRate: Int, biasTerms: [String]) async throws -> String {
         try await loadIfNeeded()
         guard let loaded else { throw EngineError.notInitialized }
-        do {
-            let result = try await loaded.pipeline.transcribeLong(
-                audio: samples, models: loaded.models, language: nil, transcriptMode: .verbatim)
-            return result.text.trimmingCharacters(in: .whitespacesAndNewlines)
-        } catch let error as CoreMLPredictionError {
-            if case .exception = error { self.loaded = nil }
-            throw error
-        }
+        let result = try await loaded.pipeline.transcribeLong(
+            audio: samples, models: loaded.models, language: nil, transcriptMode: .verbatim)
+        return result.text.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     func evict() async {

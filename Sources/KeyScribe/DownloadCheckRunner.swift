@@ -13,16 +13,12 @@ enum DownloadCheckRunner {
         let planned = selected.count + (voice ? 1 : 0)
         let fm = FileManager.default
         let scratch = dir.standardizedFileURL.resolvingSymlinksInPath()
-        guard isOutsideInstalledModels(scratch) else {
+        guard !isInsideInstalledModels(scratch) else {
             line("Scratch folder must be outside the shared models folder.")
             return false
         }
         do {
             try fm.createDirectory(at: scratch, withIntermediateDirectories: true)
-            guard isOutsideInstalledModels(scratch.resolvingSymlinksInPath()) else {
-                line("Scratch folder must be outside the shared models folder.")
-                return false
-            }
             guard try fm.contentsOfDirectory(atPath: scratch.path).isEmpty else {
                 line("Scratch folder must be empty: \(scratch.path)")
                 return false
@@ -66,9 +62,23 @@ enum DownloadCheckRunner {
         return planned > 0 && passed == planned
     }
 
-    private static func isOutsideInstalledModels(_ url: URL) -> Bool {
+    private static func isInsideInstalledModels(_ url: URL) -> Bool {
         let installed = KeyScribePaths.modelsDir.standardizedFileURL.resolvingSymlinksInPath()
-        return !url.pathComponents.map({ $0.lowercased() }).starts(with: installed.pathComponents.map({ $0.lowercased() }))
+        if url.pathComponents.map({ $0.lowercased() }).starts(with: installed.pathComponents.map({ $0.lowercased() })) {
+            return true
+        }
+        guard let installedId = fileIdentifier(installed) else { return false }
+        var ancestor = url
+        while true {
+            if let id = fileIdentifier(ancestor.resolvingSymlinksInPath()), id.isEqual(installedId) { return true }
+            let parent = ancestor.deletingLastPathComponent()
+            if parent.path == ancestor.path { return false }
+            ancestor = parent
+        }
+    }
+
+    private static func fileIdentifier(_ url: URL) -> NSObjectProtocol? {
+        (try? url.resourceValues(forKeys: [.fileResourceIdentifierKey]))?.fileResourceIdentifier
     }
 
     private static func enoughDiskSpace(at dir: URL) -> Bool {

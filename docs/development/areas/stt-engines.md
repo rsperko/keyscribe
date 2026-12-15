@@ -4,8 +4,8 @@ Read before adding or changing a speech model, an engine adapter, the no-speech 
 
 ## Compute units
 
-**A Core ML model runs on FluidAudio's default compute units.** A GPU route (`.cpuAndGPU` or `.all`) ships
-only with all three of:
+**A Core ML model never predicts on the GPU without three things.** A GPU route is any route whose predictions
+can reach the GPU: `.cpuAndGPU`, `.all`, or a library default that includes the GPU. It ships only with all of:
 
 1. a measured reason, written next to the route;
 2. a check on an M1–M4 Mac, not only the Mac it was measured on;
@@ -15,6 +15,11 @@ Core ML's GPU path runs through MPSGraph, which on the macOS 27 line has raised 
 predictions (FluidAudio #843 and #1103, FB24243070). Swift cannot catch either, so one bad prediction ends the
 app. Cohere Transcribe 2 measured 3.9× faster on the GPU of an M5 Pro, then aborted a downstream app on an M3 Pro
 under macOS 27.2.1 during its post-download self-test (2026-12-15); it now runs on the Neural Engine.
+
+Two routes predate the rule and do not meet it yet: Whisper (`WhisperEngine.loadPipe`, `.cpuAndGPU` for load
+time; its predictions run inside WhisperKit, out of reach of the catch) and Parakeet TDT-CTC 110M
+(`ParakeetEngine.modelConfiguration`, `.cpuAndGPU` because its Neural Engine compile fails on macOS 27). Do not
+add a third.
 
 ## Platform facts
 
