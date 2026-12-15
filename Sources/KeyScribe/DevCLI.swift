@@ -77,6 +77,12 @@ public enum DevCLI {
                 --connection <id>       Saved connection to call (required when more than one is saved).
                 --repeat <n>            Attempts per case (default 1).
                 --prompt <file>         Use this summary prompt instead of the built-in one.
+              --download-check <scratch-dir>
+                                      Download, load, verify and self-test catalog speech models in a new or empty
+                                      scratch folder, then exit non-zero on any failure. Run the built app binary.
+                --engines <a,b,...>     Limit the check to these downloadable engine ids.
+                --voice                 Also download, load and verify the reply voice.
+                --keep                  Keep the scratch model files (otherwise deleted after each check).
               --warmup-probe          Per installed engine: load time, then the bundled warm-up clip transcribed
                                       three times, so the first-after-load cost the warm-up clip pays is visible.
                                       Honors --engines. Run the built app, which bundles the clip.
@@ -271,6 +277,36 @@ public enum DevCLI {
                 }
             }
             exit(0)
+        }
+
+        if let i = CommandLine.arguments.firstIndex(of: "--download-check") {
+            let args = CommandLine.arguments
+            guard i + 1 < args.count, !args[i + 1].isEmpty, !args[i + 1].hasPrefix("--") else {
+                print("Usage: \(Branding.appName) --download-check <scratch-dir> [--engines a,b] [--voice] [--keep]")
+                exit(2)
+            }
+            let dir = URL(fileURLWithPath: args[i + 1], isDirectory: true)
+            let voice = args.contains("--voice")
+            let keep = args.contains("--keep")
+            let only: Set<String>?
+            if let e = args.firstIndex(of: "--engines") {
+                guard e + 1 < args.count, !args[e + 1].isEmpty, !args[e + 1].hasPrefix("--") else {
+                    print("--engines requires a comma-separated list of engine ids.")
+                    exit(2)
+                }
+                only = Set(args[e + 1].components(separatedBy: ","))
+            } else {
+                only = nil
+            }
+            DependencyLogging.configure()
+            let done = DispatchSemaphore(value: 0)
+            let ok = Atomic<Bool>(false)
+            Task.detached {
+                ok.store(await DownloadCheckRunner.run(dir: dir, only: only, voice: voice, keep: keep), ordering: .relaxed)
+                done.signal()
+            }
+            done.wait()
+            exit(ok.load(ordering: .relaxed) ? 0 : 1)
         }
 
         // Every CLI runner below downloads weights without ever reaching AppDelegate, so the exclusion is applied

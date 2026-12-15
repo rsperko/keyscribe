@@ -183,7 +183,7 @@ enum ModelInstallStore {
         return urls.reduce(0) { $0 + directorySize($1) }
     }
 
-    private static func directorySize(_ url: URL) -> Int64 {
+    static func directorySize(_ url: URL) -> Int64 {
         let fm = FileManager.default
         guard let enumerator = fm.enumerator(
             at: url, includingPropertiesForKeys: [.isRegularFileKey, .fileSizeKey]) else { return 0 }
