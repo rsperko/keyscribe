@@ -127,9 +127,10 @@ struct Variant {
 }
 
 let nearMatch = 0.999
-let pinnedLibrary = "b4834b233c4ff5f999c34eb627289a6bb0c23612"
+let pinnedLibrary = "e5bb793867bc25e97b8a5d281dd8e89081fc2dda"
 let rendersAlike = [
     pinnedLibrary,
+    "c2279cf4381767b68d90e483b755629ebb0fadaa",
     "8ef7dc3d2e94cf8de85537cb47e17235fba256df",
     "3d59a7b1c9e713f334017df25c2dc3a09d051c43",
     "b8782d864bfe09805ae2247e9d23f033ae3f0ce5",

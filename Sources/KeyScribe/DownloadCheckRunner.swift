@@ -11,15 +11,18 @@ enum DownloadCheckRunner {
         }
         let selected = catalog.filter { only?.contains($0.id) ?? true }
         let planned = selected.count + (voice ? 1 : 0)
+        let fm = FileManager.default
         let scratch = dir.standardizedFileURL.resolvingSymlinksInPath()
-        let installed = KeyScribePaths.modelsDir.standardizedFileURL.resolvingSymlinksInPath()
-        guard !scratch.pathComponents.map({ $0.lowercased() }).starts(with: installed.pathComponents.map({ $0.lowercased() })) else {
+        guard isOutsideInstalledModels(scratch) else {
             line("Scratch folder must be outside the shared models folder.")
             return false
         }
-        let fm = FileManager.default
         do {
             try fm.createDirectory(at: scratch, withIntermediateDirectories: true)
+            guard isOutsideInstalledModels(scratch.resolvingSymlinksInPath()) else {
+                line("Scratch folder must be outside the shared models folder.")
+                return false
+            }
             guard try fm.contentsOfDirectory(atPath: scratch.path).isEmpty else {
                 line("Scratch folder must be empty: \(scratch.path)")
                 return false
@@ -61,6 +64,11 @@ enum DownloadCheckRunner {
         }
         line("Summary: \(passed) passed, \(failed) failed, \(planned - passed - failed) not run")
         return planned > 0 && passed == planned
+    }
+
+    private static func isOutsideInstalledModels(_ url: URL) -> Bool {
+        let installed = KeyScribePaths.modelsDir.standardizedFileURL.resolvingSymlinksInPath()
+        return !url.pathComponents.map({ $0.lowercased() }).starts(with: installed.pathComponents.map({ $0.lowercased() }))
     }
 
     private static func enoughDiskSpace(at dir: URL) -> Bool {
