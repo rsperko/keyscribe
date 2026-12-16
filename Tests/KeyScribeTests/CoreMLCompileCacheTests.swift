@@ -16,27 +16,36 @@ struct CoreMLCompileCacheTests {
     func aHeldLockDoesNotPreventTheLoadFromReturning(lock: ContendedLock) async throws {
         let fixture = try Fixture()
         defer { fixture.clean() }
-        let dir = fixture.model("a")
+        let stale = fixture.model("stale")
+        try await fixture.install(stale, hash: "A")
+        try FileManager.default.removeItem(at: stale)
+        let dir = fixture.model("b")
         try fixture.makeModel(dir)
-        let fd = try fixture.lock(lock, operation: LOCK_EX)
-        defer { close(fd) }
+        let original = try fixture.ledger()
         let cache = fixture.otherCache(lockWait: .milliseconds(20))
-        let returned = Signal("untracked load returns")
-        let load = Task {
-            let result = try await cache.window(key: "a", installDirs: [dir], route: 1) {
-                try fixture.makeBundle("A")
-                return true
+        do {
+            let fd = try fixture.lock(lock, operation: LOCK_EX)
+            defer { close(fd) }
+            let returned = Signal("untracked load returns")
+            let load = Task {
+                defer { returned.fire() }
+                try await cache.window(key: "b", installDirs: [dir], route: 1) {
+                    try fixture.makeBundle("B")
+                }
             }
-            returned.fire()
-            return result
+            try #require(await waitFor { returned.hasFired })
+            try await load.value
+            #expect(try fixture.ledger() == original)
+            #expect(try fixture.hashes() == [Fixture.hash("A"), Fixture.hash("B")])
         }
-        guard await waitFor({ returned.hasFired }) else {
-            Issue.record("Load did not return while another file descriptor held the lock")
-            return
+        for name in ContendedLock.allCases {
+            let fd = try fixture.lock(name, operation: LOCK_EX)
+            defer { close(fd) }
+            #expect(fixture.descriptorCount(for: name) == 1)
         }
-        #expect(try await load.value)
-        #expect(try fixture.hashes() == [Fixture.hash("A")])
-        #expect(!FileManager.default.fileExists(atPath: fixture.model("compiled-models.json").path))
+        await fixture.cache.reconcile()
+        #expect(try fixture.ledger().entries.isEmpty)
+        #expect(try fixture.hashes() == [Fixture.hash("B")])
     }
 
     @Test func concurrentClosesOnTwoInstancesKeepBothLedgerEntries() async throws {
@@ -49,21 +58,38 @@ struct CoreMLCompileCacheTests {
         let enteredA = Signal("first window opens")
         let enteredB = Signal("second window opens")
         let closeBoth = Signal("close both windows")
-        let other = fixture.otherCache()
-        async let first: Void = fixture.cache.window(key: "a", installDirs: [a], route: 1) {
-            enteredA.fire()
-            await closeBoth.wait()
-            try fixture.makeBundle("A")
+        let returned = Signal("a window returned")
+        let first = fixture.otherCache(lockWait: .seconds(120))
+        let second = fixture.otherCache(lockWait: .seconds(120))
+        let closeA = Task {
+            defer { returned.fire() }
+            try await first.window(key: "a", installDirs: [a], route: 1) {
+                enteredA.fire()
+                await closeBoth.wait()
+                try fixture.makeBundle("A")
+            }
         }
-        async let second: Void = other.window(key: "b", installDirs: [b], route: 1) {
-            enteredB.fire()
-            await closeBoth.wait()
-            try fixture.makeBundle("B")
+        let closeB = Task {
+            defer { returned.fire() }
+            try await second.window(key: "b", installDirs: [b], route: 1) {
+                enteredB.fire()
+                await closeBoth.wait()
+                try fixture.makeBundle("B")
+            }
         }
         await enteredA.wait()
         await enteredB.wait()
-        closeBoth.fire()
-        _ = try await (first, second)
+        do {
+            let fd = try fixture.lock(.ledger, operation: LOCK_EX)
+            defer { close(fd) }
+            closeBoth.fire()
+            #expect(await waitFor { fixture.descriptorCount(for: .ledger) == 3 || returned.hasFired })
+            #expect(fixture.descriptorCount(for: .ledger) == 3)
+            #expect(!returned.hasFired)
+            #expect(!FileManager.default.fileExists(atPath: fixture.model("compiled-models.json").path))
+        }
+        try await closeA.value
+        try await closeB.value
 
         let entries = try fixture.ledger().entries
         #expect(Set(entries.map(\.key)) == ["a", "b"])
@@ -283,6 +309,25 @@ struct CoreMLCompileCacheTests {
                 throw error
             }
             return fd
+        }
+
+        func descriptorCount(for lock: ContendedLock) -> Int? {
+            var target = stat()
+            guard stat(model(lock.rawValue).path, &target) == 0 else { return nil }
+            let pid = getpid()
+            let needed = proc_pidinfo(pid, PROC_PIDLISTFDS, 0, nil, 0)
+            guard needed > 0 else { return nil }
+            let stride = MemoryLayout<proc_fdinfo>.stride
+            var descriptors = [proc_fdinfo](repeating: proc_fdinfo(), count: Int(needed) / stride + 32)
+            let filled = descriptors.withUnsafeMutableBytes {
+                proc_pidinfo(pid, PROC_PIDLISTFDS, 0, $0.baseAddress, Int32($0.count))
+            }
+            guard filled > 0 else { return nil }
+            return descriptors.prefix(Int(filled) / stride).count { descriptor in
+                var openFile = stat()
+                return fstat(descriptor.proc_fd, &openFile) == 0
+                    && openFile.st_dev == target.st_dev && openFile.st_ino == target.st_ino
+            }
         }
 
         func isReconciled() -> Bool {

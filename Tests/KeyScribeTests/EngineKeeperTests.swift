@@ -143,6 +143,25 @@ struct EngineKeeperTests {
         #expect(await result.value == true)
     }
 
+    @Test func aSelfTestSkipsIfTheHostBecomesBusyDuringPreload() async {
+        let engine = Listener()
+        engine.holdsLoad = true
+        let host = Host(engine: engine)
+        let keeper = keeper(host)
+        keeper.selfTestClipOverride = wav
+        let gate = SingleFlightDeadline()
+        let result = Task {
+            await keeper.selfTest(engine, gate: gate, timeoutSeconds: 120, preloadTimeoutSeconds: 120)
+        }
+        await engine.loading.wait()
+        host.isBusy = true
+        engine.finishLoad.fire()
+        #expect(await result.value == nil)
+        #expect(!engine.started.hasFired)
+        #expect(await !gate.isBusy)
+        #expect(keeper.selfTestUsers == 0)
+    }
+
     @Test func aSelfTestPreloadDeadlineFailsBeforeTheLoadSettles() async {
         let engine = ColdEngine()
         let keeper = EngineKeeper(warmupClip: nil)
