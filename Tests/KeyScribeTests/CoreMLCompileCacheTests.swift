@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 import Testing
 import KeyScribeKit
@@ -6,6 +7,70 @@ import KeyScribeKit
 struct CoreMLCompileCacheTests {
     enum ReconcileOrder: CaseIterable, Sendable { case before, during, after }
     enum Windows: CaseIterable, Sendable { case one, overlapping, separateInstances }
+    enum ContendedLock: String, CaseIterable, Sendable {
+        case window = "compiled-models.lock"
+        case ledger = "compiled-models-ledger.lock"
+    }
+
+    @Test(arguments: ContendedLock.allCases)
+    func aHeldLockDoesNotPreventTheLoadFromReturning(lock: ContendedLock) async throws {
+        let fixture = try Fixture()
+        defer { fixture.clean() }
+        let dir = fixture.model("a")
+        try fixture.makeModel(dir)
+        let fd = try fixture.lock(lock, operation: LOCK_EX)
+        defer { close(fd) }
+        let cache = fixture.otherCache(lockWait: .milliseconds(20))
+        let returned = Signal("untracked load returns")
+        let load = Task {
+            let result = try await cache.window(key: "a", installDirs: [dir], route: 1) {
+                try fixture.makeBundle("A")
+                return true
+            }
+            returned.fire()
+            return result
+        }
+        guard await waitFor({ returned.hasFired }) else {
+            Issue.record("Load did not return while another file descriptor held the lock")
+            return
+        }
+        #expect(try await load.value)
+        #expect(try fixture.hashes() == [Fixture.hash("A")])
+        #expect(!FileManager.default.fileExists(atPath: fixture.model("compiled-models.json").path))
+    }
+
+    @Test func concurrentClosesOnTwoInstancesKeepBothLedgerEntries() async throws {
+        let fixture = try Fixture()
+        defer { fixture.clean() }
+        let a = fixture.model("a")
+        let b = fixture.model("b")
+        try fixture.makeModel(a)
+        try fixture.makeModel(b)
+        let enteredA = Signal("first window opens")
+        let enteredB = Signal("second window opens")
+        let closeBoth = Signal("close both windows")
+        let other = fixture.otherCache()
+        async let first: Void = fixture.cache.window(key: "a", installDirs: [a], route: 1) {
+            enteredA.fire()
+            await closeBoth.wait()
+            try fixture.makeBundle("A")
+        }
+        async let second: Void = other.window(key: "b", installDirs: [b], route: 1) {
+            enteredB.fire()
+            await closeBoth.wait()
+            try fixture.makeBundle("B")
+        }
+        await enteredA.wait()
+        await enteredB.wait()
+        closeBoth.fire()
+        _ = try await (first, second)
+
+        let entries = try fixture.ledger().entries
+        #expect(Set(entries.map(\.key)) == ["a", "b"])
+        #expect(entries.first { $0.key == "a" }?.paths.contains(Fixture.bundlePath("A")) == true)
+        #expect(entries.first { $0.key == "b" }?.paths.contains(Fixture.bundlePath("B")) == true)
+        try #require(await waitFor { fixture.isReconciled() })
+    }
 
     @Test func reinstallAndRemoveTwoModels() async throws {
         let fixture = try Fixture()
@@ -66,6 +131,7 @@ struct CoreMLCompileCacheTests {
             #expect(try fixture.hashes() == [staleHash])
             await fixture.cache.reconcile()
         }
+        try #require(await waitFor { fixture.isReconciled() })
         #expect(try fixture.hashes().isEmpty)
     }
 
@@ -114,10 +180,13 @@ struct CoreMLCompileCacheTests {
             try fixture.makeBundle("A")
         }
         #expect(try fixture.ledger().entries.map(\.route) == [99])
-        try await fixture.install(model, hash: "B")
+        try await fixture.cache.window(key: "a", installDirs: [model], route: 1) {
+            try fixture.makeBundle("B")
+        }
         #expect(try fixture.hashes() == [Fixture.hash("A"), Fixture.hash("B")])
         await gate.release()
         #expect(await task.value)
+        try #require(await waitFor { fixture.isReconciled() })
         #expect(try fixture.ledger().entries.map(\.route) == [1])
         #expect(try fixture.hashes() == [Fixture.hash("B")])
     }
@@ -140,6 +209,7 @@ struct CoreMLCompileCacheTests {
         #expect(try fixture.hashes() == [Fixture.hash("A"), Fixture.hash("B")])
         await gate.release()
         #expect(await task.value)
+        try #require(await waitFor { fixture.isReconciled() })
         #expect(try !fixture.ledger().pending)
         #expect(try !fixture.ledger().swept)
         let relaunch = fixture.otherCache()
@@ -182,7 +252,7 @@ struct CoreMLCompileCacheTests {
         func release() { released = true }
     }
 
-    private struct Fixture {
+    struct Fixture {
         let root: URL
         let build: URL
         let cache: CoreMLCompileCache
@@ -195,11 +265,33 @@ struct CoreMLCompileCacheTests {
         }
 
         static func hash(_ digit: String) -> String { String(repeating: digit, count: 64) }
+        static func bundlePath(_ digit: String) -> String { "\(hash(digit))/\(hash(digit)).bundle" }
         func model(_ name: String) -> URL { root.appendingPathComponent(name) }
         func clean() { try? FileManager.default.removeItem(at: root) }
         func hashes() throws -> Set<String> { Set(try FileManager.default.contentsOfDirectory(atPath: build.path)) }
 
-        func otherCache() -> CoreMLCompileCache { CoreMLCompileCache(root: root, osBuild: "26A434") }
+        func otherCache(lockWait: Duration = .seconds(10)) -> CoreMLCompileCache {
+            CoreMLCompileCache(root: root, osBuild: "26A434", lockWait: lockWait)
+        }
+
+        func lock(_ name: ContendedLock, operation: Int32) throws -> Int32 {
+            let fd = open(root.appendingPathComponent(name.rawValue).path, O_CREAT | O_RDWR | O_CLOEXEC, 0o600)
+            guard fd >= 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+            if flock(fd, operation | LOCK_NB) != 0 {
+                let error = POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+                close(fd)
+                throw error
+            }
+            return fd
+        }
+
+        func isReconciled() -> Bool {
+            guard (try? ledger().pending) == false,
+                  let fd = try? lock(.window, operation: LOCK_SH) else { return false }
+            defer { close(fd) }
+            return (try? ledger().pending) == false
+        }
+
         func ledger() throws -> CompileCacheLedger {
             try JSONDecoder().decode(CompileCacheLedger.self, from: Data(contentsOf: root.appendingPathComponent("compiled-models.json")))
         }
@@ -212,8 +304,7 @@ struct CoreMLCompileCacheTests {
         }
 
         func makeBundle(_ digit: String) throws {
-            let hash = Self.hash(digit)
-            let bundle = build.appendingPathComponent("\(hash)/\(hash).bundle")
+            let bundle = build.appendingPathComponent(Self.bundlePath(digit))
             try FileManager.default.createDirectory(at: bundle, withIntermediateDirectories: true)
         }
 
@@ -222,6 +313,7 @@ struct CoreMLCompileCacheTests {
                 try makeModel(dir)
                 try makeBundle(hash)
             }
+            try #require(await waitFor { isReconciled() })
         }
     }
 }

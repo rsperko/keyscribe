@@ -31,6 +31,7 @@ final class SpeechModelsModelTests: XCTestCase {
         replacedActiveId: String? = nil,
         deferWhileBusy: ((@escaping () -> Void) -> Void)? = nil,
         evict: ((String) async -> Void)? = nil,
+        failedEvictionDeadlineSeconds: Double = 30,
         modelStatus: @escaping (String) async -> String? = { _ in nil },
         download: @escaping (String, @escaping @Sendable (ModelLoadProgress) -> Void) async throws -> Void = { _, _ in }
     ) -> SpeechModelsModel {
@@ -63,7 +64,8 @@ final class SpeechModelsModelTests: XCTestCase {
             },
             markFailed: { recorder.markedFailed.append($0) },
             clearFailed: { recorder.clearedFailed.append($0) },
-            modelStatus: modelStatus)
+            modelStatus: modelStatus,
+            failedEvictionDeadlineSeconds: failedEvictionDeadlineSeconds)
     }
 
     func testLaunchRetestsChangedRoutesInOrderAfterAnInFlightTest() async {
@@ -343,10 +345,14 @@ final class SpeechModelsModelTests: XCTestCase {
             recorder: recorder,
             verifyResult: .failed,
             deferWhileBusy: { recorder.deferred.append($0) },
-            evict: { _ in await finishEviction.wait() })
+            evict: { _ in await finishEviction.wait() },
+            failedEvictionDeadlineSeconds: 120)
 
         model.test("parakeet")
         await waitUntil({ !recorder.evicted.isEmpty }, "failed engine eviction to start")
+        XCTAssertEqual(model.modelOperationOwner, "parakeet")
+        finishEviction.fire()
+        await settleTasks(model)
         XCTAssertNil(model.modelOperationOwner)
 
         XCTAssertEqual(recorder.markedFailed, ["parakeet"])
@@ -356,6 +362,30 @@ final class SpeechModelsModelTests: XCTestCase {
         XCTAssertFalse(try row("parakeet", in: model).isUsable)
         XCTAssertTrue(try row("parakeet", in: model).verificationFailed)
         XCTAssertNotNil(try row("parakeet", in: model).errorText)
+    }
+
+    func testFailedVerificationReleasesTheGuardWhenEvictionRunsPastItsDeadline() async {
+        let recorder = Recorder()
+        let finishEviction = Signal("finish eviction") { message, _ in XCTFail(message) }
+        defer { finishEviction.fire() }
+        var settled = false
+        let model = makeModel(
+            recorder: recorder,
+            verifyResult: .failed,
+            evict: { _ in
+                await finishEviction.wait()
+                settled = true
+            },
+            failedEvictionDeadlineSeconds: 0.02)
+
+        model.test("parakeet")
+        await waitUntil({ !recorder.evicted.isEmpty }, "failed engine eviction to start")
+        await settleTasks(model)
+        XCTAssertNil(model.modelOperationOwner)
+        XCTAssertFalse(settled)
+
+        finishEviction.fire()
+        await waitUntil({ settled }, "background eviction to settle")
     }
 
     func testFailingTheActiveModelHandsOffToAUsableEngine() async throws {

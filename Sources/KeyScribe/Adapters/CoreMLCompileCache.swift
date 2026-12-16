@@ -11,11 +11,13 @@ actor CoreMLCompileCache {
 
     private let root: URL?
     private let osBuild: String
+    private let lockWait: Duration
     private let launchTask = Mutex<Task<Void, Never>?>(nil)
 
-    init(root: URL?, osBuild: String) {
+    init(root: URL?, osBuild: String, lockWait: Duration = .seconds(10)) {
         self.root = root
         self.osBuild = osBuild
+        self.lockWait = lockWait
     }
 
     nonisolated func startLaunchCleanup() {
@@ -58,7 +60,9 @@ actor CoreMLCompileCache {
         if ledger != original { writeLedger(ledger) }
         close(windowLock)
         close(ledgerLock)
-        if ledger.pending { await reconcile() }
+        if ledger.pending {
+            Task.detached(priority: .utility) { await self.reconcile() }
+        }
     }
 
     func reconcile() async { await reconcile(sweep: false) }
@@ -83,15 +87,22 @@ actor CoreMLCompileCache {
 
     private func acquireLock(_ name: String, operation: Int32) async -> Int32? {
         guard let fd = openLock(name) else { return nil }
-        while true {
+        let deadline = ContinuousClock.now + lockWait
+        repeat {
             switch Self.tryLock(fd, operation: operation) {
             case 0: return fd
-            case EWOULDBLOCK: await Task.detached { try? await Task.sleep(for: .milliseconds(5)) }.value
+            case EWOULDBLOCK:
+                let remaining = ContinuousClock.now.duration(to: deadline)
+                if remaining > .zero {
+                    await Task.detached { try? await Task.sleep(for: min(remaining, .milliseconds(5))) }.value
+                }
             default:
                 close(fd)
                 return nil
             }
-        }
+        } while ContinuousClock.now < deadline
+        close(fd)
+        return nil
     }
 
     private func beginReconcile() async -> (Int32, CompileCacheLedger)? {

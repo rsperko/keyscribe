@@ -96,6 +96,7 @@ final class SpeechModelsModel: ObservableObject {
     private let download: (String, @escaping @Sendable (ModelLoadProgress) -> Void) async throws -> Void
     private let verify: (String) async -> ModelVerificationResult
     private let evictEngine: (String) async -> Void
+    private let failedEvictionDeadlineSeconds: Double
     private let onActiveChange: (String) -> Void
     private let onDictionaryMatchingChange: (Settings.STT) -> Void
     private let removeFiles: (String) async throws -> Void
@@ -131,12 +132,14 @@ final class SpeechModelsModel: ObservableObject {
         markRemoved: @escaping (String) throws -> Void = { try ModelInstallStore.markRemoved($0) },
         markFailed: @escaping (String) -> Void = { ModelHealthStore.markFailed($0) },
         clearFailed: @escaping (String) -> Void = { ModelHealthStore.clearFailed($0) },
-        modelStatus: @escaping (String) async -> String? = EngineRegistry.modelStatus
+        modelStatus: @escaping (String) async -> String? = EngineRegistry.modelStatus,
+        failedEvictionDeadlineSeconds: Double = 30
     ) {
         self.stt = stt
         self.download = download
         self.verify = verify
         self.evictEngine = evictEngine
+        self.failedEvictionDeadlineSeconds = failedEvictionDeadlineSeconds
         self.onActiveChange = onActiveChange
         self.onDictionaryMatchingChange = onDictionaryMatchingChange
         self.deferWhileBusy = deferWhileBusy
@@ -379,7 +382,7 @@ final class SpeechModelsModel: ObservableObject {
                     set.markInstalled(id)
                 } catch {
                     errors[id] = "The model test failed, and its install state couldn’t be saved. Try again."
-                    Task { [evictEngine] in await evictEngine(id) }
+                    await evictAfterFailedVerification(id)
                     releaseModelOperation(id)
                     refreshSizes()
                     rebuild()
@@ -393,7 +396,7 @@ final class SpeechModelsModel: ObservableObject {
             let wasActive = set.activeId == id
             markFailed(id)
             set.markFailed(id)
-            Task { [evictEngine] in await evictEngine(id) }
+            await evictAfterFailedVerification(id)
             if wasActive && set.activeId != id { onActiveChange(set.activeId) }
         case .passed:
             do {
@@ -431,6 +434,13 @@ final class SpeechModelsModel: ObservableObject {
         refreshSizes()
         rebuild()
         return result
+    }
+
+    private func evictAfterFailedVerification(_ id: String) async {
+        await Task { [evictEngine, failedEvictionDeadlineSeconds] in
+            let eviction = Task { await evictEngine(id) }
+            _ = try? await runWithDeadline(seconds: failedEvictionDeadlineSeconds) { await eviction.value }
+        }.value
     }
 
     private func scheduleClearVerified(_ id: String) {

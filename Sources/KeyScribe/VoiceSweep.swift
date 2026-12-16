@@ -54,7 +54,9 @@ enum VoiceSweep {
         let manager = KokoroAneManager(
             variant: .english, directory: voice.directory, computeUnits: units, vocoderPrecision: KokoroVoice.vocoderPrecision)
         do {
-            try await manager.initialize()
+            try await CoreMLCompileCache.shared.window(key: "reply-voice", installDirs: [voice.directory], route: 1) {
+                try await manager.initialize()
+            }
         } catch {
             print("The voice did not load: \(error)")
             return false
