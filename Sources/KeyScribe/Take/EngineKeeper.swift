@@ -15,6 +15,7 @@ protocol EngineKeeperHost: AnyObject {
 @MainActor
 final class EngineKeeper {
     nonisolated static let bundledWarmupClip = Bundle.main.url(forResource: "model-selftest", withExtension: "wav")
+    private static let selfTestPreloadTimeoutSeconds: Double = 300
     private static let selfTestTimeoutSeconds: Double = 30
     private static let selfTestSettlePollMs = 20
     private static let selfTestClearancePolls = 150
@@ -26,7 +27,7 @@ final class EngineKeeper {
     private var warmEngineId: String?
     private var warmClipTask: Task<Void, Never>?
     private var protectedIds: Set<String> = []
-    private var selfTestUsers = 0
+    private(set) var selfTestUsers = 0
     private var idleTask: Task<Void, Never>?
     private var idleEngine: (any SpeechEngine)?
     private var lastUsedAt: Double = 0
@@ -119,29 +120,36 @@ final class EngineKeeper {
     }
 
     func selfTest(
-        _ engine: any SpeechEngine, gate: SingleFlightDeadline, timeoutSeconds: Double = EngineKeeper.selfTestTimeoutSeconds
+        _ engine: any SpeechEngine, gate: SingleFlightDeadline,
+        timeoutSeconds: Double = EngineKeeper.selfTestTimeoutSeconds,
+        preloadTimeoutSeconds: Double = EngineKeeper.selfTestPreloadTimeoutSeconds
     ) async -> Bool? {
         let clip = selfTestClipOverride ?? ModelSelfTestRunner.clipURL
-        selfTestUsers += 1
-        let result = await ModelSelfTestRunner.verify(engine, clipURL: clip) { url, biasTerms in
+        return await ModelSelfTestRunner.verify(engine, clipURL: clip) { url, biasTerms in
             guard await !gate.isBusy else { throw ModelSelfTestRunner.Skipped() }
-            try await engine.loadIfNeeded()
-            guard await !self.isBusy else { throw ModelSelfTestRunner.Skipped() }
-            do {
-                return try await gate.run(seconds: timeoutSeconds) {
-                    try await engine.transcribe(wavURL: url, biasTerms: biasTerms)
-                }
-            } catch is SingleFlightDeadline.Busy {
-                throw ModelSelfTestRunner.Skipped()
-            }
+            try await runWithDeadline(seconds: preloadTimeoutSeconds) { try await engine.loadIfNeeded() }
+            return try await self.selfTestTranscribe(engine, url: url, biasTerms: biasTerms, gate: gate, timeoutSeconds: timeoutSeconds)
         }
-        if result != nil {
+    }
+
+    private func selfTestTranscribe(
+        _ engine: any SpeechEngine, url: URL, biasTerms: [String], gate: SingleFlightDeadline, timeoutSeconds: Double
+    ) async throws -> String {
+        guard !isBusy else { throw ModelSelfTestRunner.Skipped() }
+        selfTestUsers += 1
+        defer { selfTestUsers -= 1 }
+        do {
+            return try await gate.run(seconds: timeoutSeconds) {
+                try await engine.transcribe(wavURL: url, biasTerms: biasTerms)
+            }
+        } catch is SingleFlightDeadline.Busy {
+            throw ModelSelfTestRunner.Skipped()
+        } catch {
             for _ in 0..<Self.selfTestClearancePolls where await gate.isBusy {
                 try? await Task.sleep(for: .milliseconds(Self.selfTestSettlePollMs))
             }
+            throw error
         }
-        selfTestUsers -= 1
-        return result
     }
 
     enum Listening: Equatable { case heard(String, checker: String), busy, cancelled, unavailable }

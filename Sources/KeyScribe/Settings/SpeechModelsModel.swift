@@ -303,12 +303,16 @@ final class SpeechModelsModel: ObservableObject {
         guard !set.failed.isEmpty else { return }
         let ids = ModelHealth.idsToRetest(failed: set.failed, recordedRoutes: recordedRoutes(), catalog: set.catalog)
         for id in ids {
-            while modelOperationOwner != nil {
-                await withCheckedContinuation { modelOperationWaiters.append($0) }
+            for attempt in 0...1 {
+                while modelOperationOwner != nil {
+                    await withCheckedContinuation { modelOperationWaiters.append($0) }
+                }
+                let eligible = ModelHealth.idsToRetest(failed: [id], recordedRoutes: recordedRoutes(), catalog: set.catalog)
+                guard set.isFailed(id), !eligible.isEmpty, claimModelOperation(id) else { break }
+                let result = await runVerification(id, markInstalledOnPass: false, isLaunchRetest: true)
+                guard result == .skipped, attempt == 0 else { break }
+                await waitUntilIdle()
             }
-            let eligible = ModelHealth.idsToRetest(failed: [id], recordedRoutes: recordedRoutes(), catalog: set.catalog)
-            guard set.isFailed(id), !eligible.isEmpty, claimModelOperation(id) else { continue }
-            await runVerification(id, markInstalledOnPass: false)
         }
     }
 
@@ -356,7 +360,10 @@ final class SpeechModelsModel: ObservableObject {
         }
     }
 
-    private func runVerification(_ id: String, markInstalledOnPass: Bool) async {
+    @discardableResult
+    private func runVerification(
+        _ id: String, markInstalledOnPass: Bool, isLaunchRetest: Bool = false
+    ) async -> ModelVerificationResult {
         verifying.insert(id)
         verifiedOk.remove(id)
         errors[id] = nil
@@ -372,11 +379,11 @@ final class SpeechModelsModel: ObservableObject {
                     set.markInstalled(id)
                 } catch {
                     errors[id] = "The model test failed, and its install state couldn’t be saved. Try again."
-                    await evictEngine(id)
+                    Task { [evictEngine] in await evictEngine(id) }
                     releaseModelOperation(id)
                     refreshSizes()
                     rebuild()
-                    return
+                    return .failed
                 }
             }
             // Quarantine, don't delete: a model that can't transcribe the known clip must not stay
@@ -386,8 +393,7 @@ final class SpeechModelsModel: ObservableObject {
             let wasActive = set.activeId == id
             markFailed(id)
             set.markFailed(id)
-            // The verify loaded the engine into RAM; it's now quarantined, so release it.
-            await evictEngine(id)
+            Task { [evictEngine] in await evictEngine(id) }
             if wasActive && set.activeId != id { onActiveChange(set.activeId) }
         case .passed:
             do {
@@ -398,7 +404,7 @@ final class SpeechModelsModel: ObservableObject {
                 releaseModelOperation(id)
                 refreshSizes()
                 rebuild()
-                return
+                return .failed
             }
             clearFailed(id)
             set.clearFailed(id)
@@ -417,11 +423,14 @@ final class SpeechModelsModel: ObservableObject {
             // use; `activeId` alone is not proof of that, since it can still name a quarantined model
             // when no usable replacement exists.
             if !(id == set.activeId && set.isUsable(id)) { await evictEngine(id) }
-            errors[id] = "The model test couldn’t run. Try again when dictation is idle."
+            if !isLaunchRetest {
+                errors[id] = "The model test couldn’t run. Try again when dictation is idle."
+            }
         }
         releaseModelOperation(id)
         refreshSizes()
         rebuild()
+        return result
     }
 
     private func scheduleClearVerified(_ id: String) {

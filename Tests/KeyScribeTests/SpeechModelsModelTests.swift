@@ -30,6 +30,7 @@ final class SpeechModelsModelTests: XCTestCase {
         initialFailedIds: Set<String>? = nil,
         replacedActiveId: String? = nil,
         deferWhileBusy: ((@escaping () -> Void) -> Void)? = nil,
+        evict: ((String) async -> Void)? = nil,
         modelStatus: @escaping (String) async -> String? = { _ in nil },
         download: @escaping (String, @escaping @Sendable (ModelLoadProgress) -> Void) async throws -> Void = { _, _ in }
     ) -> SpeechModelsModel {
@@ -38,7 +39,10 @@ final class SpeechModelsModelTests: XCTestCase {
             stt: Settings.defaults.stt,
             download: download,
             verify: verify ?? { _ in verifyResult },
-            evictEngine: { id in recorder.evicted.append(id) },
+            evictEngine: { id in
+                recorder.evicted.append(id)
+                await evict?(id)
+            },
             onActiveChange: { recorder.activeChanges.append($0) },
             onDictionaryMatchingChange: { _ in },
             deferWhileBusy: deferWhileBusy ?? { $0() },
@@ -111,6 +115,32 @@ final class SpeechModelsModelTests: XCTestCase {
         XCTAssertTrue(model.isEngineUsable(parakeet))
         XCTAssertFalse(model.isEngineUsable(cohere))
         XCTAssertTrue(recorder.activeChanges.isEmpty)
+    }
+
+    func testSkippedLaunchRetestWaitsForIdleWithoutShowingAnError() async {
+        let recorder = Recorder()
+        let id = "cohere-transcribe-2"
+        var attempts = 0
+        let model = makeModel(
+            recorder: recorder,
+            verify: { _ in
+                attempts += 1
+                return attempts == 1 ? .skipped : .passed
+            },
+            installedIds: [id], initialFailedIds: [id],
+            deferWhileBusy: { recorder.deferred.append($0) })
+        let quarantineMessage = model.rows.first { $0.id == id }?.errorText
+        let retests = Task { await model.retestChangedRoutes(recordedRoutes: { [:] }) }
+        let deferred = await waitFor { !recorder.deferred.isEmpty }
+        XCTAssertTrue(deferred)
+        XCTAssertEqual(attempts, 1)
+        XCTAssertEqual(model.rows.first { $0.id == id }?.errorText, quarantineMessage)
+        XCTAssertNil(model.modelOperationOwner)
+        if deferred { recorder.deferred.removeFirst()() }
+        await retests.value
+        XCTAssertEqual(attempts, 2)
+        XCTAssertTrue(model.isEngineUsable(id))
+        XCTAssertNil(model.rows.first { $0.id == id }?.errorText)
     }
 
     func testModelStatusIsPublishedForTheEngineThatReportsOne() async {
@@ -307,13 +337,17 @@ final class SpeechModelsModelTests: XCTestCase {
 
     func testFailedSelfTestQuarantinesButKeepsFiles() async throws {
         let recorder = Recorder()
+        let finishEviction = Signal("finish eviction") { message, _ in XCTFail(message) }
+        defer { finishEviction.fire() }
         let model = makeModel(
             recorder: recorder,
             verifyResult: .failed,
-            deferWhileBusy: { recorder.deferred.append($0) })
+            deferWhileBusy: { recorder.deferred.append($0) },
+            evict: { _ in await finishEviction.wait() })
 
         model.test("parakeet")
-        await settleTasks(model)
+        await waitUntil({ !recorder.evicted.isEmpty }, "failed engine eviction to start")
+        XCTAssertNil(model.modelOperationOwner)
 
         XCTAssertEqual(recorder.markedFailed, ["parakeet"])
         XCTAssertEqual(recorder.evicted, ["parakeet"])

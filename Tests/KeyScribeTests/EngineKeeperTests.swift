@@ -130,17 +130,30 @@ struct EngineKeeperTests {
         func evict() async {}
     }
 
-    @Test func aSelfTestAllowsTheColdLoadToOutlastTheTranscriptionDeadline() async {
+    @Test func aSelfTestPreloadDoesNotHoldUpDictationClearance() async {
         let engine = ColdEngine()
         let keeper = EngineKeeper(warmupClip: nil)
         keeper.selfTestClipOverride = wav
         let gate = SingleFlightDeadline()
-        let result = Task { await keeper.selfTest(engine, gate: gate, timeoutSeconds: 2) }
+        let result = Task { await keeper.selfTest(engine, gate: gate, timeoutSeconds: 120) }
         await engine.loading.wait()
         #expect(await !gate.isBusy)
-        await waitFor(within: .milliseconds(2100)) { false }
+        #expect(keeper.selfTestUsers == 0)
         engine.finishLoad.fire()
         #expect(await result.value == true)
+    }
+
+    @Test func aSelfTestPreloadDeadlineFailsBeforeTheLoadSettles() async {
+        let engine = ColdEngine()
+        let keeper = EngineKeeper(warmupClip: nil)
+        keeper.selfTestClipOverride = wav
+        let gate = SingleFlightDeadline()
+        let result = Task { await keeper.selfTest(engine, gate: gate, timeoutSeconds: 120, preloadTimeoutSeconds: 0) }
+        defer { engine.finishLoad.fire() }
+        await engine.loading.wait()
+        #expect(await result.value == false)
+        #expect(await !gate.isBusy)
+        #expect(keeper.selfTestUsers == 0)
     }
 
     @Test func aCheckHearsTheWholeReplyInOneTranscription() async {
