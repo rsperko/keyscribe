@@ -12,9 +12,6 @@ actor CoreMLCompileCache {
     private let root: URL?
     private let osBuild: String
     private let launchTask = Mutex<Task<Void, Never>?>(nil)
-    private var openPaths: [UUID: Set<String>] = [:]
-    private var lastListing: Set<String>?
-    private var reconcilePending = false
 
     init(root: URL?, osBuild: String) {
         self.root = root
@@ -34,41 +31,105 @@ actor CoreMLCompileCache {
         key: String, installDirs: [URL], route: Int, _ body: @Sendable () async throws -> sending T
     ) async rethrows -> sending T {
         await launchTask.withLock { $0 }?.value
-        observePaths()
-        let id = UUID()
-        openPaths[id] = []
-        defer {
-            observePaths()
-            if let paths = openPaths.removeValue(forKey: id), !paths.isEmpty {
-                var ledger = readLedger()
-                ledger.record(key: key, installDirs: installDirs.map(\.path),
-                              fingerprint: Self.fingerprint(installDirs), route: route, paths: paths)
-                writeLedger(ledger)
-                reconcilePending = true
-            }
-            if openPaths.isEmpty && reconcilePending {
-                reconcilePending = false
-                reconcileNow()
-            }
+        guard let windowLock = await acquireLock("compiled-models.lock", operation: LOCK_SH) else {
+            return try await body()
         }
-        return try await body()
+        let before = listPaths()
+        do {
+            let result = try await body()
+            await closeWindow(windowLock, before: before, key: key, installDirs: installDirs, route: route)
+            return result
+        } catch {
+            await closeWindow(windowLock, before: before, key: key, installDirs: installDirs, route: route)
+            throw error
+        }
     }
 
-    func reconcile() {
-        guard openPaths.isEmpty else {
-            reconcilePending = true
+    private func closeWindow(_ windowLock: Int32, before: Set<String>?, key: String, installDirs: [URL], route: Int) async {
+        let paths = before.flatMap { before in listPaths()?.subtracting(before) } ?? []
+        let fingerprint = paths.isEmpty ? "" : Self.fingerprint(installDirs)
+        guard let ledgerLock = await acquireLock("compiled-models-ledger.lock", operation: LOCK_EX) else {
+            close(windowLock)
             return
         }
-        reconcileNow()
+        let original = readLedger()
+        var ledger = original
+        ledger.record(key: key, installDirs: installDirs.map(\.path), fingerprint: fingerprint, route: route, paths: paths)
+        if ledger != original { writeLedger(ledger) }
+        close(windowLock)
+        close(ledgerLock)
+        if ledger.pending { await reconcile() }
     }
 
-    private func observePaths() {
-        let listing = listPaths()
-        if let listing, let lastListing, !openPaths.isEmpty {
-            let added = listing.subtracting(lastListing)
-            for id in openPaths.keys { openPaths[id]?.formUnion(added) }
+    func reconcile() async { await reconcile(sweep: false) }
+
+    private func launchCleanup() async { await reconcile(sweep: true) }
+
+    private func openLock(_ name: String) -> Int32? {
+        guard let root else { return nil }
+        if !Self.isDirectory(root) { try? FileManager.default.createDirectory(at: root, withIntermediateDirectories: true) }
+        guard Self.isDirectory(root) else { return nil }
+        let fd = open(root.appendingPathComponent(name).path, O_CREAT | O_RDWR | O_CLOEXEC | O_NOFOLLOW, 0o600)
+        return fd >= 0 ? fd : nil
+    }
+
+    private static func tryLock(_ fd: Int32, operation: Int32) -> Int32 {
+        while flock(fd, operation | LOCK_NB) != 0 {
+            let error = errno
+            if error != EINTR { return error }
         }
-        if listing != nil || openPaths.isEmpty { lastListing = listing }
+        return 0
+    }
+
+    private func acquireLock(_ name: String, operation: Int32) async -> Int32? {
+        guard let fd = openLock(name) else { return nil }
+        while true {
+            switch Self.tryLock(fd, operation: operation) {
+            case 0: return fd
+            case EWOULDBLOCK: await Task.detached { try? await Task.sleep(for: .milliseconds(5)) }.value
+            default:
+                close(fd)
+                return nil
+            }
+        }
+    }
+
+    private func beginReconcile() async -> (Int32, CompileCacheLedger)? {
+        guard let ledgerLock = await acquireLock("compiled-models-ledger.lock", operation: LOCK_EX) else { return nil }
+        defer { close(ledgerLock) }
+        guard let cacheLock = openLock("compiled-models.lock") else { return nil }
+        var ledger = readLedger()
+        let error = Self.tryLock(cacheLock, operation: LOCK_EX)
+        if error != 0 {
+            if error == EWOULDBLOCK && !ledger.pending {
+                ledger.setPending(true)
+                writeLedger(ledger)
+            }
+            close(cacheLock)
+            return nil
+        }
+        if ledger.pending {
+            ledger.setPending(false)
+            writeLedger(ledger)
+        }
+        return (cacheLock, ledger)
+    }
+
+    private func reconcile(sweep: Bool) async {
+        while let (cacheLock, ledger) = await beginReconcile() {
+            let result = reconcileNow(ledger, sweep: sweep)
+            guard let ledgerLock = await acquireLock("compiled-models-ledger.lock", operation: LOCK_EX) else {
+                close(cacheLock)
+                return
+            }
+            let pending = readLedger().pending
+            var updated = result ?? ledger
+            updated.setPending(pending || result == nil)
+            if updated != ledger || pending { writeLedger(updated) }
+            close(cacheLock)
+            close(ledgerLock)
+            guard pending, result != nil else { return }
+        }
     }
 
     private var cacheDir: URL? { root?.appendingPathComponent("com.apple.e5rt.e5bundlecache") }
@@ -81,19 +142,15 @@ actor CoreMLCompileCache {
     }
     private var ledgerFile: URL? { root?.appendingPathComponent("compiled-models.json") }
 
-    private func launchCleanup() {
-        guard openPaths.isEmpty, buildDir != nil, let cacheDir,
-              let builds = try? FileManager.default.contentsOfDirectory(atPath: cacheDir.path) else { return }
-        for build in builds where build != osBuild && Self.isOSBuild(build) {
-            let dir = cacheDir.appendingPathComponent(build)
-            if Self.isDirectory(dir) { try? FileManager.default.removeItem(at: dir) }
+    private func reconcileNow(_ ledger: CompileCacheLedger, sweep: Bool) -> CompileCacheLedger? {
+        guard let dir = buildDir else { return ledger }
+        if sweep, let cacheDir, let builds = try? FileManager.default.contentsOfDirectory(atPath: cacheDir.path) {
+            for build in builds where build != osBuild && Self.isOSBuild(build) {
+                let older = cacheDir.appendingPathComponent(build)
+                if Self.isDirectory(older) { try? FileManager.default.removeItem(at: older) }
+            }
         }
-        reconcileNow(sweep: true)
-    }
-
-    private func reconcileNow(sweep: Bool = false) {
-        guard let dir = buildDir, let listing = listPaths() else { return }
-        let ledger = readLedger()
+        guard let listing = listPaths() else { return nil }
         let plan = ledger.reconcile(listing: listing, sweep: sweep) { entry in
             guard !entry.fingerprint.isEmpty,
                   entry.route == (SpeechModelCatalog.entry(for: entry.key)?.computeRoute ?? 1) else { return false }
@@ -109,32 +166,62 @@ actor CoreMLCompileCache {
                     let child = parent.appendingPathComponent(String(components[1]))
                     if Self.isCacheChild(child) { try FileManager.default.removeItem(at: child) }
                 }
-                if try FileManager.default.contentsOfDirectory(atPath: parent.path).isEmpty {
-                    try FileManager.default.removeItem(at: parent)
+                if rmdir(parent.path) != 0 {
+                    switch errno {
+                    case ENOENT, ENOTEMPTY, EEXIST: break
+                    default: deleted = false
+                    }
                 }
             } catch {
                 deleted = false
             }
         }
-        if deleted && plan.ledger != ledger { writeLedger(plan.ledger) }
+        return deleted ? plan.ledger : nil
     }
 
     private func listPaths() -> Set<String>? {
         guard let dir = buildDir else { return [] }
-        do {
-            var paths: Set<String> = []
-            for hash in try FileManager.default.contentsOfDirectory(atPath: dir.path) where CompileCacheLedger.isHash(hash) {
-                let parent = dir.appendingPathComponent(hash)
-                guard Self.isDirectory(parent) else { continue }
-                let children = try FileManager.default.contentsOfDirectory(atPath: parent.path)
-                if children.isEmpty { paths.insert(hash) }
-                for child in children where Self.isCacheChild(parent.appendingPathComponent(child)) {
-                    paths.insert("\(hash)/\(child)")
+        guard let hashes = Self.children(of: dir) else { return nil }
+        var paths: Set<String> = []
+        for (hash, type) in hashes where type == DT_DIR && CompileCacheLedger.isHash(hash) {
+            guard let children = Self.children(of: dir.appendingPathComponent(hash)) else { return nil }
+            if children.isEmpty { paths.insert(hash) }
+            for (name, type) in children {
+                if (type == DT_REG && name == "model.milhash") ||
+                    (type == DT_DIR && name.hasSuffix(".bundle") && CompileCacheLedger.isHash(String(name.dropLast(7)))) {
+                    paths.insert("\(hash)/\(name)")
                 }
             }
-            return paths
-        } catch {
+        }
+        return paths
+    }
+
+    private static func children(of url: URL) -> [(String, Int32)]? {
+        let fd = open(url.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
+        guard fd >= 0 else { return nil }
+        guard let directory = fdopendir(fd) else {
+            close(fd)
             return nil
+        }
+        defer { closedir(directory) }
+        var children: [(String, Int32)] = []
+        while true {
+            errno = 0
+            guard let entry = readdir(directory) else { return errno == 0 ? children : nil }
+            let capacity = Int(entry.pointee.d_namlen) + 1
+            let name = withUnsafePointer(to: &entry.pointee.d_name) {
+                $0.withMemoryRebound(to: CChar.self, capacity: capacity) { String(cString: $0) }
+            }
+            guard name != ".", name != ".." else { continue }
+            var type = Int32(entry.pointee.d_type)
+            if type == DT_UNKNOWN {
+                switch fileType(url.appendingPathComponent(name)) {
+                case S_IFDIR: type = DT_DIR
+                case S_IFREG: type = DT_REG
+                default: break
+                }
+            }
+            children.append((name, type))
         }
     }
 
@@ -155,18 +242,29 @@ actor CoreMLCompileCache {
     private static func fingerprint(_ dirs: [URL]) -> String {
         var models: Set<String> = []
         for dir in dirs where isDirectory(dir) {
-            if dir.pathExtension == "mlmodelc", let inode = metadata(dir)?.st_ino {
-                models.insert("\(dir.path):\(inode)")
+            if dir.pathExtension == "mlmodelc" {
+                models.insert(modelFingerprint(dir))
                 continue
             }
             guard let files = FileManager.default.enumerator(at: dir, includingPropertiesForKeys: nil) else { continue }
-            for case let file as URL in files where file.pathExtension == "mlmodelc" {
-                guard let info = metadata(file), info.st_mode & S_IFMT == S_IFDIR else { continue }
-                models.insert("\(file.path):\(info.st_ino)")
+            for case let file as URL in files where file.pathExtension == "mlmodelc" && isDirectory(file) {
+                models.insert(modelFingerprint(file))
                 files.skipDescendants()
             }
         }
         return models.sorted().joined(separator: "\n")
+    }
+
+    private static func modelFingerprint(_ model: URL) -> String {
+        var inodes: [String] = []
+        if let files = FileManager.default.enumerator(at: model, includingPropertiesForKeys: nil) {
+            for case let file as URL in files {
+                if let info = metadata(file), info.st_mode & S_IFMT == S_IFREG {
+                    inodes.append("\(file.path.dropFirst(model.path.count)):\(info.st_ino)")
+                }
+            }
+        }
+        return ([model.path] + inodes.sorted()).joined(separator: "\n")
     }
 
     private static func metadata(_ url: URL) -> stat? {

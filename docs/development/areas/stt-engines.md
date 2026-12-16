@@ -26,11 +26,13 @@ tail stages on the GPU; on macOS 27 it keeps them off the GPU. Do not add a four
 ## Core ML compile cache
 
 Core ML keys its cached compiles by model path and file identity, so reinstalling at the same path can leave
-an orphan. The app records the cache paths created during a model load in a local ledger, tied to the installed
-files and the catalog's compute route. After a load creates cache entries or model files are removed, the app
-clears entries that no current install owns, waiting until all tracked loads finish. At launch it also removes
-older OS-build caches when the current build has a cache, and sweeps untracked entries once per build. The dev
-CLI records loads and reconciles removals but does not sweep.
+an orphan. The app records cache paths created during a model load or spoken-voice synthesis in a local
+ledger, tied to the installed model files and the catalog's compute route. Windows without a compiled Core ML
+model record nothing. If any tracked owner of a path is no longer current, the app reclaims the path after
+all tracked windows finish, including windows in another process. A dev CLI run beside the app may cost the
+app one recompile. At launch the app also removes older OS-build caches when the current build has a cache
+and sweeps untracked entries once per build. If a window blocks the sweep, the next launch tries again.
+The dev CLI records loads and reconciles removals but does not sweep.
 
 ## Platform facts
 

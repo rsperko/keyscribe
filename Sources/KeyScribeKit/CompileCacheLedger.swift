@@ -8,14 +8,24 @@ public struct CompileCacheLedger: Codable, Equatable, Sendable {
     }
 
     public let osBuild: String
+    private enum CodingKeys: String, CodingKey {
+        case osBuild, swept, entries
+        case storedPending = "pending"
+    }
+
     public private(set) var swept = false
+    private var storedPending: Bool?
+    public var pending: Bool { storedPending ?? false }
     public private(set) var entries: [Entry] = []
 
     public init(osBuild: String) { self.osBuild = osBuild }
 
+    public mutating func setPending(_ value: Bool) { storedPending = value ? true : nil }
+
     public mutating func record(key: String, installDirs: [String], fingerprint: String, route: Int, paths: Set<String>) {
         let paths = paths.filter(Self.isCachePath)
-        guard !paths.isEmpty else { return }
+        guard !paths.isEmpty, !fingerprint.isEmpty else { return }
+        setPending(true)
         let installDirs = Set(installDirs).sorted()
         if let index = entries.firstIndex(where: {
             $0.key == key && $0.installDirs == installDirs && $0.fingerprint == fingerprint && $0.route == route
@@ -31,6 +41,7 @@ public struct CompileCacheLedger: Codable, Equatable, Sendable {
     ) -> (delete: Set<String>, ledger: Self) {
         let listing = listing.filter(Self.isCachePath)
         var ledger = self
+        ledger.setPending(false)
         var owned: Set<String> = []
         var dead: Set<String> = []
         ledger.entries = entries.compactMap { entry in
@@ -45,10 +56,15 @@ public struct CompileCacheLedger: Codable, Equatable, Sendable {
             return entry
         }
         if sweep && !swept {
-            dead = listing
+            dead.formUnion(listing.subtracting(owned))
             ledger.swept = true
         }
-        return (dead.subtracting(owned), ledger)
+        ledger.entries = ledger.entries.compactMap { entry in
+            var entry = entry
+            entry.paths.subtract(dead)
+            return entry.paths.isEmpty ? nil : entry
+        }
+        return (dead, ledger)
     }
 
     public static func isHash(_ name: String) -> Bool {

@@ -201,10 +201,12 @@ actor KokoroVoice: VoiceInstalling {
         guard !removing,
               let result = try? await speaking.runAlone(waitingUpTo: .seconds(30), {
                   let manager = try await self.loaded()
-                  do {
-                      return try await manager.synthesizeDetailed(text: SpokenVoices.sample, voice: SpokenVoices.recommended)
-                  } catch KokoroAneError.emptyStageOutput {
-                      return try await manager.synthesizeDetailed(text: SpokenVoices.sample, voice: SpokenVoices.recommended)
+                  return try await self.compileWindow {
+                      do {
+                          return try await manager.synthesizeDetailed(text: SpokenVoices.sample, voice: SpokenVoices.recommended)
+                      } catch KokoroAneError.emptyStageOutput {
+                          return try await manager.synthesizeDetailed(text: SpokenVoices.sample, voice: SpokenVoices.recommended)
+                      }
                   }
               })
         else { return false }
@@ -260,7 +262,10 @@ actor KokoroVoice: VoiceInstalling {
         let started = Date()
         let result: KokoroAneSynthesisResult
         do {
-            result = try await speaking.runAlone { try await self.loaded().synthesizeDetailed(text: text, voice: voice) }
+            result = try await speaking.runAlone {
+                let manager = try await self.loaded()
+                return try await self.compileWindow { try await manager.synthesizeDetailed(text: text, voice: voice) }
+            }
         } catch KokoroAneError.emptyStageOutput(let check) {
             throw SpokenAudio.EmptyStep(check: SpokenStepCheck(check))
         }
@@ -296,12 +301,16 @@ actor KokoroVoice: VoiceInstalling {
         try? baselineStore.save(baseline)
     }
 
+    private nonisolated func compileWindow<T>(_ body: @Sendable () async throws -> sending T) async rethrows -> sending T {
+        try await CoreMLCompileCache.shared.window(key: "reply-voice", installDirs: [directory], route: 1, body)
+    }
+
     private func loaded() async throws -> KokoroAneManager {
         if let loading { return try await loading.value }
         let directory = directory
         let task = Task {
             let manager = KokoroAneManager(variant: .english, directory: directory, vocoderPrecision: Self.vocoderPrecision)
-            try await CoreMLCompileCache.shared.window(key: "reply-voice", installDirs: [directory], route: 1) {
+            try await compileWindow {
                 try await manager.initialize()
             }
             return manager

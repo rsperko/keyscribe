@@ -1,3 +1,4 @@
+import Foundation
 import Testing
 @testable import KeyScribeKit
 
@@ -18,6 +19,24 @@ struct CompileCacheLedgerTests {
         #expect(ledger.entries.first?.paths == [Self.first, Self.second])
     }
 
+    @Test(arguments: ["empty-fingerprint", "empty-paths", "valid", "deferred"])
+    func pendingTracksWorkAndEmptyWindowsAreIgnored(scenario: String) throws {
+        var ledger = CompileCacheLedger(osBuild: "26A434")
+        if scenario == "deferred" {
+            ledger.setPending(true)
+        } else {
+            ledger.record(key: "model", installDirs: ["/models"],
+                          fingerprint: scenario == "empty-fingerprint" ? "" : "original", route: 1,
+                          paths: scenario == "empty-paths" ? [] : [Self.first])
+        }
+        let persisted = try JSONDecoder().decode(CompileCacheLedger.self, from: JSONEncoder().encode(ledger))
+        #expect(persisted.pending == ["valid", "deferred"].contains(scenario))
+        #expect(persisted.entries.count == (scenario == "valid" ? 1 : 0))
+        let plan = persisted.reconcile(listing: [Self.first], sweep: false) { _ in true }
+        #expect(!plan.ledger.pending)
+        #expect(!plan.ledger.swept)
+    }
+
     @Test(arguments: ["live", "fingerprint", "route", "missing", "shared", "sweep", "vanished"])
     func reconcilesOwnership(scenario: String) {
         var ledger = CompileCacheLedger(osBuild: "26A434")
@@ -25,7 +44,7 @@ struct CompileCacheLedgerTests {
         ledger.record(key: "model", installDirs: ["/models"], fingerprint: "original", route: 1,
                       paths: [Self.first, Self.second, invalid])
         if scenario == "shared" {
-            ledger.record(key: "other", installDirs: ["/other"], fingerprint: "current", route: 1, paths: [Self.first])
+            ledger.record(key: "other", installDirs: ["/other"], fingerprint: "current", route: 1, paths: [Self.first, Self.untracked])
         }
         var listing: Set<String> = [Self.first, Self.second, Self.empty, Self.untracked, invalid]
         if scenario == "vanished" { listing.remove(Self.second) }
@@ -38,7 +57,7 @@ struct CompileCacheLedgerTests {
         let retained: Set<String>
         switch scenario {
         case "fingerprint", "route", "missing": (deleted, retained) = ([Self.first, Self.second], [])
-        case "shared": (deleted, retained) = ([Self.second], [Self.first])
+        case "shared": (deleted, retained) = ([Self.first, Self.second], [Self.untracked])
         case "sweep": (deleted, retained) = ([Self.empty, Self.untracked], [Self.first, Self.second])
         case "vanished": (deleted, retained) = ([], [Self.first])
         default: (deleted, retained) = ([], [Self.first, Self.second])
