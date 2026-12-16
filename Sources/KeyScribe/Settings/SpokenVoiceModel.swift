@@ -22,7 +22,7 @@ final class SpokenVoiceModel: ObservableObject {
         case removing
     }
 
-    static let approxDownloadBytes: Int64 = 100_000_000
+    nonisolated static let approxDownloadBytes: Int64 = 100_000_000
 
     @Published private(set) var status: Status
     @Published private(set) var error: String?

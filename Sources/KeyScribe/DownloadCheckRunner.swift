@@ -32,7 +32,7 @@ enum DownloadCheckRunner {
         var passed = 0
         var failed = 0
         for entry in selected {
-            guard enoughDiskSpace(at: scratch, id: entry.id, downloadBytes: entry.approxDownloadBytes) else { break }
+            guard enoughDiskSpace(at: scratch, id: entry.id, downloadBytes: entry.approxDownloadBytes) else { continue }
             guard let engine = EngineRegistry.engine(entry.id, modelsDir: scratch) else {
                 line("\(entry.id)\t—\t—\t—\tFAIL\tCould not construct engine")
                 failed += 1
@@ -50,8 +50,7 @@ enum DownloadCheckRunner {
                 selfTest: { await selfTest(engine) }, evict: { await engine.evict() })
             if ok { passed += 1 } else { failed += 1 }
         }
-        if voice, passed + failed == selected.count,
-           enoughDiskSpace(at: scratch, id: "reply-voice", downloadBytes: 100_000_000) {
+        if voice, enoughDiskSpace(at: scratch, id: "reply-voice", downloadBytes: SpokenVoiceModel.approxDownloadBytes) {
             let dir = scratch.appendingPathComponent("voice", isDirectory: true)
             let voice = KokoroVoice(directory: dir)
             let ok = await check(
@@ -89,17 +88,29 @@ enum DownloadCheckRunner {
     private static func enoughDiskSpace(at dir: URL, id: String, downloadBytes: Int64) -> Bool {
         let estimatedCompileCacheBytes = min(5 * downloadBytes, 5_000_000_000)
         let swapMarginBytes: Int64 = 10_000_000_000
-        let needed = downloadBytes + estimatedCompileCacheBytes + swapMarginBytes
+        let cacheAndSwapBytes = estimatedCompileCacheBytes + swapMarginBytes
         do {
-            let values = try dir.resourceValues(forKeys: [.volumeAvailableCapacityKey])
-            if let bytes = values.volumeAvailableCapacity {
-                if bytes >= needed { return true }
-                line("Stopping before \(id): need \(needed) bytes; only \(bytes) bytes free on the scratch volume.")
+            let cacheDir = try FileManager.default.url(
+                for: .cachesDirectory, in: .userDomainMask, appropriateFor: nil, create: false)
+            let keys: Set<URLResourceKey> = [.volumeIdentifierKey, .volumeAvailableCapacityKey]
+            let scratch = try dir.resourceValues(forKeys: keys)
+            let cache = try cacheDir.resourceValues(forKeys: keys)
+            guard let scratchVolume = scratch.volumeIdentifier, let cacheVolume = cache.volumeIdentifier,
+                  let scratchFree = scratch.volumeAvailableCapacity, let cacheFree = cache.volumeAvailableCapacity else {
+                line("Skipping \(id): could not identify both volumes and their free space.")
+                return false
+            }
+            if scratchVolume.isEqual(cacheVolume) {
+                let needed = downloadBytes + cacheAndSwapBytes
+                if scratchFree >= needed { return true }
+                line("Skipping \(id): shared scratch and caches volume needs \(needed) bytes, \(scratchFree) bytes free.")
             } else {
-                line("Stopping: scratch volume did not report free space.")
+                if scratchFree >= downloadBytes, cacheFree >= cacheAndSwapBytes { return true }
+                line("Skipping \(id): scratch volume needs \(downloadBytes) bytes, \(scratchFree) bytes free; "
+                     + "caches volume needs \(cacheAndSwapBytes) bytes, \(cacheFree) bytes free.")
             }
         } catch {
-            line("Stopping: could not check scratch volume free space: \(error)")
+            line("Skipping \(id): could not check scratch and caches volumes: \(error)")
         }
         return false
     }

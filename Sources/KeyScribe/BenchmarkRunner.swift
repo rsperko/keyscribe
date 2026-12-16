@@ -40,8 +40,12 @@ enum BenchmarkRunner {
             print("error: could not read \(manifestURL.path)")
             return
         }
+        let installed = InstalledEngineFilter.filter(makeEngines(), failedIds: [])
+        for id in (only ?? []).subtracting(installed.map(\.id)).sorted() {
+            FileHandle.standardError.write(Data("Skipping \(id): not installed.\n".utf8))
+        }
         let failedIds = ModelHealthStore.failedIds()
-        let engines = InstalledEngineFilter.filter(makeEngines(), failedIds: []).filter { engine in
+        let engines = installed.filter { engine in
             guard only?.contains(engine.id) ?? true else { return false }
             guard failedIds.contains(engine.id) else { return true }
             let action = only == nil ? "Skipping" : "Running"
