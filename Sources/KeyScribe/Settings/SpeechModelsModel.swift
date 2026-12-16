@@ -72,6 +72,7 @@ final class SpeechModelsModel: ObservableObject {
     // operation runs at a time. Holds the model id rather than a flag so `reinstall` can keep ownership
     // across its internal handoff into `startDownload` instead of blocking its own follow-up.
     private(set) var modelOperationOwner: String?
+    private var modelOperationWaiters: [CheckedContinuation<Void, Never>] = []
 
     // Strictly non-reentrant. Admitting a second claim for the SAME id would let a reinstall or delete run
     // against a model whose verification is still in flight, evicting or removing files underneath it —
@@ -83,7 +84,11 @@ final class SpeechModelsModel: ObservableObject {
     }
 
     private func releaseModelOperation(_ id: String) {
-        if modelOperationOwner == id { modelOperationOwner = nil }
+        guard modelOperationOwner == id else { return }
+        modelOperationOwner = nil
+        let waiters = modelOperationWaiters
+        modelOperationWaiters.removeAll()
+        for waiter in waiters { waiter.resume() }
     }
 
     private var stt: Settings.STT
@@ -294,6 +299,19 @@ final class SpeechModelsModel: ObservableObject {
         Task { await runVerification(id, markInstalledOnPass: false) }
     }
 
+    func retestChangedRoutes(recordedRoutes: () -> [String: Int] = ModelHealthStore.recordedRoutes) async {
+        guard !set.failed.isEmpty else { return }
+        let ids = ModelHealth.idsToRetest(failed: set.failed, recordedRoutes: recordedRoutes(), catalog: set.catalog)
+        for id in ids {
+            while modelOperationOwner != nil {
+                await withCheckedContinuation { modelOperationWaiters.append($0) }
+            }
+            let eligible = ModelHealth.idsToRetest(failed: [id], recordedRoutes: recordedRoutes(), catalog: set.catalog)
+            guard set.isFailed(id), !eligible.isEmpty, claimModelOperation(id) else { continue }
+            await runVerification(id, markInstalledOnPass: false)
+        }
+    }
+
     // Wipes the bad install; the redownload re-verifies.
     func reinstall(_ id: String) {
         guard SpeechModelCatalog.entry(for: id)?.systemManaged == false,
@@ -388,8 +406,6 @@ final class SpeechModelsModel: ObservableObject {
             // A non-active model verified here would otherwise stay resident until relaunch (~2 GB for
             // Qwen 1.7B); release it now and let activating later reload on demand.
             if id != set.activeId { await evictEngine(id) }
-            // Only a manual re-test of a confirmed pass shows the transient acknowledgement;
-            // a fresh install already shows "Installed".
             if !markInstalledOnPass {
                 verifiedOk.insert(id)
                 scheduleClearVerified(id)

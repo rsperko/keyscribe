@@ -107,6 +107,42 @@ struct EngineKeeperTests {
 
     private let wav = URL(fileURLWithPath: "/tmp/reply.wav")
 
+    private actor ColdEngine: SpeechEngine {
+        let id = "cold"
+        let displayName = "Cold"
+        let supportsRecognitionBias = false
+        let loading = Signal()
+        let finishLoad = Signal()
+        private var loaded = false
+
+        func loadIfNeeded() async throws {
+            guard !loaded else { return }
+            loading.fire()
+            await finishLoad.wait()
+            loaded = true
+        }
+
+        func transcribe(wavURL: URL, biasTerms: [String]) async throws -> String {
+            try await loadIfNeeded()
+            return "the quick brown fox"
+        }
+
+        func evict() async {}
+    }
+
+    @Test func aSelfTestAllowsTheColdLoadToOutlastTheTranscriptionDeadline() async {
+        let engine = ColdEngine()
+        let keeper = EngineKeeper(warmupClip: nil)
+        keeper.selfTestClipOverride = wav
+        let gate = SingleFlightDeadline()
+        let result = Task { await keeper.selfTest(engine, gate: gate, timeoutSeconds: 2) }
+        await engine.loading.wait()
+        #expect(await !gate.isBusy)
+        await waitFor(within: .milliseconds(2100)) { false }
+        engine.finishLoad.fire()
+        #expect(await result.value == true)
+    }
+
     @Test func aCheckHearsTheWholeReplyInOneTranscription() async {
         let engine = Listener()
         #expect(await keeper(Host(engine: engine)).listen(engine, wav: wav, gate: SingleFlightDeadline()) == .heard("the whole reply", checker: "listener"))

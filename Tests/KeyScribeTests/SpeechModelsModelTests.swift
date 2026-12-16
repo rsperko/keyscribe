@@ -1,3 +1,4 @@
+import Testing
 import XCTest
 @testable import KeyScribeApp
 import KeyScribeKit
@@ -23,6 +24,7 @@ final class SpeechModelsModelTests: XCTestCase {
     private func makeModel(
         recorder: Recorder,
         verifyResult: ModelVerificationResult = .skipped,
+        verify: ((String) async -> ModelVerificationResult)? = nil,
         activeId: String = "parakeet-tdt-ctc-110m",
         installedIds: Set<String> = ["parakeet-tdt-ctc-110m", "parakeet"],
         initialFailedIds: Set<String>? = nil,
@@ -35,7 +37,7 @@ final class SpeechModelsModelTests: XCTestCase {
             activeId: activeId,
             stt: Settings.defaults.stt,
             download: download,
-            verify: { _ in verifyResult },
+            verify: verify ?? { _ in verifyResult },
             evictEngine: { id in recorder.evicted.append(id) },
             onActiveChange: { recorder.activeChanges.append($0) },
             onDictionaryMatchingChange: { _ in },
@@ -58,6 +60,57 @@ final class SpeechModelsModelTests: XCTestCase {
             markFailed: { recorder.markedFailed.append($0) },
             clearFailed: { recorder.clearedFailed.append($0) },
             modelStatus: modelStatus)
+    }
+
+    func testLaunchRetestsChangedRoutesInOrderAfterAnInFlightTest() async {
+        let recorder = Recorder()
+        let cohere = "cohere-transcribe-2"
+        let parakeet = "parakeet"
+        let blocker = "parakeet-tdt-ctc-110m"
+        let finishBlocker = Signal("finish blocker") { message, _ in XCTFail(message) }
+        let finishFirstRetest = Signal("finish first retest") { message, _ in XCTFail(message) }
+        var calls: [String] = []
+        let model = makeModel(
+            recorder: recorder,
+            verify: { id in
+                calls.append(id)
+                switch id {
+                case blocker:
+                    await finishBlocker.wait()
+                    return .skipped
+                case parakeet:
+                    await finishFirstRetest.wait()
+                    return .passed
+                default:
+                    return .failed
+                }
+            },
+            installedIds: [blocker, parakeet, cohere], initialFailedIds: [parakeet, cohere])
+        model.test(blocker)
+        let blockerStarted = await waitFor { calls == [blocker] }
+        XCTAssertTrue(blockerStarted)
+        let launchStarted = Signal("launch re-tests started") { message, _ in XCTFail(message) }
+        let retests = Task {
+            await model.retestChangedRoutes(recordedRoutes: {
+                launchStarted.fire()
+                return [parakeet: 2]
+            })
+        }
+        await launchStarted.wait()
+        XCTAssertEqual(model.modelOperationOwner, blocker)
+        finishBlocker.fire()
+        let firstStarted = await waitFor { calls.count >= 2 }
+        XCTAssertTrue(firstStarted)
+        XCTAssertEqual(calls, [blocker, parakeet])
+        XCTAssertEqual(model.modelOperationOwner, parakeet)
+        finishFirstRetest.fire()
+        await retests.value
+        XCTAssertEqual(calls, [blocker, parakeet, cohere])
+        XCTAssertEqual(recorder.clearedFailed, [parakeet])
+        XCTAssertEqual(recorder.markedFailed, [cohere])
+        XCTAssertTrue(model.isEngineUsable(parakeet))
+        XCTAssertFalse(model.isEngineUsable(cohere))
+        XCTAssertTrue(recorder.activeChanges.isEmpty)
     }
 
     func testModelStatusIsPublishedForTheEngineThatReportsOne() async {

@@ -1,68 +1,80 @@
 import Foundation
 import KeyScribeKit
+import os
 
-// Durable record of models that failed their self-test, so the "failed" indicator and quarantine survive a
-// relaunch. Sibling to ModelInstallStore: installed.json says a model is on disk; model-health.json says a
-// model on disk can't transcribe and must not be used until it passes a re-test. Kept separate so the install
-// marker never has to encode health and reconcile stays a pure on-disk check.
-enum ModelHealthStore {
-    private static let markerFile = "model-health.json"
-    private static var markerURL: URL {
-        KeyScribePaths.modelsDir.appendingPathComponent(markerFile)
+struct ModelHealthStore: Sendable {
+    private static let shared = ModelHealthStore(modelsDir: KeyScribePaths.modelsDir) {
+        _ = KeyScribePaths.ensureModelsDir()
     }
 
-    // Read on every dictation press (via InstalledEngineFilter), written only by this process → cache in
-    // memory, refreshed by `write`. Lock-guarded: reads on the main actor, writes can run off it.
-    private static let cacheLock = NSLock()
-    nonisolated(unsafe) private static var cachedIds: Set<String>?
+    private let markerURL: URL
+    private let routesURL: URL
+    private let prepareDirectory: @Sendable () -> Void
+    private let cachedIds = OSAllocatedUnfairLock<Set<String>?>(initialState: nil)
 
-    static func failedIds() -> Set<String> {
-        cacheLock.lock()
-        if let cachedIds { cacheLock.unlock(); return cachedIds }
-        cacheLock.unlock()
-        let ids: Set<String>
-        if let data = try? Data(contentsOf: markerURL),
-           let decoded = try? JSONDecoder().decode([String].self, from: data) {
-            ids = Set(decoded)
-        } else {
-            ids = []
-        }
-        // A write may have landed a newer value while we read disk unlocked; adopt our read only if the cache
-        // is still empty, so we don't clobber it with the stale first read.
-        cacheLock.lock()
-        if cachedIds == nil { cachedIds = ids }
-        let result = cachedIds ?? ids
-        cacheLock.unlock()
-        return result
+    init(modelsDir: URL, prepareDirectory: @escaping @Sendable () -> Void = {}) {
+        markerURL = modelsDir.appendingPathComponent("model-health.json")
+        routesURL = modelsDir.appendingPathComponent("model-health-routes.json")
+        self.prepareDirectory = prepareDirectory
     }
 
-    static func markFailed(_ id: String) {
-        var ids = failedIds()
-        guard !ids.contains(id) else { return }
-        ids.insert(id)
-        write(ids)
-        Log.models.notice("marked failed: \(id, privacy: .public)")
+    static func failedIds() -> Set<String> { shared.failedIds() }
+    static func recordedRoutes() -> [String: Int] { shared.recordedRoutes() }
+    static func markFailed(_ id: String) { shared.markFailed(id) }
+    static func clearFailed(_ id: String) { shared.clearFailed(id) }
+
+    func failedIds() -> Set<String> {
+        cachedIds.withLock { loadIds(&$0) }
     }
 
-    static func clearFailed(_ id: String) {
-        var ids = failedIds()
-        guard ids.contains(id) else { return }
-        ids.remove(id)
-        write(ids)
-        Log.models.notice("cleared failed: \(id, privacy: .public)")
+    func recordedRoutes() -> [String: Int] {
+        cachedIds.withLock { _ in readRoutes() }
     }
 
-    private static func write(_ ids: Set<String>) {
-        do {
-            KeyScribePaths.ensureModelsDir()
-            try JSONEncoder().encode(ids.sorted()).write(to: markerURL, options: .atomic)
-            // Update the cache only after the durable write succeeds, so a failed write never leaves the
-            // process believing a health change happened.
-            cacheLock.lock()
-            cachedIds = ids
-            cacheLock.unlock()
-        } catch {
-            Log.models.error("health marker write failed: \(error.localizedDescription, privacy: .public)")
+    func markFailed(_ id: String) {
+        update(id, route: SpeechModelCatalog.entry(for: id)?.computeRoute ?? 1)
+    }
+
+    func clearFailed(_ id: String) {
+        update(id, route: nil)
+    }
+
+    private func loadIds(_ cache: inout Set<String>?) -> Set<String> {
+        if let cache { return cache }
+        let ids = Set((try? JSONDecoder().decode([String].self, from: Data(contentsOf: markerURL))) ?? [])
+        cache = ids
+        return ids
+    }
+
+    private func readRoutes() -> [String: Int] {
+        (try? JSONDecoder().decode([String: Int].self, from: Data(contentsOf: routesURL))) ?? [:]
+    }
+
+    private func update(_ id: String, route: Int?) {
+        cachedIds.withLock { cache in
+            var ids = loadIds(&cache)
+            let markerChanged = route != nil ? ids.insert(id).inserted : ids.remove(id) != nil
+            var routes = readRoutes()
+            let routeChanged = routes[id] != route
+            guard markerChanged || routeChanged else { return }
+            routes[id] = route
+            do {
+                prepareDirectory()
+                if markerChanged {
+                    try JSONEncoder().encode(ids.sorted()).write(to: markerURL, options: .atomic)
+                    cache = ids
+                }
+                if routeChanged {
+                    try JSONEncoder().encode(routes).write(to: routesURL, options: .atomic)
+                }
+                if route != nil {
+                    Log.models.notice("marked failed: \(id, privacy: .public)")
+                } else {
+                    Log.models.notice("cleared failed: \(id, privacy: .public)")
+                }
+            } catch {
+                Log.models.error("health marker write failed: \(error.localizedDescription, privacy: .public)")
+            }
         }
     }
 }

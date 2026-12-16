@@ -118,12 +118,17 @@ final class EngineKeeper {
         Task { await engine.evict() }
     }
 
-    func selfTest(_ engine: any SpeechEngine, gate: SingleFlightDeadline) async -> Bool? {
+    func selfTest(
+        _ engine: any SpeechEngine, gate: SingleFlightDeadline, timeoutSeconds: Double = EngineKeeper.selfTestTimeoutSeconds
+    ) async -> Bool? {
         let clip = selfTestClipOverride ?? ModelSelfTestRunner.clipURL
         selfTestUsers += 1
         let result = await ModelSelfTestRunner.verify(engine, clipURL: clip) { url, biasTerms in
+            guard await !gate.isBusy else { throw ModelSelfTestRunner.Skipped() }
+            try await engine.loadIfNeeded()
+            guard await !self.isBusy else { throw ModelSelfTestRunner.Skipped() }
             do {
-                return try await gate.run(seconds: Self.selfTestTimeoutSeconds) {
+                return try await gate.run(seconds: timeoutSeconds) {
                     try await engine.transcribe(wavURL: url, biasTerms: biasTerms)
                 }
             } catch is SingleFlightDeadline.Busy {

@@ -448,6 +448,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
                 self.controller.runWhenIdle(work)
             },
             replacedActiveId: launchEngineId == settings.stt.engine ? nil : settings.stt.engine)
+        Task { [speechModels] in await speechModels?.retestChangedRoutes() }
 
         if case .failure(let error) = surfaces {
             Log.agents.error("agent integrations conflict, agents stay off: \(String(describing: error), privacy: .public)")
