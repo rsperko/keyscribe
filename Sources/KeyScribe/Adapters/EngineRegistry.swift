@@ -28,11 +28,7 @@ enum EngineRegistry {
         availableCatalog.map { entry in
             let engine = construct(entry.id, modelsDir)
             let dirs = engine.installDirNames.map { modelsDir.appendingPathComponent($0, isDirectory: true) }
-            return SerializedEngine(engine) { body in
-                try await CoreMLCompileCache.shared.window(key: entry.id, installDirs: dirs, route: entry.computeRoute) {
-                    try await body()
-                }
-            }
+            return SerializedEngine(CompileTrackedEngine(base: engine, installDirs: dirs, route: entry.computeRoute))
         }
     }
 

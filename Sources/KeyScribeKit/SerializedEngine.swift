@@ -18,10 +18,7 @@ import Foundation
 //  - **Evict awaits settlement:** waits for in-flight loads (both levels) and the transcribe lock, so it
 //    never tears the handle down under a running (or deadline-abandoned) transcribe.
 public actor SerializedEngine: SpeechEngine {
-    public typealias LoadWindow = @Sendable (@Sendable () async throws -> Void) async throws -> Void
-
     private let base: any SpeechEngine
-    private let loadWindow: LoadWindow
     private var runtimeLoaded = false   // base.loadIfNeeded() has completed
     private var fullLoaded = false      // base.load(progress:) has completed (implies runtimeLoaded)
     private var runtimeInFlight: Task<Void, Error>?
@@ -32,10 +29,7 @@ public actor SerializedEngine: SpeechEngine {
     private var busy = false
     private var waiters: [CheckedContinuation<Void, Never>] = []
 
-    public init(_ base: any SpeechEngine, loadWindow: @escaping LoadWindow = { try await $0() }) {
-        self.base = base
-        self.loadWindow = loadWindow
-    }
+    public init(_ base: any SpeechEngine) { self.base = base }
 
     // Metadata is immutable on the base, so it forwards without isolation.
     public nonisolated var id: String { base.id }
@@ -98,7 +92,7 @@ public actor SerializedEngine: SpeechEngine {
             await acquire()
             defer { release() }
             if !runtimeLoaded && !fullLoaded {
-                try await loadWindow { [base] in try await base.loadIfNeeded() }
+                try await base.loadIfNeeded()
                 runtimeLoaded = true
             }
             runtimeInFlight = nil
@@ -113,7 +107,7 @@ public actor SerializedEngine: SpeechEngine {
             await acquire()
             defer { release() }
             if !fullLoaded {
-                try await loadWindow { [base] in try await base.load(progress: progress) }
+                try await base.load(progress: progress)
                 fullLoaded = true
                 runtimeLoaded = true
             }
@@ -132,7 +126,7 @@ public actor SerializedEngine: SpeechEngine {
     // lazily inside base.transcribe when terms are present, never forced here.
     private func ensureRuntimeLocked() async throws {
         if runtimeLoaded || fullLoaded { return }
-        try await loadWindow { [base] in try await base.loadIfNeeded() }
+        try await base.loadIfNeeded()
         runtimeLoaded = true
     }
 
