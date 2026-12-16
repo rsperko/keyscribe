@@ -6,6 +6,13 @@
     <description>KeyScribe app updates</description>
     <language>en</language>
     <item>
+      <title>0.10.9</title>
+      <sparkle:version>722</sparkle:version>
+      <sparkle:shortVersionString>0.10.9</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
+      <enclosure url="https://github.com/rsperko/keyscribe/releases/download/v0.10.9/KeyScribe-0.10.9.dmg" sparkle:edSignature="Zc8zO3KfaGySMWfJsXKrtIQyh/sGsjhRv/LKX6F3cork/NX0cQyVOyNqVLmdWQ1Yn0gY5rB3N668EXsJsxx2BQ==" length="27923378" type="application/octet-stream" />
+    </item>
+    <item>
       <title>0.10.7</title>
       <sparkle:version>626</sparkle:version>
       <sparkle:shortVersionString>0.10.7</sparkle:shortVersionString>
@@ -68,13 +75,6 @@
       <sparkle:shortVersionString>0.10.0-beta.1</sparkle:shortVersionString>
       <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
       <enclosure url="https://github.com/rsperko/keyscribe/releases/download/v0.10.0-beta.1/KeyScribe-0.10.0-beta.1.dmg" sparkle:edSignature="P9HGc//VhHaxMmRz/1IL8roqhkE/8Y+MH1IzKGq90DvNSSgB3bReBChVnW69ULCe/OtbwW5xq3k7u0O0q5m3DA==" length="24982185" type="application/octet-stream" />
-    </item>
-    <item>
-      <title>0.9.5</title>
-      <sparkle:version>354</sparkle:version>
-      <sparkle:shortVersionString>0.9.5</sparkle:shortVersionString>
-      <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
-      <enclosure url="https://github.com/rsperko/keyscribe/releases/download/v0.9.5/KeyScribe-0.9.5.dmg" sparkle:edSignature="K+xWf4sMM1pXxWB0iK/m8ZezyI/iDt5q9pGFh11rovtQYfyqvky6Z8rAJ165GQZv3g4LBktUUJFEDdmfheROBg==" length="22774453" type="application/octet-stream" />
     </item>
   </channel>
 </rss>
