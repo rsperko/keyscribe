@@ -44,7 +44,7 @@ public enum DevCLI {
                 --wait-reply <seconds>  After a delivered take, wait this long for the reply to it and report the reply's
                                         kind, length and SHA-256 (or how the turn ended), never its text.
               --benchmark <dir>       Run the STT benchmark over recordings in <dir> and exit.
-                --engines <a,b,...>     Limit the benchmark run to these engine ids.
+                --engines <a,b,...>     Limit the benchmark run to these engine ids, including installed models marked failed.
                 --raw                   Emit raw per-clip benchmark output.
                 --fuzzy                 Apply the post-STT fuzzy corrector (dict = clip bias terms) before scoring.
               --commands-check <dir>  Exercise every spoken command (scratch that, verbatim, insert new
@@ -84,7 +84,7 @@ public enum DevCLI {
                 --voice                 Also download, load and verify the reply voice.
                 --keep                  Keep the scratch model files (otherwise deleted after each check).
               --warmup-probe          Per installed engine: load time, then the bundled warm-up clip transcribed
-                                      three times, so the first-after-load cost the warm-up clip pays is visible.
+                                      three times, then the model self-test verdict.
                                       Honors --engines. Run the built app, which bundles the clip.
               --vad-probe <dir>       Run the no-speech VAD gate over the recordings in <dir> (manifest.json)
                                       and exit: per clip verdict (speech/noSpeech), max probability, and gate

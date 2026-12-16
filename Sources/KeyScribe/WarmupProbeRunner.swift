@@ -9,26 +9,43 @@ enum WarmupProbeRunner {
         }
         let engines = EngineRegistry.makeAll(modelsDir: KeyScribePaths.modelsDir)
             .filter { only?.contains($0.id) ?? true }
-        print("engine                  warmup-clip  load     first    second   third")
+        let idWidth = max("engine".count, engines.map { $0.id.count }.max() ?? 0)
+        func padID(_ id: String) -> String { id.padding(toLength: idWidth, withPad: " ", startingAt: 0) }
+        print("\(padID("engine"))  warmup-clip     load    first   second    third  self-test  errors")
         for engine in engines {
             await engine.evict()
+            let warmup = engine.benefitsFromWarmupClip ? "yes" : "no "
+            let prefix = "\(padID(engine.id))  \(warmup)        "
             let loadStart = ProcessInfo.processInfo.systemUptime
             do { try await engine.loadIfNeeded() } catch {
-                print("\(pad(engine.id))  not installed / load failed")
+                print("\(prefix)        —        —        —        —  SKIP       load: \(detail(error))")
                 continue
             }
             let load = ProcessInfo.processInfo.systemUptime - loadStart
-            var runs: [Double] = []
-            for _ in 0..<3 {
+            var runs: [String] = []
+            var errors: [String] = []
+            for run in 1...3 {
                 let start = ProcessInfo.processInfo.systemUptime
-                _ = try? await engine.transcribe(wavURL: clip, biasTerms: [])
-                runs.append(ProcessInfo.processInfo.systemUptime - start)
+                do {
+                    _ = try await engine.transcribe(wavURL: clip, biasTerms: [])
+                    runs.append(ms(ProcessInfo.processInfo.systemUptime - start))
+                } catch {
+                    runs.append("   ERROR")
+                    errors.append("run \(run): \(detail(error))")
+                }
             }
+            let passed = await ModelSelfTestRunner.verify(engine) { url, bias in
+                try await engine.transcribe(wavURL: url, biasTerms: bias)
+            }
+            let verdict = passed.map { $0 ? "PASS" : "FAIL" } ?? "SKIP"
             await engine.evict()
-            print("\(pad(engine.id))  \(engine.benefitsFromWarmupClip ? "yes" : "no ")          \(ms(load))  \(runs.map(ms).joined(separator: "  "))")
+            print("\(prefix) \(ms(load)) \(runs.joined(separator: " "))  \(verdict)       \(errors.joined(separator: "; "))")
         }
     }
 
-    private static func pad(_ id: String) -> String { id.padding(toLength: 22, withPad: " ", startingAt: 0) }
-    private static func ms(_ seconds: Double) -> String { String(format: "%5.0fms", seconds * 1000) }
+    private static func detail(_ error: Error) -> String {
+        String(describing: error).split(whereSeparator: { $0.isNewline || $0 == "\t" }).joined(separator: " ")
+    }
+
+    private static func ms(_ seconds: Double) -> String { String(format: "%6.0fms", seconds * 1000) }
 }

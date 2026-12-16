@@ -32,7 +32,7 @@ enum DownloadCheckRunner {
         var passed = 0
         var failed = 0
         for entry in selected {
-            guard enoughDiskSpace(at: scratch) else { break }
+            guard enoughDiskSpace(at: scratch, id: entry.id, downloadBytes: entry.approxDownloadBytes) else { break }
             guard let engine = EngineRegistry.engine(entry.id, modelsDir: scratch) else {
                 line("\(entry.id)\t—\t—\t—\tFAIL\tCould not construct engine")
                 failed += 1
@@ -46,7 +46,8 @@ enum DownloadCheckRunner {
                 selfTest: { await selfTest(engine) }, evict: { await engine.evict() })
             if ok { passed += 1 } else { failed += 1 }
         }
-        if voice, passed + failed == selected.count, enoughDiskSpace(at: scratch) {
+        if voice, passed + failed == selected.count,
+           enoughDiskSpace(at: scratch, id: "reply-voice", downloadBytes: 100_000_000) {
             let dir = scratch.appendingPathComponent("voice", isDirectory: true)
             let voice = KokoroVoice(directory: dir)
             let ok = await check(
@@ -81,12 +82,15 @@ enum DownloadCheckRunner {
         (try? url.resourceValues(forKeys: [.fileResourceIdentifierKey]))?.fileResourceIdentifier
     }
 
-    private static func enoughDiskSpace(at dir: URL) -> Bool {
+    private static func enoughDiskSpace(at dir: URL, id: String, downloadBytes: Int64) -> Bool {
+        let estimatedCompileCacheBytes = min(5 * downloadBytes, 5_000_000_000)
+        let swapMarginBytes: Int64 = 10_000_000_000
+        let needed = downloadBytes + estimatedCompileCacheBytes + swapMarginBytes
         do {
             let values = try dir.resourceValues(forKeys: [.volumeAvailableCapacityKey])
             if let bytes = values.volumeAvailableCapacity {
-                if bytes >= 20_000_000_000 { return true }
-                line("Stopping: only \(bytes) bytes free on the scratch volume; need at least 20 GB.")
+                if bytes >= needed { return true }
+                line("Stopping before \(id): need \(needed) bytes; only \(bytes) bytes free on the scratch volume.")
             } else {
                 line("Stopping: scratch volume did not report free space.")
             }

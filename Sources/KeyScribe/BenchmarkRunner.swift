@@ -40,8 +40,14 @@ enum BenchmarkRunner {
             print("error: could not read \(manifestURL.path)")
             return
         }
-        let engines = InstalledEngineFilter.filter(makeEngines())
-            .filter { only == nil || only!.contains($0.id) }
+        let failedIds = ModelHealthStore.failedIds()
+        let engines = InstalledEngineFilter.filter(makeEngines(), failedIds: []).filter { engine in
+            guard only?.contains(engine.id) ?? true else { return false }
+            guard failedIds.contains(engine.id) else { return true }
+            let action = only == nil ? "Skipping" : "Running"
+            FileHandle.standardError.write(Data("\(action) \(engine.id): model is quarantined.\n".utf8))
+            return only != nil
+        }
         await announceAppleModel(engines)
         if raw {
             await runRaw(dir: dir, manifest: manifest, engines: engines)
