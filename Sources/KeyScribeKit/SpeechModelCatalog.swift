@@ -60,12 +60,14 @@ public struct SpeechModelInfo: Equatable, Sendable, Identifiable {
     // Measured on long takes: past this the model's transcript degrades sharply, so a take stops here
     // rather than at the global backstop. Nil means the model held up through the backstop.
     public let maxRecordingSeconds: Double?
+    public let computeRoute: Int
 
     public init(
         id: String, kind: EngineKind, displayName: String, summary: String, languageCount: Int?,
         approxDownloadBytes: Int64, systemManaged: Bool, isDefaultEnglish: Bool,
         supportsRecognitionBias: Bool, averageWER: Double, realTimeFactor: Double, approxMemoryBytes: Int64 = 0,
-        isLegacy: Bool = false, maxRecordingSeconds: Double? = nil, languageCodes: [String]? = nil
+        isLegacy: Bool = false, maxRecordingSeconds: Double? = nil, languageCodes: [String]? = nil,
+        computeRoute: Int = 1
     ) {
         self.id = id
         self.kind = kind
@@ -82,6 +84,7 @@ public struct SpeechModelInfo: Equatable, Sendable, Identifiable {
         self.realTimeFactor = realTimeFactor
         self.isLegacy = isLegacy
         self.maxRecordingSeconds = maxRecordingSeconds
+        self.computeRoute = computeRoute
     }
 
     public var accuracy: SpeechAccuracy {
@@ -151,7 +154,7 @@ public enum SpeechModelCatalog {
             summary: "More accurate than Cohere Transcribe 2 Nano, with high memory use.",
             languageCount: cohereLanguageCodes.count, approxDownloadBytes: 4_340_000_000, systemManaged: false,
             isDefaultEnglish: false, supportsRecognitionBias: false, averageWER: 5.95, realTimeFactor: 0.167,
-            approxMemoryBytes: 4_400_000_000, languageCodes: cohereLanguageCodes),
+            approxMemoryBytes: 4_400_000_000, languageCodes: cohereLanguageCodes, computeRoute: 2),
         SpeechModelInfo(
             id: "apple", kind: .apple, displayName: "Apple Speech",
             summary: "Native macOS transcription. No download, fastest startup.",
