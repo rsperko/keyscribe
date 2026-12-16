@@ -65,13 +65,14 @@ enum VADModel {
         in modelsDir: URL,
         progressHandler: ProgressHandler? = nil
     ) async throws -> MLModel {
-        let models = try await ModelHub.loadModels(
-            .vad, modelNames: [pinnedArtifact],
-            directory: modelsDir, progressHandler: progressHandler)
-        guard let model = models[pinnedArtifact] else {
-            throw VadError.modelLoadingFailed
+        let dir = modelsDir.appendingPathComponent(dirName, isDirectory: true)
+        return try await CoreMLCompileCache.shared.window(key: "silero-vad", installDirs: [dir], route: 1) {
+            let models = try await ModelHub.loadModels(
+                .vad, modelNames: [pinnedArtifact],
+                directory: modelsDir, progressHandler: progressHandler)
+            guard let model = models[pinnedArtifact] else { throw VadError.modelLoadingFailed }
+            return model
         }
-        return model
     }
 
     @discardableResult

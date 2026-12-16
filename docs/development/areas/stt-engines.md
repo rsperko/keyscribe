@@ -23,6 +23,15 @@ time; its predictions run inside WhisperKit, out of reach of the catch), Parakee
 spoken result voice before macOS 27, whose library default (`KokoroAneComputeUnits.default`) runs its noise and
 tail stages on the GPU; on macOS 27 it keeps them off the GPU. Do not add a fourth.
 
+## Core ML compile cache
+
+Core ML keys its cached compiles by model path and file identity, so reinstalling at the same path can leave
+an orphan. The app records the cache paths created during a model load in a local ledger, tied to the installed
+files and the catalog's compute route. After a load creates cache entries or model files are removed, the app
+clears entries that no current install owns, waiting until all tracked loads finish. At launch it also removes
+older OS-build caches when the current build has a cache, and sweeps untracked entries once per build. The dev
+CLI records loads and reconciles removals but does not sweep.
+
 ## Platform facts
 
 - **STT (Parakeet/FluidAudio):** reload-from-cache ~0.13s, transcribe 74–90ms, resident

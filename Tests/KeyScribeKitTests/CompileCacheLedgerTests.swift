@@ -1,0 +1,54 @@
+import Testing
+@testable import KeyScribeKit
+
+struct CompileCacheLedgerTests {
+    private static let hash = String(repeating: "A", count: 64)
+    private static let first = "\(hash)/model.milhash"
+    private static let second = "\(hash)/\(hash).bundle"
+    private static let empty = String(repeating: "B", count: 64)
+    private static let untracked = String(repeating: "C", count: 64) + "/model.milhash"
+
+    @Test func recordsAndMergesOnlyIdenticalOwners() {
+        var ledger = CompileCacheLedger(osBuild: "26A434")
+        for (fingerprint, route, path) in [("old", 1, Self.first), ("old", 1, Self.second),
+                                           ("new", 1, Self.first), ("old", 2, Self.first)] {
+            ledger.record(key: "model", installDirs: ["/models"], fingerprint: fingerprint, route: route, paths: [path])
+        }
+        #expect(ledger.entries.count == 3)
+        #expect(ledger.entries.first?.paths == [Self.first, Self.second])
+    }
+
+    @Test(arguments: ["live", "fingerprint", "route", "missing", "shared", "sweep", "vanished"])
+    func reconcilesOwnership(scenario: String) {
+        var ledger = CompileCacheLedger(osBuild: "26A434")
+        let invalid = "not-a-hash/model.milhash"
+        ledger.record(key: "model", installDirs: ["/models"], fingerprint: "original", route: 1,
+                      paths: [Self.first, Self.second, invalid])
+        if scenario == "shared" {
+            ledger.record(key: "other", installDirs: ["/other"], fingerprint: "current", route: 1, paths: [Self.first])
+        }
+        var listing: Set<String> = [Self.first, Self.second, Self.empty, Self.untracked, invalid]
+        if scenario == "vanished" { listing.remove(Self.second) }
+        let fingerprint = scenario == "missing" ? "" : (["fingerprint", "shared"].contains(scenario) ? "new" : "original")
+        let route = scenario == "route" ? 2 : 1
+        let plan = ledger.reconcile(listing: listing, sweep: scenario == "sweep") { entry in
+            entry.key == "other" || (!fingerprint.isEmpty && entry.fingerprint == fingerprint && entry.route == route)
+        }
+        let deleted: Set<String>
+        let retained: Set<String>
+        switch scenario {
+        case "fingerprint", "route", "missing": (deleted, retained) = ([Self.first, Self.second], [])
+        case "shared": (deleted, retained) = ([Self.second], [Self.first])
+        case "sweep": (deleted, retained) = ([Self.empty, Self.untracked], [Self.first, Self.second])
+        case "vanished": (deleted, retained) = ([], [Self.first])
+        default: (deleted, retained) = ([], [Self.first, Self.second])
+        }
+        #expect(plan.delete == deleted)
+        #expect(Set(plan.ledger.entries.flatMap(\.paths)) == retained)
+        #expect(plan.ledger.entries.count == (retained.isEmpty ? 0 : 1))
+        #expect(plan.ledger.swept == (scenario == "sweep"))
+        if scenario == "sweep" {
+            #expect(plan.ledger.reconcile(listing: listing, sweep: true, isLive: { _ in true }).delete.isEmpty)
+        }
+    }
+}

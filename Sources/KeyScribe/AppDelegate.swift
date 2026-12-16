@@ -195,6 +195,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         audioRestorer.reconcile()
         runLegacyImportIfNeeded()
         loadSettings()
+        CoreMLCompileCache.shared.startLaunchCleanup()
         let engines = EngineRegistry.makeAll(modelsDir: KeyScribePaths.modelsDir)
         ModelInstallStore.reconcile(engines: engines)
         Task.detached(priority: .utility) { ModelInstallStore.deleteRetiredInstallDirs() }

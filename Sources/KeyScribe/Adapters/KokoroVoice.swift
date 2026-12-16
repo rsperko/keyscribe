@@ -229,6 +229,7 @@ actor KokoroVoice: VoiceInstalling {
         if FileManager.default.fileExists(atPath: directory.path) {
             try FileManager.default.removeItem(at: directory)
         }
+        await CoreMLCompileCache.shared.reconcile()
     }
 
     func evict() async {
@@ -300,7 +301,9 @@ actor KokoroVoice: VoiceInstalling {
         let directory = directory
         let task = Task {
             let manager = KokoroAneManager(variant: .english, directory: directory, vocoderPrecision: Self.vocoderPrecision)
-            try await manager.initialize()
+            try await CoreMLCompileCache.shared.window(key: "reply-voice", installDirs: [directory], route: 1) {
+                try await manager.initialize()
+            }
             return manager
         }
         loading = task

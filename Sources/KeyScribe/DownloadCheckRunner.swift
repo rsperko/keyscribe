@@ -41,7 +41,11 @@ enum DownloadCheckRunner {
             let dirs = engine.installDirNames.map { scratch.appendingPathComponent($0, isDirectory: true) }
             let ok = await check(
                 id: engine.id, dirs: dirs, keep: keep,
-                load: { try await engine.load(progress: { _ in }) },
+                load: {
+                    try await CoreMLCompileCache.shared.window(key: entry.id, installDirs: dirs, route: entry.computeRoute) {
+                        try await engine.load(progress: { _ in })
+                    }
+                },
                 verifyInstalled: { engine.verifyInstalled(in: scratch) == true },
                 selfTest: { await selfTest(engine) }, evict: { await engine.evict() })
             if ok { passed += 1 } else { failed += 1 }
@@ -143,6 +147,7 @@ enum DownloadCheckRunner {
             for dir in dirs where fm.fileExists(atPath: dir.path) {
                 do { try fm.removeItem(at: dir) } catch { errors.append("Cleanup: \(error)") }
             }
+            await CoreMLCompileCache.shared.reconcile()
         }
         let verdict = errors.isEmpty ? "PASS" : "FAIL"
         let detail = errors.joined(separator: "; ").split(whereSeparator: { $0.isNewline || $0 == "\t" }).joined(separator: " ")

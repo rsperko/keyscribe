@@ -25,7 +25,15 @@ enum EngineRegistry {
     // data-race the SDK handle or tear it down under a live transcribe (engines-models.md §1.1, §1.4).
     // The unwrapped `engine(_:)` below stays for install-only queries, which touch no SDK state.
     static func makeAll(modelsDir: URL) -> [any SpeechEngine] {
-        availableCatalog.map { SerializedEngine(construct($0.id, modelsDir)) }
+        availableCatalog.map { entry in
+            let engine = construct(entry.id, modelsDir)
+            let dirs = engine.installDirNames.map { modelsDir.appendingPathComponent($0, isDirectory: true) }
+            return SerializedEngine(engine) { body in
+                try await CoreMLCompileCache.shared.window(key: entry.id, installDirs: dirs, route: entry.computeRoute) {
+                    try await body()
+                }
+            }
+        }
     }
 
     static func modelStatus(_ id: String) async -> String? {
