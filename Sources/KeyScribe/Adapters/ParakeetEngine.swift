@@ -86,11 +86,8 @@ actor ParakeetEngine: SpeechEngine {
         self.manager = manager
     }
 
-    // The 110M model's fused preprocessor+encoder is the one Parakeet component whose ANE compile fails on
-    // macOS 27 (`kernel width and height should be multiple of 8 … are 512 and 1`); left on the Neural
-    // Engine it loads without error and decodes every take to blank. nil keeps FluidAudio's defaults.
-    nonisolated static func modelConfiguration(for version: AsrModelVersion) -> MLModelConfiguration? {
-        version == .tdtCtc110m ? MLModelConfigurationUtils.defaultConfiguration(computeUnits: .cpuOnly) : nil
+    nonisolated static func modelConfiguration(for version: AsrModelVersion) -> MLModelConfiguration {
+        MLModelConfigurationUtils.defaultConfiguration(computeUnits: version == .tdtCtc110m ? .cpuOnly : .cpuAndNeuralEngine)
     }
 
     nonisolated let supportsSampleInput = true

@@ -22,15 +22,36 @@ struct SourceRule: Sendable {
 }
 
 enum SourceInvariants {
-    static let noGPU = SourceRule(
-        pattern: #"^(?!\s*case\s+\.\w+\s*:).*(?:\.cpuAndGPU\b|\.cpuAndGpu\b|\baneTailGpu\b|\bKokoroAneComputeUnits\.default\b|\bMLComputeUnits\.all\b|\bMLComputeUnits\s*=\s*\.all\b|(?:ComputeUnits|computeUnits|Compute)\s*[:=]\s*\.all\b|\bMLModelConfiguration\(\)|\bModelComputeOptions\((?![^)]*\bmelCompute:))"#,
+    static let gpuReason = "Core ML must not run predictions on the GPU: an MPSGraph assertion can end the app. Name the "
+        + "compute units at every Core ML load; a library default can include the GPU (docs/development/areas/stt-engines.md)."
+
+    static let gpuUnitNames = SourceRule(
+        pattern: #"\.cpuAndGPU\b|\baneTailGpu\b|\bKokoroAneComputeUnits\.default\b"#,
         allowed: ["Sources/KeyScribe/VoiceSweep.swift": 1],
-        reason: "Core ML must not run predictions on the GPU: an MPSGraph assertion can end the app. Name the compute "
-            + "units at every Core ML load; a library default can include the GPU (docs/development/areas/stt-engines.md).",
+        reason: gpuReason,
         exempt: { !$0.hasPrefix("Sources/KeyScribe/") })
 
+    static let allUnitsInComputeStatements = ComputeStatementRule(reason: gpuReason)
+
+    static let explicitComputeCalls = ComputeCallRule(
+        calls: [
+            "KokoroAneManager(": ["computeUnits"],
+            "AsrModels.downloadAndLoad(": ["configuration"],
+            "AsrModels.load(": ["configuration"],
+            "UnifiedAsrManager(": ["configuration"],
+            "StreamingUnifiedAsrManager(": ["configuration"],
+            "ModelComputeOptions(": ["melCompute", "audioEncoderCompute", "textDecoderCompute"],
+            "MLModelConfiguration(": ["computeUnits"],
+            "MLModelConfigurationUtils.defaultConfiguration(": ["computeUnits"],
+            "CoherePipeline.loadModels(": ["encoderComputeUnits", "decoderComputeUnits", "alignmentComputeUnits"],
+            "ModelHub.loadModels(": ["computeUnits"],
+            "MLModel(": ["configuration"],
+            "MLModel.load(": ["configuration"],
+        ],
+        reason: gpuReason)
+
     static let rules = [
-        noGPU,
+        gpuUnitNames,
         SourceRule(
             pattern: #"\bTask\.detached\b"#,
             allowed: [:],
@@ -345,5 +366,94 @@ enum SourceInvariants {
             files["\(directory)/\(relative)"] = try String(contentsOf: url, encoding: .utf8)
         }
         return files
+    }
+}
+
+enum SourceText {
+    static func codeLines(_ text: String) -> [String] {
+        text.components(separatedBy: "\n").map { $0.trimmingCharacters(in: .whitespaces).hasPrefix("//") ? "" : $0 }
+    }
+
+    static func statements(_ text: String) -> [(line: Int, text: String)] {
+        let lines = codeLines(text)
+        let continuesAfter = ["(", "[", ",", "?", ":", "=", "&&", "||"]
+        let continuesBefore = [".", "?", ":", ")", "]"]
+        var result: [(line: Int, text: String)] = []
+        var start = 0
+        var current = ""
+        var depth = 0
+        for (index, line) in lines.enumerated() {
+            if current.isEmpty { start = index }
+            current += (current.isEmpty ? "" : " ") + line
+            depth += line.filter { $0 == "(" || $0 == "[" }.count - line.filter { $0 == ")" || $0 == "]" }.count
+            let trimmed = line.trimmingCharacters(in: .whitespaces)
+            let label = (trimmed.hasPrefix("case ") || trimmed.hasPrefix("default")) && trimmed.hasSuffix(":")
+            let next = index + 1 < lines.count ? lines[index + 1].trimmingCharacters(in: .whitespaces) : ""
+            let joins = depth > 0 || (!label && continuesAfter.contains { trimmed.hasSuffix($0) })
+                || continuesBefore.contains { next.hasPrefix($0) }
+            if !joins || index == lines.count - 1 {
+                result.append((start + 1, current))
+                current = ""
+                depth = 0
+            }
+        }
+        return result
+    }
+
+    static func calls(of call: String, in text: String) -> [(line: Int, arguments: String)] {
+        let code = codeLines(text).joined(separator: "\n")
+        var result: [(line: Int, arguments: String)] = []
+        var searchStart = code.startIndex
+        while let range = code.range(of: call, range: searchStart..<code.endIndex) {
+            searchStart = range.upperBound
+            if range.lowerBound > code.startIndex {
+                let before = code[code.index(before: range.lowerBound)]
+                if before.isLetter || before.isNumber || before == "_" { continue }
+            }
+            var depth = 1
+            var end = range.upperBound
+            while end < code.endIndex, depth > 0 {
+                if code[end] == "(" { depth += 1 } else if code[end] == ")" { depth -= 1 }
+                end = code.index(after: end)
+            }
+            let line = code[..<range.lowerBound].filter { $0 == "\n" }.count + 1
+            result.append((line, String(code[range.upperBound..<end])))
+        }
+        return result
+    }
+}
+
+struct ComputeStatementRule: Sendable {
+    let reason: String
+
+    func violations(in files: [String: String]) -> [String] {
+        let compute = try! NSRegularExpression(pattern: #"(?i)compute"#)
+        let all = try! NSRegularExpression(pattern: #"(?<![\w)\]])\.all\b|\bMLComputeUnits\.all\b"#)
+        return files.keys.sorted().filter { $0.hasPrefix("Sources/KeyScribe/") }.flatMap { path in
+            SourceText.statements(files[path]!).compactMap { statement -> String? in
+                let range = NSRange(statement.text.startIndex..., in: statement.text)
+                guard compute.firstMatch(in: statement.text, range: range) != nil,
+                      all.firstMatch(in: statement.text, range: range) != nil else { return nil }
+                return "\(path):\(statement.line): \(statement.text.trimmingCharacters(in: .whitespaces))"
+            }
+        }
+    }
+}
+
+struct ComputeCallRule: Sendable {
+    let calls: [String: [String]]
+    let reason: String
+
+    func violations(in files: [String: String]) -> [String] {
+        files.keys.sorted().filter { $0.hasPrefix("Sources/KeyScribe/") }.flatMap { path in
+            calls.keys.sorted().flatMap { call in
+                SourceText.calls(of: call, in: files[path]!).compactMap { found -> String? in
+                    let missing = calls[call]!.filter { label in
+                        found.arguments.range(of: #"\b\#(label)\s*:"#, options: .regularExpression) == nil
+                    }
+                    return missing.isEmpty ? nil : "\(path):\(found.line): \(call) without \(missing.joined(separator: ", "))"
+                }
+            }
+        }
     }
 }

@@ -47,28 +47,81 @@ struct SourceInvariantsTests {
         }
     }
 
-    @Test func theGPURuleCatchesEverySpellingOfAGPURoute() {
-        let path = "Sources/KeyScribe/Adapters/Engine.swift"
-        let rule = SourceInvariants.noGPU
+    private static let enginePath = "Sources/KeyScribe/Adapters/Engine.swift"
+
+    @Test func theGPUUnitNamesAppearNowhereInTheApp() {
+        let rule = SourceInvariants.gpuUnitNames
         for line in [
+            "case .cpuAndGPU: \"CPU and GPU\"", "case .aneTailGpu: .gpuTail", "let units = fast ? .cpuAndGPU: .cpuOnly",
+            "alignmentComputeUnits: .cpuAndGPU", "computeUnits: .aneTailGpu,", "computeUnits: KokoroAneComputeUnits.default,",
+            "case \"gpu\": .aneTailGpu",
+        ] {
+            #expect(rule.violations(in: [Self.enginePath: line]) == ["\(Self.enginePath):1: \(line)"], "\(line)")
+        }
+        for line in [
+            "computeUnits: KokoroAneComputeUnits.aneTailCpu", "case .cpuTail: .gpuTail", "// .cpuAndGPU in a comment",
+        ] {
+            #expect(rule.violations(in: [Self.enginePath: line]).isEmpty, "\(line)")
+        }
+        #expect(rule.violations(in: ["Tests/KeyScribeTests/X.swift": "case .cpuAndGPU: x"]).isEmpty)
+        #expect(rule.violations(in: ["Sources/KeyScribe/VoiceSweep.swift": "case \"gpu\": .aneTailGpu"]).isEmpty)
+    }
+
+    @Test func allUnitsAreCaughtInAnyStatementAboutComputeUnits() {
+        let rule = SourceInvariants.allUnitsInComputeStatements
+        for text in [
             "let units: MLComputeUnits = .all", "config.computeUnits = .all", "encoderComputeUnits: .all,",
-            "alignmentComputeUnits: .cpuAndGPU", "let units = fast ? .cpuAndGPU: .cpuOnly", "let units = fast ? .cpuAndGPU : .cpuOnly",
-            "computeUnits: .aneTailGpu,", "computeUnits: KokoroAneComputeUnits.default,", "case \"gpu\": .aneTailGpu",
-            "let config = MLModelConfiguration()", "let compute = ModelComputeOptions(",
-            "let compute = ModelComputeOptions(audioEncoderCompute: .cpuAndNeuralEngine)", "melCompute: .all,",
-            "let units = MLComputeUnits.all",
+            "computeUnits: fast ? .all : .cpuOnly", "let units = MLComputeUnits.all", "melCompute: .all,",
+            "let units: MLComputeUnits =\n    .all",
+            "config.computeUnits = fast\n    ? .all\n    : .cpuOnly",
+            "let options = ModelComputeOptions(\n    melCompute: .cpuOnly,\n    audioEncoderCompute: .all,\n    textDecoderCompute: .cpuOnly)",
+            "switch tier {\ncase .gpu: config.computeUnits = .all\n}",
         ] {
-            #expect(rule.violations(in: [path: line]) == ["\(path):1: \(line)"], "\(line)")
+            #expect(rule.violations(in: [Self.enginePath: text]).count == 1, "\(text)")
         }
-        for line in [
-            "case .cpuAndGPU: \"CPU and GPU\"", "case .aneTailGpu: .gpuTail", "case .all: return wipeAll()",
-            "static let computeOptions = ModelComputeOptions(melCompute: .cpuOnly, audioEncoderCompute: .cpuAndNeuralEngine)",
+        for text in [
+            "let all = SpeechModelCatalog.all", "case .all: return wipeAll()", "for model in SpeechModelCatalog.all { computeUnits(model) }",
+            "case .all:\n    return wipeAll()\nconfig.computeUnits = .cpuOnly", "// computeUnits = .all",
+            "let options = ModelComputeOptions(melCompute: .cpuOnly, audioEncoderCompute: .cpuAndNeuralEngine, textDecoderCompute: .cpuOnly)",
+        ] {
+            #expect(rule.violations(in: [Self.enginePath: text]).isEmpty, "\(text)")
+        }
+    }
+
+    @Test func everyCoreMLConstructionNamesItsComputeUnits() {
+        let rule = SourceInvariants.explicitComputeCalls
+        for text in [
+            "let manager = KokoroAneManager(variant: .english, directory: dir)",
+            "let models = try await AsrModels.downloadAndLoad(to: target, version: version)",
+            "let manager = UnifiedAsrManager(\n    encoderPrecision: .int8)",
+            "let compute = ModelComputeOptions(\n    melCompute: .cpuOnly, audioEncoderCompute: .cpuAndNeuralEngine)",
+            "let config = MLModelConfiguration()",
+            "MLModelConfigurationUtils.defaultConfiguration()",
+            "try await CoherePipeline.loadModels(\n    encoderDir: d, decoderDir: d, vocabDir: d, wordTimestamps: false)",
+            "try await ModelHub.loadModels(.vad, modelNames: names, directory: dir)",
+            "let model = try MLModel(contentsOf: url)",
+        ] {
+            #expect(rule.violations(in: [Self.enginePath: text]).count == 1, "\(text)")
+        }
+        for text in [
+            "let manager = KokoroAneManager(\n    variant: .english, directory: dir,\n    computeUnits: Self.computeUnits)",
+            "AsrModels.downloadAndLoad(to: target, configuration: Self.configuration, version: version)",
+            "StreamingUnifiedAsrManager(configuration: config)",
             "MLModelConfigurationUtils.defaultConfiguration(computeUnits: .cpuOnly)",
-            "computeUnits: KokoroAneComputeUnits.aneTailCpu", "// .cpuAndGPU in a comment", "let all = SpeechModelCatalog.all",
+            "// let config = MLModelConfiguration()",
+            "try await CoherePipeline.loadModels(\n    encoderDir: d, encoderComputeUnits: e, decoderComputeUnits: c,\n    alignmentComputeUnits: a)",
         ] {
-            #expect(rule.violations(in: [path: line]).isEmpty, "\(line)")
+            #expect(rule.violations(in: [Self.enginePath: text]).isEmpty, "\(text)")
         }
-        #expect(rule.violations(in: ["Tests/KeyScribeTests/X.swift": "let units: MLComputeUnits = .all"]).isEmpty)
+        #expect(rule.violations(in: ["Tests/KeyScribeTests/X.swift": "MLModelConfiguration()"]).isEmpty)
+    }
+
+    @Test func theAppNamesTheComputeUnitsOfEveryCoreMLLoad() throws {
+        let sources = try SourceInvariants.swiftFiles(under: Self.repoRoot, in: "Sources")
+        let statements = SourceInvariants.allUnitsInComputeStatements.violations(in: sources)
+        let calls = SourceInvariants.explicitComputeCalls.violations(in: sources)
+        #expect(statements.isEmpty, "\(SourceInvariants.gpuReason)\n\(statements.joined(separator: "\n"))")
+        #expect(calls.isEmpty, "\(SourceInvariants.gpuReason)\n\(calls.joined(separator: "\n"))")
     }
 
     @Test func theControlStateRuleCatchesAReadOrACallIntoDictation() {

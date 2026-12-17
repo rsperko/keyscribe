@@ -30,6 +30,8 @@ actor CohereEngine: SpeechEngine {
     nonisolated var benefitsFromWarmupClip: Bool { profile.benefitsFromWarmupClip }
     nonisolated let supportsRecognitionBias = false
     nonisolated let supportsSampleInput = true
+    nonisolated static let encoderComputeUnits: MLComputeUnits = .cpuAndNeuralEngine
+    nonisolated static let decoderComputeUnits: MLComputeUnits = .cpuAndNeuralEngine
     nonisolated static let alignmentComputeUnits: MLComputeUnits = .cpuOnly
 
     nonisolated var installDirNames: [String] {
@@ -101,8 +103,9 @@ actor CohereEngine: SpeechEngine {
         let compile: @Sendable () async throws -> CoherePipeline.LoadedModels = {
             progress?(.init(phase: "Compiling speech model…", fraction: 0.95))
             return try await CoherePipeline.loadModels(
-                encoderDir: target, decoderDir: target, vocabDir: target, model: profile.model, wordTimestamps: false,
-                alignmentComputeUnits: Self.alignmentComputeUnits)
+                encoderDir: target, decoderDir: target, vocabDir: target, model: profile.model,
+                encoderComputeUnits: Self.encoderComputeUnits, decoderComputeUnits: Self.decoderComputeUnits,
+                wordTimestamps: false, alignmentComputeUnits: Self.alignmentComputeUnits)
         }
         let models: CoherePipeline.LoadedModels
         if allowDownload {

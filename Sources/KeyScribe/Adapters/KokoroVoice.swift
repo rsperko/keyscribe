@@ -120,21 +120,16 @@ actor KokoroVoice: VoiceInstalling {
     nonisolated static var usageRoute: UsageSpokenReply.Route { usageRoute(computeUnits) }
 
     nonisolated static func usageRoute(_ units: KokoroAneComputeUnits) -> UsageSpokenReply.Route {
-        switch units {
-        case .aneTailGpu: .gpuTail
-        case .aneTailCpu: .cpuTail
-        default: .other
-        }
+        if units == .aneTailCpu { return .cpuTail }
+        return [MLComputeUnits.cpuOnly, .cpuAndNeuralEngine].contains(units.tail) ? .other : .gpuTail
     }
 
     nonisolated static func route(_ units: KokoroAneComputeUnits) -> String {
         func place(_ unit: MLComputeUnits) -> String {
             switch unit {
             case .cpuOnly: "CPU"
-            case .cpuAndGPU: "CPU and GPU"
             case .cpuAndNeuralEngine: "CPU and Neural Engine"
-            case .all: "any"
-            @unknown default: "unknown (\(unit.rawValue))"
+            default: "a route that can reach the GPU (\(unit.rawValue))"
             }
         }
         return "vocoder on \(place(units.vocoder)), noise on \(place(units.noise)), tail on \(place(units.tail))"

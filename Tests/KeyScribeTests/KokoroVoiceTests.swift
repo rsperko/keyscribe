@@ -132,10 +132,14 @@ struct KokoroVoiceTests {
     }
 
     @Test func theRouteIsReadFromWhereEachStageRunsNotFromAPresetsName() {
-        #expect(KokoroVoice.route(.aneTailGpu) == "vocoder on CPU and Neural Engine, noise on CPU and GPU, tail on CPU and GPU")
+        #expect(KokoroVoice.route(.aneTailGpu)
+            == "vocoder on CPU and Neural Engine, noise on a route that can reach the GPU (1), tail on a route that can reach the GPU (1)")
         #expect(KokoroVoice.route(.aneTailCpu) == "vocoder on CPU and Neural Engine, noise on CPU, tail on CPU")
         var mixed = KokoroAneComputeUnits.aneTailGpu
         mixed.tail = .cpuOnly
-        #expect(KokoroVoice.route(mixed).hasSuffix("noise on CPU and GPU, tail on CPU"))
+        #expect(KokoroVoice.route(mixed).hasSuffix("noise on a route that can reach the GPU (1), tail on CPU"))
+        #expect(KokoroVoice.usageRoute(.aneTailCpu) == .cpuTail)
+        #expect(KokoroVoice.usageRoute(.aneTailGpu) == .gpuTail)
+        #expect(KokoroVoice.usageRoute(mixed) == .other)
     }
 }

@@ -1,3 +1,4 @@
+import CoreML
 import Foundation
 import FluidAudio
 import KeyScribeKit
@@ -19,6 +20,7 @@ actor ParakeetUnifiedEngine: SpeechEngine {
     // .int8 -> "offline" and .fp16 -> "offline-fp16" internally. int8 is the shipped choice — same
     // test-clean WER as fp16 at half the download.
     private static let precision: UnifiedEncoderPrecision = .int8
+    nonisolated static let computeUnits: MLComputeUnits = .cpuAndNeuralEngine
     private static var requiredFiles: Set<String> {
         ModelNames.ParakeetUnified.requiredModels(variant: "offline")
     }
@@ -77,7 +79,9 @@ actor ParakeetUnifiedEngine: SpeechEngine {
                 }
             }
         }
-        let manager = UnifiedAsrManager(encoderPrecision: Self.precision)
+        let manager = UnifiedAsrManager(
+            configuration: MLModelConfigurationUtils.defaultConfiguration(computeUnits: Self.computeUnits),
+            encoderPrecision: Self.precision)
         let bundle = Self.bundleDir(in: modelsDir)
         do {
             // This `to:` is the BASE models dir — the SDK appends Repo.parakeetUnified.folderName

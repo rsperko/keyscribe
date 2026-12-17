@@ -23,17 +23,16 @@ struct NoGPUComputeUnitsTests {
 
     @Test(arguments: [AsrModelVersion.v3, .ultra, .tdtCtc110m])
     func parakeetResolvesItsUnitsOffTheGPU(_ version: AsrModelVersion) {
-        let configuration = ParakeetEngine.modelConfiguration(for: version) ?? AsrModels.defaultConfiguration()
-        #expect(!Self.reachesGPU(configuration.computeUnits))
+        #expect(!Self.reachesGPU(ParakeetEngine.modelConfiguration(for: version).computeUnits))
     }
 
-    @Test func parakeetUnifiedInheritsADefaultOffTheGPU() {
-        #expect(!Self.reachesGPU(MLModelConfigurationUtils.defaultConfiguration().computeUnits))
+    @Test func parakeetUnifiedRunsOffTheGPU() {
+        #expect(!Self.reachesGPU(ParakeetUnifiedEngine.computeUnits))
     }
 
     @Test func cohereRunsEncoderDecoderAndAlignmentOffTheGPU() {
-        #expect(!Self.reachesGPU(CoherePipeline.defaultEncoderComputeUnits))
-        #expect(!Self.reachesGPU(CoherePipeline.defaultDecoderComputeUnits))
+        #expect(!Self.reachesGPU(CohereEngine.encoderComputeUnits))
+        #expect(!Self.reachesGPU(CohereEngine.decoderComputeUnits))
         #expect(!Self.reachesGPU(CohereEngine.alignmentComputeUnits))
     }
 
