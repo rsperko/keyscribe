@@ -31,7 +31,8 @@ order below. Dictation measurements used the 107-clip `corpus/stt` set.
 
 - **Whisper Large v3:** the standard build uses the CPU for mel and the Neural Engine for the encoder
   and decoder. One-time preparation took 65 s / 215 s; subsequent loads took 0.84 s / 1.3 s. Per dictation:
-  0.62 s / 1.1 s, RTF 0.153 / 0.278, WER 6.9% on both. Peak process footprint was about 85 MB; resident
+  0.62 s / 1.1 s, RTF 0.153 / 0.278, WER 6.9% on both. The catalog's RTF, 0.143, was measured later that day on
+  the M5 Pro by the rule in `docs/reference/stt_benchmarks.md`, on the corpus with its dictionary terms removed. Peak process footprint was about 85 MB; resident
   memory was about 240 MB. The former GPU Turbo build on M1 took 2.4 s per dictation, RTF 0.574, and
   3.6 GB resident. Turbo took 557 s to prepare on the M1 Neural Engine; on M6, preparation was reported
   at 20+ minutes with disk-filling swap (argmax-oss-swift #560). That preparation cost is why the
@@ -95,8 +96,7 @@ preparation fails it uses Apple Speech if it can and otherwise ends at once, nev
 same model (`ModelPreparation.commitLoad`, `ModelPreparation.afterPreparation`). Later takes that session, while
 the model is neither loaded nor compiled, take the same route without waiting, and a press does not warm it. A
 system-managed engine has nothing to evict, so a take on it leaves the idle-eviction slot to the model that
-needs it. A scripted take with its own transcript or another engine than the selected one never uses the stand-in:
-it waits for the model it names, or ends with "isn't ready yet". The orderings are the grid in
+needs it. A scripted take never uses the stand-in: it waits for its model, or ends with "isn't ready yet". The orderings are the grid in
 `ModelPreparationTests`.
 
 An entry's `supersededInstallDirs` names the folders an older build of it used. While one of them is on disk, the

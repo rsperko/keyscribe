@@ -618,9 +618,7 @@ final class DictationController {
         log.notice("\(engine.id, privacy: .public) stands in while \(selected.id, privacy: .public) gets ready")
     }
 
-    private var takeMayUseStandIn: Bool {
-        session?.usesTemporaryEngine != true && !(captureEngine is ScriptedEngine)
-    }
+    private var takeMayUseStandIn: Bool { session?.scriptedModeId == nil }
 
     private var standInEngine: (any SpeechEngine)? {
         SpeechModelCatalog.all.first(where: \.systemManaged).flatMap { provider.engine($0.id) }
