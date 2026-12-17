@@ -75,8 +75,10 @@ struct HotkeyTapThreadTests {
         return (type, event)
     }
 
+    private static let mainQueueHopsPerEvent = 2
+
     private func drain() async {
-        for _ in 0..<50 {
+        for _ in 0..<Self.mainQueueHopsPerEvent {
             await withCheckedContinuation { c in DispatchQueue.main.async { c.resume() } }
         }
     }
