@@ -196,7 +196,10 @@ function fakeContext(options: {
     owns: (window: { spec: string }) => window.spec.startsWith("8:"),
     close: async () => { away = false },
   }
-  return { instance, agent, away: lookAway, focused, replyWait: 1, clipboard, holdSeconds: 0, settleSeconds: 0, silence: () => { answering = false }, automatedOpen: () => automated, automatedKinds: opened }
+  return {
+    instance, agent, away: lookAway, focused, replyWait: 1, clipboard, holdSeconds: 0, settleSeconds: 0, historyPollMs: 1, unreachableWaitMs: 5,
+    silence: () => { answering = false }, automatedOpen: () => automated, automatedKinds: opened,
+  }
 }
 
 test("every exercise passes again in a later round against the same conversation", async () => {
