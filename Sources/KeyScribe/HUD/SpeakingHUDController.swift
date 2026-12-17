@@ -98,6 +98,7 @@ final class SpeakingHUDController {
 
     isolated deinit {
         autoClose?.cancel()
+        feedback?.cancel()
         if let screenObserver { NotificationCenter.default.removeObserver(screenObserver) }
         panel?.orderOut(nil)
     }
