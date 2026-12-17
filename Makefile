@@ -42,8 +42,8 @@ KEYSCRIBE_JOBS ?= $(shell $(BUILD_LOCK) --jobs)
 
 export SWT_EXPERIMENTAL_MAXIMUM_PARALLELIZATION_WIDTH ?= 8
 
-test: ## Run the full test suite, at most 8 tests at a time (FILTER=<regex> narrows)
-	./scripts/name-failed-tests.sh $(BUILD_LOCK) swift test -j $(KEYSCRIBE_JOBS) $(BUILD_SYSTEM) $(if $(FILTER),--filter '$(FILTER)')
+test: ## Run the full suite, at most 8 tests at a time (FILTER=<regex> narrows). Stall samples go to .build/test-stalls/.
+	./scripts/name-failed-tests.sh $(BUILD_LOCK) ./scripts/catch-test-stalls.py swift test -j $(KEYSCRIBE_JOBS) $(BUILD_SYSTEM) $(if $(FILTER),--filter '$(FILTER)')
 
 check: test-cheatsheet test check-min-xcode ## Before calling a change done: the cheat sheet's pages, the full suite, then the build with the oldest supported Xcode (needs uv)
 
