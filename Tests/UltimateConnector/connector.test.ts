@@ -1,5 +1,6 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
+import { setImmediate as settle } from "node:timers/promises"
 import { focusConnectionContract } from "../AgentConformance/lib/focus-contract.ts"
 import {
   automatedBrowser, joined, keyscribe, namedByUser, promptDigest, readAloudReply, readAloudToolName, readDeadline, readLongest, readWithin,
@@ -10,6 +11,15 @@ import {
 type Request = { path: string; body: any; answer: (status: number, text?: string) => void; fail: (message: string) => void; settled: boolean }
 const home = "/u/.ultimate/projects/app-1234"
 const session = (id: number) => `${id}@${home}`
+
+async function waitFor(outcome: string, observed: () => unknown) {
+  const deadline = performance.now() + 10_000
+  do {
+    await settle()
+    if (observed()) return
+  } while (performance.now() < deadline)
+  assert.fail(`Timed out waiting for ${outcome}`)
+}
 
 function harness(options: {
   conversations?: Summary[]; ready?: boolean; holdShown?: boolean; watches?: boolean; acks?: boolean; holdReadyRead?: boolean
@@ -113,25 +123,22 @@ function harness(options: {
     } : {}),
   }
   const connector = keyscribe(ultimate, host, async () => config)
-  const settle = () => new Promise((resolve) => setTimeout(resolve, 0))
-  async function flush() {
-    for (let i = 0; i < 12; i++) await settle()
-  }
   async function connect() {
-    await flush()
+    await settle()
     for (const r of requests.filter((r) => r.body.op === "hello" && !r.settled)) r.answer(200, options.acks ? '{"ok":true,"acks":true}' : "{}")
-    await flush()
+    await settle()
   }
   const events = (op: string) => requests.filter((r) => r.path === "/event" && r.body.op === op).map((r) => r.body)
+  const waitForEvent = (op: string, count = 1) => waitFor(`${count} ${op} event(s)`, () => events(op).length >= count)
   const poll = () => requests.filter((r) => r.path === "/poll" && !r.settled).at(-1)
   async function command(body: object) {
     const p = poll()
     assert.ok(p, "the connector is polling")
     p.answer(200, JSON.stringify([body]))
-    await flush()
+    await settle()
   }
   return {
-    connector, state, requests, submitted, logs, events, poll, command, flush, connect, files, watching, timers,
+    connector, state, requests, submitted, logs, events, poll, command, waitForEvent, connect, files, watching, timers,
     refuseWatch: () => { watchable = false },
     order, releaseRead: () => { releaseRead?.(); releaseRead = null },
     advance: async (ms: number) => {
@@ -141,7 +148,7 @@ function harness(options: {
         timers.splice(timers.indexOf(timer), 1)
         timer.fn()
       }
-      await flush()
+      await settle()
     },
     get now() { return now },
     get lists() { return lists },
@@ -151,14 +158,14 @@ function harness(options: {
 
 focusConnectionContract("Ultimate", async () => {
   const h = harness({ holdShown: true })
-  await h.flush()
+  await settle()
   return {
-    focus: async focused => { h.connector.page({ page: "p1", focused, conversation: 61, draft: false }); await h.flush() },
+    focus: async focused => { h.connector.page({ page: "p1", focused, conversation: 61, draft: false }); await settle() },
     connect: h.connect,
     drain: async () => {
       for (let i = 0; i < 4; i++) {
         for (const request of h.requests.filter(r => r.body.op === "shown" && !r.settled)) request.answer(200, "{}")
-        await h.flush()
+        await settle()
       }
     },
     reports: () => h.events("shown"),
@@ -195,47 +202,47 @@ test("a conversation that is working when the app connects says so with its turn
 
 test("while the app is not running the connector sends nothing and checks again later", async () => {
   const h = harness({ ready: false })
-  await h.flush()
+  await waitFor("the missing app log", () => h.logs.some((log) => log.includes("not running")))
   assert.equal(h.requests.length, 0)
   assert.ok(h.logs.some((log) => log.includes("not running")))
 })
 
 test("while the app is not running a connector that can watch its folder arms no timer and connects as soon as it starts", async () => {
   const h = harness({ ready: false, watches: true })
-  await h.flush()
+  await waitFor("the missing app log", () => h.logs.some((log) => log.includes("not running")))
   assert.equal(h.requests.length, 0)
   assert.equal(h.timers.length, 0)
   assert.deepEqual(h.watching.map((w) => w.folder), ["/s"])
   h.files["/s/ready.json"] = JSON.stringify({ launch: "L2", protocol: 3 })
   h.watching[0].fn()
-  await h.flush()
+  await h.waitForEvent("hello")
   assert.ok(h.events("hello").length > 0)
 })
 
 test("the folder is watched before the ready file is read, so a start between the two is never missed", async () => {
   const h = harness({ ready: false, watches: true })
-  await h.flush()
+  await waitFor("the ready-file read", () => h.order.includes("read"))
   assert.deepEqual(h.order.slice(0, 2), ["watch", "read"])
 })
 
 test("the app starting while the ready file is being read is checked again once the read ends", async () => {
   const h = harness({ ready: false, watches: true, holdReadyRead: true })
-  await h.flush()
+  await waitFor("the first ready-file read", () => h.order.filter((step) => step === "read").length >= 1)
   h.files["/s/ready.json"] = JSON.stringify({ launch: "L2", protocol: 3 })
   h.watching[0].fn()
   h.releaseRead()
-  await h.flush()
+  await settle()
   h.releaseRead()
-  await h.flush()
+  await h.waitForEvent("hello")
   assert.ok(h.events("hello").length > 0)
 })
 
 test("a watch that breaks falls back to checking on a timer, without spinning", async () => {
   const h = harness({ ready: false, watches: true })
-  await h.flush()
+  await waitFor("the ready-file read", () => h.order.includes("read"))
   assert.equal(h.timers.length, 0)
   h.watching[0].broken()
-  await h.flush()
+  await waitFor("the fallback timer", () => h.timers.length > 0)
   assert.equal(h.timers.length, 1)
   assert.equal(h.requests.length, 0)
 })
@@ -243,7 +250,7 @@ test("a watch that breaks falls back to checking on a timer, without spinning", 
 test("a connector that cannot watch the app's folder checks again on a timer", async () => {
   const h = harness({ ready: false, watches: true })
   h.refuseWatch()
-  await h.flush()
+  await waitFor("the fallback timer", () => h.timers.length > 0)
   assert.equal(h.requests.length, 0)
   assert.equal(h.timers.length, 1)
 })
@@ -272,7 +279,7 @@ test("acknowledgments on a poll replaced before it is answered go on the next po
   assert.notEqual(next, carrying)
   assert.deepEqual(next?.body.acks.map((a: any) => a.request), ["s1"])
   next?.answer(200, "[]")
-  await h.flush()
+  await waitFor("the next poll", () => h.poll())
   assert.equal(h.poll()?.body.acks, undefined)
 })
 
@@ -289,7 +296,7 @@ test("a turn reports its start, what it came after, and its final reply", async 
   await h.connect()
   h.state.conversations[1].busy = true
   h.connector.changed()
-  await h.flush()
+  await h.waitForEvent("turnStarted")
   const [started] = h.events("turnStarted")
   assert.equal(started.session, session(61))
   h.connector.input(61, 900, "pi.user", "run the tests")
@@ -297,7 +304,7 @@ test("a turn reports its start, what it came after, and its final reply", async 
   h.connector.replied(61, "All 12 tests pass.", "stop")
   h.state.conversations[1].busy = false
   h.connector.changed()
-  await h.flush()
+  await h.waitForEvent("turnComplete")
   const [complete] = h.events("turnComplete")
   assert.equal(complete.reason, "complete")
   assert.equal(complete.answer, "All 12 tests pass.")
@@ -312,17 +319,17 @@ test("a message that arrives once the agent has answered starts a turn of its ow
   h.connector.input(61, 910, "pi.user", "Yes to all four.")
   h.connector.replied(61, "Starting on them.", "toolUse")
   h.connector.replied(61, "All four are in.", "stop")
-  await h.flush()
+  await settle()
   assert.deepEqual(h.events("turnComplete").map((c) => [c.answer, c.prompt, c.from]), [])
   h.connector.input(61, 911, "board.delivered", "Message from @ultimate")
-  await h.flush()
+  await h.waitForEvent("turnComplete")
   assert.deepEqual(h.events("turnComplete").map((c) => [c.answer, c.prompt, c.from]), [["All four are in.", promptDigest("Yes to all four."), undefined]])
   h.connector.replied(61, "As I said, the disk writer is an update.", "stop")
   h.state.conversations[1].busy = true
   h.connector.changed()
   h.state.conversations[1].busy = false
   h.connector.changed()
-  await h.flush()
+  await h.waitForEvent("turnComplete", 2)
   assert.deepEqual(h.events("turnComplete").map((c) => [c.answer, c.from]), [["All four are in.", undefined], ["As I said, the disk writer is an update.", "agent"]])
   assert.equal(h.events("turnStarted").length, 2)
 })
@@ -339,7 +346,7 @@ test("a message that arrives while the agent is still working, or after a failed
     h.connector.changed()
     h.state.conversations[1].busy = false
     h.connector.changed()
-    await h.flush()
+    await h.waitForEvent("turnComplete")
     assert.equal(h.events("turnStarted").length, 1, stop)
     assert.deepEqual(h.events("turnComplete").map((c) => [c.answer, c.from]), [["Both done.", "agent"]], stop)
   }
@@ -357,7 +364,7 @@ test("a note Ultimate itself adds to a dictated turn never replaces the dictatio
     h.connector.changed()
     h.state.conversations[1].busy = false
     h.connector.changed()
-    await h.flush()
+    await h.waitForEvent("turnComplete")
     assert.deepEqual(h.events("turnComplete").map((c) => [c.answer, c.from, c.prompt]), [["The build passes.", undefined, promptDigest("check the build")]], kind)
   }
 })
@@ -372,7 +379,7 @@ test("a turn Ultimate started with its own note reads as someone else's, and one
     h.connector.changed()
     h.state.conversations[1].busy = false
     h.connector.changed()
-    await h.flush()
+    await h.waitForEvent("turnComplete")
     assert.deepEqual(h.events("turnComplete").map((c) => c.from), [from], kind)
   }
 })
@@ -386,7 +393,7 @@ test("a turn another agent started says so, and a failed turn reports no reply",
   h.connector.changed()
   h.state.conversations[1].busy = false
   h.connector.changed()
-  await h.flush()
+  await h.waitForEvent("turnComplete")
   const [complete] = h.events("turnComplete")
   assert.equal(complete.reason, "error")
   assert.equal(complete.answer, "")
@@ -403,7 +410,7 @@ test("an idle dictation is submitted as the user's message and confirmed once Ul
     if (placedFirst) h.connector.placed(101, 7000)
     h.connector.input(61, 7000, "pi.user", "fix the login redirect")
     if (!placedFirst) h.connector.placed(101, 7000)
-    await h.flush()
+    await h.waitForEvent("submitted")
     const [receipt] = h.events("submitted")
     assert.equal(receipt.request, "req-1")
     assert.ok(receipt.turn, "the receipt names the turn the dictation started")
@@ -419,7 +426,7 @@ test("a dictation Ultimate places before its submit call returns is still confir
   h.connector.placed(555, 8000)
   h.connector.input(61, 8000, "pi.user", "hello")
   release(555)
-  await h.flush()
+  await h.waitForEvent("submitted")
   assert.equal(h.events("submitted")[0]?.request, "req-2")
 })
 
@@ -428,7 +435,7 @@ test("a dictation for a working conversation is confirmed when queued and report
   await h.connect()
   h.state.conversations[0].busy = true
   h.connector.changed()
-  await h.flush()
+  await h.waitForEvent("turnStarted")
   const turn = h.events("turnStarted")[0].turn
   await h.command({ op: "submit", id: "req-3", expectedSession: session(53), text: "also check the docs", expiresAt: h.now + 10_000 })
   const [receipt] = h.events("submitted")
@@ -436,7 +443,7 @@ test("a dictation for a working conversation is confirmed when queued and report
   assert.equal(receipt.turn, "")
   h.connector.placed(101, 9000)
   h.connector.input(53, 9000, "pi.user", "also check the docs")
-  await h.flush()
+  await h.waitForEvent("absorbed")
   const [absorbed] = h.events("absorbed")
   assert.equal(absorbed.turn, turn)
   assert.equal(absorbed.prompt, promptDigest("also check the docs"))
@@ -464,7 +471,7 @@ test("a dictation that stalls inside Ultimate past its expiry is refused as expi
   await h.advance(2_000)
   resume()
   await sending
-  await h.flush()
+  await h.waitForEvent("refused")
   assert.equal(wanted, false)
   assert.equal(h.events("refused")[0]?.reason, "expired")
   assert.equal(h.events("submitted").length, 0)
@@ -491,7 +498,7 @@ test("a disconnected conversation reports nothing about its turns", async () => 
   h.connector.changed()
   h.state.conversations[1].busy = false
   h.connector.changed()
-  await h.flush()
+  await settle()
   assert.equal(h.events("turnStarted").length, 0)
   assert.equal(h.events("turnComplete").length, 0)
 })
@@ -518,11 +525,11 @@ test("the focused page tells the app which conversation is in front and whether 
   const h = harness()
   await h.connect()
   h.connector.page({ page: "p1", focused: true, conversation: 61, draft: true })
-  await h.flush()
+  await waitFor("the focused draft report", () => h.events("shown").at(-1)?.draft === true)
   const shown = h.events("shown").at(-1)
   assert.deepEqual([shown.session, shown.on, shown.draft], [session(61), true, true])
   h.connector.page({ page: "p1", focused: false, conversation: 61, draft: true })
-  await h.flush()
+  await waitFor("the blur report", () => h.events("shown").at(-1)?.on === false)
   assert.equal(h.events("shown").at(-1).on, false)
 })
 
@@ -531,17 +538,17 @@ test("the app hears every conversation any page shows, for as long as each page 
   await h.connect()
   h.connector.page({ page: "p1", seq: 2, focused: true, conversation: 61, draft: false, shown: [61, 70] })
   h.connector.page({ page: "p2", seq: 1, focused: false, conversation: null, draft: false, shown: [62] })
-  await h.flush()
+  await waitFor("visibility from both pages", () => h.events("shown").at(-1)?.visible.length >= 3)
   assert.deepEqual(h.events("shown").at(-1).visible, [session(61), session(62), session(70)])
   h.connector.page({ page: "p1", seq: 1, focused: true, conversation: 61, draft: false, shown: [61, 80] })
-  await h.flush()
+  await settle()
   assert.deepEqual(h.events("shown").at(-1).visible, [session(61), session(62), session(70)], "an older report changes nothing")
   h.connector.page({ page: "p1", seq: 3, focused: true, conversation: 61, draft: false, shown: [61] })
-  await h.flush()
+  await waitFor("the updated visibility report", () => h.events("shown").at(-1)?.visible.length === 2)
   assert.deepEqual(h.events("shown").at(-1).visible, [session(61), session(62)], "a page's newer report replaces what it showed")
   const told = h.events("shown").length
   h.connector.page({ page: "p1", seq: 4, focused: true, conversation: 61, draft: false, shown: [61] })
-  await h.flush()
+  await settle()
   assert.equal(h.events("shown").length, told, "the same report again tells nothing")
   await h.advance(16_000)
   assert.deepEqual(h.events("shown").at(-1).visible, [session(61), session(62)], "a page that stopped claiming focus still shows what it showed")
@@ -549,21 +556,21 @@ test("the app hears every conversation any page shows, for as long as each page 
     await h.advance(60_000)
     h.connector.page({ page: "p2", seq: 2 + renewed, focused: false, conversation: null, draft: false, shown: [62] })
   }
-  await h.flush()
+  await waitFor("visibility after the silent page lapses", () => h.events("shown").at(-1)?.visible.length === 1)
   assert.deepEqual(h.events("shown").at(-1).visible, [session(62)], "a page that keeps renewing stays; one that stopped reporting, as a crashed page does, lapses")
   h.connector.page({ page: "p2", seq: 9, focused: false, conversation: null, draft: false })
-  await h.flush()
+  await waitFor("the empty visibility report", () => h.events("shown").at(-1)?.visible.length === 0)
   assert.deepEqual(h.events("shown").at(-1).visible, [], "a page that leaves shows nothing")
   for (let page = 0; page < 20; page++) h.connector.page({ page: `q${page}`, focused: false, conversation: null, draft: false, shown: [100 + page] })
-  await h.flush()
+  await waitFor("visibility at the retained page limit", () => h.events("shown").at(-1)?.visible.length >= 16)
   assert.equal(h.events("shown").at(-1).visible.length, 16, "only the latest pages count")
 })
 
 test("a page's shown ids lapse once with no app connected, leaving no timer behind", async () => {
   const h = harness()
-  await h.flush()
+  await settle()
   h.connector.page({ page: "p1", seq: 1, focused: false, conversation: null, draft: false, shown: [70] })
-  await h.flush()
+  await settle()
   await h.advance(200_000)
   const armed = h.armed
   for (let tick = 0; tick < 10; tick++) await h.advance(1)
@@ -576,10 +583,10 @@ test("a page's older report is refused even after its focus record was forgotten
   const h = harness()
   await h.connect()
   h.connector.page({ page: "p1", seq: 5, focused: false, conversation: null, draft: false, shown: [70] })
-  await h.flush()
+  await waitFor("visibility before focus expires", () => h.events("shown").at(-1)?.visible.includes(session(70)))
   await h.advance(16_000)
   h.connector.page({ page: "p1", seq: 4, focused: false, conversation: null, draft: false, shown: [80] })
-  await h.flush()
+  await settle()
   assert.deepEqual(h.events("shown").at(-1).visible, [session(70)])
 })
 
@@ -588,7 +595,7 @@ test("reading the front asks the focused page, through its held request, for wha
   await h.connect()
   h.connector.page({ page: "p1", seq: 1, focused: true, conversation: 62, draft: false, reads: true })
   const held = h.connector.nextCompose("p1", { asking: false })
-  await h.flush()
+  await settle()
   const reading = h.connector.readFront()
   const ask = await held
   assert.equal(ask?.kind, "read")
@@ -602,7 +609,7 @@ test("reading the front waits for a focused page between requests and asks it on
   const h = harness()
   await h.connect()
   h.connector.page({ page: "p1", seq: 1, focused: true, conversation: 62, draft: false, reads: true })
-  await h.flush()
+  await settle()
   const reading = h.connector.readFront()
   const ask = await h.connector.nextCompose("p1", { asking: false })
   assert.equal(ask?.kind, "read")
@@ -618,7 +625,7 @@ test("reading the front declines with no focused page, and answers nothing when 
   assert.equal(await h.connector.readFront(), "declined")
   h.connector.page({ page: "p1", seq: 1, focused: true, conversation: 62, draft: false, reads: true })
   const held = h.connector.nextCompose("p1", { asking: false })
-  await h.flush()
+  await settle()
   const reading = h.connector.readFront()
   await held
   await h.advance(600)
@@ -630,7 +637,7 @@ test("a read asked to wait longer takes a page's late answer, and stops at the l
   await h.connect()
   h.connector.page({ page: "p1", seq: 1, focused: true, conversation: 62, draft: false, reads: true })
   const held = h.connector.nextCompose("p1", { asking: false })
-  await h.flush()
+  await settle()
   const reading = h.connector.readFront(readWithin(3000))
   const ask = await held
   await h.advance(1500)
@@ -647,7 +654,7 @@ test("a newer read for the page ends the older one, so the page is asked the liv
   await h.connect()
   h.connector.page({ page: "p1", seq: 1, focused: true, conversation: 62, draft: false, reads: true })
   const held = h.connector.nextCompose("p1", { asking: false })
-  await h.flush()
+  await settle()
   const first = h.connector.readFront(readWithin(3000))
   await held
   const second = h.connector.readFront(readWithin(3000))
@@ -662,7 +669,7 @@ test("a read while the reading page reports unfocused waits for it to report foc
   await h.connect()
   const view = { hasFocus: false, visibility: "visible", active: "textarea" }
   h.connector.page({ page: "p1", seq: 1, focused: false, conversation: null, draft: false, reads: true, view })
-  await h.flush()
+  await settle()
   const reading = h.connector.readFront(readWithin(15_000), undefined, "")
   let settled = false
   void reading.then(() => { settled = true })
@@ -687,7 +694,7 @@ test("a read held for an unfocused page ends unfocused at its wait, with the pag
   const reading = h.connector.readFront(readWithin(15_000), undefined, "")
   await h.advance(15_001)
   assert.deepEqual(await reading, { unfocused: true, view })
-  await h.flush()
+  await waitFor("the unfocused report", () => h.events("shown").at(-1)?.away?.length)
   assert.deepEqual(h.events("shown").at(-1).away, [{ view }], "the app is still told the page is unfocused")
 })
 
@@ -709,11 +716,11 @@ test("a hidden or closed page is not waited for", async () => {
   await h.connect()
   h.connector.page({ page: "p1", seq: 1, focused: false, conversation: null, draft: false, reads: true,
     view: { hasFocus: false, visibility: "hidden" } })
-  await h.flush()
+  await settle()
   assert.equal(await h.connector.readFront(readWithin(15_000), undefined, ""), "declined")
   h.connector.page({ page: "p2", seq: 1, focused: false, conversation: null, draft: false, reads: true,
     view: { hasFocus: false, visibility: "visible" } })
-  await h.flush()
+  await settle()
   const reading = h.connector.readFront(readWithin(15_000), undefined, "")
   h.connector.page({ page: "p2", seq: 2, focused: false, conversation: null, draft: false, pageConversation: null })
   await h.advance(15_001)
@@ -724,7 +731,7 @@ test("a page that loses focus before answering a read is waited for again and as
   const h = harness()
   await h.connect()
   h.connector.page({ page: "p1", seq: 1, focused: true, conversation: 61, draft: false, reads: true })
-  await h.flush()
+  await settle()
   const reading = h.connector.readFront(readWithin(15_000))
   const first = await h.connector.nextCompose("p1", { asking: false })
   const away = { hasFocus: false, visibility: "visible", active: "textarea" }
@@ -744,11 +751,11 @@ test("a newer read ends every older one, so a page coming back is asked the live
   const h = harness()
   await h.connect()
   h.connector.page({ page: "p1", seq: 1, focused: true, conversation: 62, draft: false, reads: true })
-  await h.flush()
+  await settle()
   const first = h.connector.readFront(readWithin(15_000))
   h.connector.page({ page: "p1", seq: 2, focused: false, conversation: null, draft: false, reads: true,
     view: { hasFocus: false, visibility: "visible" } })
-  await h.flush()
+  await settle()
   const second = h.connector.readFront(readWithin(15_000), undefined, "")
   assert.equal(await first, null)
   h.connector.page({ page: "p1", seq: 3, focused: true, conversation: 61, draft: false, reads: true })
@@ -761,11 +768,11 @@ test("a read with no page that reads, focused or not, still declines at once", a
   const h = harness()
   await h.connect()
   h.connector.page({ page: "p1", seq: 1, focused: false, conversation: null, draft: false })
-  await h.flush()
+  await settle()
   assert.equal(await h.connector.readFront(readWithin(15_000)), "declined")
   await h.advance(16_000)
   h.connector.page({ page: "p2", seq: 1, focused: false, conversation: null, draft: false, reads: true })
-  await h.flush()
+  await settle()
   assert.equal(await h.connector.readFront(readWithin(15_000), undefined, ""), "declined", "a page that gives no view of itself is not waited for")
 })
 
@@ -774,17 +781,17 @@ test("the app is told when the page that reads is reporting but unfocused, with 
   await h.connect()
   const view = { hasFocus: false, visibility: "visible", active: "textarea", role: "textbox" }
   h.connector.page({ page: "p1", seq: 1, focused: false, conversation: null, draft: false, reads: true, view })
-  await h.flush()
+  await waitFor("the unfocused report", () => h.events("shown").at(-1)?.away?.length)
   const away = h.events("shown").at(-1)
   assert.equal(away.on, false)
   assert.deepEqual(away.away, [{ view }])
   h.connector.page({ page: "p1", seq: 2, focused: true, conversation: 61, draft: false, reads: true })
-  await h.flush()
+  await waitFor("the refocused report", () => h.events("shown").at(-1)?.on === true)
   const back = h.events("shown").at(-1)
   assert.equal(back.on, true)
   assert.equal(back.away, undefined)
   h.connector.page({ page: "p1", seq: 3, focused: false, conversation: null, draft: false })
-  await h.flush()
+  await waitFor("the blur report from a page that cannot read", () => h.events("shown").at(-1)?.on === false)
   assert.equal(h.events("shown").at(-1).away, undefined, "a page that cannot read says nothing about focus")
 })
 
@@ -799,7 +806,7 @@ test("the app is told every visible unfocused page, each with the conversation i
   h.connector.page({ page: "p3", seq: 1, focused: false, conversation: null, draft: false, reads: true, view: second })
   h.connector.page({ page: "p4", seq: 1, focused: false, conversation: null, draft: false, pageConversation: 64, reads: true,
     view: { hasFocus: false, visibility: "hidden" } })
-  await h.flush()
+  await waitFor("unfocused views from all three visible pages", () => h.events("shown").at(-1)?.away?.length >= 3)
   assert.deepEqual(h.events("shown").at(-1).away, [
     { view: second }, { pageConversation: "61", view: first }, { pageConversation: "62", view: second },
   ])
@@ -809,7 +816,7 @@ test("a read whose caller left ends at once", async () => {
   const h = harness()
   await h.connect()
   h.connector.page({ page: "p1", seq: 1, focused: true, conversation: 62, draft: false, reads: true })
-  await h.flush()
+  await settle()
   const caller = new AbortController()
   const reading = h.connector.readFront(readWithin(3000), caller.signal)
   caller.abort()
@@ -825,7 +832,7 @@ test("a disconnected conversation in front is named with how to reconnect it, ne
     await h.connect()
     await h.command({ op: "quiet", id: "q", expectedSession: session(id) })
     h.connector.page({ page: "p1", focused: true, conversation: id, draft: false })
-    await h.flush()
+    await waitFor("the disconnected conversation report", () => h.events("shown").at(-1)?.disconnected !== undefined)
     assert.equal(h.events("shown").at(-1).problem, `${name} is disconnected from KeyScribe. Reconnect it in KeyScribe\u2019s Agent settings.`)
     assert.equal(h.events("shown").at(-1).disconnected, session(id))
     assert.equal(h.events("shown").at(-1).on, false)
@@ -839,7 +846,7 @@ test("a read names the disconnected conversation in front by itself, never its p
   await h.command({ op: "quiet", id: "q", expectedSession: session(53) })
   h.connector.page({ page: "p1", seq: 1, focused: true, conversation: 53, pageConversation: 61, draft: false, reads: true })
   const held = h.connector.nextCompose("p1", { asking: false })
-  await h.flush()
+  await settle()
   const reading = h.connector.readFront()
   const ask = await held
   h.connector.page({ page: "p1", seq: 2, focused: true, conversation: 53, pageConversation: 61, draft: false, read: ask!.id, reads: true })
@@ -853,7 +860,7 @@ test("a connected conversation in front names no disconnected one", async () => 
   const h = harness()
   await h.connect()
   h.connector.page({ page: "p1", focused: true, conversation: 61, draft: false })
-  await h.flush()
+  await waitFor("the focused connected conversation report", () => h.events("shown").at(-1)?.on === true)
   assert.equal(h.events("shown").at(-1).disconnected, undefined)
 })
 
@@ -862,7 +869,7 @@ test("a read answers what the app would be told: a conversation that is not list
   await h.connect()
   h.connector.page({ page: "p1", seq: 1, focused: true, conversation: 62, draft: false, reads: true })
   const held = h.connector.nextCompose("p1", { asking: false })
-  await h.flush()
+  await settle()
   const reading = h.connector.readFront()
   const ask = await held
   h.connector.page({ page: "p1", seq: 2, focused: true, conversation: 999, draft: false, read: ask!.id, reads: true })
@@ -876,7 +883,7 @@ test("stopping answers a read still waiting", async () => {
   const h = harness()
   await h.connect()
   h.connector.page({ page: "p1", seq: 1, focused: true, conversation: 62, draft: false, reads: true })
-  await h.flush()
+  await settle()
   const reading = h.connector.readFront()
   h.connector.stop()
   assert.equal(await reading, null)
@@ -887,7 +894,7 @@ test("a page that has not said it answers reads is not asked, so an older page c
   await h.connect()
   h.connector.page({ page: "p1", seq: 1, focused: true, conversation: 62, draft: false })
   const held = h.connector.nextCompose("p1", { asking: false })
-  await h.flush()
+  await settle()
   assert.equal(await h.connector.readFront(), "declined")
   h.connector.stop()
   assert.equal(await held, null)
@@ -899,7 +906,7 @@ test("a read is never answered from another page's claim: the page it asked losi
     await h.connect()
     h.connector.page({ page: "p2", seq: 1, focused: true, conversation: 62, draft: false, reads: true })
     h.connector.page({ page: "p1", seq: 1, focused: true, conversation: 61, draft: false, reads: true })
-    await h.flush()
+    await settle()
     const reading = h.connector.readFront()
     const ask = await h.connector.nextCompose("p1", { asking: false })
     h.connector.page({ page: "p1", seq: 2, focused: false, conversation: null, draft: false, read: ask!.id, reads: true,
@@ -916,7 +923,7 @@ test("a page with several message boxes and none chosen names them in its proble
   await h.connect()
   h.connector.page({ page: "p1", seq: 1, focused: true, conversation: null, draft: false,
     problem: "Ultimate shows several message boxes. Click in the one to use.", choices: [61, 62] })
-  await h.flush()
+  await waitFor("the report for several message boxes", () => h.events("shown").at(-1)?.problem)
   const shown = h.events("shown").at(-1)
   const problem = shown.problem as string
   assert.match(problem, /ultimate 61, ultimate 62/)
@@ -937,7 +944,7 @@ test("a page that stops reporting no longer counts as in front", async () => {
   const h = harness()
   await h.connect()
   h.connector.page({ page: "p1", focused: true, conversation: 61, draft: false })
-  await h.flush()
+  await waitFor("the focused page report", () => h.events("shown").at(-1)?.on === true)
   await h.advance(14_000)
   assert.equal(h.events("shown").at(-1).on, true)
   await h.advance(2_000)
@@ -965,7 +972,7 @@ const gaps: Record<string, (h: ReturnType<typeof harness>, ask: () => void) => P
   "the clock jumps and another page reports at wake, before it asks again": async (h, ask) => {
     await h.advance(120_000)
     h.connector.page({ page: "p2", focused: false, conversation: 53, draft: false })
-    await h.flush()
+    await settle()
     assert.equal(h.events("shown").at(-1).on, true)
     ask()
   },
@@ -987,7 +994,7 @@ for (const known of ["reported before its first ask", "known only from its asks,
       }
       ask()
       await run(h, ask)
-      await h.flush()
+      await waitFor("the still-focused page report", () => h.events("shown").at(-1)?.on === true)
       const shown = h.events("shown").at(-1)
       assert.deepEqual([shown.session, shown.on], [session(61), true])
     })
@@ -999,10 +1006,10 @@ test("a reconnect to the same launch answers a held request with the names it lo
   await h.connect()
   await h.command({ op: "status", id: "s1", expectedSession: session(61), text: "login fix" })
   h.poll()!.answer(500)
-  await h.flush()
+  await waitFor("the lost connection log", () => h.logs.some((log) => log.startsWith("lost")))
   let answered = false
   void h.connector.nextCompose("p1", { asking: false, labelsOf: [61], labels: {} }).then(() => { answered = true })
-  await h.flush()
+  await settle()
   assert.equal(answered, false)
   await h.advance(10_000)
   assert.equal(answered, true)
@@ -1014,7 +1021,7 @@ test("a held request is answered as soon as a name it shows changes, appears, or
   await h.connect()
   let answered = false
   const first = h.connector.nextCompose("p1", { asking: false, labelsOf: [61], labels: {} }).then((ask) => { answered = true; return ask })
-  await h.flush()
+  await settle()
   assert.equal(answered, false, "the page already shows the current names")
   await h.command({ op: "status", id: "s1", expectedSession: session(61), text: "login fix" })
   assert.equal(answered, true, "a new name answers the held request")
@@ -1026,10 +1033,10 @@ test("a held request is answered as soon as a name it shows changes, appears, or
 
   answered = false
   const held = h.connector.nextCompose("p1", { asking: false, labelsOf: [61], labels: { 61: "login fix" } }).then(() => { answered = true })
-  await h.flush()
+  await settle()
   assert.equal(answered, false)
   h.poll()!.answer(500)
-  await h.flush()
+  await waitFor("the held request to settle", () => answered)
   assert.equal(answered, true, "a lost connection answers the held request")
   await held
   assert.deepEqual(h.connector.labels([61]), {}, "a lost connection shows no name")
@@ -1060,7 +1067,7 @@ test("a page report arms one sweep for when it would go silent, never a repeatin
   const h = harness()
   await h.connect()
   h.connector.page({ page: "p1", focused: true, conversation: 61, draft: false })
-  await h.flush()
+  await settle()
   const armed = h.armed
   for (let i = 0; i < 2; i++) await h.advance(5_000)
   assert.equal(h.armed, armed, "nothing fires or re-arms before the page could have gone silent")
@@ -1081,19 +1088,18 @@ test("a dictation for the conversation in front joins the draft in its box and s
   const ask = await next
   assert.deepEqual(ask, { id: "m1", conversation: 61, text: "and the logout too" })
   const sent = h.connector.composed("m1", "p1", "fix the login")
-  await h.flush()
   assert.equal(await sent, true)
   assert.equal(h.submitted[0].text, "fix the login and the logout too")
   h.connector.placed(101, 7100)
   h.connector.input(61, 7100, "pi.user", "fix the login and the logout too")
-  await h.flush()
+  await h.waitForEvent("submitted")
   const [receipt] = h.events("submitted")
   assert.equal(receipt.withDraft, true)
   h.state.conversations[1].busy = true
   h.connector.changed()
   h.state.conversations[1].busy = false
   h.connector.changed()
-  await h.flush()
+  await h.waitForEvent("turnComplete")
   assert.equal(h.events("turnComplete")[0].prompt, promptDigest("and the logout too"))
 })
 
@@ -1107,7 +1113,7 @@ test("with no page to join, or an empty draft, the dictation goes alone", async 
   await h.command({ op: "submit", id: "m3", expectedSession: session(61), text: "again", merge: true, expiresAt: h.now + 10_000 })
   await next
   assert.equal(await h.connector.composed("m3", "p1", "   "), false)
-  await h.flush()
+  await waitFor("the second submission", () => h.submitted.length >= 2)
   assert.equal(h.submitted[1]?.text, "again")
 })
 
@@ -1129,7 +1135,7 @@ test("a draft that would run as a command is never joined", async () => {
   await h.command({ op: "submit", id: "m5", expectedSession: session(61), text: "x", merge: true, expiresAt: h.now + 10_000 })
   await next
   assert.equal(await h.connector.composed("m5", "p1", "/skill:release"), false)
-  await h.flush()
+  await h.waitForEvent("refused")
   assert.equal(h.submitted.length, 0)
   assert.equal(h.events("refused")[0].reason, "draft")
 })
@@ -1138,12 +1144,12 @@ test("a question a conversation asks the user is what it waits on, until it is a
   const h = harness()
   await h.connect()
   h.connector.waiting(new Map([[61, waitingFor("Which way?", [{ text: "Ship it now?", options: [{ label: "Yes" }, { label: "Later" }] }])]]))
-  await h.flush()
+  await h.waitForEvent("waiting")
   const [asked] = h.events("waiting")
   assert.equal(asked.session, session(61))
   assert.deepEqual(asked.waiting, { kind: "select", title: "Ship it now?", detail: "Yes, Later" })
   h.connector.waiting(new Map())
-  await h.flush()
+  await h.waitForEvent("waiting", 2)
   assert.equal(h.events("waiting").at(-1).waiting, undefined)
 })
 
@@ -1152,11 +1158,11 @@ test("a user rename reports the new name and a generated title never does", asyn
   await h.connect()
   h.state.conversations[1] = { ...h.state.conversations[1], title: "Login fix", named: true }
   h.connector.changed()
-  await h.flush()
+  await h.waitForEvent("title")
   assert.deepEqual(h.events("title").map((t) => [t.session, t.text]), [[session(61), "Login fix"]])
   h.state.conversations[1] = { ...h.state.conversations[1], title: "Summary title", named: false }
   h.connector.changed()
-  await h.flush()
+  await h.waitForEvent("title", 2)
   assert.deepEqual(h.events("title").at(-1).text, "")
 })
 
@@ -1169,7 +1175,7 @@ test("a new conversation says hello and a removed one leaves the poll", async ()
   assert.ok(h.events("hello").some((hello) => hello.session === session(70)))
   h.state.conversations = h.state.conversations.filter((c) => c.id !== 61)
   h.connector.changed()
-  await h.flush()
+  await waitFor("the updated poll", () => h.poll() && !polled(h).includes(session(61)))
   assert.ok(!h.poll()!.body.members.some((m: any) => m.session === session(61)))
 })
 
@@ -1177,7 +1183,7 @@ test("asking to read a reply aloud asks the app for this conversation's turn", a
   const h = harness()
   await h.connect()
   const answer = h.connector.readAloud(61)
-  await h.flush()
+  await h.waitForEvent("notify")
   const notify = h.requests.find((r) => r.body.op === "notify")!
   assert.equal(notify.body.session, session(61))
   notify.answer(200, JSON.stringify({ spoken: true }))
@@ -1210,7 +1216,7 @@ test("the page shows no name while the conversation is quiet, after the connecti
   await lost.connect()
   await lost.command({ op: "status", id: "s1", expectedSession: session(61), text: "\u201Clogin fix\u201D" })
   lost.poll()!.answer(500)
-  await lost.flush()
+  await waitFor("the disconnected label to clear", () => lost.connector.label(61) === null)
   assert.equal(lost.connector.label(61), null)
 
   const retired = harness()
@@ -1237,7 +1243,7 @@ test("the app retiring the extension stops it", async () => {
   const before = h.requests.length
   h.state.conversations[1].busy = true
   h.connector.changed()
-  await h.flush()
+  await settle()
   assert.equal(h.requests.length, before)
 })
 
@@ -1254,12 +1260,12 @@ test("a prompt the user types is reported as typed, and a dictation placed befor
   h.connector.placed(300, 9100, "mine")
   h.connector.input(61, 9100, "pi.user", "dictated")
   release(300)
-  await h.flush()
+  await h.waitForEvent("submitted")
   assert.equal(h.events("typed").length, 0)
   assert.equal(h.events("submitted")[0]?.request, "mine")
   h.connector.input(61, 9200, "pi.user", "typed by hand")
   h.connector.input(61, 9300, "board.delivered", "a message from another agent")
-  await h.flush()
+  await h.waitForEvent("typed")
   assert.deepEqual(h.events("typed").map((t) => [t.session, t.prompts]), [[session(61), 1]])
 })
 
@@ -1267,7 +1273,7 @@ test("a dictation queued before the user typed there is refused rather than sent
   const h = harness()
   await h.connect()
   h.connector.input(61, 9400, "pi.user", "typed by hand")
-  await h.flush()
+  await h.waitForEvent("typed")
   await h.command({ op: "submit", id: "stale", expectedSession: session(61), text: "x", expectedPrompts: 0, expiresAt: h.now + 10_000 })
   await h.command({ op: "submit", id: "fresh", expectedSession: session(61), text: "y", expectedPrompts: 1, expiresAt: h.now + 10_000 })
   assert.equal(h.events("refused").find((r) => r.request === "stale")?.reason, "typedSince")
@@ -1279,12 +1285,12 @@ test("a focused page that keeps reporting the same thing is told once", async ()
   await h.connect()
   const page = { page: "p1", focused: true, conversation: 61, draft: false }
   h.connector.page(page)
-  await h.flush()
+  await waitFor("the first focused page report", () => h.events("shown").at(-1)?.on === true)
   const before = h.events("shown").length
   const walks = h.lists
   await h.advance(5000)
   h.connector.page(page)
-  await h.flush()
+  await settle()
   assert.equal(h.events("shown").length, before)
   assert.equal(h.lists, walks)
 })
@@ -1293,14 +1299,14 @@ test("a new reason the page cannot take a take is told, also while the previous 
   const h = harness({ holdShown: true })
   await h.connect()
   for (const request of h.requests.filter(r => r.body.op === "shown" && !r.settled)) request.answer(200, "{}")
-  await h.flush()
+  await settle()
   h.connector.page({ page: "p1", focused: true, conversation: null, draft: false, problem: "A dialog covers Ultimate’s composer." })
   const inFlight = h.requests.filter(r => r.body.op === "shown" && !r.settled).at(-1)!
   h.connector.page({ page: "p1", focused: true, conversation: null, draft: false, problem: "Ultimate’s composer is not ready." })
   inFlight.answer(200, "{}")
-  await h.flush()
+  await waitFor("the queued composer report", () => h.events("shown").at(-1)?.problem === "Ultimate’s composer is not ready.")
   for (const request of h.requests.filter(r => r.body.op === "shown" && !r.settled)) request.answer(200, "{}")
-  await h.flush()
+  await settle()
   assert.deepEqual(h.events("shown").slice(-2).map(e => e.problem), ["A dialog covers Ultimate’s composer.", "Ultimate’s composer is not ready."])
 })
 
@@ -1320,11 +1326,11 @@ test("an unlisted page reports what it shows rather than assigning its take to a
   const h = harness()
   await h.connect()
   h.connector.page({ page: "p1", focused: true, conversation: 999, draft: false })
-  await h.flush()
+  await waitFor("the unlisted conversation report", () => h.events("shown").at(-1)?.problem)
   assert.equal(h.events("shown").at(-1).on, false)
   assert.equal(h.events("shown").at(-1).problem, "The conversation Ultimate shows isn’t connected to KeyScribe yet. Try again in a moment, or say its name.")
   h.connector.page({ page: "p1", focused: true, conversation: null, draft: false, problem: "A dialog covers Ultimate’s composer." })
-  await h.flush()
+  await waitFor("the dialog report", () => h.events("shown").at(-1)?.problem === "A dialog covers Ultimate’s composer.")
   assert.equal(h.events("shown").at(-1).problem, "A dialog covers Ultimate’s composer.")
   assert.deepEqual(h.submitted, [])
 })
@@ -1333,7 +1339,7 @@ test("a listed conversation with an unavailable composer never claims focus", as
   const h = harness()
   await h.connect()
   h.connector.page({ page: "p1", focused: true, conversation: 53, draft: false, problem: "Ultimate’s composer is not ready." })
-  await h.flush()
+  await waitFor("the unavailable composer report", () => h.events("shown").at(-1)?.problem)
   assert.equal(h.events("shown").at(-1).on, false)
   assert.equal(h.events("shown").at(-1).problem, "Ultimate’s composer is not ready.")
 })
@@ -1359,8 +1365,9 @@ for (const order of [["page", "listed", "hello"], ["listed", "page", "hello"], [
         h.state.conversations.push({ id: 71, named: false, cwd: "/w/app", busy: false })
         h.connector.changed()
       } else await h.connect()
-      await h.flush()
+      await settle()
     }
+    await waitFor("the new page’s focus report", () => h.events("shown").at(-1)?.session === session(71))
     assert.equal(h.events("shown").at(-1).on, true)
     assert.equal(h.events("shown").at(-1).session, session(71))
   })
@@ -1411,7 +1418,7 @@ test("a page in Tab new side-chat mode reports newConversation with its pageConv
   await h.connect()
   assert.ok(h.events("hello")[0].features.includes("start"))
   h.connector.page({ page: "p1", focused: true, conversation: null, newConversation: true, parent: 53, pageConversation: 53, draft: false } as any)
-  await h.flush()
+  await waitFor("the new side-chat report", () => h.events("shown").at(-1)?.newConversation)
   const shown = h.events("shown").at(-1)
   assert.equal(shown.on, false)
   assert.equal(shown.newConversation, true)
@@ -1421,7 +1428,7 @@ test("a page in Tab new side-chat mode reports newConversation with its pageConv
   const ask = await next
   assert.deepEqual(ask, { id: "s1", kind: "start", conversation: 53, text: "Reply only ready." })
   await (h.connector as any).started("s1", "p1", { sent: true, withDraft: false })
-  await h.flush()
+  await h.waitForEvent("submitted")
   assert.deepEqual(h.submitted, [])
   assert.equal(h.events("submitted").at(-1).request, "s1")
 })
@@ -1430,18 +1437,18 @@ test("a start command refuses cleanly when the page leaves side-chat mode or the
   const h = harness()
   await h.connect()
   h.connector.page({ page: "p1", focused: true, conversation: 53, pageConversation: 53, draft: false } as any)
-  await h.flush()
+  await settle()
   await h.command({ op: "start", id: "s-gone", expectedSession: session(53), text: "nope", expiresAt: h.now + 10_000 })
-  await h.flush()
+  await h.waitForEvent("refused")
   assert.equal(h.events("refused").at(-1).request, "s-gone")
   assert.equal(h.events("refused").at(-1).reason, "gone")
   h.connector.page({ page: "p1", focused: true, conversation: null, newConversation: true, parent: 53, pageConversation: 53, draft: false } as any)
-  await h.flush()
+  await settle()
   const next = h.connector.nextCompose("p1")
   await h.command({ op: "start", id: "s-fail", expectedSession: session(53), text: "hi", expiresAt: h.now + 10_000 })
   await next
   await (h.connector as any).started("s-fail", "p1", { sent: false, reason: "failed", detail: "@ultimate has no finished turn to fork yet" })
-  await h.flush()
+  await h.waitForEvent("refused", 2)
   assert.equal(h.events("refused").at(-1).request, "s-fail")
   assert.equal(h.events("refused").at(-1).detail, "@ultimate has no finished turn to fork yet")
 })
@@ -1453,13 +1460,13 @@ test("a side chat carries its parent pageConversation on shown and a new side ch
   h.connector.changed()
   await h.connect()
   h.connector.page({ page: "p1", focused: true, conversation: 147, pageConversation: 53, draft: false })
-  await h.flush()
+  await waitFor("the side chat focus report", () => h.events("shown").at(-1)?.session === session(147))
   const shown = h.events("shown").at(-1)
   assert.equal(shown.session, session(147))
   assert.equal(shown.on, true)
   assert.equal(shown.pageConversation, "53")
   h.connector.input(147, 9001, "pi.user", "Reply only tabside.")
-  await h.flush()
+  await h.waitForEvent("turnStarted")
   const started = h.events("turnStarted").at(-1)
   assert.equal(started.session, session(147))
   assert.equal(started.prompt, promptDigest("Reply only tabside."))
@@ -1472,7 +1479,7 @@ test("a brand-new conversation whose first input arrives before its hello settle
   h.state.conversations.push({ id: 238, named: false, cwd: "/w/app", busy: false })
   h.connector.input(238, 9100, "pi.user", "Reply with only tabside.")
   await h.connect()
-  await h.flush()
+  await waitFor("the new conversation’s turn start", () => h.events("turnStarted").some(e => e.session === session(238)))
   const started = h.events("turnStarted").find(e => e.session === session(238))
   assert.ok(started, "turnStarted must be emitted once hello settles")
   assert.equal(started.prompt, promptDigest("Reply with only tabside."))
@@ -1483,16 +1490,16 @@ test("an out-of-order page report never overwrites a newer dialog or side-chat s
   await h.connect()
   h.connector.page({ page: "p1", seq: 2, focused: true, conversation: null, pageConversation: 53, draft: false, problem: "A dialog covers Ultimate’s composer." } as any)
   h.connector.page({ page: "p1", seq: 1, focused: true, conversation: 53, pageConversation: 53, draft: false } as any)
-  await h.flush()
+  await waitFor("the newer dialog report", () => h.events("shown").at(-1)?.problem)
   assert.equal(h.events("shown").at(-1).on, false)
   assert.equal(h.events("shown").at(-1).problem, "A dialog covers Ultimate’s composer.")
   h.connector.page({ page: "p1", seq: 4, focused: true, conversation: null, newConversation: true, parent: 53, pageConversation: 53, draft: false } as any)
   h.connector.page({ page: "p1", seq: 3, focused: true, conversation: 53, pageConversation: 53, draft: false } as any)
-  await h.flush()
+  await waitFor("the newer side-chat report", () => h.events("shown").at(-1)?.newConversation)
   assert.equal(h.events("shown").at(-1).on, false)
   assert.equal(h.events("shown").at(-1).newConversation, true)
   h.connector.page({ page: "p1", seq: 5, focused: true, conversation: 53, pageConversation: 53, draft: false } as any)
-  await h.flush()
+  await waitFor("the newer focused report", () => h.events("shown").at(-1)?.on === true)
   assert.equal(h.events("shown").at(-1).on, true)
   assert.equal(h.events("shown").at(-1).session, session(53))
 })
@@ -1502,7 +1509,7 @@ test("input, title, and waiting arriving while hello is in flight are reported o
   await h.connect()
   h.state.conversations.push({ id: 140, named: false, cwd: "/w/app", busy: false })
   h.connector.changed()
-  await h.flush()
+  await waitFor("the new conversation’s hello", () => pending(h, 140).length > 0)
   assert.equal(h.events("hello").filter(e => e.session === session(140)).length, 1)
   assert.equal(h.events("hello").find(e => e.session === session(140))?.prompts, 0)
   h.connector.input(140, 1001, "pi.user", "Reply only ready.")
@@ -1511,7 +1518,7 @@ test("input, title, and waiting arriving while hello is in flight are reported o
   h.connector.changed()
   h.connector.waiting(new Map([[140, { kind: "question", title: "Confirm" }]]))
   await h.connect()
-  await h.flush()
+  await waitFor("all three reports after hello", () => ["typed", "title", "waiting"].every(op => h.events(op).some(e => e.session === session(140))))
   const typed = h.events("typed").find(e => e.session === session(140))
   assert.equal(typed?.prompts, 1)
   const title = h.events("title").find(e => e.session === session(140))
@@ -1519,7 +1526,7 @@ test("input, title, and waiting arriving while hello is in flight are reported o
   const waiting = h.events("waiting").find(e => e.session === session(140))
   assert.equal(waiting?.waiting?.title, "Confirm")
   await h.command({ op: "submit", id: "r-sync", expectedSession: session(140), text: "hello", expectedPrompts: 1, expiresAt: h.now + 10_000 })
-  await h.flush()
+  await waitFor("the synchronized submission", () => h.submitted.length > 0)
   assert.equal(h.submitted.at(-1)?.id, 140)
 })
 
@@ -1528,9 +1535,9 @@ test("a live page state change overrides a ghost page from before a reload", asy
   await h.connect()
   h.connector.page({ page: "new", seq: 1, focused: true, conversation: 53, pageConversation: 53, draft: false })
   h.connector.page({ page: "old", seq: 9, focused: true, conversation: 53, pageConversation: 53, draft: false })
-  await h.flush()
+  await waitFor("the first live focus report", () => h.events("shown").at(-1)?.on === true)
   h.connector.page({ page: "new", seq: 2, focused: true, conversation: null, pageConversation: 53, draft: false, problem: "A dialog covers Ultimate’s composer." })
-  await h.flush()
+  await waitFor("the live dialog report", () => h.events("shown").at(-1)?.problem)
   assert.equal(h.events("shown").at(-1).on, false)
   assert.equal(h.events("shown").at(-1).problem, "A dialog covers Ultimate’s composer.")
 })
@@ -1539,11 +1546,11 @@ test("a page dialog reported before any member finishes hello is still sent once
   const h = harness({ conversations: [] })
   await h.connect()
   h.connector.page({ page: "p1", seq: 1, focused: true, conversation: null, pageConversation: 53, draft: false, problem: "A dialog covers Ultimate’s composer." })
-  await h.flush()
+  await settle()
   h.state.conversations.push({ id: 53, title: "@ultimate", named: true, cwd: "/w/app", busy: false })
   h.connector.changed()
   await h.connect()
-  await h.flush()
+  await waitFor("the dialog report after hello", () => h.events("shown").at(-1)?.problem)
   assert.equal(h.events("shown").at(-1)?.on, false)
   assert.equal(h.events("shown").at(-1)?.problem, "A dialog covers Ultimate’s composer.")
 })
@@ -1564,7 +1571,7 @@ test("a page whose held request closes is forgotten once silent, without waiting
   void h.connector.nextCompose("p1", { asking: false }, controller.signal).then(() => { answered = true })
   await h.advance(5_000)
   controller.abort()
-  await h.flush()
+  await waitFor("the aborted request to settle", () => answered)
   assert.equal(answered, true)
   await h.advance(14_000)
   assert.equal(h.events("shown").at(-1).on, true)
@@ -1575,30 +1582,28 @@ test("a page whose held request closes is forgotten once silent, without waiting
 test("a lost connection says which call failed and how", async () => {
   const cases: Array<[string, (h: ReturnType<typeof harness>) => Promise<void>, string]> = [
     ["hello refused another way", async (h) => {
-      await h.flush()
+      await h.waitForEvent("hello", 2)
       for (const r of h.requests.filter((r) => r.body.op === "hello" && !r.settled)) r.answer(400)
-      await h.flush()
     }, "hello answered 400"],
     ["hello unanswered", async (h) => {
-      await h.flush()
+      await h.waitForEvent("hello", 2)
       for (const r of h.requests.filter((r) => r.body.op === "hello" && !r.settled)) r.answer(0)
-      await h.flush()
     }, "hello got no answer"],
     ["hello refused by the host", async (h) => {
-      await h.flush()
+      await h.waitForEvent("hello", 2)
       for (const r of h.requests.filter((r) => r.body.op === "hello" && !r.settled)) r.fail("connect ECONNREFUSED")
-      await h.flush()
     }, "hello failed: connect ECONNREFUSED"],
-    ["hello past its deadline", async (h) => { await h.flush(); await h.advance(2000) }, "hello failed: no answer in 2000 ms"],
+    ["hello past its deadline", async (h) => { await h.waitForEvent("hello", 2); await h.advance(2000) }, "hello failed: no answer in 2000 ms"],
     ["poll past its deadline", async (h) => { await h.connect(); await h.advance(310_000) }, "poll failed: no answer in 310000 ms"],
-    ["poll answered an error", async (h) => { await h.connect(); h.poll()!.answer(500); await h.flush() }, "poll answered 500"],
-    ["poll unanswered", async (h) => { await h.connect(); h.poll()!.answer(0); await h.flush() }, "poll got no answer"],
-    ["poll refused by the host", async (h) => { await h.connect(); h.poll()!.fail("too large"); await h.flush() }, "poll failed: too large"],
-    ["poll unreadable", async (h) => { await h.connect(); h.poll()!.answer(200, "not json"); await h.flush() }, "poll answer unreadable"],
+    ["poll answered an error", async (h) => { await h.connect(); h.poll()!.answer(500) }, "poll answered 500"],
+    ["poll unanswered", async (h) => { await h.connect(); h.poll()!.answer(0) }, "poll got no answer"],
+    ["poll refused by the host", async (h) => { await h.connect(); h.poll()!.fail("too large") }, "poll failed: too large"],
+    ["poll unreadable", async (h) => { await h.connect(); h.poll()!.answer(200, "not json") }, "poll answer unreadable"],
   ]
   for (const [name, act, why] of cases) {
     const h = harness()
     await act(h)
+    await waitFor("the lost connection log", () => h.logs.some((log) => log.startsWith("lost")))
     assert.deepEqual(h.logs.filter((log) => log.startsWith("lost")), [`lost the connection to the app (${why}); trying again later`], name)
   }
 })
@@ -1612,27 +1617,26 @@ const threeConversations = roster([53, 61, 70])
 
 test("one conversation's failed hello keeps the others connected, polling on the same request, and is retried on its own", async () => {
   const h = harness({ conversations: threeConversations })
-  await h.flush()
+  await h.waitForEvent("hello", 3)
   for (const r of hellos(h).filter((r) => !r.settled)) r.answer(r.body.session === session(61) ? 500 : 200, "{}")
-  await h.flush()
+  await waitFor("the healthy conversations to poll", () => h.poll())
   assert.deepEqual(h.logs.filter((log) => log.startsWith("lost")), [], "the connection is kept")
   assert.deepEqual(polled(h), [session(53), session(70)])
   const live = h.poll()
   for (const wait of [1_000, 10_000, 30_000, 60_000, 60_000]) {
     await h.advance(wait - 1)
-    await h.flush()
     assert.equal(pending(h, 61).length, 0, `no hello before ${wait} ms`)
     await h.advance(1)
-    await h.flush()
+    await waitFor(`the hello at ${wait} ms`, () => pending(h, 61).length > 0)
     assert.equal(pending(h, 61).length, 1, `one hello at ${wait} ms`)
     pending(h, 61)[0].answer(500)
-    await h.flush()
+    await settle()
     assert.equal(h.poll(), live, "a failed retry leaves the healthy poll alone")
   }
   await h.advance(60_000)
-  await h.flush()
+  await waitFor("the final hello retry", () => pending(h, 61).length > 0)
   pending(h, 61)[0].answer(200, "{}")
-  await h.flush()
+  await waitFor("the recovered conversation to poll", () => polled(h).includes(session(61)))
   assert.deepEqual(polled(h), [session(53), session(61), session(70)])
   assert.equal(hellos(h).filter((r) => r.body.session !== session(61)).length, 2, "only the failed conversation said hello again")
 })
@@ -1640,67 +1644,67 @@ test("one conversation's failed hello keeps the others connected, polling on the
 test("a failing conversation keeps its retry whichever way an overlapping greeting for a new conversation ends", async () => {
   for (const order of ["fails first", "succeeds first"]) {
     const h = harness({ conversations: roster([53, 61]) })
-    await h.flush()
+    await h.waitForEvent("hello", 2)
     pending(h, 53)[0].answer(200, "{}")
-    await h.flush()
+    await settle()
     h.state.conversations = roster([53, 61, 80])
     h.connector.changed()
-    await h.flush()
+    await waitFor("the overlapping hello", () => pending(h, 80).length > 0)
     const answers = [() => pending(h, 61)[0].answer(500), () => pending(h, 80)[0].answer(200, "{}")]
     for (const answer of order === "fails first" ? answers : answers.reverse()) {
       answer()
-      await h.flush()
+      await settle()
     }
     assert.deepEqual(h.logs.filter((log) => log.startsWith("lost")), [], order)
     assert.deepEqual(polled(h), [session(53), session(80)], order)
     assert.equal(h.requests.filter((r) => r.path === "/poll").length, order === "fails first" ? 2 : 1,
       `the poll changes only when who is registered changes, never for 61's failure (${order})`)
     await h.advance(1_000)
-    await h.flush()
+    await waitFor("the overlapping retry hello", () => pending(h, 61).length > 0)
     assert.equal(pending(h, 61).length, 1, `61 is retried a second later (${order})`)
   }
 })
 
 test("a roster change during a conversation's backoff greets the newcomer without retrying the failing one early", async () => {
   const h = harness({ conversations: roster([53, 61]) })
-  await h.flush()
+  await h.waitForEvent("hello", 2)
   pending(h, 53)[0].answer(200, "{}")
   pending(h, 61)[0].answer(500)
-  await h.flush()
+  await settle()
   await h.advance(1_000)
-  await h.flush()
+  await waitFor("the first retry hello", () => pending(h, 61).length > 0)
   pending(h, 61)[0].answer(500)
-  await h.flush()
+  await settle()
   h.state.conversations = roster([53, 61, 80])
   h.connector.changed()
-  await h.flush()
+  await waitFor("the newcomer’s hello", () => pending(h, 80).length > 0)
   assert.equal(pending(h, 80).length, 1)
   assert.equal(pending(h, 61).length, 0, "61 waits out its 10 s")
 })
 
 test("a newcomer failing while the first conversations' hellos are still out does not drop the connection", async () => {
   const h = harness({ conversations: roster([53, 61]) })
-  await h.flush()
+  await h.waitForEvent("hello", 2)
   h.state.conversations = roster([53, 61, 80])
   h.connector.changed()
-  await h.flush()
+  await waitFor("the newcomer’s hello", () => pending(h, 80).length > 0)
   pending(h, 80)[0].answer(500)
-  await h.flush()
+  await settle()
   assert.deepEqual(h.logs.filter((log) => log.startsWith("lost")), [])
   pending(h, 53)[0].answer(200, "{}")
   pending(h, 61)[0].answer(200, "{}")
-  await h.flush()
+  await waitFor("the first conversations to poll", () => h.poll())
   assert.deepEqual(polled(h), [session(53), session(61)])
   await h.advance(1_000)
-  await h.flush()
+  await waitFor("the newcomer’s retry hello", () => pending(h, 80).length > 0)
   assert.equal(pending(h, 80).length, 1)
 })
 
 test("when no conversation's hello succeeds, the connection is dropped as before", async () => {
   const h = harness({ conversations: threeConversations })
-  await h.flush()
+  await h.waitForEvent("hello", 3)
   for (const r of hellos(h).filter((r) => !r.settled)) r.answer(500)
-  await h.flush()
+  await waitFor("the lost connection log", () => h.logs.some((log) => log.startsWith("lost")))
   assert.equal(h.logs.filter((log) => log.startsWith("lost")).length, 1)
 })
 
@@ -1709,19 +1713,19 @@ test("a hello still out when the connection drops is ignored when it answers, an
   await h.connect()
   h.state.conversations = roster([53, 61, 80])
   h.connector.changed()
-  await h.flush()
+  await waitFor("the outstanding newcomer hello", () => pending(h, 80).length > 0)
   const stale = pending(h, 80)[0]
   h.poll()!.fail("connect ECONNREFUSED")
-  await h.flush()
+  await settle()
   h.files["/s/ready.json"] = JSON.stringify({ launch: "L2", protocol: 3 })
   await h.advance(1_000)
-  await h.flush()
+  await waitFor("hellos on the new launch", () => hellos(h).filter(r => !r.settled).length >= 3)
   stale.answer(200, "{}")
-  await h.flush()
+  await settle()
   assert.deepEqual(hellos(h).filter((r) => !r.settled).map((r) => r.body.session).sort(), [session(53), session(61), session(80)])
   assert.equal(h.poll(), undefined, "the stale answer registers nothing on the new launch")
   for (const r of hellos(h).filter((r) => !r.settled)) r.answer(200, "{}")
-  await h.flush()
+  await waitFor("all conversations to poll", () => polled(h).length >= 3)
   assert.deepEqual(polled(h), [session(53), session(61), session(80)])
 })
 
@@ -1731,12 +1735,11 @@ test("a failure right after connecting retries within a second, once, then climb
   for (const wait of [1_000, 10_000, 30_000, 60_000, 60_000]) {
     const before = connects(h)
     h.poll()!.fail("connect ECONNREFUSED")
-    await h.flush()
+    await settle()
     await h.advance(wait - 1)
-    await h.flush()
     assert.equal(connects(h), before, `not before ${wait} ms`)
     await h.advance(1)
-    await h.flush()
+    await waitFor(`a connection retry at ${wait} ms`, () => connects(h) > before)
     assert.equal(connects(h), before + 1, `again at ${wait} ms`)
   }
 })
@@ -1745,40 +1748,35 @@ test("a connection that stayed up earns its quick retry back and starts its back
   const h = harness()
   await h.connect()
   h.poll()!.fail("connect ECONNREFUSED")
-  await h.flush()
+  await settle()
   await h.advance(1_000)
-  await h.flush()
   await h.advance(20_000)
-  await h.flush()
   h.poll()!.fail("connect ECONNREFUSED")
-  await h.flush()
+  await settle()
   await h.advance(10_000)
-  await h.flush()
+  await waitFor("the third connection", () => connects(h) >= 3)
   assert.equal(connects(h), 3)
   h.poll()!.fail("connect ECONNREFUSED")
-  await h.flush()
+  await settle()
   await h.advance(1_000)
-  await h.flush()
+  await waitFor("the fourth connection", () => connects(h) >= 4)
   assert.equal(connects(h), 4, "quick again after a connection that lasted")
 })
 
 test("a connection that never got a hello through does not earn its quick retry back, however long the hellos took", async () => {
   const h = harness({ conversations: roster([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17]) })
-  await h.flush()
+  await h.waitForEvent("hello", 8)
   for (let wave = 0; wave < 3; wave++) {
     await h.advance(2_000)
-    await h.flush()
   }
   assert.equal(h.logs.filter((log) => log.startsWith("lost")).length, 1)
   await h.advance(1_000)
-  await h.flush()
+  await waitFor("the first timed-out connection to retry", () => connects(h) >= 2)
   assert.equal(connects(h), 2, "the first failure retries within a second")
   for (let wave = 0; wave < 3; wave++) {
     await h.advance(2_000)
-    await h.flush()
   }
   await h.advance(9_999)
-  await h.flush()
   assert.equal(connects(h), 2, "the second waits for the backoff")
 })
 
@@ -1786,32 +1784,31 @@ test("a host restart says hello again for every live conversation and polls for 
   const h = harness({ conversations: threeConversations })
   await h.connect()
   h.poll()!.fail("connect ECONNREFUSED")
-  await h.flush()
+  await settle()
   h.files["/s/ready.json"] = JSON.stringify({ launch: "L2", protocol: 3 })
   const before = hellos(h).length
   await h.advance(1_000)
-  await h.flush()
+  await waitFor("all hellos for the new launch", () => hellos(h).length >= before + 3)
   assert.deepEqual(hellos(h).slice(before).map((r) => r.body.session).sort(), threeConversations.map((c) => session(c.id)).sort())
   for (const r of hellos(h).filter((r) => !r.settled)) r.answer(200, "{}")
-  await h.flush()
+  await waitFor("the renewed poll", () => h.poll())
   assert.deepEqual(polled(h), threeConversations.map((c) => session(c.id)).sort())
   const connected = connects(h)
   h.poll()!.fail("connect ECONNREFUSED")
-  await h.flush()
+  await settle()
   await h.advance(1_000)
-  await h.flush()
+  await waitFor("the new launch to retry", () => connects(h) > connected)
   assert.equal(connects(h), connected + 1, "the new launch gets its own quick retry")
 })
 
 test("a connector stopped for an extension rewrite leaves no retry behind, and its replacement greets and polls every live conversation", async () => {
   const old = harness({ conversations: threeConversations })
-  await old.flush()
+  await old.waitForEvent("hello", 3)
   for (const r of hellos(old).filter((r) => !r.settled)) r.answer(r.body.session === session(61) ? 500 : 200, "{}")
-  await old.flush()
+  await settle()
   old.connector.stop()
   const sent = old.requests.length
   await old.advance(120_000)
-  await old.flush()
   assert.equal(old.requests.length, sent, "the stopped connector sends nothing more")
   assert.equal(old.timers.length, 0, "and keeps no timer")
   const fresh = harness({ conversations: threeConversations })
@@ -1824,16 +1821,16 @@ test("a hello that a failed report asked for, still out when the connection drop
   const h = harness({ conversations: roster([53]), eventStatus: (op) => op === "waiting" && failWaiting ? 500 : 200 })
   await h.connect()
   h.connector.waiting(new Map([[53, { kind: "question", title: "Confirm" }]]))
-  await h.flush()
+  await waitFor("the hello after a failed report", () => pending(h, 53).length > 0)
   const rehello = pending(h, 53)
   assert.equal(rehello.length, 1, "the failed report asks for a hello")
   failWaiting = false
   h.poll()!.fail("connect ECONNREFUSED")
-  await h.flush()
+  await settle()
   rehello[0].answer(500)
-  await h.flush()
+  await settle()
   await h.advance(1_000)
-  await h.flush()
+  await waitFor("the owed hello after reconnecting", () => pending(h, 53).length > 0)
   assert.equal(pending(h, 53).length, 1, "the owed hello is said again after reconnecting")
   assert.equal(pending(h, 53)[0].body.waiting?.title, "Confirm")
 })
@@ -1841,17 +1838,17 @@ test("a hello that a failed report asked for, still out when the connection drop
 test("a conversation queued behind a full greeting round is never greeted twice nor ahead of its retry", async () => {
   for (const outcome of [200, 500]) {
     const h = harness({ conversations: roster([1, 2, 3, 4, 5, 6, 7, 8, 9]) })
-    await h.flush()
+    await h.waitForEvent("hello", 8)
     assert.equal(pending(h, 9).length, 0, "the ninth waits behind the first eight")
     h.state.conversations = roster([1, 2, 3, 4, 5, 6, 7, 8, 9, 10])
     h.connector.changed()
-    await h.flush()
+    await waitFor("the ninth conversation’s hello", () => pending(h, 9).length > 0)
     assert.equal(pending(h, 9).length, 1, "another round greets the ninth")
     pending(h, 9)[0].answer(outcome, "{}")
     pending(h, 10)[0].answer(200, "{}")
-    await h.flush()
+    await settle()
     pending(h, 1)[0].answer(200, "{}")
-    await h.flush()
+    await settle()
     assert.equal(hellos(h).filter((r) => r.body.session === session(9)).length, 1, `one hello for the ninth after ${outcome}`)
   }
 })
@@ -1862,22 +1859,22 @@ test("a roster change that adds and removes at once drops the removed conversati
   assert.deepEqual(polled(h), [session(53), session(61)])
   h.state.conversations = roster([53, 80])
   h.connector.changed()
-  await h.flush()
+  await waitFor("the newcomer’s hello", () => pending(h, 80).length > 0)
   pending(h, 80)[0].answer(500)
-  await h.flush()
+  await waitFor("the poll without the removed conversation", () => h.poll() && !polled(h).includes(session(61)))
   assert.deepEqual(polled(h), [session(53)])
 })
 
 test("a round where some conversations cannot say hello logs it once, and a dropped connection logs only that", async () => {
   const kept = harness({ conversations: threeConversations })
-  await kept.flush()
+  await kept.waitForEvent("hello", 3)
   for (const r of hellos(kept).filter((r) => !r.settled)) r.answer(r.body.session === session(53) ? 200 : 500, "{}")
-  await kept.flush()
+  await waitFor("the partial hello failure log", () => kept.logs.some((log) => log.startsWith("a conversation could not say hello")))
   assert.equal(kept.logs.filter((log) => log.startsWith("a conversation could not say hello")).length, 1)
   const dropped = harness({ conversations: threeConversations })
-  await dropped.flush()
+  await dropped.waitForEvent("hello", 3)
   for (const r of hellos(dropped).filter((r) => !r.settled)) r.answer(500)
-  await dropped.flush()
+  await waitFor("the lost connection log", () => dropped.logs.some((log) => log.startsWith("lost")))
   assert.equal(dropped.logs.filter((log) => log.startsWith("a conversation could not say hello")).length, 0)
 })
 
@@ -1889,7 +1886,7 @@ test("a read that ends unfocused gives the view of the page showing the front wi
   h.connector.page({ page: "p1", seq: 1, focused: false, conversation: null, draft: false, pageConversation: 61, reads: true, view: front })
   await h.advance(1000)
   h.connector.page({ page: "p2", seq: 1, focused: false, conversation: null, draft: false, pageConversation: 62, reads: true, view: behind })
-  await h.flush()
+  await settle()
   const named = h.connector.readFront(readWithin(15_000), undefined, "61")
   await h.advance(15_001)
   assert.deepEqual(await named, { unfocused: true, view: front })
@@ -1900,13 +1897,13 @@ test("a read is held only for an unfocused page showing the front window's conve
   await h.connect()
   const behind = { hasFocus: false, visibility: "visible", active: "button" }
   h.connector.page({ page: "p2", seq: 1, focused: false, conversation: null, draft: false, pageConversation: 62, reads: true, view: behind })
-  await h.flush()
+  await settle()
   assert.equal(await h.connector.readFront(readWithin(15_000), undefined, "63"), "declined", "the front window's page is not reporting")
   assert.equal(await h.connector.readFront(readWithin(15_000), undefined, ""), "declined", "the front window shows no conversation")
   assert.equal(await h.connector.readFront(readWithin(15_000)), "declined", "an older app names no window")
   const front = { hasFocus: false, visibility: "visible", active: "textarea" }
   h.connector.page({ page: "p1", seq: 1, focused: false, conversation: null, draft: false, reads: true, view: front })
-  await h.flush()
+  await settle()
   const home = h.connector.readFront(readWithin(15_000), undefined, "")
   await h.advance(15_001)
   assert.deepEqual(await home, { unfocused: true, view: front })
@@ -1920,7 +1917,7 @@ test("two unfocused pages showing one conversation are told as one, with the new
   h.connector.page({ page: "p1", seq: 1, focused: false, conversation: null, draft: false, pageConversation: 61, reads: true, view: older })
   await h.advance(1000)
   h.connector.page({ page: "p2", seq: 1, focused: false, conversation: null, draft: false, pageConversation: 61, reads: true, view: newer })
-  await h.flush()
+  await waitFor("the latest unfocused view", () => h.events("shown").at(-1)?.away?.[0]?.view.active === newer.active)
   assert.deepEqual(h.events("shown").at(-1).away, [{ pageConversation: "61", view: newer }])
 })
 
@@ -1929,7 +1926,7 @@ test("a page whose document has focus is not called unfocused, even when it repo
   await h.connect()
   h.connector.page({ page: "p1", seq: 1, focused: false, conversation: null, draft: false, reads: true,
     view: { hasFocus: true, visibility: "visible", active: "textarea" } })
-  await h.flush()
+  await settle()
   assert.equal(h.events("shown").at(-1)?.away, undefined)
   assert.equal(await h.connector.readFront(readWithin(15_000), undefined, ""), "declined")
 })
@@ -1941,7 +1938,7 @@ test("a read answers the box with typing focus beside the page's own conversatio
   const view = { hasFocus: true, visibility: "visible", active: "textarea" }
   h.connector.page({ page: "uq9atpnacw", seq: 95, focused: true, conversation: 77, pageConversation: 93, draft: false, reads: true, view, shown: [93, 77, 64, 26] })
   const held = h.connector.nextCompose("uq9atpnacw", { asking: false })
-  await h.flush()
+  await settle()
   const reading = h.connector.readFront(readWithin(15000), undefined, "93")
   const ask = await held
   assert.equal(ask?.kind, "read")
@@ -1958,16 +1955,16 @@ test("an older page report arriving after a newer one is ignored, and the read a
   await h.connect()
   const view = { hasFocus: true, visibility: "visible", active: "textarea" }
   h.connector.page({ page: "uq9atpnacw", seq: 138, focused: true, conversation: 77, pageConversation: 77, draft: false, reads: true, view, shown: [93, 77, 64, 26] })
-  await h.flush()
+  await waitFor("the newer focused box report", () => h.events("shown").at(-1)?.session === session(77))
   assert.equal(h.connector.page({
     page: "uq9atpnacw", seq: 137, focused: true, conversation: null, pageConversation: 77, draft: false, reads: true, view, shown: [93, 77, 64, 26],
     problem: "Ultimate shows several message boxes. Click in the one to use.", choices: [93, 64, 26],
   }), false)
-  await h.flush()
+  await settle()
   assert.equal(h.events("shown").at(-1).session, session(77))
   assert.equal(h.events("shown").at(-1).problem, undefined)
   const held = h.connector.nextCompose("uq9atpnacw", { asking: false })
-  await h.flush()
+  await settle()
   const reading = h.connector.readFront(readWithin(15000), undefined, "77")
   const ask = await held
   h.connector.page({ page: "uq9atpnacw", seq: 139, focused: true, conversation: 77, pageConversation: 77, draft: false, read: ask!.id, reads: true, view })
@@ -1986,7 +1983,7 @@ test("a read answered by a page with several boxes and none chosen carries the p
     problem: "Ultimate shows several message boxes. Click in the one to use.", choices: [93, 64, 0, 26] }
   h.connector.page({ page: "uq9atpnacw", seq: 5, ...several })
   const held = h.connector.nextCompose("uq9atpnacw", { asking: false })
-  await h.flush()
+  await settle()
   const reading = h.connector.readFront(readWithin(15000), undefined, "93")
   const ask = await held
   h.connector.page({ page: "uq9atpnacw", seq: 6, read: ask!.id, ...several })
