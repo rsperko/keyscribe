@@ -82,7 +82,8 @@ struct CodexDaemonClientTests {
         try await client.connect(timeout: 2)
         let result = try await client.call("thread/loaded/list", ["limit": 50], timeout: 2)
         #expect(CodexDaemon.loadedThreads(result)?.ids == ["t1"])
-        #expect(daemon.received.last?.params["limit"] as? Int == 50)
+        let calls = daemon.received.filter { $0.method == "thread/loaded/list" }
+        #expect(calls.map { $0.params["limit"] as? Int } == [50])
     }
 
     @Test func anErrorReplyIsRejectedWithItsMessage() async throws {

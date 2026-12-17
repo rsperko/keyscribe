@@ -66,6 +66,7 @@ KeyScribeDev.app/Contents/MacOS/KeyScribe --benchmark corpus/voices --raw > /tmp
 corpus/voices/.ttsenv/bin/python corpus/voices/analyze.py /tmp/raw.txt
 ```
 
-`--raw` prints one verbatim transcript per `engine × clip` (`RAW\t<engine>\t<id>\t<hypothesis>`);
-`analyze.py` classifies what follows "scratch that" (TERM / COMMA / END / CONT / ABSENT) and tabulates
-command-capture vs. literal-safety per engine.
+`--raw` prints `RAW\t<engine>\t<id>\t<hypothesis>` for each engine/clip pair. If a pair cannot be
+decoded, the hypothesis is `<error: …>` and the run exits non-zero.
+`analyze.py` skips error lines, classifies what follows "scratch that" (TERM / COMMA / END / CONT /
+ABSENT), and tabulates command-capture vs. literal-safety per engine.

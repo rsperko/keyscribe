@@ -29,6 +29,53 @@ final class LateReads: @unchecked Sendable {
 }
 
 @MainActor
+private final class RestoreTime {
+    private let epoch = ContinuousClock.now
+    private var elapsed: Duration = .zero
+    private var sleeper: (deadline: Duration, continuation: CheckedContinuation<Void, Never>)?
+    private var finished = false
+
+    func start(
+        _ scratch: TextInserter.ScratchPaste, restoreMs: Int = Settings.Insertion.defaultClipboardRestoreMs,
+        pastedAt: ContinuousClock.Instant = .now
+    ) async throws {
+        let restore = await TextInserter.$restoreTiming.withValue(.init(
+            now: { self.epoch + self.elapsed },
+            sleep: { duration in
+                guard !Task.isCancelled else { return }
+                await withCheckedContinuation { self.sleeper = (self.elapsed + duration, $0) }
+            }
+        )) {
+            await TextInserter.settleScratch(scratch, awaitSettle: false, restoreMs: restoreMs, pastedAt: pastedAt)
+        }
+        Task {
+            _ = await restore.value
+            finished = true
+        }
+        try await checkpoint()
+    }
+
+    func advance(to milliseconds: Int) async throws {
+        elapsed = .milliseconds(milliseconds)
+        if let sleeper, sleeper.deadline <= elapsed {
+            self.sleeper = nil
+            sleeper.continuation.resume()
+            try await checkpoint()
+        }
+    }
+
+    func stop() {
+        if !finished { TextInserter.drainPendingRestoreNow() }
+        sleeper?.continuation.resume()
+        sleeper = nil
+    }
+
+    private func checkpoint() async throws {
+        try #require(await waitFor { sleeper != nil || finished })
+    }
+}
+
+@MainActor
 @Suite(.serialized)
 struct ScratchPasteRestoreTests {
     private func makePasteboard() -> NSPasteboard {
@@ -103,33 +150,53 @@ struct ScratchPasteRestoreTests {
         #expect(pb.string(forType: .string) == "COPY_2")
     }
 
-    @Test func theBackstopRestoresAtTheConfiguredDelay() async {
+    @Test func theBackstopRestoresAtTheConfiguredDelay() async throws {
         let pb = makePasteboard()
         defer { pb.releaseGlobally() }
         pb.clearContents()
         pb.setString("USER_ORIGINAL", forType: .string)
 
         let scratch = await TextInserter.beginScratchPaste("dictation", on: pb)
-        #expect(scratch != nil)
-        await TextInserter.settleScratch(scratch!, awaitSettle: false)
+        let clock = RestoreTime()
+        defer { clock.stop() }
+        try await clock.start(#require(scratch))
         #expect(pb.string(forType: .string) == "dictation")
-
-        #expect(await restores(pb, to: "USER_ORIGINAL"))
+        let deadline = Settings.Insertion.defaultClipboardRestoreMs
+        try await clock.advance(to: deadline - 1)
+        #expect(pb.string(forType: .string) == "dictation")
+        try await clock.advance(to: deadline + 1)
+        #expect(pb.string(forType: .string) == "USER_ORIGINAL")
     }
 
-    @Test func aLongerConfiguredDelayHoldsTheScratchLonger() async {
+    @Test func theLiveBackstopRestoresTheOriginalWithoutAnotherClipboardAction() async throws {
+        let pb = makePasteboard()
+        defer {
+            TextInserter.drainPendingRestoreNow()
+            pb.releaseGlobally()
+        }
+        pb.clearContents()
+        pb.setString("USER_ORIGINAL", forType: .string)
+
+        let scratch = try #require(await TextInserter.beginScratchPaste("dictation", on: pb))
+        let restore = await TextInserter.settleScratch(scratch, awaitSettle: false, restoreMs: 25)
+        let fromBackstop = await finishes { await restore.value == .backstop }
+        try #require(fromBackstop == true, "The live backstop must restore this paste without a drain")
+        #expect(pb.string(forType: .string) == "USER_ORIGINAL")
+    }
+
+    @Test func aLongerConfiguredDelayHoldsTheScratchLonger() async throws {
         let pb = makePasteboard()
         defer { pb.releaseGlobally() }
         pb.clearContents()
         pb.setString("USER_ORIGINAL", forType: .string)
 
         let scratch = await TextInserter.beginScratchPaste("dictation", on: pb)
-        #expect(scratch != nil)
-        await TextInserter.settleScratch(scratch!, awaitSettle: false, restoreMs: 3000)
-
-        try? await Task.sleep(for: .milliseconds(700))
+        let clock = RestoreTime()
+        defer { clock.stop() }
+        try await clock.start(#require(scratch), restoreMs: 3000)
+        try await clock.advance(to: 2999)
         #expect(pb.string(forType: .string) == "dictation")
-        await TextInserter.drainPendingRestore()
+        try await clock.advance(to: 3001)
         #expect(pb.string(forType: .string) == "USER_ORIGINAL")
     }
 
@@ -146,77 +213,81 @@ struct ScratchPasteRestoreTests {
         #expect(TextInserter.currentClipboardText(on: pb) == "USER_ORIGINAL")
     }
 
-    private func restores(_ pb: NSPasteboard, to expected: String, within limit: Duration = waitForLimit) async -> Bool {
-        await waitFor(within: limit) { pb.string(forType: .string) == expected }
-    }
-
     // The scratch is published as a LAZY `.string` flavor, so the target reading it is observable and the
     // clipboard can come back as soon as the paste has actually been served, instead of after a fixed
     // guess. The read through this pasteboard handle stands in for the target app's read. These live in
     // this suite rather than their own because the pending-restore state is process-wide and suites run
     // in parallel.
 
-    @Test func aReadServesTheDictationAndRestoresWellBeforeTheBackstop() async {
+    @Test func aReadServesTheDictationAndRestoresWellBeforeTheBackstop() async throws {
         let pb = makePasteboard()
         defer { pb.releaseGlobally() }
         pb.clearContents()
         pb.setString("USER_ORIGINAL", forType: .string)
 
         let scratch = await TextInserter.beginScratchPaste("dictation", on: pb, lazy: true)
-        #expect(scratch != nil)
-        await TextInserter.settleScratch(scratch!, awaitSettle: false, restoreMs: 5000)
-
-        #expect(pb.string(forType: .string) == "dictation")     // the target's paste is served the dictation
-        #expect(await restores(pb, to: "USER_ORIGINAL", within: .milliseconds(4000)))
-    }
-
-    @Test func aSecondReadInsideTheGraceStillGetsTheDictation() async {
-        let pb = makePasteboard()
-        defer { pb.releaseGlobally() }
-        pb.clearContents()
-        pb.setString("USER_ORIGINAL", forType: .string)
-
-        let scratch = await TextInserter.beginScratchPaste("dictation", on: pb, lazy: true)
-        #expect(scratch != nil)
-        await TextInserter.settleScratch(scratch!, awaitSettle: false, restoreMs: 5000)
-
+        let clock = RestoreTime()
+        defer { clock.stop() }
+        try await clock.start(#require(scratch), restoreMs: 5000)
         #expect(pb.string(forType: .string) == "dictation")
-        try? await Task.sleep(for: .milliseconds(50))
-        #expect(pb.string(forType: .string) == "dictation")
-    }
-
-    @Test func aReadBeforeThePasteDoesNotShortenTheHold() async {
-        let pb = makePasteboard()
-        defer { pb.releaseGlobally() }
-        pb.clearContents()
-        pb.setString("USER_ORIGINAL", forType: .string)
-
-        let scratch = await TextInserter.beginScratchPaste("dictation", on: pb, lazy: true)
-        #expect(scratch != nil)
-        #expect(pb.string(forType: .string) == "dictation")     // the pre-⌘V inspection
-
-        await TextInserter.settleScratch(
-            scratch!, awaitSettle: false, restoreMs: 5000,
-            pastedAt: ContinuousClock.now.advanced(by: .milliseconds(400)))
-
-        try? await Task.sleep(for: .milliseconds(300))
-        #expect(pb.string(forType: .string) == "dictation")
-        await TextInserter.drainPendingRestore()
+        try await clock.advance(to: 10)
+        try await clock.advance(to: 111)
         #expect(pb.string(forType: .string) == "USER_ORIGINAL")
     }
 
-    @Test func noReadFallsBackToTheConfiguredBackstop() async {
+    @Test func aSecondReadInsideTheGraceStillGetsTheDictation() async throws {
         let pb = makePasteboard()
         defer { pb.releaseGlobally() }
         pb.clearContents()
         pb.setString("USER_ORIGINAL", forType: .string)
 
         let scratch = await TextInserter.beginScratchPaste("dictation", on: pb, lazy: true)
-        #expect(scratch != nil)
-        await TextInserter.settleScratch(scratch!, awaitSettle: false, restoreMs: 250)
+        let clock = RestoreTime()
+        defer { clock.stop() }
+        try await clock.start(#require(scratch), restoreMs: 5000)
+        #expect(pb.string(forType: .string) == "dictation")
+        try await clock.advance(to: 10)
+        try await clock.advance(to: 109)
+        #expect(pb.string(forType: .string) == "dictation")
+        try await clock.advance(to: 111)
+        #expect(pb.string(forType: .string) == "USER_ORIGINAL")
+    }
 
-        try? await Task.sleep(for: .milliseconds(600))
-        #expect(scratch!.provider?.firstReadAt == nil)
+    @Test func aReadBeforeThePasteDoesNotShortenTheHold() async throws {
+        let pb = makePasteboard()
+        defer { pb.releaseGlobally() }
+        pb.clearContents()
+        pb.setString("USER_ORIGINAL", forType: .string)
+
+        let scratch = await TextInserter.beginScratchPaste("dictation", on: pb, lazy: true)
+        let clock = RestoreTime()
+        defer { clock.stop() }
+        #expect(pb.string(forType: .string) == "dictation")
+        let firstRead = try #require(scratch?.provider?.firstReadAt)
+        try await clock.start(#require(scratch), restoreMs: 5000, pastedAt: firstRead + .nanoseconds(1))
+        try await clock.advance(to: 4990)
+        try await clock.advance(to: 4999)
+        #expect(pb.string(forType: .string) == "dictation")
+        try await clock.advance(to: 5001)
+        #expect(pb.string(forType: .string) == "USER_ORIGINAL")
+    }
+
+    @Test func noReadFallsBackToTheConfiguredBackstop() async throws {
+        let pb = makePasteboard()
+        defer { pb.releaseGlobally() }
+        pb.clearContents()
+        pb.setString("USER_ORIGINAL", forType: .string)
+
+        let scratch = await TextInserter.beginScratchPaste("dictation", on: pb, lazy: true)
+        let clock = RestoreTime()
+        defer { clock.stop() }
+        let scratchPaste = try #require(scratch)
+        try await clock.start(scratchPaste, restoreMs: 250)
+        try await clock.advance(to: 240)
+        try await clock.advance(to: 249)
+        #expect(pb.changeCount == scratchPaste.stamp)
+        try await clock.advance(to: 251)
+        #expect(scratchPaste.provider?.firstReadAt == nil)
         #expect(pb.string(forType: .string) == "USER_ORIGINAL")
     }
 
@@ -237,20 +308,20 @@ struct ScratchPasteRestoreTests {
         #expect(pb.string(forType: .string) == "USER_COPIED")
     }
 
-    @Test func withoutTheFlagTheScratchIsEagerAndTimerDriven() async {
+    @Test func withoutTheFlagTheScratchIsEagerAndTimerDriven() async throws {
         let pb = makePasteboard()
         defer { pb.releaseGlobally() }
         pb.clearContents()
         pb.setString("USER_ORIGINAL", forType: .string)
 
         let scratch = await TextInserter.beginScratchPaste("dictation", on: pb)
-        #expect(scratch != nil)
-        await TextInserter.settleScratch(scratch!, awaitSettle: false, restoreMs: 3000)
-
+        let clock = RestoreTime()
+        defer { clock.stop() }
+        try await clock.start(#require(scratch), restoreMs: 3000)
         #expect(pb.string(forType: .string) == "dictation")
-        try? await Task.sleep(for: .milliseconds(400))
-        #expect(pb.string(forType: .string) == "dictation")     // a read did not shorten it
-        await TextInserter.drainPendingRestore()
+        try await clock.advance(to: 2999)
+        #expect(pb.string(forType: .string) == "dictation")
+        try await clock.advance(to: 3001)
         #expect(pb.string(forType: .string) == "USER_ORIGINAL")
     }
 
@@ -398,9 +469,15 @@ struct ScratchPasteRestoreTests {
         let id = "fixed"
         let displayName = "Fixed"
         let supportsRecognitionBias = false
+        private let beforeResult: @MainActor @Sendable () async throws -> Void
+
+        init(beforeResult: @escaping @MainActor @Sendable () async throws -> Void) {
+            self.beforeResult = beforeResult
+        }
+
         func loadIfNeeded() async throws {}
         func transcribe(wavURL: URL, biasTerms: [String]) async throws -> String {
-            try await Task.sleep(for: .milliseconds(50))
+            try await beforeResult()
             return "hello there"
         }
         func evict() async {}
@@ -428,8 +505,15 @@ struct ScratchPasteRestoreTests {
         settings.duringDictation = .init(otherAudio: .unchanged, keepDisplayAwake: false, sounds: false)
         var captures = 0
         var pasted: String?
+        var prefetch: Task<TextInserter.PasteboardSnapshot?, Never>?
+        let engine = OneLineEngine {
+            try #require(await waitFor { prefetch != nil })
+
+            let read = try #require(prefetch)
+            try #require(await read.value != nil)
+        }
         let controller = DictationController(
-            settings: settings, provider: try SpeechEngineProvider(engines: [OneLineEngine()], activeId: "fixed"),
+            settings: settings, provider: try SpeechEngineProvider(engines: [engine], activeId: "fixed"),
             config: ConfigCache(supportDir: dir), history: HistoryStore(supportDir: dir), hud: nil,
             permits: { _ in true }, audio: SilentAudio(url: dir.appendingPathComponent("capture.wav")),
             insert: { _, _, _, text, _ in
@@ -442,7 +526,7 @@ struct ScratchPasteRestoreTests {
             snapshot: { TargetSnapshot(bundleId: "test.bundle", pid: 100) },
             micStatus: { .granted },
             accessibilityGranted: { true },
-            prefetchClipboard: { TextInserter.prefetchSnapshot(on: pb) },
+            prefetchClipboard: { prefetch = TextInserter.prefetchSnapshot(on: pb) },
             discardPrefetchedClipboard: { TextInserter.discardPrefetchedSnapshot() })
 
         controller.handleStart()
@@ -678,10 +762,11 @@ struct ScratchPasteRestoreTests {
         defer { source.stop() }
 
         let (pasted, keys) = await pasteAfterPrefetch(on: pb, settledFirst: false) {
-            try? await Task.sleep(for: .milliseconds(20))
-            let copied = NSPasteboard(name: NSPasteboard.Name(name))
-            copied.clearContents()
-            copied.setString("COPIED_DURING_CHECK", forType: .string)
+            _ = await Task { @MainActor in
+                let copied = NSPasteboard(name: NSPasteboard.Name(name))
+                copied.clearContents()
+                return copied.setString("COPIED_DURING_CHECK", forType: .string)
+            }.value
             return true
         }
 

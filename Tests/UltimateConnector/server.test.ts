@@ -8,6 +8,8 @@ import { tmpdir } from "node:os"
 const hooks = registerHooks({
   resolve(specifier, context, next) {
     if (specifier.startsWith("@earendil-works/")) return { url: "ultimate-stub:" + specifier, shortCircuit: true }
+    if (specifier === "watch-spy:node:fs" || (specifier === "node:fs" && context.parentURL?.endsWith("/server.ts")))
+      return { url: "watch-spy:node:fs", shortCircuit: true }
     return next(specifier, context)
   },
   load(url, context, next) {
@@ -15,10 +17,16 @@ const hooks = registerHooks({
       format: "module", shortCircuit: true,
       source: "export const BACKGROUND_CONTEXT = {}; export const defineExtension = x => x; export const defineTool = x => x; export const obj = x => x;",
     }
+    if (url === "watch-spy:node:fs") return {
+      format: "module", shortCircuit: true,
+      source: "import * as fs from 'node:fs'; export * from 'node:fs'; export const reported = [];"
+        + " export function watch(path, options, listener) { return fs.watch(path, options, (type, name) => { reported.push(String(name)); listener(type, name) }) }",
+    }
     return next(url, context)
   },
 })
 const server = await import("../../Sources/KeyScribe/Resources/UltimateConnector/server.ts")
+const watchSpy: { reported: string[] } = await import("watch-spy:node:fs" as string)
 hooks.deregister()
 
 test("a connector that is not ready reports uncertainty instead of an empty roster", async () => {
@@ -294,22 +302,35 @@ test("a task graph update that leaves every conversation's busy state as it was 
   assert.deepEqual([...busy], [])
 })
 
-test("the host still reports the app's ready file after the watched folder is removed and made again", async () => {
+test("the host still reports the app's ready file after the watched folder is removed and made again", { timeout: 60_000 }, async (t) => {
   const folder = join(mkdtempSync(join(tmpdir(), "ks-watch-")), "app")
   mkdirSync(folder)
   let changes = 0
   let broken = false
-  const unwatch = server.watchFolder(folder, () => { changes += 1 }, () => { broken = true })
+  let heard = () => {}
+  const seen = (name: string) => watchSpy.reported.filter((reported) => reported === name).length
+  const reportedAfter = (step: string, act: () => void, reported: () => boolean) => new Promise<void>((resolve, reject) => {
+    t.diagnostic(`waiting for the watch to report the ${step}`)
+    heard = () => { if (reported() || broken) resolve() }
+    t.signal.addEventListener("abort", () => reject(t.signal.reason), { once: true })
+    act()
+    heard()
+  })
+  const unwatch = server.watchFolder(folder, () => { changes += 1; heard() }, () => { broken = true; heard() })
   try {
     assert.ok(unwatch)
-    rmSync(folder, { recursive: true })
-    await new Promise((r) => setTimeout(r, 300))
-    mkdirSync(folder)
-    await new Promise((r) => setTimeout(r, 300))
-    const before = changes
-    writeFileSync(join(folder, "ready.json"), "{}")
-    for (let i = 0; i < 40 && changes === before && !broken; i++) await new Promise((r) => setTimeout(r, 50))
-    assert.ok(changes > before || broken, "neither a change nor a broken watch was reported")
+    t.diagnostic("waiting for the watch to report a file written into the folder")
+    for (let nudge = 0; seen("armed") === 0 && !broken; nudge++) {
+      if (t.signal.aborted) throw t.signal.reason
+      writeFileSync(join(folder, "armed"), String(nudge))
+      await new Promise((r) => setTimeout(r, 50))
+    }
+    let before = changes
+    await reportedAfter("removal", () => rmSync(folder, { recursive: true }), () => changes > before)
+    before = changes
+    await reportedAfter("remake", () => mkdirSync(folder), () => changes > before)
+    const written = seen("ready.json")
+    await reportedAfter("write", () => writeFileSync(join(folder, "ready.json"), "{}"), () => seen("ready.json") > written)
   } finally {
     unwatch?.()
     rmSync(dirname(folder), { recursive: true, force: true })

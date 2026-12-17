@@ -57,6 +57,23 @@ public func runWithDeadline<T: Sendable>(
     try await runWithBudget(allowedSeconds: { seconds }, operation: operation, onSettled: onSettled)
 }
 
+public func runWithDeadline<T: Sendable>(
+    duration: Duration,
+    waitToExpire: (@Sendable (Duration) async throws -> Void)?,
+    operation: @escaping @Sendable () async throws -> T,
+    onSettled: (@Sendable () -> Void)? = nil
+) async throws -> T {
+    let parts = duration.components
+    let seconds = Double(parts.seconds) + Double(parts.attoseconds) / 1e18
+    let fixedWait: (@Sendable () async throws -> Void)?
+    if let waitToExpire {
+        fixedWait = { if duration > .zero { try await waitToExpire(duration) } }
+    } else {
+        fixedWait = nil
+    }
+    return try await runWithBudget(allowedSeconds: { seconds }, fixedWait: fixedWait, operation: operation, onSettled: onSettled)
+}
+
 // runWithDeadline over a window that may be EXTENDED while the operation runs, for work whose acceptable
 // duration is not known when it starts. `allowedSeconds` is re-read as it elapses rather than committing to
 // one sleep, so a raise always lands. Bounding the extension is the caller's job; this waits as told.
@@ -64,6 +81,15 @@ public func runWithBudget<T: Sendable>(
     allowedSeconds: @escaping @Sendable () -> Double,
     operation: @escaping @Sendable () async throws -> T,
     onSettled: (@Sendable () -> Void)? = nil
+) async throws -> T {
+    try await runWithBudget(allowedSeconds: allowedSeconds, fixedWait: nil, operation: operation, onSettled: onSettled)
+}
+
+private func runWithBudget<T: Sendable>(
+    allowedSeconds: @escaping @Sendable () -> Double,
+    fixedWait: (@Sendable () async throws -> Void)?,
+    operation: @escaping @Sendable () async throws -> T,
+    onSettled: (@Sendable () -> Void)?
 ) async throws -> T {
     let gate = DeadlineContinuation<T>()
     // The operation publishes its own result the instant it settles. Routing it through the observer below
@@ -86,12 +112,16 @@ public func runWithBudget<T: Sendable>(
                 // The window opens when the TIMER arms, not when the caller called: a timer starved by the
                 // operation blocking the cooperative pool must still grant the full window rather than wake to
                 // find it already gone (DeadlineTests.cancelledTimerNeverResumesFailureAfterFastSuccess).
-                let origin = DispatchTime.now()
-                while true {
-                    let elapsed = Double(DispatchTime.now().uptimeNanoseconds - origin.uptimeNanoseconds) / 1e9
-                    let remaining = allowedSeconds() - elapsed
-                    if remaining <= 0 { break }
-                    do { try await Task.sleep(for: .seconds(remaining)) } catch { return }
+                if let fixedWait {
+                    do { try await fixedWait() } catch { return }
+                } else {
+                    let origin = DispatchTime.now()
+                    while true {
+                        let elapsed = Double(DispatchTime.now().uptimeNanoseconds - origin.uptimeNanoseconds) / 1e9
+                        let remaining = allowedSeconds() - elapsed
+                        if remaining <= 0 { break }
+                        do { try await Task.sleep(for: .seconds(remaining)) } catch { return }
+                    }
                 }
                 // `break` can reach here without ever touching a cancellable sleep, so the sleep's throw is NOT
                 // the only thing that must stop a doomed timer.

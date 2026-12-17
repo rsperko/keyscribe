@@ -51,9 +51,11 @@ final class HUDChannel {
         }
     }
 
+    var isQuiet: @MainActor () -> Bool = { false }
     var onDraw: ((HUDState) -> Void)?
 
     private func draw(_ state: HUDState, hint: HUDHint?) {
+        guard !isQuiet() else { return }
         lastPresented = state
         lastHint = hint
         hud?.render(state, hint: hint)
@@ -61,15 +63,15 @@ final class HUDChannel {
     }
 
     func relinquishKeyFocus() {
-        hud?.relinquishKeyFocus()
+        if !isQuiet() { hud?.relinquishKeyFocus() }
     }
 
     func setKeyFocusFree(_ free: Bool) {
-        hud?.setKeyFocusFree(free)
+        if !isQuiet() { hud?.setKeyFocusFree(free) }
     }
 
     func refreshHints() {
-        hud?.refreshHints()
+        if !isQuiet() { hud?.refreshHints() }
     }
 
     func shown(_ state: HUDState) -> HUDState {

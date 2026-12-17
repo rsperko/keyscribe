@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { test } from "node:test"
-import { auditLimit, homeChanges, snapshotHome } from "./lib/home-audit.ts"
+import { homeChanges, snapshotHome } from "./lib/home-audit.ts"
 
 function home() {
   const folder = mkdtempSync(join(tmpdir(), "ks-home-"))
@@ -64,8 +64,9 @@ test("a folder too large to compare fails the audit saying where, instead of sta
   try {
     const crowded = join(folder, ".pi", "agent", "extensions", "crowded")
     mkdirSync(crowded)
-    for (let index = 0; index <= auditLimit; index++) writeFileSync(join(crowded, `f${index}`), "")
-    assert.throws(() => snapshotHome(folder), /could not record the agents' files.*more than/)
+    const limit = 10
+    for (let index = 0; index <= limit; index++) writeFileSync(join(crowded, `f${index}`), "")
+    assert.throws(() => snapshotHome(folder, undefined, limit), /could not record the agents' files.*more than/)
   } finally { rmSync(folder, { recursive: true, force: true }) }
 })
 

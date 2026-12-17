@@ -241,12 +241,24 @@ struct CodexHostTests {
     @Test func aTurnListThatNeverAnswersEndsWithTheConfirmationWindowNotAFullCallLater() async throws {
         let script = Script()
         script.silentReads = true
-        let (host, daemon, _) = try rig(script, confirmFor: 0.5)
+        let clock = ManualAgentScheduler()
+        let (host, daemon, _) = try rig(script, confirmFor: 0.5, connect: { home, notify, closed in
+            let client = CodexDaemonClient(
+                socketPath: CodexDaemonClient.socketPath(home: home), onNotification: notify, onClose: closed,
+                scheduleCallTimeout: clock.schedule(_:after:_:))
+            do { try await client.connect(timeout: CodexHost.callTimeout); return client }
+            catch { return nil }
+        }, now: { clock.now })
         defer { daemon.stop() }
         _ = await host.scan()
-        let started = Date()
-        #expect(await host.deliver("run the tests", images: [], request: "r1", to: location(daemon)) == .uncertain)
-        #expect(Date().timeIntervalSince(started) < CodexHost.callTimeout)
+        let delivery = Task { await host.deliver("run the tests", images: [], request: "r1", to: location(daemon)) }
+        defer { clock.advance(by: CodexHost.callTimeout); delivery.cancel() }
+        try #require(await waitFor { daemon.methods().contains("thread/turns/list") })
+        let deadline = try #require(clock.nextWake)
+        #expect(deadline == clock.now.addingTimeInterval(0.5))
+        #expect(deadline < clock.now.addingTimeInterval(CodexHost.callTimeout))
+        clock.advance(by: deadline.timeIntervalSince(clock.now))
+        #expect(await delivery.value == .uncertain)
     }
 
     @Test func confirmationWaitsLongEnoughForASharedServerToWriteTheTurn() {

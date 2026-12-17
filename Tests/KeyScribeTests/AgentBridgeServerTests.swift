@@ -46,16 +46,29 @@ struct AgentBridgeServerTests {
         pollHold: TimeInterval = 2, activeWindow: TimeInterval = 0.5, ackTimeout: TimeInterval = AgentCommandQueue.ackTimeout,
         replyDeadline: TimeInterval = AgentBridgeServer.defaultReplyDeadline, installation: Installation = Installation(),
         installationFor: (@Sendable (String) -> String?)? = nil, excludes: @escaping @Sendable (String) -> Bool = { _ in false },
+        clock: ManualAgentScheduler? = nil,
         onHello: @escaping @Sendable (AgentEvent.Hello, @escaping @Sendable (String?) -> Void) -> Void = { $1(nil) },
         onNotify: @escaping @Sendable (AgentEvent, @escaping @Sendable (Bool) -> Void) -> Void = { $1(false) }
     ) throws -> (AgentBridgeServer, Events, URL) {
         let dir = URL(fileURLWithPath: "/tmp/ks-bridge-\(UUID().uuidString.prefix(8))", isDirectory: true)
         let events = Events()
+        let schedule: AgentBridgeServer.Schedule?
+        if let clock {
+            schedule = { queue, delay, work in
+                switch delay {
+                case .until(let date): clock.schedule(queue, at: date, work)
+                case .after(let seconds): clock.schedule(queue, after: seconds, work)
+                }
+            }
+        } else {
+            schedule = nil
+        }
         let server = AgentBridgeServer(
             directory: dir, token: "secret",
             admits: { agent, offered in offered != nil && offered == (installationFor.map { $0(agent) } ?? installation.current) },
             excludes: excludes, pollHold: pollHold,
-            activeWindow: activeWindow, ackTimeout: ackTimeout, replyDeadline: replyDeadline, onHello: onHello, onNotify: onNotify
+            activeWindow: activeWindow, ackTimeout: ackTimeout, replyDeadline: replyDeadline,
+            now: { clock?.now ?? Date() }, schedule: schedule, onHello: onHello, onNotify: onNotify
         ) {
             events.append($0)
         }
@@ -987,64 +1000,76 @@ struct AgentBridgeServerTests {
     }
 
     @Test func aConnectorThatReplacesItsPollAtOnceIsNeverReportedAsHungUp() async throws {
-        final class Seen: @unchecked Sendable {
-            let lock = NSLock()
-            var calls: [Set<String>] = []
-        }
-        let (server, _, dir) = try makeServer(pollHold: 200, activeWindow: 15)
+        let clock = ManualAgentScheduler()
+        let callbacks = DispatchQueue(label: "hang-up callbacks")
+        let (server, _, dir) = try makeServer(pollHold: 200, activeWindow: 15, clock: clock)
         defer { server.stop() }
-        let seen = Seen()
-        server.onHangUp { agents in seen.lock.withLock { seen.calls.append(agents) } }
+        let seen = HangUps()
+        server.onHangUp(on: callbacks) { seen.record($0) }
         try hello(dir)
         try await parkThenHangUp(server, dir)
-        try #require(await waitFor { server.parkedPolls == 0 })
-        async let replacement = blocking { try self.poll(dir) }
+        try #require(await waitFor { server.parkedPolls == 0 && server.pendingHangUps == 1 })
+        let replacement = try sendPoll(dir)
+        defer { close(replacement) }
         try #require(await waitFor { server.parkedPolls == 1 })
-        #expect(await waitFor { server.pendingHangUps == 0 })
-        await waitFor(within: .milliseconds(1200)) { false }
-        #expect(seen.lock.withLock { seen.calls }.isEmpty)
+        let checkAt = clock.now.addingTimeInterval(16)
+        clock.advance(by: 14)
+        #expect(server.pendingHangUps == 1)
+        clock.advance(by: 2)
+        #expect(server.liveSessions(["claude:s1"], at: checkAt) == ["claude:s1"])
+        #expect(server.pendingHangUps == 0)
+        #expect(callbacks.sync { seen.calls }.isEmpty)
         server.enqueue(.status(id: "r1", expectedSession: "claude:s1", text: "x"), for: "claude:s1")
-        _ = try await replacement
+        #expect(await waitFor { server.parkedPolls == 0 })
+    }
+
+    private final class HangUps: @unchecked Sendable {
+        private(set) var calls: [Set<String>] = []
+        func record(_ agents: Set<String>) { calls.append(agents) }
     }
 
     @Test func hangUpsCloseTogetherAreReportedForTheConnectorsThatStayedGone() async throws {
-        final class Seen: @unchecked Sendable {
-            let lock = NSLock()
-            var calls: [Set<String>] = []
-        }
-        let (server, _, dir) = try makeServer(pollHold: 200, activeWindow: 0.5)
+        let clock = ManualAgentScheduler()
+        let callbacks = DispatchQueue(label: "hang-up callbacks")
+        let (server, _, dir) = try makeServer(pollHold: 200, activeWindow: 0.5, clock: clock)
         defer { server.stop() }
-        let seen = Seen()
-        server.onHangUp { agents in seen.lock.withLock { seen.calls.append(agents) } }
+        let seen = HangUps()
+        server.onHangUp(on: callbacks) { seen.record($0) }
         try hello(dir)
         try hello(dir, session: "s2", instance: "i2")
         try await parkThenHangUp(server, dir)
-        #expect(await waitFor { server.parkedPolls == 0 })
+        try #require(await waitFor { server.parkedPolls == 0 && server.pendingHangUps == 1 })
+        clock.advance(by: 0.0625)
         try await parkThenHangUp(server, dir, instance: "i2", session: "s2")
-        #expect(await waitFor { server.parkedPolls == 0 && server.pendingHangUps == 0 })
-        #expect(await waitFor { !seen.lock.withLock { seen.calls }.isEmpty })
-        #expect(seen.lock.withLock { seen.calls }.allSatisfy { $0 == ["claude"] })
-        #expect(!seen.lock.withLock { seen.calls }.isEmpty)
+        try #require(await waitFor { server.parkedPolls == 0 && server.pendingHangUps == 2 })
+        clock.advance(by: 0.5625)
+        #expect(server.pendingHangUps == 1)
+        #expect(callbacks.sync { seen.calls } == [["claude"]])
+        clock.advance(by: 0.0625)
+        #expect(server.pendingHangUps == 0)
+        #expect(callbacks.sync { seen.calls } == [["claude"], ["claude"]])
     }
 
     @Test func aHangUpJustBeforeAnEarlierOnesCheckIsStillReportedWhenItsOwnWindowEnds() async throws {
-        final class Seen: @unchecked Sendable {
-            let lock = NSLock()
-            var calls: [Set<String>] = []
-        }
-        let (server, _, dir) = try makeServer(pollHold: 200, activeWindow: 0.5)
+        let clock = ManualAgentScheduler()
+        let callbacks = DispatchQueue(label: "hang-up callbacks")
+        let (server, _, dir) = try makeServer(pollHold: 200, activeWindow: 0.5, clock: clock)
         defer { server.stop() }
-        let seen = Seen()
-        server.onHangUp { agents in seen.lock.withLock { seen.calls.append(agents) } }
+        let seen = HangUps()
+        server.onHangUp(on: callbacks) { seen.record($0) }
         try hello(dir)
         try hello(dir, session: "s2", instance: "i2", agent: "pi")
         try await parkThenHangUp(server, dir)
-        #expect(await waitFor { server.parkedPolls == 0 })
-        try await Task.sleep(for: .milliseconds(250))
+        try #require(await waitFor { server.parkedPolls == 0 && server.pendingHangUps == 1 })
+        clock.advance(by: 0.25)
         try await parkThenHangUp(server, dir, instance: "i2", session: "s2")
-        #expect(await waitFor {
-            seen.lock.withLock { seen.calls }.reduce(into: Set<String>()) { $0.formUnion($1) } == ["claude", "pi"]
-        })
+        try #require(await waitFor { server.parkedPolls == 0 && server.pendingHangUps == 2 })
+        clock.advance(by: 0.375)
+        #expect(server.pendingHangUps == 1)
+        #expect(callbacks.sync { seen.calls } == [["claude"]])
+        clock.advance(by: 0.25)
+        #expect(server.pendingHangUps == 0)
+        #expect(callbacks.sync { seen.calls } == [["claude"], ["pi"]])
     }
 
     @Test func anUnacknowledgedCommandNeverReachesAnInstanceThatResumesAfterAGap() throws {
@@ -1216,13 +1241,17 @@ struct AgentBridgeServerTests {
         #expect(events.all.contains(notSent))
     }
 
-    @Test func aCommandCanTargetOneOfTwoTerminalsSharingASession() throws {
-        let (server, _, dir) = try makeServer(pollHold: 0.3)
+    @Test func aCommandCanTargetOneOfTwoTerminalsSharingASession() async throws {
+        let clock = ManualAgentScheduler()
+        let (server, _, dir) = try makeServer(pollHold: 0.3, clock: clock)
         defer { server.stop() }
         try hello(dir, instance: "left")
         try hello(dir, instance: "right")
         server.enqueue(.submit(id: "r5", expectedSession: "claude:s1", text: "x", expiresAt: .distantFuture), for: "claude:s1", instance: "left")
-        let (_, right) = try poll(dir, instance: "right")
+        let rightPoll = Task { try await blocking { try self.poll(dir, instance: "right") } }
+        try #require(await waitFor { server.parkedPolls == 1 })
+        clock.advance(by: 0.375)
+        let (_, right) = try await rightPoll.value
         #expect(right == "[]")
         let (_, left) = try poll(dir, instance: "left")
         #expect(try AgentBridgeCodec.decodeCommands(Data(left.utf8)).map(\.id) == ["r5"])

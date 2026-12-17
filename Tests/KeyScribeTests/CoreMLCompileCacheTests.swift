@@ -24,7 +24,7 @@ struct CoreMLCompileCacheTests {
         let original = try fixture.ledger()
         let cache = fixture.otherCache(lockWait: .milliseconds(20))
         do {
-            let fd = try fixture.lock(lock, operation: LOCK_EX)
+            let fd = try await fixture.hold(lock)
             defer { close(fd) }
             let returned = Signal("untracked load returns")
             let load = Task {
@@ -39,7 +39,7 @@ struct CoreMLCompileCacheTests {
             #expect(try fixture.hashes() == [Fixture.hash("A"), Fixture.hash("B")])
         }
         for name in ContendedLock.allCases {
-            let fd = try fixture.lock(name, operation: LOCK_EX)
+            let fd = try await fixture.hold(name)
             defer { close(fd) }
             #expect(fixture.descriptorCount(for: name) == 1)
         }
@@ -135,7 +135,7 @@ struct CoreMLCompileCacheTests {
         await enteredA.wait()
         await enteredB.wait()
         do {
-            let fd = try fixture.lock(.ledger, operation: LOCK_EX)
+            let fd = try await fixture.hold(.ledger)
             defer { close(fd) }
             closeBoth.fire()
             #expect(await waitFor { fixture.descriptorCount(for: .ledger) == 3 || returned.hasFired })
@@ -367,6 +367,12 @@ struct CoreMLCompileCacheTests {
                 throw error
             }
             return fd
+        }
+
+        func hold(_ name: ContendedLock) async throws -> Int32 {
+            var fd: Int32?
+            try #require(await waitFor { fd = try? lock(name, operation: LOCK_EX); return fd != nil })
+            return fd!
         }
 
         func descriptorCount(for lock: ContendedLock) -> Int? {

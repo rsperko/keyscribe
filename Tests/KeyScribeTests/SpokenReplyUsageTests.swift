@@ -1,24 +1,11 @@
 import Foundation
 import KeyScribeKit
-import Synchronization
 import Testing
 @testable import KeyScribeApp
 
 @MainActor
 struct SpokenReplyUsageTests {
     typealias FakeSpeech = SpokenResultOutputTests.FakeSpeech
-
-    final class Sink: UsageSink {
-        let events = Mutex<[UsageEvent]>([])
-        func record(_ event: UsageEvent) async { events.withLock { $0.append(event) } }
-
-        func drained(through channel: UsageChannel) async -> [UsageSpokenReply] {
-            let marker = UsageEvent.dropped(-1)
-            channel.send(marker)
-            await waitFor { events.withLock { $0.last == marker } }
-            return events.withLock { $0 }.compactMap { if case .spokenReply(let reply) = $0 { reply } else { nil } }
-        }
-    }
 
     final class SettingsBox {
         var value = SpokenResultSettings(enabled: true, connection: "omlx", voice: "bf_emma")
@@ -29,7 +16,7 @@ struct SpokenReplyUsageTests {
         let speech: FakeSpeech
         let silencer: SpeechSilencer
         let settings: SettingsBox
-        let sink: Sink
+        let sink: UsageWiringTests.Collected
         let channel: UsageChannel
         var heard: [SpokenResultOutput.Heard] { heardBox.heard }
         let heardBox: HeardBox
@@ -46,7 +33,7 @@ struct SpokenReplyUsageTests {
         let output = SpokenResultOutput(
             client: llm, permits: { _ in true }, speech: speech, silencer: silencer, settings: { settings.value },
             connection: { $0 == connection.id ? connection : nil }, deadlineSeconds: 3600, describeDeadlineSeconds: 3600)
-        let sink = Sink()
+        let sink = UsageWiringTests.Collected()
         let channel = UsageChannel(sink: sink)
         output.attach(usage: channel)
         output.voiceRoute = .cpuTail
@@ -58,6 +45,10 @@ struct SpokenReplyUsageTests {
     private func reply(_ rig: Rig, _ conversation: String = "pi:s1", answer: String = "Done.", origin: String? = "r1") async {
         rig.output.finished(conversation: conversation, handle: "api", answer: answer, origin: origin)
         await waitFor { rig.output.pendingSummaries == 0 }
+    }
+
+    private func replies(_ rig: Rig) async -> [UsageSpokenReply] {
+        await rig.sink.drained(through: rig.channel).compactMap { if case .spokenReply(let reply) = $0 { reply } else { nil } }
     }
 
     enum Ending: CaseIterable {
@@ -121,7 +112,7 @@ struct SpokenReplyUsageTests {
         }
         rig.silencer.recordingEnded()
         rig.speech.finish()
-        let replies = await rig.sink.drained(through: rig.channel)
+        let replies = await replies(rig)
         #expect(replies.map(\.outcome) == [ending.outcome])
         let sent = try #require(replies.first)
         #expect(sent.id == rig.heard.first?.reply || rig.heard.isEmpty)
@@ -142,7 +133,7 @@ struct SpokenReplyUsageTests {
         rig.output.yieldPanel()
         rig.output.panelFreed()
         rig.output.dismissed()
-        let replies = await rig.sink.drained(through: rig.channel)
+        let replies = await replies(rig)
         #expect(replies.map(\.outcome) == [.shownAsText])
         #expect(replies.first?.id == rig.heard.first?.reply)
         #expect(replies.first?.reader == nil)
@@ -159,7 +150,7 @@ struct SpokenReplyUsageTests {
         #expect(rig.output.readWholeLast() == .repeating("api"))
         rig.speech.start()
         rig.speech.finish()
-        let replies = await rig.sink.drained(through: rig.channel)
+        let replies = await replies(rig)
         #expect(replies.map(\.outcome) == [.played])
     }
 
@@ -173,7 +164,7 @@ struct SpokenReplyUsageTests {
         await waitFor { rig.speech.spoken.count == 2 }
         rig.speech.start()
         rig.speech.finish()
-        let replies = await rig.sink.drained(through: rig.channel)
+        let replies = await replies(rig)
         #expect(replies.map(\.outcome) == [.notRead(.noText), .played, .played])
         #expect(Set(replies.map(\.id)).count == 3)
     }
@@ -192,7 +183,7 @@ struct SpokenReplyUsageTests {
         await waitFor { rig.speech.spoken.count == 2 }
         rig.speech.start()
         rig.speech.finish()
-        let replies = await rig.sink.drained(through: rig.channel)
+        let replies = await replies(rig)
         #expect(replies.map(\.outcome) == [.played, .played, .played])
         #expect(replies.map(\.summaryFailed) == [false, true, true])
         #expect(Set(replies.map(\.id)) == Set(rig.heard.compactMap(\.reply)))
@@ -205,6 +196,6 @@ struct SpokenReplyUsageTests {
         await reply(rig)
         rig.speech.start()
         rig.speech.finish()
-        #expect(await rig.sink.drained(through: rig.channel).isEmpty)
+        #expect(await replies(rig).isEmpty)
     }
 }

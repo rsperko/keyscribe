@@ -60,6 +60,11 @@ final class HUDDragSnap {
         }
     }
 
+    isolated deinit {
+        pending?.cancel()
+        if let observer { NotificationCenter.default.removeObserver(observer) }
+    }
+
     func place(_ change: () -> Void) {
         placing = true
         change()

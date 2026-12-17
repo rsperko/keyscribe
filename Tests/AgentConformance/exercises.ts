@@ -6,7 +6,10 @@ import { join } from "node:path"
 import { sha256, sleep, until } from "./lib/util.ts"
 
 export type Clipboard = { set(kind: "text" | "image", value?: string): void; keep<T>(work: (mark: () => () => boolean) => Promise<T>): Promise<T> }
-export type Context = { instance: Instance; agent: AgentDriver; away: AwayWindow; replyWait: number; clipboard: Clipboard; holdSeconds?: number; settleSeconds?: number }
+export type Context = {
+  instance: Instance; agent: AgentDriver; away: AwayWindow; replyWait: number; clipboard: Clipboard
+  holdSeconds?: number; settleSeconds?: number; historyPollMs?: number; unreachableWaitMs?: number
+}
 export type Exercise = {
   id: string
   title: string
@@ -24,7 +27,7 @@ const doubted = /may not have reached/i
 
 function historyOf(context: Context, said: string, result: TakeResult) {
   check(result.history, `the take for "${said}" reported no History entry: ${show(result)}`)
-  return until(`the History entry for "${said}"`, () => context.instance.entry(result.history!), 15, 250)
+  return until(`the History entry for "${said}"`, () => context.instance.entry(result.history!), 15, context.historyPollMs ?? 250)
 }
 
 async function withoutDoubt(context: Context, said: string, result: TakeResult) {
@@ -94,7 +97,7 @@ async function replyOutcome(context: Context, said: string, result: TakeResult) 
     const current = context.instance.entry(result.history!)
     const kept = reads ? current?.spoken_reply?.text : current?.steps?.some((step: any) => /^Not read aloud/.test(step.text))
     return kept ? current : undefined
-  }, 15, 250)
+  }, 15, context.historyPollMs ?? 250)
   return { read: reads === 1, reason: unread[0], entry }
 }
 
@@ -566,7 +569,7 @@ export const exercises: Exercise[] = [
         await agent.server!.start()
       }
       check(!result!.ok || (result!.receiptKind !== "sent" && result!.receiptKind !== "sentWithDraft"), `a take to an unreachable app read as sent: ${show(result!)}`)
-      await new Promise((resolve) => setTimeout(resolve, 5000))
+      await sleep(context.unreachableWaitMs ?? 5000)
       check(users((await agent.messages()).slice(since), body).length === 0, "the take arrived after the app came back")
     },
   },

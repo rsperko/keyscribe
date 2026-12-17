@@ -75,8 +75,10 @@ struct HotkeyTapThreadTests {
         return (type, event)
     }
 
+    private static let mainQueueHopsPerEvent = 2
+
     private func drain() async {
-        for _ in 0..<50 {
+        for _ in 0..<Self.mainQueueHopsPerEvent {
             await withCheckedContinuation { c in DispatchQueue.main.async { c.resume() } }
         }
     }
@@ -215,6 +217,7 @@ struct HotkeyTapThreadTests {
                         }
                         timers.run(through: Self.base + (cell.steps.last?.at ?? 0) + 0.3)
                     }
+                    await drain()
                     await drain { edges == expected }
                     #expect(edges == expected, "\(cell.name), \(style), \(stalled ? "main blocked" : "main live")")
                 }
@@ -247,6 +250,7 @@ struct HotkeyTapThreadTests {
                             await drain()
                         }
                     }
+                    await drain()
                     await drain { edges == expected }
                     #expect(edges == expected, "mouse \(cell.name), \(style), \(stalled ? "main blocked" : "main live")")
                     _ = m

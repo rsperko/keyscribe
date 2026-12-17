@@ -279,9 +279,9 @@ struct SpeakingSourceTests {
         var stopped = 0
         var closed = 0
         hud.onStop = { stopped += 1 }
-        hud.onClose = {
+        hud.onClose = { [weak hud] in
             closed += 1
-            if event == .autoClose { hud.hide() }
+            if event == .autoClose { hud?.hide() }
         }
         hud.voiceOverRunning = { false }
         hud.openingFeedbackDelay = stage == .slow ? .zero : .seconds(30)

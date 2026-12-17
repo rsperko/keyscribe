@@ -40,18 +40,20 @@ final class Qwen3ASREngine: SpeechEngine, @unchecked Sendable {
     private let modelId: String
     private let subdir: String
     private let modelsDir: URL
+    private let language: String?
     nonisolated(unsafe) private var model: Qwen3ASRModel?
     // MLX inference is a synchronous, whole-clip call; running it on a Swift-concurrency pool thread
     // would park a cooperative worker for the duration. SerializedEngine still guarantees one transcribe
     // at a time on this instance.
     private let inferenceQueue = DispatchQueue(label: "com.keyscribe.audio.qwen3asr-inference", qos: .userInitiated)
 
-    init(profile: Qwen3ModelProfile, modelsDir: URL) {
-        self.id = profile.id
+    init(profile: Qwen3ModelProfile, modelsDir: URL, id: String? = nil, language: String? = nil) {
+        self.id = id ?? profile.id
         self.displayName = profile.displayName
         self.modelId = profile.modelId
         self.subdir = profile.subdir
         self.modelsDir = modelsDir
+        self.language = language
     }
 
     func loadIfNeeded() async throws {
@@ -142,7 +144,8 @@ final class Qwen3ASREngine: SpeechEngine, @unchecked Sendable {
         let text = try await withCheckedThrowingContinuation { (cont: CheckedContinuation<String, Error>) in
             inferenceQueue.async { [self] in
                 guard let model else { cont.resume(throwing: EngineError.notInitialized); return }
-                cont.resume(returning: model.transcribe(audio: samples, sampleRate: sampleRate, maxTokens: maxTokens, context: context))
+                cont.resume(returning: model.transcribe(
+                    audio: samples, sampleRate: sampleRate, language: language, maxTokens: maxTokens, context: context))
             }
         }
         return text.trimmingCharacters(in: .whitespacesAndNewlines)

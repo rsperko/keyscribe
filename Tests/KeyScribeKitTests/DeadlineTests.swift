@@ -39,6 +39,25 @@ private func blockUntil(_ latch: Latch, atMost seconds: TimeInterval = 5) async 
 }
 
 struct DeadlineTests {
+    @Test func injectedWaitUsesTheFixedWindowAndExpiresUnfinishedWork() async {
+        let requested = Latch()
+        let release = Latch()
+        let window = Duration(secondsComponent: 12, attosecondsComponent: 123)
+        let task = Task {
+            try await runWithDeadline(duration: window, waitToExpire: { duration in
+                #expect(duration == window)
+                requested.set()
+                await blockUntil(release, atMost: 60)
+            }) {
+                try await Task.sleep(for: .seconds(60))
+            }
+        }
+        await blockUntil(requested, atMost: 60)
+        #expect(requested.isSet)
+        release.set()
+        await #expect(throws: DeadlineExceeded.self) { try await task.value }
+    }
+
     @Test func returnsResultWhenOperationFinishesInTime() async throws {
         let value = try await runWithDeadline(seconds: 5) { "done" }
         #expect(value == "done")

@@ -65,8 +65,8 @@ struct UsageWiringTests {
         func drained(through channel: UsageChannel?) async -> [UsageEvent] {
             let marker = UsageEvent.commandResult(take: UUID(), .done)
             channel?.send(marker)
-            await waitFor { events.withLock { $0.last == marker } }
-            return events.withLock { Array($0.dropLast()) }
+            await waitFor { events.withLock { $0.contains(marker) } }
+            return events.withLock { $0.filter { $0 != marker } }
         }
         var takes: [UsageTake] {
             events.withLock { $0 }.compactMap { if case .take(let take) = $0 { take } else { nil } }
@@ -150,10 +150,7 @@ struct UsageWiringTests {
         await waitFor { sink.takes.count == 1 }
         let reported = try #require(sink.takes.first)
         #expect(reported.outcome == (succeeds ? .inserted : .localFallback))
-        #expect(reported.rewrite?.connection == .custom)
-        #expect(reported.rewrite?.model == .custom)
-        #expect(reported.rewrite?.provider == .openaiCompatible)
-        #expect(reported.rewrite?.result == (succeeds ? .used : .fellBack))
+        #expect(reported.rewrite == .init(Self.connection, result: succeeds ? .used : .fellBack, redaction: false, issuedTokens: 0))
     }
 
     @Test(arguments: [("right_option", PressStyle.holdOrTap, UsageTake.KeyKind.modifier), ("cmd+shift+9", .doubleTap, .chord),
@@ -223,7 +220,7 @@ struct UsageWiringTests {
         #expect(sink.takes.first?.outcome == .cancelled(afterRelease: false))
     }
 
-    @Test func anEngagedPressThatIsDroppedIsNoTake() async throws {
+    @Test func aDroppedEngagedPressIsNoTakeAndEachTakeHasItsOwnId() async throws {
         let sink = Collected()
         let fixture = try fixture(transcript: "hello world", sink: sink)
         defer { try? FileManager.default.removeItem(at: fixture.supportDir) }
@@ -231,19 +228,11 @@ struct UsageWiringTests {
         fixture.controller.handleEngageDropped(triggerKey: nil)
         await waitFor { !fixture.controller.isBusy }
         await take(fixture.controller)
-        let events = await sink.drained(through: fixture.channel)
-        #expect(events.count == 1, "\(events)")
-        #expect(sink.takes.first?.outcome == .inserted)
-    }
-
-    @Test func eachTakeHasItsOwnId() async throws {
-        let sink = Collected()
-        let fixture = try fixture(transcript: "hello world", sink: sink)
-        defer { try? FileManager.default.removeItem(at: fixture.supportDir) }
-        await take(fixture.controller)
         fixture.controller.setNextModeOverride(id: "notes")
         await take(fixture.controller)
-        await waitFor { sink.takes.count == 2 }
+        let events = await sink.drained(through: fixture.channel)
+        #expect(events.count == 2, "\(events)")
+        #expect(sink.takes.map(\.outcome) == [.inserted, .inserted])
         #expect(Set(sink.takes.map(\.id)).count == 2)
     }
 

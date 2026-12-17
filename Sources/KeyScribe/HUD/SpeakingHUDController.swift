@@ -96,6 +96,13 @@ final class SpeakingHUDController {
         model.showsSummary = defaults.bool(forKey: Self.showsSummaryKey)
     }
 
+    isolated deinit {
+        autoClose?.cancel()
+        feedback?.cancel()
+        if let screenObserver { NotificationCenter.default.removeObserver(screenObserver) }
+        panel?.orderOut(nil)
+    }
+
     var panelCanBecomeKey: Bool? { panel?.canBecomeKey }
     var panelFrame: NSRect? { panel?.frame }
     var panelContentView: NSView? { panel?.contentView }

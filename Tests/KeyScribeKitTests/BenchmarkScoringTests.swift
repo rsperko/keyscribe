@@ -35,6 +35,12 @@ struct BenchmarkScoringTests {
         #expect(abs(r - 0.5) < 1e-9)
     }
 
+    @Test func termRecallOnlyExpectsTermsThatWereSpoken() {
+        let r = BenchmarkScoring.termRecall(
+            terms: ["TextField", "Redis"], reference: "Click the text field", in: "Click the TextField")
+        #expect(r == 1)
+    }
+
     @Test func falseFireWhenTermInHypButNotReference() {
         let n = BenchmarkScoring.termFalseFires(
             terms: ["GitHub"], reference: "I need to get up early", hypothesis: "I need to GitHub early")
@@ -105,6 +111,25 @@ struct BenchmarkScoringTests {
 }
 
 struct NormalizedWerTests {
+    @Test(arguments: [
+        ("Colour twenty one fox jumps over a lazy cat", "Color 21 wolf jumps over lazy cat today", 1, 1, 1, 8),
+        ("Colour twenty one", "color 21", 0, 0, 0, 2),
+        ("", "hello world", 0, 0, 2, 0),
+        ("", "", 0, 0, 0, 0),
+        ("Twenty one cats", "", 0, 2, 0, 2),
+    ]) func normalizedCountsAgreeWithWer(
+        reference: String, hypothesis: String, substitutions: Int, deletions: Int, insertions: Int, referenceWords: Int
+    ) {
+        let counts = BenchmarkScoring.normalizedErrorCounts(reference: reference, hypothesis: hypothesis)
+        #expect(counts.substitutions == substitutions)
+        #expect(counts.deletions == deletions)
+        #expect(counts.insertions == insertions)
+        #expect(counts.referenceWords == referenceWords)
+        let errors = counts.substitutions + counts.deletions + counts.insertions
+        let rate = counts.referenceWords > 0 ? Double(errors) / Double(counts.referenceWords) : (errors == 0 ? 0 : 1)
+        #expect(rate == BenchmarkScoring.normalizedWer(reference: reference, hypothesis: hypothesis))
+    }
+
     @Test(arguments: [
         ("4:15", "four fifteen"),
         ("3:30 p.m.", "three thirty pm"),

@@ -1000,12 +1000,8 @@ struct AgentHubTests {
         let (hub, transport, registry, _) = makeHub()
         await connected(hub, transport, registry, status: "busy")
         greet(hub, working())
-        let gate = Signal("the turn is waiting for approval")
-        let cueDelay = AgentHub.stillWorkingFirst
-        hub.sleep = { delay in
-            if delay == cueDelay { await gate.wait() }
-            else { try await Task.sleep(for: delay) }
-        }
+        let sleeps = Sleeps()
+        hub.sleep = { await sleeps.sleep($0) }
         hub.stillWorkingWanted = { true }
         var cues = 0
         hub.onStillWorking = { _, _, _ in cues += 1 }
@@ -1014,8 +1010,8 @@ struct AgentHubTests {
         hub.followSteer(of: "claude:s1", for: "r9", text: "use the other file")
         registry.set("s1", status: "waiting", waitingFor: "permission prompt")
         await hub.rescan()
-        gate.fire()
-        await waitFor(within: .milliseconds(200)) { false }
+        await pass(sleeps, AgentHub.stillWorkingFirst)
+        #expect(await waitFor { sleeps.pending.contains(AgentHub.stillWorkingAgain) })
         #expect(cues == 0)
         hub.handle(.turnComplete(session: "claude:s1", reason: "answer", answer: "Done."))
     }
@@ -1024,10 +1020,8 @@ struct AgentHubTests {
         let (hub, transport, registry, _) = makeHub()
         await connected(hub, transport, registry, status: "busy")
         greet(hub, working())
-        let firstCue = AgentHub.stillWorkingFirst
-        hub.sleep = { delay in
-            if delay != firstCue { try await Task.sleep(for: delay) }
-        }
+        let sleeps = Sleeps()
+        hub.sleep = { await sleeps.sleep($0) }
         hub.stillWorkingWanted = { true }
         var cues = 0
         hub.onStillWorking = { _, _, _ in cues += 1 }
@@ -1035,7 +1029,8 @@ struct AgentHubTests {
         hub.handle(.waiting(session: "claude:s1", prompt: AgentPrompt(kind: "confirm", title: "Allow rm?")))
         hub.handle(.absorbed(session: "claude:s1", turn: "t1", prompt: AgentPromptDigest.of("use the other file")))
         hub.followSteer(of: "claude:s1", for: "r9", text: "use the other file")
-        await waitFor(within: .milliseconds(200)) { false }
+        await pass(sleeps, AgentHub.stillWorkingFirst)
+        #expect(await waitFor { sleeps.pending.contains(AgentHub.stillWorkingAgain) })
         #expect(cues == 0)
         hub.handle(.turnComplete(session: "claude:s1", reason: "answer", answer: "Done."))
     }
@@ -2017,8 +2012,10 @@ struct AgentHubTests {
         #expect(hub.delivery(of: "r1")?.reconnects == 1)
     }
 
-    @Test func aReceiptTimerFromAnEarlierHandOffNeverDoubtsTheMessageSentAgain() async {
+    @Test func aReceiptTimerFromAnEarlierHandOffNeverDoubtsTheMessageSentAgain() async throws {
         let (hub, transport, registry, _) = makeHub(receiptTimeout: .milliseconds(60))
+        var timers: [Task<Void, Never>] = []
+        hub.scheduleReceiptTimeout = { action in timers.append(Task { await action() }) }
         let sleeps = Sleeps()
         hub.handOffSleep = { await sleeps.sleep($0) }
         await connected(hub, transport, registry)
@@ -2035,8 +2032,9 @@ struct AgentHubTests {
         hub.handle(.turnComplete(session: "claude:s1", reason: "answer", answer: ""))
         #expect(transport.sent.map(\.0.id) == ["r1", "r1~1"])
         defer { retry.fire(); sleeps.release { _ in true } }
+        try #require(timers.count == 2)
         await pass(sleeps, .milliseconds(60))
-        await waitFor(within: .milliseconds(35)) { false }
+        await timers[0].value
         #expect(hub.delivery(of: "r1")?.doubted == nil)
     }
 

@@ -5,6 +5,7 @@ struct CompileTrackedEngine: SpeechEngine {
     let base: any SpeechEngine
     let installDirs: [URL]
     let route: Int
+    var cacheKey: String?
     var cache: CoreMLCompileCache = .shared
     var modelsDir: URL?
     var supersededDirs: [URL] = []
@@ -21,14 +22,14 @@ struct CompileTrackedEngine: SpeechEngine {
     func verifyInstalled(in modelsDir: URL) -> Bool? { base.verifyInstalled(in: modelsDir) }
 
     func loadIfNeeded() async throws {
-        try await cache.window(key: base.id, installDirs: installDirs, route: route) { [base] in
+        try await cache.window(key: cacheKey ?? base.id, installDirs: installDirs, route: route) { [base] in
             try await base.loadIfNeeded()
         }
         retireSupersededInstall()
     }
 
     func load(progress: (@Sendable (ModelLoadProgress) -> Void)?) async throws {
-        try await cache.window(key: base.id, installDirs: installDirs, route: route) { [base] in
+        try await cache.window(key: cacheKey ?? base.id, installDirs: installDirs, route: route) { [base] in
             try await base.load(progress: progress)
         }
         retireSupersededInstall()

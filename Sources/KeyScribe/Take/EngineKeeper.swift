@@ -29,9 +29,11 @@ final class EngineKeeper {
     private var warmClipTask: Task<Void, Never>?
     private var protectedIds: Set<String> = []
     private(set) var selfTestUsers = 0
+    private var modelChecks = 0
+    var isCheckingModel: Bool { modelChecks > 0 || checkGate != nil }
     private var idleTask: Task<Void, Never>?
     private var idleEngine: (any SpeechEngine)?
-    private var lastUsedAt: Double = 0
+    private var lastUse: (engineId: String, uptime: Double)?
     nonisolated static let preparationStallSeconds: Double = 480
     var isReady: (any SpeechEngine) -> Bool? = { ModelReadiness.isReady($0) }
     var readinessSettled: @Sendable () async -> Void = { await CoreMLCompileCache.shared.settleCompiled() }
@@ -126,6 +128,10 @@ final class EngineKeeper {
     }
 
     func evictUnderMemoryPressure(_ engine: any SpeechEngine) {
+        evictNow(engine)
+    }
+
+    private func evictNow(_ engine: any SpeechEngine) {
         invalidateWarm(engine.id)
         Task { await engine.evict() }
     }
@@ -135,6 +141,8 @@ final class EngineKeeper {
         timeoutSeconds: Double = EngineKeeper.selfTestTimeoutSeconds,
         preloadTimeoutSeconds: Double = EngineKeeper.selfTestPreloadTimeoutSeconds
     ) async -> Bool? {
+        modelChecks += 1
+        defer { modelChecks -= 1 }
         let clip = selfTestClipOverride ?? ModelSelfTestRunner.clipURL
         return await ModelSelfTestRunner.verify(engine, clipURL: clip) { url, biasTerms in
             guard await !gate.isBusy else { throw ModelSelfTestRunner.Skipped() }
@@ -170,6 +178,8 @@ final class EngineKeeper {
 
     func listen(_ engine: any SpeechEngine, wav: URL, gate: SingleFlightDeadline) async -> Listening {
         guard !isBusy else { return .busy }
+        modelChecks += 1
+        defer { modelChecks -= 1 }
         do { try await warm(engine).value } catch { return .unavailable }
         guard !isBusy else { return .busy }
         let earlier = checkGate
@@ -353,23 +363,27 @@ final class EngineKeeper {
 
     // Evicts the engine the dictation actually used (the captured one), not whatever is active now —
     // a mid-dictation switch leaves provider.active pointing at a different, unloaded engine.
-    func applyEvictionAfterDictation(engine: any SpeechEngine) {
+    func applyEvictionAfterDictation(engine: any SpeechEngine, temporary: Bool = false) {
         guard let host else { return }
-        lastUsedAt = ProcessInfo.processInfo.systemUptime
+        let selected = host.activeProviderEngine
+        let used = temporary && engine.id != selected.id ? selected : engine
+        if used.id != engine.id {
+            evictNow(engine)
+        } else if SpeechModelCatalog.entry(for: engine.id)?.systemManaged != true {
+            lastUse = (engine.id, ProcessInfo.processInfo.systemUptime)
+        }
         let settings = host.engineSettings
         let idle = settings.stt.evictionIdleSeconds.map(Double.init)
         switch EvictionPolicy.afterDictation(mode: settings.stt.eviction, idleSeconds: idle) {
         case .keepLoaded: break
         case .evictNow:
-            invalidateWarm(engine.id)
-            Task { await engine.evict() }
+            if lastUse?.engineId == used.id { evictNow(used) }
             // Frugal (the only tier that evicts immediately) opens the mic only while dictating, so dispose
             // the warm capture unit the commit path left stopped-but-realized — including when the user
             // switched to Frugal mid-dictation, where reconcileCaptureWarmth deferred to this terminal.
             host.releaseWarmCapture()
         case .scheduleIdleCheck(let after):
-            guard SpeechModelCatalog.entry(for: engine.id)?.systemManaged != true else { return }
-            scheduleIdleEviction(after: after, engine: engine)
+            if lastUse?.engineId == used.id { scheduleIdleEviction(after: used.id == engine.id ? after : 0, engine: used) }
         }
     }
 
@@ -383,12 +397,12 @@ final class EngineKeeper {
     }
 
     private func scheduleIdleEviction(after: Double, engine active: any SpeechEngine) {
-        guard let host else { return }
+        guard let host, let lastUse, lastUse.engineId == active.id else { return }
         idleTask?.cancel()
         idleEngine = active
         let mode = host.engineSettings.stt.eviction
         let idle = host.engineSettings.stt.evictionIdleSeconds.map(Double.init)
-        let usedAt = lastUsedAt
+        let usedAt = lastUse.uptime
         idleTask = Task { @MainActor [weak self] in
             try? await Task.sleep(for: .seconds(after))
             guard let self, !Task.isCancelled, !self.isBusy else { return }

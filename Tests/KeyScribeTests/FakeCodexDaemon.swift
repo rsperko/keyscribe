@@ -18,7 +18,8 @@ final class FakeCodexDaemon: @unchecked Sendable {
     let home: URL
     var socketPath: String { home.appendingPathComponent("app-server-control/app-server-control.sock").path }
     private let lock = NSLock()
-    private var listenFD: Int32 = -1
+    private let listenerQueue = DispatchQueue(label: "com.keyscribe.tests.fake-codex-listener")
+    private var listener: DispatchSourceRead?
     private var clients: [Int32] = []
     private var calls: [Call] = []
     private var handler: (String, [String: Any]) -> Reply = { _, _ in .result("{}") }
@@ -46,38 +47,51 @@ final class FakeCodexDaemon: @unchecked Sendable {
         let bound = withUnsafePointer(to: &addr) {
             $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { bind(fd, $0, socklen_t(MemoryLayout<sockaddr_un>.size)) }
         }
-        guard bound == 0, listen(fd, 8) == 0 else { throw POSIXError(.EADDRINUSE) }
-        listenFD = fd
-        Thread.detachNewThread { [self] in
-            while true {
-                let client = accept(fd, nil, nil)
-                guard client >= 0 else { return }
-                lock.withLock { clients.append(client) }
-                Thread.detachNewThread { [self] in serve(client) }
-            }
+        guard bound == 0, listen(fd, 8) == 0, fcntl(fd, F_SETFL, O_NONBLOCK) == 0 else {
+            close(fd)
+            throw POSIXError(.EADDRINUSE)
         }
+        let source = DispatchSource.makeReadSource(fileDescriptor: fd, queue: listenerQueue)
+        source.setEventHandler { [weak self] in self?.acceptClient(on: fd) }
+        source.setCancelHandler { close(fd) }
+        listener = source
+        source.resume()
+    }
+
+    private func acceptClient(on fd: Int32) {
+        let client = accept(fd, nil, nil)
+        guard client >= 0 else { return }
+        _ = fcntl(client, F_SETFL, 0)
+        var noSignal: Int32 = 1
+        setsockopt(client, SOL_SOCKET, SO_NOSIGPIPE, &noSignal, socklen_t(MemoryLayout<Int32>.size))
+        lock.withLock { clients.append(client) }
+        Thread.detachNewThread { [self] in serve(client) }
     }
 
     func push(_ json: String) {
-        for client in lock.withLock({ clients }) { send(client, opcode: 0x1, Data(json.utf8)) }
+        lock.withLock {
+            for client in clients { send(client, opcode: 0x1, Data(json.utf8)) }
+        }
     }
 
     func ping() {
-        for client in lock.withLock({ clients }) { send(client, opcode: 0x9, Data([1, 2])) }
+        lock.withLock {
+            for client in clients { send(client, opcode: 0x9, Data([1, 2])) }
+        }
     }
 
     func dropClients() {
-        for client in lock.withLock({ let all = clients; clients = []; return all }) {
-            shutdown(client, SHUT_RDWR)
-            close(client)
+        lock.withLock {
+            for client in clients { shutdown(client, SHUT_RDWR) }
+            clients.removeAll()
         }
     }
 
     func stop() {
-        dropClients()
-        if listenFD >= 0 {
-            shutdown(listenFD, SHUT_RDWR)
-            close(listenFD)
+        listenerQueue.sync {
+            listener?.cancel()
+            listener = nil
+            dropClients()
         }
         unlink(socketPath)
         try? FileManager.default.removeItem(at: home)
@@ -87,6 +101,12 @@ final class FakeCodexDaemon: @unchecked Sendable {
     private var pongCount = 0
 
     private func serve(_ fd: Int32) {
+        defer {
+            lock.withLock {
+                clients.removeAll { $0 == fd }
+                close(fd)
+            }
+        }
         var buffer = Data()
         guard let end = readUntilHeaders(fd, &buffer) else { return }
         let headers = String(decoding: buffer[..<end.lowerBound], as: UTF8.self)

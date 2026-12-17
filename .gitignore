@@ -83,3 +83,4 @@ App/*.xcodeproj/
 voice-kit/dist/
 KeyScribe-voice-kit-*.zip
 corpus/received/
+corpus/accents/data/

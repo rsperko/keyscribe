@@ -20,14 +20,14 @@ export const watchedInHome = [
 export type HomeSnapshot = Map<string, string>
 
 const unread = new Set([".git", "node_modules"])
-export const auditLimit = 20_000
+const auditLimit = 20_000
 
 const digest = (path: string) => createHash("sha256").update(readFileSync(path)).digest("hex")
 
-function walk(path: string, into: HomeSnapshot) {
+function walk(path: string, into: HomeSnapshot, limit: number) {
   const stat = lstatSync(path, { throwIfNoEntry: false })
   if (!stat) return
-  if (into.size >= auditLimit) throw new Error(`more than ${auditLimit} files under the folders it compares, at ${path}`)
+  if (into.size >= limit) throw new Error(`more than ${limit} files under the folders it compares, at ${path}`)
   if (stat.isSymbolicLink()) {
     const target = statSync(path, { throwIfNoEntry: false })
     const contents = target?.isFile() ? `, ${digest(path)}` : ""
@@ -35,16 +35,16 @@ function walk(path: string, into: HomeSnapshot) {
   } else if (stat.isDirectory()) {
     into.set(`${path}/`, "folder")
     if (unread.has(basename(path))) return
-    for (const name of readdirSync(path).sort()) walk(join(path, name), into)
+    for (const name of readdirSync(path).sort()) walk(join(path, name), into, limit)
   } else if (stat.isFile()) {
     into.set(path, digest(path))
   }
 }
 
-export function snapshotHome(home = homedir(), watched = watchedInHome): HomeSnapshot {
+export function snapshotHome(home = homedir(), watched = watchedInHome, limit = auditLimit): HomeSnapshot {
   const snapshot: HomeSnapshot = new Map()
   try {
-    for (const relative of watched) walk(join(home, relative), snapshot)
+    for (const relative of watched) walk(join(home, relative), snapshot, limit)
   } catch (error) {
     throw new Error(`could not record the agents' files in your home folder to check the run leaves them alone: ${(error as Error).message}`)
   }

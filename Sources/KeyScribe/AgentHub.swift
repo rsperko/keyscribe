@@ -214,6 +214,7 @@ final class AgentHub {
     private let hostOpenDeadline: Duration?
     var sleep: @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
     var handOffSleep: @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
+    var scheduleReceiptTimeout: (@escaping @MainActor () async -> Void) -> Void = { action in Task { await action() } }
     private let hostConfirmDelay: Duration
     private let heldLimit: Duration
     private(set) var retryWaiting: Set<String> = []
@@ -905,7 +906,7 @@ final class AgentHub {
 
     func nextHostReport(
         since mark: HostReportMark, watching copySlot: String? = nil, awaitingRefresh: Bool = false, wakesOnInput: Bool = false,
-        before deadline: ContinuousClock.Instant
+        before deadline: ContinuousClock.Instant, timing: AgentTake.Timing? = nil
     ) async -> Bool {
         let id = nextHostReportWaiter
         nextHostReportWaiter += 1
@@ -915,12 +916,13 @@ final class AgentHub {
         if let copySlot { copies.insert(copySlot) }
         return await withTaskCancellationHandler {
             await withCheckedContinuation { continuation in
-                guard !Task.isCancelled, !stopped, ContinuousClock.now < deadline else { return continuation.resume(returning: false) }
+                guard !Task.isCancelled, !stopped, (timing?.now() ?? ContinuousClock.now) < deadline else { return continuation.resume(returning: false) }
                 if copies.contains(where: { hostReportsHeard[$0, default: 0] != mark.heard[$0, default: 0] }) {
                     return continuation.resume(returning: true)
                 }
                 let timer = Task { @MainActor [weak self] in
-                    try? await Task.sleep(until: deadline)
+                    if let timing { try? await timing.sleepUntil(deadline) }
+                    else { try? await Task.sleep(until: deadline) }
                     self?.resumeHostReportWaiter(id, false)
                 }
                 hostReportWaiters[id] = HostReportWaiter(copies: copies, continuation: continuation, timer: timer)
@@ -3746,7 +3748,7 @@ final class AgentHub {
                 images: takesImages(message.conversation) ? message.images : [], box: box, merge: merge),
             to: message.conversation)
         let (timeout, limit, sleep) = (receiptTimeout, handOffLimit, handOffSleep)
-        Task { [weak self] in
+        scheduleReceiptTimeout { [weak self] in
             try? await sleep(timeout)
             guard self?.requests[message.id]?.attempt == attempt else { return }
             self?.doubt(message.id)
