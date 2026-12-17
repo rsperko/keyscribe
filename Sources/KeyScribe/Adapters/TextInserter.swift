@@ -8,7 +8,7 @@ enum TextInserter {
     private static let returnKeyCode: CGKeyCode = 36
 
     private static var pendingRestore: ScratchPaste?
-    private static var pendingRestoreBackstop: Task<Void, Never>?
+    private static var pendingRestoreBackstop: Task<RestoreTrigger?, Never>?
     private static var pendingRestoreGeneration = 0
     private static var prefetch: (pb: NSPasteboard, read: Task<PasteboardSnapshot?, Never>)?
     private static var clipboardHeld = false
@@ -30,7 +30,7 @@ enum TextInserter {
     private static var frontmostPid: pid_t? { frontmostApp() }
 
     private static func settlePendingRestore() async {
-        await pendingRestoreBackstop?.value
+        _ = await pendingRestoreBackstop?.value
         drainPendingRestoreNow()
     }
 
@@ -395,7 +395,7 @@ enum TextInserter {
     static func settleScratch(
         _ scratch: ScratchPaste, awaitSettle: Bool,
         restoreMs: Int = Settings.Insertion.defaultClipboardRestoreMs, pastedAt: ContinuousClock.Instant = .now
-    ) async -> Task<Void, Never> {
+    ) async -> Task<RestoreTrigger?, Never> {
         let restore = detachRestore(scratch, restoreMs: restoreMs, pastedAt: pastedAt)
         if awaitSettle {
             try? await Task.sleep(for: .milliseconds(submitSettleMs))
@@ -403,24 +403,25 @@ enum TextInserter {
         return restore
     }
 
-    private enum RestoreTrigger: String { case read, backstop, drain }
+    enum RestoreTrigger: String { case read, backstop, drain }
 
     // Restores at the earliest of: the first read after the ⌘V (lazy scratch only), `restoreMs`, or the next
     // clipboard interaction (drainPendingRestore).
     @discardableResult
     private static func detachRestore(
         _ scratch: ScratchPaste, restoreMs: Int, pastedAt: ContinuousClock.Instant
-    ) -> Task<Void, Never> {
+    ) -> Task<RestoreTrigger?, Never> {
         pendingRestoreGeneration &+= 1
         let generation = pendingRestoreGeneration
         pendingRestore = scratch
-        let restore = Task {
+        let restore = Task { () -> RestoreTrigger? in
             let trigger = await awaitConsumption(scratch, restoreMs: restoreMs, pastedAt: pastedAt)
-            guard !Task.isCancelled, pendingRestoreGeneration == generation else { return }
+            guard !Task.isCancelled, pendingRestoreGeneration == generation else { return nil }
             let restored = restoreIfScratchIntact(scratch)
             pendingRestore = nil
             pendingRestoreBackstop = nil
             logRestore(trigger, restored: restored, since: pastedAt)
+            return restored ? trigger : nil
         }
         pendingRestoreBackstop = restore
         return restore

@@ -49,7 +49,7 @@ private final class RestoreTime {
             await TextInserter.settleScratch(scratch, awaitSettle: false, restoreMs: restoreMs, pastedAt: pastedAt)
         }
         Task {
-            await restore.value
+            _ = await restore.value
             finished = true
         }
         try await checkpoint()
@@ -178,8 +178,10 @@ struct ScratchPasteRestoreTests {
         pb.setString("USER_ORIGINAL", forType: .string)
 
         let scratch = try #require(await TextInserter.beginScratchPaste("dictation", on: pb))
-        await TextInserter.settleScratch(scratch, awaitSettle: false, restoreMs: 25)
-        #expect(await waitFor { pb.string(forType: .string) == "USER_ORIGINAL" })
+        let restore = await TextInserter.settleScratch(scratch, awaitSettle: false, restoreMs: 25)
+        let fromBackstop = await finishes { await restore.value == .backstop }
+        try #require(fromBackstop == true, "The live backstop must restore this paste without a drain")
+        #expect(pb.string(forType: .string) == "USER_ORIGINAL")
     }
 
     @Test func aLongerConfiguredDelayHoldsTheScratchLonger() async throws {
