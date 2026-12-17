@@ -9,9 +9,10 @@
 
 ## Current comparison — no dictionary
 
-**2026-12-17 update:** The table preserves the original measurements. The app now uses standard
-Whisper Large v3 on the Neural Engine, Whisper Small on the Neural Engine, and Parakeet TDT-CTC 110M
-on CPU. See the [compute-route measurements](../development/areas/stt-engines.md#compute-units).
+**2026-12-17 update:** The app now uses standard Whisper Large v3 on the Neural Engine, Whisper Small on the
+Neural Engine, and Parakeet TDT-CTC 110M on CPU. Whisper Large v3's row was re-measured that day as it ships,
+on the same Mac and corpora; it replaces Whisper Large v3 Turbo's 6.9% / 8.8%, RTF 0.116. The other rows keep
+their original measurements. See the [compute-route measurements](../development/areas/stt-engines.md#compute-units).
 
 As measured, 2026-10-13, every model on the same day and machine, with an **empty dictionary** — what a
 new user gets before adding any terms; the two Cohere Transcribe models were added 2026-12-14 on the same
@@ -23,7 +24,7 @@ columns are the labels Settings shows (rules under *Accuracy and speed labels*).
 |---|---|---|---|---|---|---|---|
 | Cohere Transcribe 2 | 5.6% | 6.3% | 5.95% | — | Top | 0.167 | Slower |
 | Cohere Transcribe 2 Nano | 6.6% | 7.4% | 7.0% | 1.05 | High | 0.022 | Fastest |
-| Whisper Large v3 Turbo | 6.9% | 8.8% | 7.85% | 1.9 | High | 0.116 | Slower |
+| Whisper Large v3 | 6.9% | 8.6% | 7.75% | 1.8 | High | 0.143 | Slower |
 | Qwen3-ASR 1.7B | 6.9% | 9.5% | 8.2% | 2.25 | High | 0.039 | Fast |
 | Parakeet Ultra | 7.1% | 9.3% | 8.2% | 2.25 | High | 0.009 | Fastest |
 | Parakeet Unified 0.6B (English) | 7.4% | 9.8% | 8.6% | 2.65 | Good | 0.009 | Fastest |
@@ -59,10 +60,12 @@ already knows, not as everyday accuracy.
 
 | Model | Quiet | Noisy | Recall noisy — no dictionary → dictionary |
 |---|---|---|---|
-| Whisper Large v3 Turbo | 5.7% | 8.2% | 81% → 96% |
+| Whisper Large v3 | 5.9% | 8.4% | 80% → 94% |
 | Qwen3-ASR 1.7B | 5.9% | 8.0% | 74% → 95% |
 | Whisper Small (English) | 6.0% | 11.9% | 66% → 97% |
 | Qwen3-ASR 0.6B | 8.2% | 13.2% | 71% → 91% |
+
+Whisper Large v3 was re-measured 2026-12-17 as it ships; Whisper Large v3 Turbo measured 5.7% / 8.2%, 81% → 96%.
 
 ## Long dictations
 

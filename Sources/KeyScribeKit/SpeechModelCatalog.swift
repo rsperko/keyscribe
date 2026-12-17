@@ -140,7 +140,7 @@ public enum SpeechModelCatalog {
             id: "whisper", kind: .whisper, displayName: "Whisper Large v3",
             summary: "The most languages.",
             languageCount: 99, approxDownloadBytes: 629_500_000, systemManaged: false,
-            isDefaultEnglish: false, supportsRecognitionBias: true, averageWER: 7.85, realTimeFactor: 0.116,
+            isDefaultEnglish: false, supportsRecognitionBias: true, averageWER: 7.75, realTimeFactor: 0.143,
             approxMemoryBytes: 240_000_000, computeRoute: 2, slowFirstLoadPerOSBuild: true,
             supersededInstallDirs: ["whisper"]),
         SpeechModelInfo(
