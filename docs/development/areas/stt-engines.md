@@ -22,7 +22,8 @@ sweep; `.all` appears in no statement that names compute units, however it is wr
 of a declaration typed `MLComputeUnits`; and every call of a Core ML construction API the app uses, WhisperKit's
 included, passes its compute argument across the whole call (a `WhisperKit` call may pass a configuration
 instead, which is checked in turn; `SourceInvariants.explicitComputeCalls` lists the calls). The rules read the
-source text, so a value built elsewhere and passed in is caught only by the tests below.
+source text as written: a call spelled `Type.init(` or `.init(`, a declaration typed `MLComputeUnits?`, and a value
+built elsewhere and passed in are caught only by the tests below.
 `NoGPUComputeUnitsTests` reads the units each engine passes, so a value that reaches the GPU fails a test.
 
 Measured 2026-12-17 on an M5 Pro (macOS 27.0.1) and an M1 Pro with 16 GB (macOS 26.5.2), in that
@@ -94,7 +95,9 @@ preparation fails it uses Apple Speech if it can and otherwise ends at once, nev
 same model (`ModelPreparation.commitLoad`, `ModelPreparation.afterPreparation`). Later takes that session, while
 the model is neither loaded nor compiled, take the same route without waiting, and a press does not warm it. A
 system-managed engine has nothing to evict, so a take on it leaves the idle-eviction slot to the model that
-needs it. The orderings are the grid in `ModelPreparationTests`.
+needs it. A scripted take with its own transcript or another engine than the selected one never uses the stand-in:
+it waits for the model it names, or ends with "isn't ready yet". The orderings are the grid in
+`ModelPreparationTests`.
 
 An entry's `supersededInstallDirs` names the folders an older build of it used. While one of them is on disk, the
 selected model whose own install is incomplete stays installed (`ModelMaintenance.awaitingReinstall`), so
@@ -267,8 +270,8 @@ Check a speech-model or pipeline change in two steps, and run the second only af
    engine keeper loads and warms the engine, both mode resolutions run, then the text stages and the mode's
    rewrite, and the take stops before its output. `--engine` takes a catalog id (`SpeechModelCatalog`) of an
    installed model and uses it for that take only: the selected engine stays selected, and an engine that is not
-   the selected one is freed after the take. Without it the take uses the selected engine. Without `--mode` it
-   takes the first Agent mode.
+   the selected one is freed after the take. Without it the take uses the selected engine. The take never goes to
+   Apple Speech in place of a model that is not ready yet. Without `--mode` it takes the first Agent mode.
 
    It prints `agent-take: dry run — <mode> — <engine> — <destination>: <text>`; `--json` carries `mode`,
    `engine`, `destination`, `text`, `outcome` and `problem`. The destination is where the text would have gone:

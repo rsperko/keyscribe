@@ -96,6 +96,7 @@ struct ModelPreparationWiringTests {
         let supportDir: URL
         let failures: Failures
         let history: HistoryStore
+        let provider: SpeechEngineProvider
     }
 
     private func rig(_ engines: [Engine], prepared: Prepared) -> Rig {
@@ -126,7 +127,7 @@ struct ModelPreparationWiringTests {
         controller.onModelPreparationFailed = { failures.preparations.append($0) }
         return Rig(
             controller: controller, hud: hud, inserted: inserted, supportDir: supportDir, failures: failures,
-            history: history)
+            history: history, provider: provider)
     }
 
     private func dictate(_ rig: Rig) async {
@@ -390,5 +391,41 @@ struct ModelPreparationWiringTests {
         #expect(apple.transcribes == 1)
         #expect(await waitFor { prepared.contains("whisper") })
         #expect(await waitFor { rig.controller.preparingEngineId == nil })
+    }
+
+    @Test(arguments: [false, true], [false, true])
+    func aScriptedTakeNeverBorrowsAppleSpeech(namesAnotherModel: Bool, preparationFailed: Bool) async throws {
+        let prepared = Prepared()
+        let whisper = Engine("whisper", "Whisper", prepared: prepared, failedLoads: preparationFailed ? 1 : 0)
+        let parakeet = Engine("parakeet-ultra", "Parakeet", prepared: prepared)
+        let apple = apple(prepared)
+        let rig = rig([whisper, parakeet, apple], prepared: prepared)
+        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        if preparationFailed {
+            rig.controller.preloadActiveEngineIfNeeded()
+            #expect(await waitFor { rig.controller.preparingEngineId == nil && whisper.loads == 1 })
+        }
+
+        if namesAnotherModel {
+            try rig.provider.setActive("parakeet-ultra")
+            rig.controller.engineForTake = { $0.engine("whisper")! }
+            let id = try #require(rig.controller.pressForScriptedTake(modeId: "plain-dictation", dryRun: false))
+            await rig.controller.captureBringUpTask?.value
+            rig.controller.releaseForScriptedTake(id)
+            await rig.controller.finishScriptedTake(id)
+        } else {
+            rig.controller.engineForTake = { ScriptedEngine(base: $0.active, transcript: "scripted words") }
+            await dictate(rig)
+        }
+
+        #expect(apple.loads == 0 && apple.transcribes == 0)
+        if preparationFailed {
+            #expect(errors(rig.hud) == ["Whisper Large v3 isn’t ready yet"])
+            #expect(whisper.loads == 1)
+            #expect(rig.inserted.all.isEmpty)
+        } else {
+            let expected = namesAnotherModel ? "words from Whisper" : "scripted words"
+            #expect(rig.inserted.all.map { $0.trimmingCharacters(in: .whitespaces) } == [expected])
+        }
     }
 }

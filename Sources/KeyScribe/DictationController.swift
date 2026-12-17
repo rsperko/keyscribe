@@ -608,7 +608,7 @@ final class DictationController {
     private func beginTake(with selected: any SpeechEngine) {
         session?.capturedEngine = selected
         engines.protect(selected)
-        guard session?.usesTemporaryEngine != true, ModelPreparation.slowFirstLoad(selected.id), let standIn = standInEngine, standIn.id != selected.id,
+        guard takeMayUseStandIn, ModelPreparation.slowFirstLoad(selected.id), let standIn = standInEngine, standIn.id != selected.id,
               ModelPreparation.borrowsStandIn(
                 selected: selected.id, ready: engines.isReady(selected), standInUsable: standInUsable(standIn))
         else { return }
@@ -616,6 +616,10 @@ final class DictationController {
         session?.standIn = engine
         engines.protect(engine)
         log.notice("\(engine.id, privacy: .public) stands in while \(selected.id, privacy: .public) gets ready")
+    }
+
+    private var takeMayUseStandIn: Bool {
+        session?.usesTemporaryEngine != true && !(captureEngine is ScriptedEngine)
     }
 
     private var standInEngine: (any SpeechEngine)? {
@@ -1740,7 +1744,7 @@ final class DictationController {
                     try await loadSelected(standInAllowed: false)
                 }
             } else {
-                try await loadSelected(standInAllowed: true)
+                try await loadSelected(standInAllowed: takeMayUseStandIn)
             }
         } catch {
             loadingHUD.cancel()

@@ -1160,15 +1160,16 @@ downloads them first. The menu's status line reads `Getting <model> ready…` me
 A take pressed before the model is ready is not held for it when Apple Speech can take it: Apple Speech
 transcribes the dictation if it is available on this Mac and its language files are already installed (a take
 never starts a download). From its load to the end of the take the HUD's status line says “Using Apple Speech
-while [selected model] gets ready”, and the completed take's notice repeats it. History records Apple Speech,
+while [selected model] gets ready”, and the completed take's notice repeats it unless the take ends with a notice
+of its own (the recording limit, a skipped or failed rewrite). History records Apple Speech,
 and Apple Speech's recording limit and dictionary matching apply. If Apple Speech cannot load, the take goes to
 the selected model instead. Otherwise the take waits for the selected model; while that model is being prepared
 the status line says “Getting [model] ready…” instead of “Loading speech model…”. If the preparation fails while
 a take waits, the take uses Apple Speech when it can, and otherwise ends at once with “[model] isn’t ready yet”
 and **Speech Models…**.
 
-A preparation that fails, or shows no progress for eight minutes, ends the menu line. Until the next launch,
-later takes go straight to Apple Speech when they can, and the status line says “Using Apple Speech: [model]
+A preparation that fails, or shows no progress for eight minutes, ends the menu line. Until the next launch, or
+until a download or test in Speech Models gets the model ready, later takes go straight to Apple Speech when they can, and the status line says “Using Apple Speech: [model]
 isn’t ready”; otherwise they end at once with “[model] isn’t ready yet”. When the load fails on complete model
 files, it runs the model's test (§7 Speech Models), which quarantines a model that cannot transcribe. A stall
 runs no test. When the files were still being downloaded, nothing is tested or quarantined: the model stays

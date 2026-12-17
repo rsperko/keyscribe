@@ -5,6 +5,9 @@ the bar a change has to clear. The question this file answers first: which engin
 accented English best, and does letting each person pick an engine from a few of their own clips
 beat one good default?
 
+**2026-12-17 update:** The app now ships standard Whisper Large v3; the Whisper rows below were measured on
+Whisper Large v3 Turbo, which shipped at the time.
+
 ## The go bar (written 2026-12-17, before the first tournament run)
 
 A per-speaker engine pick is worth building only if all of these hold on the tournament below:

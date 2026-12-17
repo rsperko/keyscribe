@@ -76,6 +76,9 @@ struct ScriptedEngine: SpeechEngine {
     var supportsRecognitionBias: Bool { base.supportsRecognitionBias }
     var captureSampleRate: Int { base.captureSampleRate }
     var benefitsFromWarmupClip: Bool { base.benefitsFromWarmupClip }
+    var isResident: Bool { base.isResident }
+    var loadsWithoutDownload: Bool { base.loadsWithoutDownload }
+    func checkLoadsWithoutDownload() async { await base.checkLoadsWithoutDownload() }
     var installDirNames: [String] { base.installDirNames }
     func verifyInstalled(in modelsDir: URL) -> Bool? { base.verifyInstalled(in: modelsDir) }
     func loadIfNeeded() async throws { try await base.loadIfNeeded() }
