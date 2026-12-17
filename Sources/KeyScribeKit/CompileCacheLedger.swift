@@ -49,6 +49,7 @@ public struct CompileCacheLedger: Codable, Equatable, Sendable {
         setPending(true)
         if let index {
             entries[index].paths.formUnion(paths)
+            if !succeeded { entries[index].failed = true }
         } else {
             entries.append(Entry(
                 key: key, installDirs: installDirs, fingerprint: fingerprint, route: route, paths: paths,

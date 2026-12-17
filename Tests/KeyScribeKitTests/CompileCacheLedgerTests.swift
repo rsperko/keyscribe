@@ -92,4 +92,13 @@ struct CompileCacheLedgerTests {
         #expect(ledger.compiled(listing: [Self.first]) { _ in true }
             == [CompileCacheLedger.Compiled(key: "model", installDirs: ["/m"], route: 1)])
     }
+
+    @Test func aFailedWindowMarksTheEntryItJoins() {
+        var ledger = CompileCacheLedger(osBuild: "26A434")
+        ledger.record(key: "model", installDirs: ["/m"], fingerprint: "current", route: 1, paths: [Self.first])
+        ledger.record(key: "model", installDirs: ["/m"], fingerprint: "current", route: 1, paths: [Self.second], succeeded: false)
+        #expect(ledger.entries.count == 1)
+        #expect(ledger.hasFailedEntry(for: "model"))
+        #expect(ledger.compiled(listing: [Self.first, Self.second]) { _ in true }.isEmpty)
+    }
 }
