@@ -335,7 +335,6 @@ final class DictationController {
     var hasResult: Bool { lastResult != nil }
 
     private var pendingIdleWork: [() -> Void] = []
-    var hasPendingIdleWork: Bool { !pendingIdleWork.isEmpty }
 
     func runWhenIdle(_ work: @escaping () -> Void) {
         guard isBusy else { work(); return }
@@ -764,6 +763,7 @@ final class DictationController {
         latchedTriggerName = latches ? key?.displayString : nil
         if !dryRun {
             hideTask?.cancel()
+            hideTask = nil
             help.release()
         }
         if let engaged {
@@ -993,6 +993,7 @@ final class DictationController {
     }
 
     private func commitAtRecordingLimit() {
+        guard !dryRun else { return }
         session?.stoppedAtLimit = true
         building.stoppedAtLimit = true
         log.notice("recording limit reached after \(self.recordingLimitSeconds, privacy: .public)s — committing the take")
@@ -1029,7 +1030,8 @@ final class DictationController {
         drainIdleWork()
     }
 
-    func handleCommit() {
+    func handleCommit(scripted: Bool = false) {
+        guard !dryRun || scripted else { return }
         if deferredPress != nil {
             deferredPress?.released = true
             return
@@ -2881,6 +2883,7 @@ final class DictationController {
     func clearPassiveHUD() {
         guard canClearHUD else { return }
         hideTask?.cancel()
+        hideTask = nil
         help.release()
         if let shown = hud.lastPresented, shown != .hidden { hud.present(.hidden) }
     }
@@ -2892,13 +2895,9 @@ final class DictationController {
         hideTask?.cancel()
         hideTask = Task { @MainActor in
             try? await Task.sleep(for: .seconds(seconds))
-            guard !Task.isCancelled, voiceCommands.pendingChoice == nil else { return }
-            while isBusy, dryRun, !Task.isCancelled {
-                await withCheckedContinuation { continuation in
-                    runWhenIdle { continuation.resume() }
-                }
-            }
-            guard !Task.isCancelled, !isBusy, voiceCommands.pendingChoice == nil else { return }
+            guard !Task.isCancelled else { return }
+            hideTask = nil
+            guard !isBusy, voiceCommands.pendingChoice == nil else { return }
             if hasPendingNotice { return announcePending() }
             hud.present(.hidden)
         }
@@ -3024,10 +3023,16 @@ extension DictationController: ScriptedTakeTarget {
 
     func releaseForScriptedTake(_ id: UUID) {
         guard session?.usageId == id else { return }
-        handleCommit()
+        handleCommit(scripted: true)
     }
 
     var isIdleForScriptedTake: Bool { !machine.isBusy }
+
+    var isQuiescentForScriptedDryRun: Bool {
+        !machine.isBusy && (hud.lastPresented ?? .hidden) == .hidden && hideTask == nil
+            && voiceCommands.pendingChoice == nil && !commandOutput.isRunningClickedCommand
+            && !hasPendingNotice && !help.showing
+    }
 
     func finishScriptedTake(_ id: UUID) async {
         guard session?.usageId == id else { return }

@@ -261,6 +261,7 @@ protocol ScriptedTakeTarget: AnyObject {
     func releaseForScriptedTake(_ id: UUID)
     func scriptedTakeState(_ id: UUID) -> DictationState?
     var isIdleForScriptedTake: Bool { get }
+    var isQuiescentForScriptedDryRun: Bool { get }
     func finishScriptedTake(_ id: UUID) async
     var scriptedTakeMarks: ScriptedTakeMarks { get }
 }
@@ -298,12 +299,18 @@ final class ScriptedTakeRunner {
         func refused(_ problem: String) -> ScriptedTakeResult {
             ScriptedTakeResult(id: request.id, ok: false, problem: problem, observesInput: target.scriptedTakeMarks.observesInput)
         }
-        guard target.isIdleForScriptedTake else { return refused("A dictation is already running.") }
+        let dryRun = request.dryRun == true
+        if dryRun {
+            guard target.isQuiescentForScriptedDryRun else {
+                return refused("\(Branding.appName) is showing or running something. Try again when it is idle.")
+            }
+        } else {
+            guard target.isIdleForScriptedTake else { return refused("A dictation is already running.") }
+        }
         guard FileManager.default.isReadableFile(atPath: request.wav) else { return refused("The clip \(request.wav) can\u{2019}t be read.") }
         guard let mode = target.scriptedTakeMode(request.mode) else {
             return refused(request.mode.map { "No enabled mode is named \u{201C}\($0)\u{201D}." } ?? "No enabled mode sends to agents.")
         }
-        let dryRun = request.dryRun == true
         guard mode.sendsToAgents || !agentModesOnly || dryRun else {
             return refused("This build makes scripted takes only in a mode that sends to agents, and \u{201C}\(request.mode ?? mode.id)\u{201D} doesn\u{2019}t.")
         }

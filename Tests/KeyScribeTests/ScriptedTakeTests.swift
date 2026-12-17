@@ -157,6 +157,7 @@ struct ScriptedTakeTests {
             return recording ? .recording : .arming
         }
         var isIdleForScriptedTake: Bool { idle }
+        var isQuiescentForScriptedDryRun: Bool { idle }
         func finishScriptedTake(_ id: UUID) async {
             steps.append("finish")
             duringFinish?()

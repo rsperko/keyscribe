@@ -30,7 +30,7 @@ final class EngineKeeper {
     private(set) var selfTestUsers = 0
     private var idleTask: Task<Void, Never>?
     private var idleEngine: (any SpeechEngine)?
-    private var lastUsedAt: Double = 0
+    private var lastUse: (engineId: String, uptime: Double)?
 
     init(warmupClip: URL?) {
         self.warmupClip = warmupClip
@@ -221,25 +221,25 @@ final class EngineKeeper {
     // a mid-dictation switch leaves provider.active pointing at a different, unloaded engine.
     func applyEvictionAfterDictation(engine: any SpeechEngine, temporary: Bool = false) {
         guard let host else { return }
-        if temporary, engine.id != host.activeProviderEngine.id {
+        let selected = host.activeProviderEngine
+        let used = temporary && engine.id != selected.id ? selected : engine
+        if used.id != engine.id {
             evictNow(engine)
-            if host.engineSettings.stt.eviction == .balanced, idleEngine?.id == host.activeProviderEngine.id {
-                rescheduleIdleEviction()
-            }
-            return
+        } else {
+            lastUse = (engine.id, ProcessInfo.processInfo.systemUptime)
         }
-        lastUsedAt = ProcessInfo.processInfo.systemUptime
         let settings = host.engineSettings
         let idle = settings.stt.evictionIdleSeconds.map(Double.init)
         switch EvictionPolicy.afterDictation(mode: settings.stt.eviction, idleSeconds: idle) {
         case .keepLoaded: break
         case .evictNow:
-            evictNow(engine)
+            if lastUse?.engineId == used.id { evictNow(used) }
             // Frugal (the only tier that evicts immediately) opens the mic only while dictating, so dispose
             // the warm capture unit the commit path left stopped-but-realized — including when the user
             // switched to Frugal mid-dictation, where reconcileCaptureWarmth deferred to this terminal.
             host.releaseWarmCapture()
-        case .scheduleIdleCheck(let after): scheduleIdleEviction(after: after, engine: engine)
+        case .scheduleIdleCheck(let after):
+            if lastUse?.engineId == used.id { scheduleIdleEviction(after: used.id == engine.id ? after : 0, engine: used) }
         }
     }
 
@@ -253,12 +253,12 @@ final class EngineKeeper {
     }
 
     private func scheduleIdleEviction(after: Double, engine active: any SpeechEngine) {
-        guard let host else { return }
+        guard let host, let lastUse, lastUse.engineId == active.id else { return }
         idleTask?.cancel()
         idleEngine = active
         let mode = host.engineSettings.stt.eviction
         let idle = host.engineSettings.stt.evictionIdleSeconds.map(Double.init)
-        let usedAt = lastUsedAt
+        let usedAt = lastUse.uptime
         idleTask = Task { @MainActor [weak self] in
             try? await Task.sleep(for: .seconds(after))
             guard let self, !Task.isCancelled, !self.isBusy else { return }

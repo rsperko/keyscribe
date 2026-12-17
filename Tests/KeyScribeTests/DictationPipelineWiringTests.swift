@@ -1456,20 +1456,28 @@ struct DictationPipelineWiringTests {
         #expect(hud.states.isEmpty)
         #expect(cues == 0)
         #expect(ducks == 0)
-        controller.setNextModeOverride(id: selectedMode.id)
-        controller.acknowledgeNextMode()
-        #expect(hud.states == [.ready(mode: selectedMode.name)])
-
         sessionLocked = true
         let refused = try #require(await runner.run(request))
         #expect(refused.problem == "The take never started recording.")
-        #expect(hud.states == [.ready(mode: selectedMode.name)])
+        #expect(hud.states.isEmpty)
+
+        sessionLocked = false
         controller.setNextModeOverride(id: selectedMode.id)
         controller.acknowledgeNextMode()
-        #expect(hud.states == [.ready(mode: selectedMode.name), .ready(mode: selectedMode.name)])
+        let shown = HUDState.ready(mode: selectedMode.name)
+        #expect(hud.states == [shown])
+        let before = controller.takeStarts
+        let blocked = try #require(await runner.run(request))
+        #expect(!blocked.ok)
+        #expect(blocked.problem == "\(Branding.appName) is showing or running something. Try again when it is idle.")
+        #expect(controller.takeStarts == before)
+        #expect(hud.states == [shown])
+        controller.clearPassiveHUD()
+        #expect(hud.states == [shown, .hidden])
+        #expect(controller.isQuiescentForScriptedDryRun)
     }
 
-    @Test func scriptedTakeDryRunLetsAnExistingCardHideAndARealPressPlayTheBusyCue() async throws {
+    @Test func scriptedTakeDryRunIgnoresARealTriggerRelease() async throws {
         let supportDir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         let modesDir = supportDir.appendingPathComponent("modes")
         try FileManager.default.createDirectory(at: modesDir, withIntermediateDirectories: true)
@@ -1477,45 +1485,20 @@ struct DictationPipelineWiringTests {
         try ModeStore.write(mode(id: "plain"), to: modesDir)
         let clip = supportDir.appendingPathComponent("clip.wav")
         try Data("RIFF".utf8).write(to: clip)
-        let began = Signal("presence check began")
-        let release = Signal("presence check released")
-        let presence = ScriptedPresence {
-            began.fire()
-            await release.wait()
-            return .speech
-        }
-        var settings = Settings.defaults
-        settings.duringDictation = .init(otherAudio: .unchanged, keepDisplayAwake: false, sounds: true)
         let provider = try SpeechEngineProvider(engines: [FixedEngine(text: "preview")], activeId: "fixed")
         let capture = ScriptedCapture(FakeAudio(url: clip))
-        let engines = ScriptedEngines()
-        let hud = HUDSpy()
-        var cues = 0
-        let effects = DuringDictationEffects(playSound: { _, _ in cues += 1 })
         let controller = DictationController(
-            settings: settings, provider: provider, config: ConfigCache(supportDir: supportDir), history: nil,
-            hud: hud, permits: { _ in true }, audio: capture, presenceDetector: presence, effects: effects,
+            settings: .defaults, provider: provider, config: ConfigCache(supportDir: supportDir), history: nil,
+            hud: nil, permits: { _ in true }, audio: capture, presenceDetector: ScriptedPresence { .speech },
             snapshot: { TargetSnapshot(bundleId: "test.bundle") }, micStatus: { .granted }, accessibilityGranted: { true })
-        controller.engineForTake = engines.engine(for:)
-        controller.hideScale = 0
-        controller.setNextModeOverride(id: "plain")
-        controller.acknowledgeNextMode()
-        let runner = ScriptedTakeRunner(target: controller, capture: capture, engines: engines, pause: .milliseconds(5))
-        let duringTake = Task { @MainActor in
-            defer { release.fire() }
-            guard await waitFor({ began.hasFired }) else { Issue.record("The dry run did not reach the presence check"); return }
-            #expect(await waitFor { controller.hasPendingIdleWork })
-            #expect(hud.states == [.ready(mode: "plain")])
-            #expect(controller.hud.lastPresented == .ready(mode: "plain"))
-            #expect(cues == 0)
-            controller.handleStart()
-            #expect(cues == 1)
-        }
-        let result = try #require(await runner.run(.init(id: "dry", wav: clip.path, mode: "plain", caller: getpid(), issued: Date(), dryRun: true)))
-        await duringTake.value
-        #expect(result.ok)
-        #expect(await waitFor { hud.states == [.ready(mode: "plain"), .hidden] })
-        #expect(cues == 1)
+        capture.arm(clip)
+        let id = try #require(controller.pressForScriptedTake(modeId: "plain", dryRun: true))
+        try #require(await waitFor { controller.scriptedTakeState(id) == .recording })
+        controller.handleCommit()
+        #expect(controller.scriptedTakeState(id) == .recording)
+        controller.releaseForScriptedTake(id)
+        await controller.finishScriptedTake(id)
+        #expect(controller.scriptedTakeMarks.dryRunOutput?.text == "preview")
     }
 
     @Test(arguments: [Eviction.fastest, .balanced])
@@ -1573,23 +1556,25 @@ struct DictationPipelineWiringTests {
         #expect(selected.evictions == 0)
         #expect(alternate.evictions == 1)
 
+        controller.clearPassiveHUD()
         request.dryRun = true
         request.engine = "other"
         let preview = try #require(await runner.run(request))
-        #expect(preview.ok)
+        try #require(preview.ok, "\(preview.problem ?? "")")
         #expect(preview.engine == "other")
         #expect(preview.text == "override engine")
         #expect(await waitFor { alternate.evictions == 2 })
         #expect(selected.evictions == 0)
         #expect(await inserted.text == "selected engine")
 
-        if tier == .balanced {
+        do {
             var expiring = settings
+            expiring.stt.eviction = .balanced
             expiring.stt.evictionIdleSeconds = 0
             controller.modelLoadedForTesting = { controller.updateSettings(expiring) }
             let overrideAfterSelected = try #require(await runner.run(request))
             controller.modelLoadedForTesting = nil
-            #expect(overrideAfterSelected.ok)
+            try #require(overrideAfterSelected.ok, "\(overrideAfterSelected.problem ?? "")")
             #expect(await waitFor { alternate.evictions == 3 && selected.evictions == 1 })
         }
 

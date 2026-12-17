@@ -46,7 +46,8 @@ final class VoiceCommandOutput {
     private var entry: HistoryEntry?
     private var asker: UUID?
     private var expiryTask: Task<Void, Never>?
-    private var clickedTask: Task<Void, Never>?
+    private var clickedTasks: [ObjectIdentifier: Task<Void, Never>] = [:]
+    var isRunningClickedCommand: Bool { !clickedTasks.isEmpty }
     private(set) var stops = 0
     var expirySleep: @MainActor (Double) async -> Void = { try? await Task.sleep(for: .seconds($0)) }
 
@@ -118,8 +119,7 @@ final class VoiceCommandOutput {
     func stop() {
         stops += 1
         StopGate.closeAll()
-        clickedTask?.cancel()
-        clickedTask = nil
+        for task in clickedTasks.values { task.cancel() }
         dismiss()
     }
 
@@ -148,9 +148,13 @@ final class VoiceCommandOutput {
         late.take = asker
         let startsAtClick = host.takeStarts
         let stopsAtClick = stops
-        clickedTask?.cancel()
-        clickedTask = Task { @MainActor [weak self] in
+        for task in clickedTasks.values { task.cancel() }
+        let click = ObjectIdentifier(late)
+        clickedTasks[click] = Task { @MainActor [weak self] in
             guard let self else { return }
+            defer {
+                if !late.started || late.outcome != nil { self.clickedTasks.removeValue(forKey: click) }
+            }
             let stillWanted: @MainActor () -> Bool = { [weak self] in
                 guard let self, let host = self.host else { return false }
                 return !Task.isCancelled && host.takeStarts == startsAtClick && self.stops == stopsAtClick
@@ -162,6 +166,7 @@ final class VoiceCommandOutput {
                 onLateResult: { [weak self] outcome in
                     late.outcome = outcome
                     self?.applyLateResult(late)
+                    if late.started { self?.clickedTasks.removeValue(forKey: click) }
                 })
             else { self.abandonClicked(entry, late: late, startsAtClick: startsAtClick); return }
             self.finishClicked(selection, entry: entry, late: late, startsAtClick: startsAtClick)
