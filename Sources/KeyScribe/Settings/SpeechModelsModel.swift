@@ -104,6 +104,7 @@ final class SpeechModelsModel: ObservableObject {
     private let markRemoved: (String) throws -> Void
     private let markFailed: (String) -> Void
     private let clearFailed: (String) -> Void
+    private let installIncomplete: (String) -> Bool
     // Parks `work` until the current dictation finishes if one is in flight, so a model delete never
     // removes files an in-flight dictation still needs.
     private let deferWhileBusy: (@escaping () -> Void) -> Void
@@ -132,6 +133,9 @@ final class SpeechModelsModel: ObservableObject {
         markRemoved: @escaping (String) throws -> Void = { try ModelInstallStore.markRemoved($0) },
         markFailed: @escaping (String) -> Void = { ModelHealthStore.markFailed($0) },
         clearFailed: @escaping (String) -> Void = { ModelHealthStore.clearFailed($0) },
+        installIncomplete: @escaping (String) -> Bool = { id in
+            EngineRegistry.engine(id, modelsDir: KeyScribePaths.modelsDir)?.verifyInstalled(in: KeyScribePaths.modelsDir) == false
+        },
         modelStatus: @escaping (String) async -> String? = EngineRegistry.modelStatus,
         failedEvictionDeadlineSeconds: Double = 30
     ) {
@@ -148,6 +152,7 @@ final class SpeechModelsModel: ObservableObject {
         self.markRemoved = markRemoved
         self.markFailed = markFailed
         self.clearFailed = clearFailed
+        self.installIncomplete = installIncomplete
         self.resolveModelStatus = modelStatus
         set = SpeechModelSet(
             catalog: EngineRegistry.availableCatalog,
@@ -294,6 +299,7 @@ final class SpeechModelsModel: ObservableObject {
 
     func test(_ id: String) {
         guard downloading[id] == nil, !verifying.contains(id), !deleting.contains(id) else { return }
+        guard !installIncomplete(id) else { return startDownload(id) }
         guard claimModelOperation(id) else {
             errors[id] = "Another model is still installing. Try again when it finishes."
             rebuild()

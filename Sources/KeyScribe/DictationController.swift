@@ -470,9 +470,9 @@ final class DictationController {
         agentTake.host = self
         engines.host = self
         engines.onPreparationChange = { [weak self] in self?.onModelPreparationChange?() }
-        engines.onPreparationFailed = { [weak self] id, error in
+        engines.onPreparationFailed = { [weak self] id, error, installIncomplete in
             self?.recordModelLoadFailure(id, error is DeadlineExceeded, String(describing: error))
-            self?.onModelPreparationFailed?(id)
+            if !installIncomplete { self?.onModelPreparationFailed?(id) }
         }
     }
 

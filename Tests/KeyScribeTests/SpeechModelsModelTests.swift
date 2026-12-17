@@ -33,7 +33,8 @@ final class SpeechModelsModelTests: XCTestCase {
         evict: ((String) async -> Void)? = nil,
         failedEvictionDeadlineSeconds: Double = 30,
         modelStatus: @escaping (String) async -> String? = { _ in nil },
-        download: @escaping (String, @escaping @Sendable (ModelLoadProgress) -> Void) async throws -> Void = { _, _ in }
+        download: @escaping (String, @escaping @Sendable (ModelLoadProgress) -> Void) async throws -> Void = { _, _ in },
+        installIncomplete: @escaping (String) -> Bool = { _ in false }
     ) -> SpeechModelsModel {
         SpeechModelsModel(
             activeId: activeId,
@@ -64,6 +65,7 @@ final class SpeechModelsModelTests: XCTestCase {
             },
             markFailed: { recorder.markedFailed.append($0) },
             clearFailed: { recorder.clearedFailed.append($0) },
+            installIncomplete: installIncomplete,
             modelStatus: modelStatus,
             failedEvictionDeadlineSeconds: failedEvictionDeadlineSeconds)
     }
@@ -335,6 +337,22 @@ final class SpeechModelsModelTests: XCTestCase {
         await settleTasks(model)
 
         XCTAssertEqual(recorder.evicted, [])
+    }
+
+    func testTestingAnIncompleteInstallDownloadsItInsteadOfQuarantiningIt() async throws {
+        let recorder = Recorder()
+        var downloads: [String] = []
+        let model = makeModel(
+            recorder: recorder, verifyResult: .passed, activeId: "parakeet",
+            download: { id, _ in downloads.append(id) }, installIncomplete: { $0 == "parakeet" })
+
+        model.test("parakeet")
+        await settleTasks(model)
+
+        XCTAssertEqual(downloads, ["parakeet"])
+        XCTAssertEqual(recorder.markedFailed, [])
+        XCTAssertEqual(recorder.removed, [])
+        XCTAssertEqual(recorder.activeChanges, [])
     }
 
     func testFailedSelfTestQuarantinesButKeepsFiles() async throws {

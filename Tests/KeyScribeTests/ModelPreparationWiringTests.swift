@@ -23,6 +23,7 @@ struct ModelPreparationWiringTests {
         let releaseFirstLoad: Signal?
         let failedLoads: Int
         let prepared: Prepared
+        var installComplete: Bool?
         private let lock = NSLock()
         private var counts = (loads: 0, transcribes: 0, evictions: 0)
 
@@ -59,6 +60,8 @@ struct ModelPreparationWiringTests {
         }
 
         func evict() async { lock.withLock { counts.evictions += 1 } }
+
+        func verifyInstalled(in modelsDir: URL) -> Bool? { installComplete }
     }
 
     private final class FakeAudio: AudioCapturing, @unchecked Sendable {
@@ -254,6 +257,19 @@ struct ModelPreparationWiringTests {
         #expect(parakeet.transcribes == 1)
         #expect(whisper.transcribes == 0)
         #expect(whisper.loads == 1)
+    }
+
+    @Test func aFailedReinstallIsNotAHealthFailure() async {
+        let prepared = Prepared()
+        let whisper = Engine("whisper", "Whisper", prepared: prepared, failedLoads: 1)
+        whisper.installComplete = false
+        let rig = rig([whisper], prepared: prepared)
+        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+
+        rig.controller.preloadActiveEngineIfNeeded()
+        #expect(await waitFor { rig.failures.loads == ["whisper"] })
+        #expect(rig.controller.preparingEngineId == nil)
+        #expect(rig.failures.preparations.isEmpty)
     }
 
     @Test func aStandInWhoseLoadFailsHandsTheTakeToThePreparingModel() async {

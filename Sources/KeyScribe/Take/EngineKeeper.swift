@@ -39,7 +39,7 @@ final class EngineKeeper {
     var isUsable: @MainActor (any SpeechEngine) -> Bool = { InstalledEngineFilter.shouldRun(engineId: $0.id) }
     var installIncomplete: (any SpeechEngine) -> Bool = { $0.verifyInstalled(in: KeyScribePaths.modelsDir) == false }
     var onPreparationChange: (() -> Void)?
-    var onPreparationFailed: ((String, Error) -> Void)?
+    var onPreparationFailed: ((_ id: String, _ error: Error, _ installIncomplete: Bool) -> Void)?
     private(set) var preparation = ModelPreparation()
     private var preparationEnd: Task<Bool, Never>?
     private var lent: [String: any SpeechEngine] = [:]
@@ -310,13 +310,15 @@ final class EngineKeeper {
                     first.resume(failure.map(PreparationOutcome.failed) ?? .loaded)
                 }
             }
-            self?.finishPreparation(engine, outcome: outcome, load: load)
+            self?.finishPreparation(engine, outcome: outcome, load: load, installIncomplete: repair)
             if case .loaded = outcome { return true }
             return false
         }
     }
 
-    private func finishPreparation(_ engine: any SpeechEngine, outcome: PreparationOutcome, load: Task<Error?, Never>) {
+    private func finishPreparation(
+        _ engine: any SpeechEngine, outcome: PreparationOutcome, load: Task<Error?, Never>, installIncomplete: Bool
+    ) {
         let succeeded = if case .loaded = outcome { true } else { false }
         preparation.finish(engine.id, succeeded: succeeded)
         preparationEnd = nil
@@ -330,9 +332,9 @@ final class EngineKeeper {
             }
         case .failed(let error):
             invalidateWarm(engine.id)
-            onPreparationFailed?(engine.id, error)
+            onPreparationFailed?(engine.id, error, installIncomplete)
         case .stalled:
-            onPreparationFailed?(engine.id, PreparationStalled())
+            onPreparationFailed?(engine.id, PreparationStalled(), installIncomplete)
             Task { @MainActor [weak self] in
                 guard await load.value == nil, let self, let host = self.host else { return }
                 if host.activeProviderEngine.id == engine.id {
