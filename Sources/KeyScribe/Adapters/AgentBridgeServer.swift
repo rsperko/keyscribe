@@ -47,8 +47,17 @@ final class AgentBridgeServer: @unchecked Sendable {
     private let onNotify: @Sendable (AgentEvent, @escaping @Sendable (Bool) -> Void) -> Void
     private let onReport: @Sendable (_ agent: String, _ installation: String, _ body: Data) -> Report
     private let queue = DispatchQueue(label: "com.keyscribe.agent-bridge")
+    enum Delay: Sendable {
+        case until(Date)
+        case after(TimeInterval)
+    }
+
+    typealias Schedule = @Sendable (DispatchQueue, Delay, @escaping @Sendable () -> Void) -> Void
+
+    private let now: @Sendable () -> Date
+    private let schedule: Schedule?
     private let activeWindow: TimeInterval
-    private var hangUpObserver: (@Sendable (Set<String>) -> Void)?
+    private var hangUpObserver: (queue: DispatchQueue, observe: @Sendable (Set<String>) -> Void)?
     private var cutObserver: (@Sendable (ReplyCut) -> Void)?
     private var hungUp: [String: Date] = [:]
     private var listenFD: Int32 = -1
@@ -92,11 +101,14 @@ final class AgentBridgeServer: @unchecked Sendable {
         excludes: @escaping @Sendable (_ session: String) -> Bool = { _ in false }, pollHold: TimeInterval = AgentBridgeServer.defaultPollHold,
         activeWindow: TimeInterval = AgentCommandQueue.activeWindow, ackTimeout: TimeInterval = AgentCommandQueue.ackTimeout,
         replyDeadline: TimeInterval = AgentBridgeServer.defaultReplyDeadline,
+        now: @escaping @Sendable () -> Date = Date.init, schedule: Schedule? = nil,
         onHello: @escaping @Sendable (AgentEvent.Hello, @escaping @Sendable (_ filedUnder: String?) -> Void) -> Void = { $1(nil) },
         onNotify: @escaping @Sendable (AgentEvent, @escaping @Sendable (Bool) -> Void) -> Void = { $1(false) },
         onReport: @escaping @Sendable (_ agent: String, _ installation: String, _ body: Data) -> Report = { _, _, _ in .refused },
         onEvent: @escaping @Sendable (AgentEvent) -> Void
     ) {
+        self.now = now
+        self.schedule = schedule
         self.onHello = onHello
         self.onNotify = onNotify
         self.onReport = onReport
@@ -144,11 +156,13 @@ final class AgentBridgeServer: @unchecked Sendable {
         accept.resume()
         acceptSource = accept
 
-        let tick = DispatchSource.makeTimerSource(queue: queue)
-        tick.schedule(deadline: .distantFuture)
-        tick.setEventHandler { [weak self] in self?.tick() }
-        tick.resume()
-        timer = tick
+        if schedule == nil {
+            let tick = DispatchSource.makeTimerSource(queue: queue)
+            tick.schedule(deadline: .distantFuture)
+            tick.setEventHandler { [weak self] in self?.tick() }
+            tick.resume()
+            timer = tick
+        }
 
         let id = UUID().uuidString
         do {
@@ -221,9 +235,9 @@ final class AgentBridgeServer: @unchecked Sendable {
 
     func enqueue(_ command: AgentCommand, for session: String, instance: String?, waitsForInstance: Bool) {
         queue.async {
-            self.commands.enqueue(command, for: session, instance: instance, waitsForInstance: waitsForInstance, at: Date())
+            self.commands.enqueue(command, for: session, instance: instance, waitsForInstance: waitsForInstance, at: self.now())
             self.flush(session: session)
-            self.wake(by: self.commands.nextDue(of: command.id, at: Date()))
+            self.wake(by: self.commands.nextDue(of: command.id, at: self.now()))
         }
     }
 
@@ -327,8 +341,8 @@ final class AgentBridgeServer: @unchecked Sendable {
         }
     }
 
-    func onHangUp(_ observe: @escaping @Sendable (_ agents: Set<String>) -> Void) {
-        queue.sync { hangUpObserver = observe }
+    func onHangUp(on delivery: DispatchQueue = .global(qos: .utility), _ observe: @escaping @Sendable (_ agents: Set<String>) -> Void) {
+        queue.sync { hangUpObserver = (delivery, observe) }
     }
 
     func onReplyCut(_ observe: @escaping @Sendable (ReplyCut) -> Void) {
@@ -336,16 +350,16 @@ final class AgentBridgeServer: @unchecked Sendable {
     }
 
     func isLive(session: String) -> Bool {
-        queue.sync { commands.isLive(session: session, at: Date()) }
+        queue.sync { commands.isLive(session: session, at: now()) }
     }
 
     func isLive(instance: String) -> Bool {
-        queue.sync { commands.isLive(instance: instance, at: Date()) }
+        queue.sync { commands.isLive(instance: instance, at: now()) }
     }
 
     func liveness(sessions: Set<String>, instances: Set<String>) -> AgentLiveness {
         queue.sync {
-            let now = Date()
+            let now = now()
             return AgentLiveness(
                 sessions: sessions.filter { commands.isLive(session: $0, at: now) },
                 instances: instances.filter { commands.isLive(instance: $0, at: now) })
@@ -360,17 +374,35 @@ final class AgentBridgeServer: @unchecked Sendable {
 
     private func reschedule() {
         rescheduled += 1
-        guard let timer else { return }
-        let next = [commands.nextDue(at: Date()), parked.map(\.deadline).min()].compactMap { $0 }.min()
+        guard timer != nil || schedule != nil else { return }
+        let next = [commands.nextDue(at: now()), parked.map(\.deadline).min()].compactMap { $0 }.min()
         guard next != wake else { return }
-        wake = next
-        timer.schedule(wallDeadline: next.map { .now() + max(0, $0.timeIntervalSinceNow) } ?? .distantFuture)
+        armTick(at: next)
     }
 
     private func wake(by due: Date?) {
-        guard let timer, let due, wake.map({ due < $0 }) ?? true else { return }
+        guard timer != nil || schedule != nil, let due, wake.map({ due < $0 }) ?? true else { return }
+        armTick(at: due)
+    }
+
+    private func armTick(at due: Date?) {
         wake = due
-        timer.schedule(wallDeadline: .now() + max(0, due.timeIntervalSinceNow))
+        if let schedule, let due {
+            schedule(queue, .until(due)) { [weak self] in
+                guard let self, self.wake == due else { return }
+                self.tick()
+            }
+        } else {
+            timer?.schedule(wallDeadline: due.map { .now() + max(0, $0.timeIntervalSinceNow) } ?? .distantFuture)
+        }
+    }
+
+    private func later(_ delay: Delay, _ work: @escaping @Sendable () -> Void) {
+        if let schedule { schedule(queue, delay, work); return }
+        switch delay {
+        case .until(let date): queue.asyncAfter(wallDeadline: .now() + max(0, date.timeIntervalSinceNow), execute: work)
+        case .after(let seconds): queue.asyncAfter(deadline: .now() + seconds, execute: work)
+        }
     }
 
     private func acceptAll() {
@@ -460,7 +492,7 @@ final class AgentBridgeServer: @unchecked Sendable {
             }
         }
         commands.ack(acks)
-        let now = Date()
+        let now = now()
         let named = asked.map { native, instance -> Member? in
             guard let agent = agentByInstance[instance], filedByInstance[instance].map({ $0.native == native }) ?? true else { return nil }
             return Member(session: self.session(native: native, instance: instance, agent: agent), instance: instance)
@@ -538,7 +570,7 @@ final class AgentBridgeServer: @unchecked Sendable {
     }
 
     private func tick() {
-        let now = Date()
+        let now = now()
         wake = nil
         ticked += 1
         commands.tick(at: now)
@@ -554,7 +586,7 @@ final class AgentBridgeServer: @unchecked Sendable {
 
     private func flush(session: String) {
         guard let polls = parkedBySession[session] else { return }
-        let now = Date()
+        let now = now()
         var answering: [(p: Parked, ready: [(Member, [AgentCommand])]?)] = []
         for (index, positions) in polls {
             var p = parked[index]
@@ -610,7 +642,7 @@ final class AgentBridgeServer: @unchecked Sendable {
                 onEvent(.undelivered(request: refusal.command.id, reason: refusal.reason.rawValue, handedOff: refusal.handedOff, instance: refusal.instance))
             }
         }
-        for refusal in commands.hello(session: hello.session, instance: hello.instance, connection: hello.connection ?? "", at: Date()) {
+        for refusal in commands.hello(session: hello.session, instance: hello.instance, connection: hello.connection ?? "", at: now()) {
             onEvent(.undelivered(request: refusal.command.id, reason: refusal.reason.rawValue, handedOff: refusal.handedOff, instance: refusal.instance))
         }
         let holding = parkedBySession[hello.session] ?? [:]
@@ -639,7 +671,7 @@ final class AgentBridgeServer: @unchecked Sendable {
         var ids: [String]
     }
 
-    private final class Reply {
+    private final class Reply: @unchecked Sendable {
         let source: DispatchSourceWrite
         let carried: [Carried]
         let holders: Set<AgentCommandQueue.Holder>
@@ -669,7 +701,7 @@ final class AgentBridgeServer: @unchecked Sendable {
 
     private func holdLive(touchingReleased: Bool = true) {
         let polling = parked.flatMap { p in p.members.map { AgentCommandQueue.Holder(instance: $0.instance, connection: p.connection) } }
-        commands.hold(Set(polling).union(replies.values.flatMap(\.holders)), at: Date(), touchingReleased: touchingReleased)
+        commands.hold(Set(polling).union(replies.values.flatMap(\.holders)), at: now(), touchingReleased: touchingReleased)
     }
 
     private func answer(_ p: Parked, with ready: [(Member, [AgentCommand])]) {
@@ -711,7 +743,7 @@ final class AgentBridgeServer: @unchecked Sendable {
         _ fd: Int32, status: Int, body: Data = Data(), carrying carried: [Carried] = [], holding holders: Set<AgentCommandQueue.Holder> = []
     ) {
         let data = AgentBridgeHTTP.response(status: status, body: body)
-        let started = Date()
+        let started = now()
         let first = send(data, from: 0, on: fd)
         guard first.cause == nil, first.sent < data.count else {
             finish(fd)
@@ -730,7 +762,7 @@ final class AgentBridgeServer: @unchecked Sendable {
         detach(fd)
         holdLive()
         source.resume()
-        queue.asyncAfter(deadline: .now() + replyDeadline) { [weak self, weak reply] in
+        later(.after(replyDeadline)) { [weak self, weak reply] in
             guard let self, let reply, self.replies[fd] === reply else { return }
             self.end(fd, cause: .deadline)
         }
@@ -751,7 +783,7 @@ final class AgentBridgeServer: @unchecked Sendable {
 
     private func noteCut(_ carried: [Carried], written: Int, of total: Int, since started: Date, cause: ReplyCut.Cause) {
         guard !carried.isEmpty else { return }
-        let replyCut = ReplyCut(written: written, total: total, elapsed: Date().timeIntervalSince(started), cause: cause)
+        let replyCut = ReplyCut(written: written, total: total, elapsed: now().timeIntervalSince(started), cause: cause)
         Log.agents.notice(
             "bridge reply cut after \(written, privacy: .public) of \(total, privacy: .public) bytes in \(Int(replyCut.elapsed * 1000), privacy: .public) ms by \(cause.rawValue, privacy: .public)")
         cutObserver?(replyCut)
@@ -763,10 +795,10 @@ final class AgentBridgeServer: @unchecked Sendable {
             batch[AgentCommandQueue.Holder(instance: c.instance, connection: c.connection), default: []].formUnion(c.ids)
         }
         if whole {
-            commands.written(batch, at: Date())
+            commands.written(batch, at: now())
             return reschedule()
         }
-        let refusals = commands.cut(batch, at: Date())
+        let refusals = commands.cut(batch, at: now())
         guard reporting else { return }
         for refusal in refusals {
             onEvent(.undelivered(request: refusal.command.id, reason: refusal.reason.rawValue, handedOff: refusal.handedOff, instance: refusal.instance))
@@ -810,20 +842,20 @@ final class AgentBridgeServer: @unchecked Sendable {
     private func noteHangUp(_ instances: Set<String>) {
         guard hangUpObserver != nil, !instances.isEmpty else { return }
         let armed = hungUp.values.min()
-        let due = Date().addingTimeInterval(activeWindow + 0.1)
+        let due = now().addingTimeInterval(activeWindow + 0.1)
         for instance in instances { hungUp[instance] = due }
         if armed == nil { checkHangUps(at: due) }
     }
 
     private func checkHangUps(at due: Date) {
-        queue.asyncAfter(wallDeadline: .now() + max(0, due.timeIntervalSinceNow)) { [weak self] in
+        later(.until(due)) { [weak self] in
             guard let self, let observe = self.hangUpObserver else { return }
-            let now = Date()
+            let now = self.now()
             let ready = self.hungUp.filter { $0.value <= now }
             for instance in ready.keys { self.hungUp[instance] = nil }
             let gone = ready.keys.filter { !self.commands.isLive(instance: $0, at: now) }
             let agents = Set(gone.compactMap { self.agentByInstance[$0] })
-            if !agents.isEmpty { DispatchQueue.global(qos: .utility).async { observe(agents) } }
+            if !agents.isEmpty { observe.queue.async { observe.observe(agents) } }
             if let next = self.hungUp.values.min() { self.checkHangUps(at: next) }
         }
     }

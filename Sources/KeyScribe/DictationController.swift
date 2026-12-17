@@ -364,6 +364,7 @@ final class DictationController {
         captureSelection: @escaping (ClipboardKeystroke) async -> String? = { await TextInserter.captureSelection(keystroke: $0) },
         clipboard: @escaping @MainActor () -> String? = TextInserter.currentClipboardText,
         agentClipboard: AgentClipboard = AgentClipboard(),
+        agentTiming: AgentTake.Timing? = nil,
         pressSnapshot: (@MainActor () -> TargetSnapshot)? = nil,
         snapshot: @escaping @MainActor () -> TargetSnapshot = { ContextProbe.snapshot() },
         snapshotAsync: (@MainActor () async -> TargetSnapshot)? = nil,
@@ -423,7 +424,7 @@ final class DictationController {
         self.commandOutput = VoiceCommandOutput(runner: self.voiceCommands, hud: self.hud, reporter: self.reporter)
         self.agentTake = AgentTake(
             hud: self.hud, output: self.agentOutput, voiceCommands: self.voiceCommands, submitKey: submitKey,
-            snapshotAsync: self.snapshotAsync, agentClipboard: agentClipboard)
+            snapshotAsync: self.snapshotAsync, agentClipboard: agentClipboard, timing: agentTiming)
         self.permits = permits
         self.recordModelLoadFailure = recordModelLoadFailure
         self.maxRecordingSeconds = maxRecordingSeconds
@@ -1026,8 +1027,8 @@ final class DictationController {
             return
         }
         session?.recorder.stopLimit()
-        session?.releasedAt = .now()
-        session?.agentFrontCutoff = .now + frontReadingGrace
+        session?.releasedAt = agentTake.dispatchNow()
+        session?.agentFrontCutoff = agentTake.now + frontReadingGrace
         onRecordingChanged?(false)
         machine.beginTranscribing()
         // Flip the HUD to transcribing now so the tail-drain (commit-on-release flush, ~one buffer) is

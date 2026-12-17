@@ -31,7 +31,10 @@ final class CodexDaemonClient: @unchecked Sendable {
         (home as NSString).appendingPathComponent("app-server-control/app-server-control.sock")
     }
 
+    typealias Schedule = @Sendable (DispatchQueue, TimeInterval, @escaping @Sendable () -> Void) -> Void
+
     let socketPath: String
+    private let scheduleCallTimeout: Schedule
     private let onNotification: @Sendable (CodexNotification) -> Void
     private let onClose: @Sendable () -> Void
     private let queue = DispatchQueue(label: "com.keyscribe.codex-daemon")
@@ -47,9 +50,11 @@ final class CodexDaemonClient: @unchecked Sendable {
     private var open = false
 
     init(
-        socketPath: String, onNotification: @escaping @Sendable (CodexNotification) -> Void, onClose: @escaping @Sendable () -> Void
+        socketPath: String, onNotification: @escaping @Sendable (CodexNotification) -> Void, onClose: @escaping @Sendable () -> Void,
+        scheduleCallTimeout: @escaping Schedule = { $0.asyncAfter(deadline: .now() + $1, execute: $2) }
     ) {
         self.socketPath = socketPath
+        self.scheduleCallTimeout = scheduleCallTimeout
         self.onNotification = onNotification
         self.onClose = onClose
     }
@@ -84,7 +89,7 @@ final class CodexDaemonClient: @unchecked Sendable {
                     return continuation.resume(throwing: Failure.rejected(code: nil, message: nil))
                 }
                 self.pending[id] = continuation
-                self.queue.asyncAfter(deadline: .now() + timeout) { self.pending.removeValue(forKey: id)?.resume(throwing: Failure.timedOut) }
+                self.scheduleCallTimeout(self.queue, timeout) { self.pending.removeValue(forKey: id)?.resume(throwing: Failure.timedOut) }
                 self.send(request)
             }
         }

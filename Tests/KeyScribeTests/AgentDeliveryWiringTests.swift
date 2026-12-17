@@ -280,6 +280,42 @@ struct AgentDeliveryWiringTests {
 
     private func agentMode() -> Mode { Mode.agentMode }
 
+    private final class FrontClock: @unchecked Sendable {
+        private let lock = NSLock()
+        private var instant = ContinuousClock.now
+        private var waiting: [UUID: (ContinuousClock.Instant, CheckedContinuation<Void, Never>)] = [:]
+
+        var now: ContinuousClock.Instant { lock.withLock { instant } }
+        var timing: AgentTake.Timing { .init(now: { self.now }, sleepUntil: sleep(until:)) }
+
+        func advance(by duration: Duration) {
+            let ready = lock.withLock {
+                instant += duration
+                let due = waiting.filter { $0.value.0 <= instant }
+                for id in due.keys { waiting.removeValue(forKey: id) }
+                return due.values.map { $0.1 }
+            }
+            for continuation in ready { continuation.resume() }
+        }
+
+        private func sleep(until deadline: ContinuousClock.Instant) async throws {
+            let id = UUID()
+            await withTaskCancellationHandler {
+                await withCheckedContinuation { continuation in
+                    let parked = lock.withLock {
+                        guard !Task.isCancelled, instant < deadline else { return false }
+                        waiting[id] = (deadline, continuation)
+                        return true
+                    }
+                    if !parked { continuation.resume() }
+                }
+            } onCancel: {
+                lock.withLock { waiting.removeValue(forKey: id) }?.1.resume()
+            }
+            try Task.checkCancellation()
+        }
+    }
+
     private func rig(
         _ transcript: String, modes: [Mode]? = nil, focused: String? = nil, enabled: Bool = true,
         connection: Connection? = nil, llm: (any LLMClient)? = nil, voiceCommands: VoiceCommandRunning? = nil,
@@ -287,7 +323,7 @@ struct AgentDeliveryWiringTests {
         firstPid: Int = 10,
         historyEnabled: Bool = true, receiptTimeout: Duration = .seconds(8), handOffLimit: Duration = .seconds(60),
         front: FrontWindow? = nil, sessionInFront: Front = Front(),
-        glance: (any AgentFronting)? = nil, engine: (any SpeechEngine)? = nil, frontGrace: Duration = .seconds(1),
+        glance: (any AgentFronting)? = nil, engine: (any SpeechEngine)? = nil, frontGrace: Duration = .seconds(1), clock: FrontClock? = nil,
         maxRecordingSeconds: Double = RecordingLimit.backstopSeconds, places: (any AgentPlaceReading)? = nil,
         clipboard: String? = nil, pasteboard: ((NSPasteboard) -> Void)? = nil, unconnected: [AgentCandidate] = [],
         hosts: [AgentHostIntegration] = [], addresses: [AgentNativeAddress] = []
@@ -353,6 +389,7 @@ struct AgentDeliveryWiringTests {
             },
             clipboard: { clipboard },
             agentClipboard: AgentClipboard(pasteboard: board, folder: supportDir.appendingPathComponent("clipboard"), restorePending: {}),
+            agentTiming: clock?.timing,
             snapshot: { front.snapshot },
             micStatus: { .granted },
             accessibilityGranted: { true },
@@ -3333,16 +3370,10 @@ struct AgentDeliveryWiringTests {
                 if declines { return .declined }
                 if misses { return .silent }
                 if held {
-                    while await MainActor.run(body: { !page.letGo }) {
-                        try? await Task.sleep(for: .milliseconds(5))
-                        if Task.isCancelled { break }
-                    }
+                    await waitFor { await MainActor.run { page.letGo } }
                     return .silent
                 }
-                while await MainActor.run(body: { !page.answers && !page.goesSilent }) {
-                    try? await Task.sleep(for: .milliseconds(5))
-                    if Task.isCancelled { return .silent }
-                }
+                guard await waitFor(within: waitForLimit * 2, { await MainActor.run { page.answers || page.goesSilent } }) else { return .silent }
                 if await MainActor.run(body: { page.goesSilent }) { return .silent }
                 return await MainActor.run {
                     .answered(UltimateHost.Report(conversation: page.shows, pageConversation: nil, on: true, newConversation: false, problem: nil))
@@ -3358,7 +3389,10 @@ struct AgentDeliveryWiringTests {
         case .noReportReleasedWhileTheFirstReadIsOutThenItMisses: .seconds(60)
         default: .milliseconds(300)
         }
-        let rig = await rig("Ping.", front: FrontWindow(snapshot), engine: engine, frontGrace: grace,
+        let crossesCutoff = heldUntilItRunsOut + [.noReportAnswersAfterTheCutoffWhileTranscribing, .answersAnotherBoxAfterTheCutoff,
+                                                  .noReportClickedAfterReleaseWhileHeld]
+        let clock = crossesCutoff.contains(read) ? FrontClock() : nil
+        let rig = await rig("Ping.", front: FrontWindow(snapshot), engine: engine, frontGrace: grace, clock: clock,
                             hosts: [AgentHostIntegration(kind: UltimateHost.kind, make: { ultimate })])
         defer { rig.cleanUp() }
         rig.controller.frontHoldLimit = held.contains(read) || read == .noReportAnswersAfterTheCutoffWhileTranscribing
@@ -3378,12 +3412,12 @@ struct AgentDeliveryWiringTests {
             rig.hub.handle(.shown(session: id("62"), on: true))
         }
         await rig.hub.refreshHostsForPress()
+        let press = DispatchTime.now()
         if read == .neverAnswersAfterAClickBeforePress || read == .missesItsDeadlineAfterAClickBeforePress {
-            await waitFor(within: .milliseconds(5)) { false }
-            rig.inputs.clickNow()
+            rig.inputs.note(at: press.uptimeNanoseconds - 1)
         }
         rig.controller.setNextModeOverride(id: Mode.agentModeId)
-        rig.controller.handleStart()
+        rig.controller.handleStart(pressedAt: press)
         await rig.controller.captureBringUpTask?.value
         await waitFor { page.reads > 0 }
         switch read {
@@ -3449,7 +3483,8 @@ struct AgentDeliveryWiringTests {
         if read == .neverAnswersAfterAClickAfterRelease { rig.inputs.clickNow() }
         let readsAtRelease = page.reads
         let waiting = { rig.hud.states.contains { if case .waitingForFront(_, "Ultimate for app", false) = $0 { true } else { false } } }
-        if held.contains(read) {
+        if held.contains(read) || heldUntilItRunsOut.contains(read) {
+            clock?.advance(by: grace + .milliseconds(1))
             engine.release.fire()
             #expect(await waitFor { waiting() })
             switch read {
@@ -3462,6 +3497,8 @@ struct AgentDeliveryWiringTests {
                 page.answers = true
             case .noReportClickedAfterReleaseWhileHeld:
                 rig.inputs.clickNow()
+            case _ where heldUntilItRunsOut.contains(read):
+                clock?.advance(by: rig.controller.frontHoldLimit)
             case .noReportPageReportsWhileHeld:
                 rig.hub.handle(.shown(session: id("61"), on: true))
                 page.goesSilent = true
@@ -3481,20 +3518,23 @@ struct AgentDeliveryWiringTests {
             }
         }
         if read == .noReportAnswersAfterTheCutoffWhileTranscribing {
-            await waitFor(within: .milliseconds(400)) { false }
+            clock?.advance(by: grace + .milliseconds(1))
             page.shows = "61"
             page.answers = true
             #expect(await waitFor { rig.controller.agentFocus?.id == id("61") })
         }
-        let settled = ContinuousClock.now
         if read == .answersAnotherBoxAfterTheCutoff {
-            await waitFor(within: .milliseconds(400)) { false }
+            clock?.advance(by: grace + .milliseconds(1))
             page.shows = "61"
             page.answers = true
             await rig.controller.agentFrontTask?.value
         }
         engine.release.fire()
-        await rig.controller.dictationTask?.value
+        if read == .noReportClickedAfterReleaseWhileHeld {
+            #expect(await waitFor { rig.controller.takeIdentity == nil })
+        } else {
+            await rig.controller.dictationTask?.value
+        }
         let sent = rig.sent.compactMap { if case .submit(_, let session, _, _, _, _, _, _) = $0.0 { session } else { nil } }
         let errors = rig.hud.states.compactMap { if case .error(let shown, _, _, _) = $0 { shown } else { nil } }
         let source = { await self.settledEntry(rig)?.facts?.first { $0.label == AgentHistoryFacts.frontReadLabel }?.value }
@@ -3514,7 +3554,6 @@ struct AgentDeliveryWiringTests {
             #expect(await source()?.hasPrefix("Read ") == true)
         case .noReportClickedAfterReleaseWhileHeld:
             #expect(sent.isEmpty, "\(errors)")
-            #expect(ContinuousClock.now - settled < waitForLimit / 2)
             #expect(errors.contains { $0.hasPrefix("Ultimate for app didn\u{2019}t answer in time. \(AgentOutput.nothingSent)") }, "\(errors)")
         case .noReportClickedWhileSpeakingThenAnswersWhileHeld, .noReportReadExpiresWhileHeldThenAnswers:
             #expect(sent == [id("61")], "\(errors)")
@@ -3595,7 +3634,9 @@ struct AgentDeliveryWiringTests {
             },
             activate: { _, _ in false })
         let snapshot = TargetSnapshot(bundleId: browser.bundle, pid: Int32(browser.pid), focusedWindowId: browser.window)
-        let rig = await rig("Plan the release.", front: FrontWindow(snapshot), frontGrace: grace,
+        let clock = late == nil ? nil : FrontClock()
+        let engine = late == nil ? nil : BlockedEngine()
+        let rig = await rig("Plan the release.", front: FrontWindow(snapshot), engine: engine, frontGrace: grace, clock: clock,
                             hosts: [AgentHostIntegration(kind: UltimateHost.kind, make: { ultimate })])
         defer { rig.cleanUp() }
         rig.controller.hostRereadInterval = .milliseconds(50)
@@ -3633,20 +3674,29 @@ struct AgentDeliveryWiringTests {
                     server.page = pageShowsAfter
                     rig.hub.handle(.shown(session: id(pageShowsAfter), on: true, pageConversation: pageShowsAfter))
                 }
-                try? await Task.sleep(for: .milliseconds(when == .whileSpeaking ? 150 : 40))
+                if late == nil { try? await Task.sleep(for: .milliseconds(when == .whileSpeaking ? 150 : 40)) }
+                else { await rig.hub.refreshHostsForPress() }
             }
         }
         rig.controller.setNextModeOverride(id: Mode.agentModeId)
         rig.controller.handleStart()
         await rig.controller.captureBringUpTask?.value
-        await waitFor(within: .milliseconds(500)) { false }
-        if when == .whileSpeaking { await play() }
-        await waitFor(within: .milliseconds(200)) { false }
+        if late == nil {
+            await waitFor(within: .milliseconds(500)) { false }
+            if when == .whileSpeaking { await play() }
+            await waitFor(within: .milliseconds(200)) { false }
+        } else {
+            await waitUntilParkedOnHostReport(rig.hub)
+        }
         rig.controller.handleCommit()
         if when == .justAfterRelease {
-            if late == .afterTheCutoff { await waitFor(within: .milliseconds(1300)) { false } }
+            if late == .afterTheCutoff {
+                clock?.advance(by: grace + .milliseconds(1))
+                await rig.controller.agentFrontTask?.value
+            }
             await play()
         }
+        engine?.release.fire()
         await rig.controller.dictationTask?.value
         let submitted = rig.sent.compactMap { if case .submit(_, let session, _, _, _, _, _, _) = $0.0 { session } else { nil } }
         return (submitted, rig.hud.states, server.reads - readsBefore, server.addressReads - addressReadsBefore)

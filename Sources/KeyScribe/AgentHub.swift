@@ -214,6 +214,8 @@ final class AgentHub {
     private let hostOpenDeadline: Duration?
     var sleep: @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
     var handOffSleep: @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
+    var scheduleReceiptTimeout: (@escaping @MainActor () async -> Void) -> Void = { action in Task { await action() } }
+    var timerSleep: @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
     private let hostConfirmDelay: Duration
     private let heldLimit: Duration
     private(set) var retryWaiting: Set<String> = []
@@ -905,7 +907,7 @@ final class AgentHub {
 
     func nextHostReport(
         since mark: HostReportMark, watching copySlot: String? = nil, awaitingRefresh: Bool = false, wakesOnInput: Bool = false,
-        before deadline: ContinuousClock.Instant
+        before deadline: ContinuousClock.Instant, timing: AgentTake.Timing? = nil
     ) async -> Bool {
         let id = nextHostReportWaiter
         nextHostReportWaiter += 1
@@ -915,12 +917,13 @@ final class AgentHub {
         if let copySlot { copies.insert(copySlot) }
         return await withTaskCancellationHandler {
             await withCheckedContinuation { continuation in
-                guard !Task.isCancelled, !stopped, ContinuousClock.now < deadline else { return continuation.resume(returning: false) }
+                guard !Task.isCancelled, !stopped, (timing?.now() ?? ContinuousClock.now) < deadline else { return continuation.resume(returning: false) }
                 if copies.contains(where: { hostReportsHeard[$0, default: 0] != mark.heard[$0, default: 0] }) {
                     return continuation.resume(returning: true)
                 }
                 let timer = Task { @MainActor [weak self] in
-                    try? await Task.sleep(until: deadline)
+                    if let timing { try? await timing.sleepUntil(deadline) }
+                    else { try? await Task.sleep(until: deadline) }
                     self?.resumeHostReportWaiter(id, false)
                 }
                 hostReportWaiters[id] = HostReportWaiter(copies: copies, continuation: continuation, timer: timer)
@@ -2160,8 +2163,8 @@ final class AgentHub {
         let started = now()
         goneSince[session] = started
         let grace = disconnectGrace
-        Task { [weak self] in
-            try? await Task.sleep(for: grace)
+        Task { [weak self, timerSleep] in
+            try? await timerSleep(grace)
             self?.refresh()
         }
         return started
@@ -3451,8 +3454,8 @@ final class AgentHub {
         trace(request) { $0.check = .asked }
         send(.check(id: check, expectedSession: conversation, request: entry.wire, expiresAt: deadline(after: checkWait)), to: conversation)
         let wait = checkWait
-        Task { [weak self] in
-            try? await Task.sleep(for: wait)
+        Task { [weak self, timerSleep] in
+            try? await timerSleep(wait)
             self?.checkUnanswered(request, check: check)
         }
     }
@@ -3468,10 +3471,10 @@ final class AgentHub {
         transport.enqueue(
             .check(id: check, expectedSession: conversation, request: entry.wire, expiresAt: deadline(after: limit)),
             for: conversation, instance: instance, waitsForInstance: true)
-        Task { [weak self] in
-            try? await Task.sleep(for: wait)
+        Task { [weak self, timerSleep] in
+            try? await timerSleep(wait)
             self?.checkUnanswered(request, check: check)
-            try? await Task.sleep(for: limit - wait)
+            try? await timerSleep(limit - wait)
             self?.checkExpired(request, check: check)
         }
         return true
@@ -3746,7 +3749,7 @@ final class AgentHub {
                 images: takesImages(message.conversation) ? message.images : [], box: box, merge: merge),
             to: message.conversation)
         let (timeout, limit, sleep) = (receiptTimeout, handOffLimit, handOffSleep)
-        Task { [weak self] in
+        scheduleReceiptTimeout { [weak self] in
             try? await sleep(timeout)
             guard self?.requests[message.id]?.attempt == attempt else { return }
             self?.doubt(message.id)
@@ -3931,8 +3934,8 @@ final class AgentHub {
 
     private func releaseAgain(_ conversation: String, after wait: Duration) {
         guard retryWaiting.insert(conversation).inserted else { return }
-        Task { [weak self] in
-            try? await Task.sleep(for: wait)
+        Task { [weak self, timerSleep] in
+            try? await timerSleep(wait)
             guard let self else { return }
             self.retryWaiting.remove(conversation)
             if !self.stopped { self.releaseHeld() }
@@ -3959,8 +3962,8 @@ final class AgentHub {
             guard let self, self.holds(id, since: since) else { return false }
             return !following || self.uncertainHosted[request] != nil
         }
-        Task { [weak self, weak source] in
-            try? await Task.sleep(for: delay)
+        Task { [weak self, weak source, timerSleep] in
+            try? await timerSleep(delay)
             guard let source, self?.stopped == false, stillUncertain(), await source.host.confirm(request: request, at: location) == true,
                   let self, !self.stopped, stillUncertain()
             else { return }

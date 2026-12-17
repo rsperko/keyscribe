@@ -51,10 +51,11 @@ private final class DeadlineContinuation<T: Sendable>: @unchecked Sendable {
 // (see SingleFlightDeadline).
 public func runWithDeadline<T: Sendable>(
     seconds: Double,
+    waitToExpire: (@Sendable () async throws -> Void)? = nil,
     operation: @escaping @Sendable () async throws -> T,
     onSettled: (@Sendable () -> Void)? = nil
 ) async throws -> T {
-    try await runWithBudget(allowedSeconds: { seconds }, operation: operation, onSettled: onSettled)
+    try await runWithBudget(allowedSeconds: { seconds }, waitToExpire: waitToExpire, operation: operation, onSettled: onSettled)
 }
 
 // runWithDeadline over a window that may be EXTENDED while the operation runs, for work whose acceptable
@@ -62,6 +63,7 @@ public func runWithDeadline<T: Sendable>(
 // one sleep, so a raise always lands. Bounding the extension is the caller's job; this waits as told.
 public func runWithBudget<T: Sendable>(
     allowedSeconds: @escaping @Sendable () -> Double,
+    waitToExpire: (@Sendable () async throws -> Void)? = nil,
     operation: @escaping @Sendable () async throws -> T,
     onSettled: (@Sendable () -> Void)? = nil
 ) async throws -> T {
@@ -86,12 +88,16 @@ public func runWithBudget<T: Sendable>(
                 // The window opens when the TIMER arms, not when the caller called: a timer starved by the
                 // operation blocking the cooperative pool must still grant the full window rather than wake to
                 // find it already gone (DeadlineTests.cancelledTimerNeverResumesFailureAfterFastSuccess).
-                let origin = DispatchTime.now()
-                while true {
-                    let elapsed = Double(DispatchTime.now().uptimeNanoseconds - origin.uptimeNanoseconds) / 1e9
-                    let remaining = allowedSeconds() - elapsed
-                    if remaining <= 0 { break }
-                    do { try await Task.sleep(for: .seconds(remaining)) } catch { return }
+                if let waitToExpire {
+                    do { try await waitToExpire() } catch { return }
+                } else {
+                    let origin = DispatchTime.now()
+                    while true {
+                        let elapsed = Double(DispatchTime.now().uptimeNanoseconds - origin.uptimeNanoseconds) / 1e9
+                        let remaining = allowedSeconds() - elapsed
+                        if remaining <= 0 { break }
+                        do { try await Task.sleep(for: .seconds(remaining)) } catch { return }
+                    }
                 }
                 // `break` can reach here without ever touching a cancellable sleep, so the sleep's throw is NOT
                 // the only thing that must stop a doomed timer.

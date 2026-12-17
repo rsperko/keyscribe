@@ -169,6 +169,26 @@ final class AgentTake {
     private func runningAgent(of conversation: String) -> String? {
         host?.agents?.directory.conversations.first { $0.id == conversation }?.runningAgent
     }
+    struct Timing: Sendable {
+        let now: @Sendable () -> ContinuousClock.Instant
+        let sleepUntil: @Sendable (ContinuousClock.Instant) async throws -> Void
+        var dispatchNow: @Sendable () -> DispatchTime = DispatchTime.now
+    }
+
+    private let timing: Timing?
+    func dispatchNow() -> DispatchTime { timing?.dispatchNow() ?? DispatchTime.now() }
+    var now: ContinuousClock.Instant { timing?.now() ?? ContinuousClock.now }
+
+    private func sleep(for duration: Duration) async throws {
+        if let timing { try await timing.sleepUntil(timing.now() + duration) }
+        else { try await Task.sleep(for: duration) }
+    }
+
+    private func waitsUntil(_ deadline: ContinuousClock.Instant) -> (@Sendable () async throws -> Void)? {
+        guard let timing else { return nil }
+        return { try await timing.sleepUntil(deadline) }
+    }
+
     static let readingGrace: Duration = .seconds(1)
     static let holdLimit: Duration = .seconds(6)
     var frontReadingGrace = AgentTake.readingGrace
@@ -185,8 +205,9 @@ final class AgentTake {
     init(
         hud: HUDChannel, output: AgentOutput, voiceCommands: VoiceCommandRunning,
         submitKey: @escaping (Mode.Submit) async -> Void, snapshotAsync: @escaping @MainActor () async -> TargetSnapshot,
-        agentClipboard: AgentClipboard
+        agentClipboard: AgentClipboard, timing: Timing? = nil
     ) {
+        self.timing = timing
         self.hud = hud
         self.output = output
         self.voiceCommands = voiceCommands
@@ -234,7 +255,8 @@ final class AgentTake {
 
     private func settlePlaceNames(_ agents: AgentHub) async -> Bool {
         if let reading = agents.placeTracker?.reading {
-            _ = try? await runWithDeadline(seconds: DictationController.seconds(placeNamesGrace)) { await reading.value }
+            _ = try? await runWithDeadline(
+                seconds: DictationController.seconds(placeNamesGrace), waitToExpire: waitsUntil(now + placeNamesGrace)) { await reading.value }
         }
         let ids = (host?.agentSnapshot?.conversations ?? agents.directory.conversations).map(\.id)
         return agents.placeTracker?.reading == nil && !agents.placesUnread(ids)
@@ -246,7 +268,7 @@ final class AgentTake {
             host.agentPaneProblem = "\(Branding.appName)\u{2019}s own window is in front."
             return
         }
-        let pressDeadline = ContinuousClock.now + frontReadingGrace
+        let pressDeadline = now + frontReadingGrace
         host.agentFrontReader = AgentFrontReader(reading: true, read: .out, named: host.captureOrigin?.pid.flatMap(appName))
         host.agentFrontTask?.cancel()
         host.agentFrontTask = Task { @MainActor [weak self, weak host, weak agents] in
@@ -271,7 +293,7 @@ final class AgentTake {
             var copySlot: String?
             var recovery: AgentHub.HostRecovery?
             var rereadEvery = hostRereadInterval
-            var nextReread = ContinuousClock.now
+            var nextReread = now
             var shownPort: Int?
             var shownTrace: Int?
             var missedRead = false
@@ -288,7 +310,7 @@ final class AgentTake {
                 recovery = recovery ?? check.recovery
             }
             @MainActor func readFront(_ agents: AgentHub, fresh: Bool) async -> Bool {
-                let asking = DispatchTime.now().uptimeNanoseconds
+                let asking = dispatchNow().uptimeNanoseconds
                 var reported: (@MainActor (AgentHub.HostFrontCheck) -> Void)?
                 if fresh { host.agentFrontReader.read = .out }
                 if fresh {
@@ -333,7 +355,7 @@ final class AgentTake {
                 host.agentFrontCutoff ?? (recovery == nil ? pressDeadline : nil)
             }
             @MainActor func stillWaiting(_ host: AgentTakeHost) -> Bool {
-                waitsUntil(host).map { ContinuousClock.now < $0 } ?? true
+                waitsUntil(host).map { now < $0 } ?? true
             }
             while shown == nil, !Task.isCancelled, host.takeIdentity === identity, let agents, stillWaiting(host) {
                 if host.agentFrontReader.again, mayRereadFront(host) {
@@ -345,18 +367,18 @@ final class AgentTake {
                 guard notReady != nil || refreshing || recovery != nil else { break }
                 if let notReady { host.agentHostCopyNotReady = notReady }
                 let polling = recovery != nil && notReady.map { if case .notAnswering = $0 { true } else { false } } == true
-                if let recovery, polling, ContinuousClock.now >= nextReread {
+                if let recovery, polling, now >= nextReread {
                     agents.reread(host: recovery.host)
-                    nextReread = .now + rereadEvery
+                    nextReread = now + rereadEvery
                     rereadEvery = min(rereadEvery * 2, frontReadingGrace)
                 }
-                var until = waitsUntil(host) ?? .now + frontReadingGrace
+                var until = waitsUntil(host) ?? now + frontReadingGrace
                 if polling { until = min(until, nextReread) }
-                if missedRead { until = min(until, .now + hostRereadInterval) }
+                if missedRead { until = min(until, now + hostRereadInterval) }
                 let woke = await agents.nextHostReport(
-                    since: mark, watching: copySlot, awaitingRefresh: refreshing, wakesOnInput: true, before: until)
+                    since: mark, watching: copySlot, awaitingRefresh: refreshing, wakesOnInput: true, before: until, timing: timing)
                 guard woke || (!agents.stopped && !Task.isCancelled && stillWaiting(host)) else { break }
-                if polling, agents.copyReported(copySlot, since: mark) { nextReread = .now }
+                if polling, agents.copyReported(copySlot, since: mark) { nextReread = now }
                 mark = agents.hostReportMark()
                 if host.agentFrontReader.again, mayRereadFront(host) { continue }
                 if await readFront(agents, fresh: host.agentFrontReader.fresh) { return }
@@ -530,12 +552,12 @@ final class AgentTake {
     }
 
     private func inGrace(_ host: AgentTakeHost) -> Bool {
-        host.agentFrontCutoff.map { ContinuousClock.now <= $0 } ?? true
+        host.agentFrontCutoff.map { now <= $0 } ?? true
     }
 
     private func inTime(_ host: AgentTakeHost) -> Bool {
         guard let cutoff = host.agentFrontCutoff else { return true }
-        let now = ContinuousClock.now
+        let now = self.now
         return now <= cutoff || now <= cutoff + frontHoldLimit && mayHold(host)
     }
 
@@ -578,7 +600,7 @@ final class AgentTake {
     private func capture(_ shown: FrontSession, starts: Bool, source: CapturedFocus.Source, readAt: UInt64? = nil, trace: Int? = nil) {
         guard let host else { return }
         host.agentFrontReader.capturedTrace = trace
-        let captured = CapturedFocus(id: shown.id, readAt: readAt ?? DispatchTime.now().uptimeNanoseconds, app: shown.app, source: source)
+        let captured = CapturedFocus(id: shown.id, readAt: readAt ?? dispatchNow().uptimeNanoseconds, app: shown.app, source: source)
         host.agentFocus = starts ? nil : captured
         host.agentNewConversation = starts ? captured : nil
         host.agentHostCopyNotReady = nil
@@ -607,9 +629,9 @@ final class AgentTake {
         host.agentFrontTask?.cancel()
         host.agentFrontTask = Task { @MainActor [weak self, weak host, weak agents] in
             defer { self?.readingEnded(identity, snapshot: snapshot) }
-            if !afterInput, let pause = self?.hostRereadInterval { try? await Task.sleep(for: pause) }
+            if !afterInput, let self { try? await self.sleep(for: self.hostRereadInterval) }
             guard let self, let agents, !Task.isCancelled else { return }
-            let asking = DispatchTime.now().uptimeNanoseconds
+            let asking = dispatchNow().uptimeNanoseconds
             let check = await agents.checkHostFront(fresh: true, answerWithin: frontAnswerLimit) { [weak self] early in
                 self?.takeReport(early, identity: identity, snapshot: snapshot)
             }
@@ -732,9 +754,9 @@ final class AgentTake {
 
     private func holdForAgentInFront(keeping words: String?) async -> Double? {
         var heldAt: ContinuousClock.Instant?
-        let heldFor = { heldAt.map { DictationController.seconds(ContinuousClock.now - $0) } }
+        let heldFor = { heldAt.map { DictationController.seconds(self.now - $0) } }
         while let host, let task = host.agentFrontTask {
-            let now = ContinuousClock.now
+            let now = self.now
             var until = host.agentFrontCutoff ?? now + frontReadingGrace
             if let cutoff = host.agentFrontCutoff, now >= cutoff, now < cutoff + frontHoldLimit, waitsOnSlowPage(host) {
                 until = cutoff + frontHoldLimit
@@ -748,11 +770,12 @@ final class AgentTake {
             }
             var ended = false
             if until > now {
-                ended = (try? await runWithDeadline(seconds: DictationController.seconds(now.duration(to: until))) { await task.value; return true }) == true
+                ended = (try? await runWithDeadline(
+                    seconds: DictationController.seconds(now.duration(to: until)), waitToExpire: waitsUntil(until)) { await task.value; return true }) == true
             }
             if Task.isCancelled { return heldFor() }
             if host.agentFrontTask != task { continue }
-            if !ended, heldAt == nil, let cutoff = host.agentFrontCutoff, ContinuousClock.now < cutoff + frontHoldLimit, waitsOnSlowPage(host) {
+            if !ended, heldAt == nil, let cutoff = host.agentFrontCutoff, self.now < cutoff + frontHoldLimit, waitsOnSlowPage(host) {
                 continue
             }
             host.agentFrontTask?.cancel()
@@ -1356,9 +1379,9 @@ final class AgentTake {
         let typedBefore = agents.typedCount(id)
         if steering == nil { agents.awaitTypedTurn(of: id, request: request) }
         await submitKey(.return)
-        let deadline = ContinuousClock.now + promptBoxConfirmation
-        while agents.typedCount(id) == typedBefore, ContinuousClock.now < deadline {
-            try? await Task.sleep(for: .milliseconds(20))
+        let deadline = now + promptBoxConfirmation
+        while agents.typedCount(id) == typedBefore, now < deadline {
+            try? await sleep(for: .milliseconds(20))
         }
         guard agents.typedCount(id) > typedBefore else {
             agents.forgetTypedTurn(of: id, request: request)
