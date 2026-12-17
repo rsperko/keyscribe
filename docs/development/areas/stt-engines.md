@@ -14,6 +14,11 @@ M3 Pro under macOS 27.2.1 during its post-download self-test (2026-12-15); it no
 Document the measured reason for a compute route here, naming the Mac and macOS version. Re-measure
 on a new major macOS version. Bump the compile-cache route when changing compute units.
 
+Every Core ML load in the app names its compute units, because a library default can include the GPU
+(WhisperKit's mel, the spoken voice's tail before macOS 27, Cohere's alignment heads). `SourceInvariants.noGPU`
+rejects the GPU spellings and the bare constructors that fall back to a default; `NoGPUComputeUnitsTests` reads
+the units each engine passes or inherits, so a dependency bump that moves a default onto the GPU fails a test.
+
 Measured 2026-12-17 on an M5 Pro (macOS 27.0.1) and an M1 Pro with 16 GB (macOS 26.5.2), in that
 order below. Dictation measurements used the 107-clip `corpus/stt` set.
 
@@ -23,7 +28,8 @@ order below. Dictation measurements used the 107-clip `corpus/stt` set.
   memory was about 240 MB. The former GPU Turbo build on M1 took 2.4 s per dictation, RTF 0.574, and
   3.6 GB resident. Turbo took 557 s to prepare on the M1 Neural Engine; on M6, preparation was reported
   at 20+ minutes with disk-filling swap (argmax-oss-swift #560). That preparation cost is why the
-  standard build ships. An old Turbo install downloads the standard build again in the background (see Preparation and stand-in takes).
+  standard build ships. It installs into its own folder; the Turbo folder stays until the standard build
+loads (see Preparation and stand-in takes).
 - **Whisper Small:** the same compute route took 19 s / 41 s to prepare, 0.24–0.41 s per dictation,
   and scored 7.9% WER (GPU 7.7%). On M1, memory was 79 MB vs 1.18 GB on GPU.
 - **Parakeet TDT-CTC 110M:** CPU WER was 11.8% / 11.5% (GPU 12.0%); first dictation took 54 / 75 ms
@@ -47,23 +53,43 @@ app one recompile. At launch the app also removes older OS-build caches when the
 and sweeps untracked entries once per build. If a window blocks the sweep, the next launch tries again.
 The dev CLI records loads and reconciles removals but does not sweep.
 
+A path that a live entry claims is never reclaimed, even when a dead entry claims it too: two overlapping load
+windows each record the other's new paths, and reclaiming them would cost the live model its compile. Keys
+outside the speech catalog (the spoken voice, the voice-activity model) take their current route from
+`CompileRoutes`, fed by the owner's own constant.
+
 ## Preparation and stand-in takes
 
 A catalog entry with `slowFirstLoadPerOSBuild` compiles on its first load under each macOS build, which takes
-minutes on the Neural Engine where later loads take about a second. Every
-successful load through `CompileTrackedEngine` records the model's OS build and compute route in
-`prepared-models.json` beside the compile cache (`ModelPreparationStore`), so the record and the compiled models
-share one cache folder and one variant. A flagged model with no record for the current build and route is not
-ready (`ModelPreparation.isReady`). Deleting a model's files forgets its record.
+minutes on the Neural Engine where later loads take about a second. A model is ready when it is loaded, or when
+the compile-cache ledger for this build has a live entry for its key, install folders and current route with
+every path present (`ModelReadiness`, `CoreMLCompileCache.isCompiled`). Engines that compile no Core ML model
+(`EngineKind.compilesCoreMLModels`) are always ready. The cache keeps the answer in memory and refreshes it when
+a load window closes and after each reconcile, so a press reads no file.
 
-`EngineKeeper.preload` prepares a model that is not ready instead of preloading it, whatever the eviction tier:
-one preparation at a time, started only while no take runs, then the tier's normal eviction. A model the launch
-reconcile dropped from the installed set (an app update changed its files) is reinstalled the same way through
-`load(progress:)`. A take on a model that is not ready borrows another (`ModelPreparation.engine(forTakeOn:)`):
-installed, usable, ready, and either reading the samples at the capture's rate or reading the WAV. A borrowed
-model is evicted when the preparation ends. A failed preparation is not retried until the next launch; it runs
-the model's self-test, and takes wait for the selected model meanwhile. The decision table is
-`ModelPreparationTests`.
+`EngineKeeper.preload` prepares a flagged model that is not ready instead of preloading it, whatever the
+eviction tier: one preparation at a time, started only while no take runs, then the tier's eviction. An install
+that is incomplete is loaded through `load(progress:)`, which downloads it. A preparation that reports no
+progress for `EngineKeeper.preparationStallSeconds` (480 s, over twice the slowest measured preparation, 215 s
+for Whisper Large on an M1 Pro, 2026-12-17) counts as failed; a load that finishes later still makes the model
+ready, and then follows the tier. A failed preparation is not retried until the next launch and runs the
+model's self-test.
+
+A take decides at press whether a stand-in transcribes it (`ModelPreparation.standIn`): only when the selected
+model is flagged and not ready, and only a model that is installed, usable, ready, able to read this capture,
+not heavy on this Mac (`ModelMemory`), and multilingual when the selected model is. Loaded models rank first,
+then the lowest average WER, with Apple Speech last. The stand-in's recording limit and recognition-bias choice
+apply. A stand-in whose load fails hands the take to the selected model; a take on a selected model that is being
+prepared waits for the preparation to end instead of the general load deadline (`ModelPreparation.commitLoad`).
+The model that transcribed follows the eviction tier; borrowed models are also evicted when the preparation ends
+and under memory pressure. The orderings are the grid in `ModelPreparationTests`.
+
+An entry's `supersededInstallDirs` names the folders an older build of it used. While one of them is on disk, a
+model that is selected or marked installed and whose own install is incomplete stays installed
+(`ModelMaintenance.awaitingReinstall`), so preparation downloads it on every launch until it loads. A load of the
+complete install then removes the older folder (`CompileTrackedEngine`). The models folder is shared between
+builds: an older build that still expects the older folder finds it gone and drops the model from the installed
+list, and the next launch of this build adopts the complete install again.
 
 ## Platform facts
 
