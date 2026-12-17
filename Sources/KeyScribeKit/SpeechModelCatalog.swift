@@ -124,7 +124,7 @@ public enum SpeechModelCatalog {
             summary: "Smaller than Whisper Large v3, with lower accuracy.",
             languageCount: 1, approxDownloadBytes: 220_000_000, systemManaged: false,
             isDefaultEnglish: false, supportsRecognitionBias: true, averageWER: 11.05, realTimeFactor: 0.059,
-            approxMemoryBytes: 1_200_000_000, computeRoute: 2),
+            approxMemoryBytes: 150_000_000, computeRoute: 2),
         SpeechModelInfo(
             id: "whisper", kind: .whisper, displayName: "Whisper Large v3",
             summary: "The most languages.",
