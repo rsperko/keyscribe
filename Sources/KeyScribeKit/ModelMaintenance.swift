@@ -45,13 +45,20 @@ public enum ModelMaintenance {
     }
 
     public static func awaitingReinstall(
-        catalog: [SpeechModelInfo], completeIds: Set<String>, dirsOnDisk: Set<String>, markedIds: Set<String>,
-        selectedId: String?
+        catalog: [SpeechModelInfo], completeIds: Set<String>, dirsOnDisk: Set<String>, selectedId: String?
     ) -> Set<String> {
         Set(catalog.filter { model in
-            !completeIds.contains(model.id)
-                && (markedIds.contains(model.id) || model.id == selectedId)
+            model.id == selectedId && !completeIds.contains(model.id)
                 && !dirsOnDisk.isDisjoint(with: model.supersededInstallDirs)
         }.map(\.id))
+    }
+
+    public static func supersededDirsToRemove(
+        catalog: [SpeechModelInfo], completeIds: Set<String>, markedIds: Set<String>, awaitingIds: Set<String>,
+        dirsOnDisk: Set<String>, ownedDirs: Set<String>
+    ) -> Set<String> {
+        Set(catalog.filter { model in
+            (completeIds.contains(model.id) || markedIds.contains(model.id)) && !awaitingIds.contains(model.id)
+        }.flatMap(\.supersededInstallDirs)).intersection(dirsOnDisk).subtracting(ownedDirs)
     }
 }

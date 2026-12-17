@@ -74,13 +74,26 @@ final class EngineInstallDetectionTests: XCTestCase {
         XCTAssertEqual(engine.verifyInstalled(in: dir), false)
         let dirsOnDisk: Set<String> = ["whisper", "whisper-large-v3"]
         let awaiting = ModelMaintenance.awaitingReinstall(
-            catalog: [info], completeIds: [], dirsOnDisk: dirsOnDisk, markedIds: [engine.id], selectedId: nil)
+            catalog: [info], completeIds: [], dirsOnDisk: dirsOnDisk, selectedId: engine.id)
         XCTAssertEqual(awaiting, [engine.id])
         let plan = ModelMaintenance.reconcile(
             knownIds: [engine.id], owned: [engine.id: engine.installDirNames], completeIds: awaiting,
             dirsOnDisk: dirsOnDisk, markedIds: [engine.id])
         XCTAssertEqual(plan.installed, [engine.id])
         XCTAssertEqual(plan.removeDirs, [])
+        XCTAssertEqual(ModelMaintenance.supersededDirsToRemove(
+            catalog: [info], completeIds: [], markedIds: [engine.id], awaitingIds: awaiting, dirsOnDisk: dirsOnDisk,
+            ownedDirs: Set(engine.installDirNames)), [])
+
+        let unselected = ModelMaintenance.awaitingReinstall(
+            catalog: [info], completeIds: [], dirsOnDisk: dirsOnDisk, selectedId: "parakeet")
+        XCTAssertEqual(unselected, [])
+        XCTAssertEqual(ModelMaintenance.reconcile(
+            knownIds: [engine.id], owned: [engine.id: engine.installDirNames], completeIds: unselected,
+            dirsOnDisk: dirsOnDisk, markedIds: [engine.id]).installed, [])
+        XCTAssertEqual(ModelMaintenance.supersededDirsToRemove(
+            catalog: [info], completeIds: [], markedIds: [engine.id], awaitingIds: unselected, dirsOnDisk: dirsOnDisk,
+            ownedDirs: Set(engine.installDirNames)), ["whisper"])
     }
 
     func testWhisperVariantsAreIsolated() throws {

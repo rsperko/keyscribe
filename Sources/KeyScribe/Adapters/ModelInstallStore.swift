@@ -58,9 +58,12 @@ enum ModelInstallStore {
         // candidate set instead of walking the multi-GB shared models tree every launch.
         let retiredIds = Set(SpeechModelCatalog.retiredDisplayNames.keys)
         let dirsOnDisk = directoriesOnDisk()
+        let catalog = SpeechModelCatalog.all.filter { owned[$0.id] != nil }
         let awaiting = ModelMaintenance.awaitingReinstall(
-            catalog: SpeechModelCatalog.all.filter { owned[$0.id] != nil }, completeIds: complete,
-            dirsOnDisk: dirsOnDisk, markedIds: marked, selectedId: selectedId)
+            catalog: catalog, completeIds: complete, dirsOnDisk: dirsOnDisk, selectedId: selectedId)
+        let superseded = ModelMaintenance.supersededDirsToRemove(
+            catalog: catalog, completeIds: complete, markedIds: marked, awaitingIds: awaiting, dirsOnDisk: dirsOnDisk,
+            ownedDirs: Set(owned.values.flatMap { $0 }))
         let plan = ModelMaintenance.reconcile(
             knownIds: Array(owned.keys), owned: owned, completeIds: complete.union(awaiting),
             dirsOnDisk: dirsOnDisk, markedIds: marked, retiredIds: retiredIds,
@@ -77,7 +80,7 @@ enum ModelInstallStore {
 
         // Recency-check only the candidate dirs (usually none), so the steady state does no per-file stat.
         let cutoff = Date().addingTimeInterval(-downloadRecencyWindow)
-        let dirs = plan.removeDirs.filter { name in
+        let dirs = plan.removeDirs.union(superseded).filter { name in
             !directoryActive(KeyScribePaths.modelsDir.appendingPathComponent(name), since: cutoff)
         }
         Log.models.notice("reconcile: installed=\(plan.installed.sorted(), privacy: .public) adopted=\(adopted.sorted(), privacy: .public) dropped=\(dropped.sorted(), privacy: .public) awaitingReinstall=\(awaiting.sorted(), privacy: .public) orphanDirs=\(dirs.sorted(), privacy: .public)")
@@ -157,8 +160,9 @@ enum ModelInstallStore {
             throw EngineUnavailable.notWired(id)
         }
         defer { Task(priority: .utility) { await CoreMLCompileCache.shared.reconcile() } }
-        Log.models.notice("removing files for \(id, privacy: .public): \(engine.installDirNames, privacy: .public)")
-        for name in engine.installDirNames {
+        let names = engine.installDirNames + (SpeechModelCatalog.entry(for: id)?.supersededInstallDirs ?? [])
+        Log.models.notice("removing files for \(id, privacy: .public): \(names, privacy: .public)")
+        for name in names {
             let url = KeyScribePaths.modelsDir.appendingPathComponent(name)
             guard FileManager.default.fileExists(atPath: url.path) else { continue }
             try FileManager.default.removeItem(at: url)
@@ -176,7 +180,7 @@ enum ModelInstallStore {
     private static func presentInstallURLs(for id: String) -> [URL] {
         guard let engine = EngineRegistry.engine(id, modelsDir: KeyScribePaths.modelsDir) else { return [] }
         let fm = FileManager.default
-        return engine.installDirNames
+        return (engine.installDirNames + (SpeechModelCatalog.entry(for: id)?.supersededInstallDirs ?? []))
             .map { KeyScribePaths.modelsDir.appendingPathComponent($0) }
             .filter { fm.fileExists(atPath: $0.path) }
     }

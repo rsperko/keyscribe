@@ -89,7 +89,6 @@ struct ModelMaintenanceTests {
     }
 
     struct Awaiting: Sendable {
-        let marked: Set<String>
         let selected: String?
         let dirs: Set<String>
         let complete: Set<String>
@@ -97,17 +96,36 @@ struct ModelMaintenanceTests {
     }
 
     @Test(arguments: [
-        Awaiting(marked: ["whisper"], selected: nil, dirs: ["whisper"], complete: [], expected: ["whisper"]),
-        Awaiting(marked: [], selected: "whisper", dirs: ["whisper"], complete: [], expected: ["whisper"]),
-        Awaiting(marked: [], selected: "parakeet", dirs: ["whisper"], complete: [], expected: []),
-        Awaiting(marked: ["whisper"], selected: nil, dirs: [], complete: [], expected: []),
-        Awaiting(marked: ["whisper"], selected: nil, dirs: ["whisper", "whisper-large-v3"], complete: ["whisper"], expected: []),
+        Awaiting(selected: "whisper", dirs: ["whisper"], complete: [], expected: ["whisper"]),
+        Awaiting(selected: nil, dirs: ["whisper"], complete: [], expected: []),
+        Awaiting(selected: "parakeet", dirs: ["whisper"], complete: [], expected: []),
+        Awaiting(selected: "whisper", dirs: [], complete: [], expected: []),
+        Awaiting(selected: "whisper", dirs: ["whisper", "whisper-large-v3"], complete: ["whisper"], expected: []),
     ])
-    func aModelWhoseOlderInstallIsStillOnDiskAwaitsItsReinstall(_ row: Awaiting) {
+    func onlyTheSelectedModelWhoseOlderInstallIsStillOnDiskAwaitsItsReinstall(_ row: Awaiting) {
         let awaiting = ModelMaintenance.awaitingReinstall(
-            catalog: SpeechModelCatalog.all, completeIds: row.complete, dirsOnDisk: row.dirs, markedIds: row.marked,
-            selectedId: row.selected)
+            catalog: SpeechModelCatalog.all, completeIds: row.complete, dirsOnDisk: row.dirs, selectedId: row.selected)
         #expect(awaiting == row.expected)
+    }
+
+    struct Superseded: Sendable {
+        let marked: Set<String>
+        let complete: Set<String>
+        let awaiting: Set<String>
+        let expected: Set<String>
+    }
+
+    @Test(arguments: [
+        Superseded(marked: ["whisper"], complete: [], awaiting: [], expected: ["whisper"]),
+        Superseded(marked: [], complete: ["whisper"], awaiting: [], expected: ["whisper"]),
+        Superseded(marked: ["whisper"], complete: [], awaiting: ["whisper"], expected: []),
+        Superseded(marked: [], complete: [], awaiting: [], expected: []),
+    ])
+    func anOlderInstallIsRemovedUnlessItsModelAwaitsItsReinstall(_ row: Superseded) {
+        let removed = ModelMaintenance.supersededDirsToRemove(
+            catalog: SpeechModelCatalog.all, completeIds: row.complete, markedIds: row.marked, awaitingIds: row.awaiting,
+            dirsOnDisk: ["whisper", "whisper-large-v3"], ownedDirs: ["whisper-large-v3"])
+        #expect(removed == row.expected)
     }
 
     @Test func onlyStandardWhisperNamesAnOlderInstall() {
