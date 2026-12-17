@@ -75,7 +75,7 @@ SIZE = {  # approx download (MB), from SpeechModelCatalog — powers the "lighte
 }
 NAME = {
     "whisper-small-en": "Whisper Small (EN)",
-    "parakeet-tdt-ctc-110m": "Parakeet TDT-CTC 110M", "whisper": "Whisper Large v3 Turbo",
+    "parakeet-tdt-ctc-110m": "Parakeet TDT-CTC 110M", "whisper": "Whisper Large v3",
     "qwen3-asr-0.6b": "Qwen3-ASR 0.6B", "parakeet": "Parakeet TDT v3",
     "qwen3-asr-1.7b": "Qwen3-ASR 1.7B", "apple": "Apple Speech",
     "cohere-transcribe-2-nano": "Cohere Transcribe 2 Nano", "cohere-transcribe-2": "Cohere Transcribe 2",

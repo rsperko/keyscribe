@@ -612,7 +612,7 @@ final class DictationController {
               ModelPreparation.borrowsStandIn(
                 selected: selected.id, ready: engines.isReady(selected), standInUsable: standInUsable(standIn))
         else { return }
-        let engine = engineForTake(standIn)
+        let engine = standIn
         session?.standIn = engine
         engines.protect(engine)
         log.notice("\(engine.id, privacy: .public) stands in while \(selected.id, privacy: .public) gets ready")
@@ -1695,7 +1695,7 @@ final class DictationController {
                 try Task.checkCancellation()
             }
             if preparationFailed {
-                let standIn = standInAllowed ? standInEngine.flatMap { standInUsable($0) ? engineForTake($0) : nil } : nil
+                let standIn = standInAllowed ? standInEngine.flatMap { standInUsable($0) ? $0 : nil } : nil
                 guard ModelPreparation.afterPreparation(succeeded: false, standInUsable: standIn != nil) == .standIn,
                       let standIn else { throw SelectedModelNotReady() }
                 await useForTake(standIn, standIn: true)

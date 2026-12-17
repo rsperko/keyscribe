@@ -45,7 +45,7 @@ enum EngineRegistry {
             case "cohere-transcribe-2-nano@en":
                 engine = CohereEngine(profile: .nano, modelsDir: modelsDir, id: id, language: .english)
             case "whisper@no-fallback":
-                engine = WhisperEngine(profile: .largeV3Turbo, modelsDir: modelsDir, id: id, temperatureFallbackCount: 0)
+                engine = WhisperEngine(profile: .largeV3, modelsDir: modelsDir, id: id, temperatureFallbackCount: 0)
             default:
                 return nil
             }
