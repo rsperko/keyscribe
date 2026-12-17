@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 import KeyScribeKit
 
 @MainActor
@@ -31,12 +32,16 @@ final class EngineKeeper {
     private var idleTask: Task<Void, Never>?
     private var idleEngine: (any SpeechEngine)?
     private var lastUsedAt: Double = 0
-    var isReady: (any SpeechEngine) -> Bool = { ModelReadiness.isReady($0) ?? true }
+    nonisolated static let preparationStallSeconds: Double = 480
+    var isReady: (any SpeechEngine) -> Bool? = { ModelReadiness.isReady($0) }
+    var readinessSettled: @Sendable () async -> Void = { await CoreMLCompileCache.shared.settleCompiled() }
+    var preparationStallSeconds = EngineKeeper.preparationStallSeconds
     var isUsable: @MainActor (any SpeechEngine) -> Bool = { InstalledEngineFilter.shouldRun(engineId: $0.id) }
     var installIncomplete: (any SpeechEngine) -> Bool = { $0.verifyInstalled(in: KeyScribePaths.modelsDir) == false }
     var onPreparationChange: (() -> Void)?
     var onPreparationFailed: ((String, Error) -> Void)?
     private(set) var preparation = ModelPreparation()
+    private var preparationEnd: Task<Bool, Never>?
     private var lent: [String: any SpeechEngine] = [:]
 
     init(warmupClip: URL?) {
@@ -209,7 +214,20 @@ final class EngineKeeper {
     }
 
     func preload(_ engine: any SpeechEngine) {
-        guard isReady(engine) else { return prepare(engine) }
+        guard ModelPreparation.slowFirstLoad(engine.id) else { return preloadForTier(engine) }
+        switch isReady(engine) {
+        case false?: prepare(engine)
+        case true?: preloadForTier(engine)
+        case nil:
+            Task { @MainActor [weak self] in
+                await self?.readinessSettled()
+                guard let self else { return }
+                if self.isReady(engine) == false { self.prepare(engine) } else { self.preloadForTier(engine) }
+            }
+        }
+    }
+
+    private func preloadForTier(_ engine: any SpeechEngine) {
         guard let host, EvictionPolicy.shouldPreloadModel(mode: host.engineSettings.stt.eviction) else { return }
         let load = warm(engine)
         // The tier and the active engine are read after the load: either can change while it runs, and a
@@ -222,36 +240,107 @@ final class EngineKeeper {
     }
 
     func prepare(_ engine: any SpeechEngine) {
-        guard let host, preparation.shouldPrepare(engine.id, ready: isReady(engine)) else { return }
+        guard let host, preparation.shouldPrepare(engine.id, ready: isReady(engine) ?? true) else { return }
         host.whenIdle { [weak self] in self?.startPreparation(engine) }
     }
 
-    private func startPreparation(_ engine: any SpeechEngine) {
-        guard let host, host.activeProviderEngine.id == engine.id, isUsable(engine),
-              preparation.shouldPrepare(engine.id, ready: isReady(engine)) else { return }
-        preparation.start(engine.id)
-        onPreparationChange?()
-        let repair = installIncomplete(engine)
-        Task { @MainActor [weak self] in
-            do {
-                if repair { try await engine.load(progress: nil) } else { try await engine.loadIfNeeded() }
-                self?.finishPreparation(engine, failure: nil)
-            } catch {
-                self?.finishPreparation(engine, failure: error)
+    func preparationEnd(for id: String) -> Task<Bool, Never>? {
+        preparation.running == id ? preparationEnd : nil
+    }
+
+    private enum PreparationOutcome: Sendable {
+        case loaded
+        case failed(Error)
+        case stalled
+    }
+
+    struct PreparationStalled: Error {}
+
+    private final class Progress: Sendable {
+        private let last = Mutex(ContinuousClock.now)
+        func touch() { last.withLock { $0 = .now } }
+        var lastSeen: ContinuousClock.Instant { last.withLock { $0 } }
+    }
+
+    private final class FirstOutcome: Sendable {
+        private let waiter = Mutex<CheckedContinuation<PreparationOutcome, Never>?>(nil)
+        func wait(_ continuation: CheckedContinuation<PreparationOutcome, Never>) { waiter.withLock { $0 = continuation } }
+        func resume(_ outcome: PreparationOutcome) {
+            waiter.withLock { continuation in
+                continuation?.resume(returning: outcome)
+                continuation = nil
             }
         }
     }
 
-    private func finishPreparation(_ engine: any SpeechEngine, failure: Error?) {
-        preparation.finish(engine.id, succeeded: failure == nil)
+    private func startPreparation(_ engine: any SpeechEngine) {
+        guard let host, host.activeProviderEngine.id == engine.id, isUsable(engine),
+              preparation.shouldPrepare(engine.id, ready: isReady(engine) ?? true) else { return }
+        preparation.start(engine.id)
+        onPreparationChange?()
+        let repair = installIncomplete(engine)
+        let progress = Progress()
+        let load = Task { () -> Error? in
+            do {
+                if repair {
+                    try await engine.load { _ in progress.touch() }
+                } else {
+                    try await engine.loadIfNeeded()
+                }
+                return nil
+            } catch {
+                return error
+            }
+        }
+        let stall = Duration.milliseconds(Int(preparationStallSeconds * 1000))
+        preparationEnd = Task { @MainActor [weak self] in
+            let first = FirstOutcome()
+            let outcome = await withCheckedContinuation { continuation in
+                first.wait(continuation)
+                let watchdog = Task {
+                    while !Task.isCancelled {
+                        let due = progress.lastSeen + stall
+                        if ContinuousClock.now >= due { return first.resume(.stalled) }
+                        try? await Task.sleep(until: due)
+                    }
+                }
+                Task {
+                    let failure = await load.value
+                    watchdog.cancel()
+                    first.resume(failure.map(PreparationOutcome.failed) ?? .loaded)
+                }
+            }
+            self?.finishPreparation(engine, outcome: outcome, load: load)
+            if case .loaded = outcome { return true }
+            return false
+        }
+    }
+
+    private func finishPreparation(_ engine: any SpeechEngine, outcome: PreparationOutcome, load: Task<Error?, Never>) {
+        let succeeded = if case .loaded = outcome { true } else { false }
+        preparation.finish(engine.id, succeeded: succeeded)
+        preparationEnd = nil
         onPreparationChange?()
         releaseLent()
         guard let host else { return }
-        if let failure {
+        switch outcome {
+        case .loaded:
+            if host.activeProviderEngine.id == engine.id {
+                host.whenIdle { [weak self] in self?.applyEvictionAfterDictation(engine: engine) }
+            }
+        case .failed(let error):
             invalidateWarm(engine.id)
-            onPreparationFailed?(engine.id, failure)
-        } else if host.activeProviderEngine.id == engine.id {
-            host.whenIdle { [weak self] in self?.applyEvictionAfterDictation(engine: engine) }
+            onPreparationFailed?(engine.id, error)
+        case .stalled:
+            onPreparationFailed?(engine.id, PreparationStalled())
+            Task { @MainActor [weak self] in
+                guard await load.value == nil, let self, let host = self.host else { return }
+                if host.activeProviderEngine.id == engine.id {
+                    host.whenIdle { [weak self] in self?.applyEvictionAfterDictation(engine: engine) }
+                } else {
+                    self.evictSwitchedAway(engine)
+                }
+            }
         }
         let active = host.activeProviderEngine
         if active.id != engine.id { prepare(active) }
@@ -262,7 +351,12 @@ final class EngineKeeper {
     }
 
     private func releaseLent() {
-        guard preparation.running == nil, let host else { return }
+        guard preparation.running == nil else { return }
+        evictLent()
+    }
+
+    func evictLent() {
+        guard let host else { return }
         for (id, engine) in lent where !protectedIds.contains(id) {
             lent[id] = nil
             guard id != host.activeProviderEngine.id else { continue }
@@ -275,9 +369,6 @@ final class EngineKeeper {
     // a mid-dictation switch leaves provider.active pointing at a different, unloaded engine.
     func applyEvictionAfterDictation(engine: any SpeechEngine) {
         guard let host else { return }
-        let borrowed = lent[engine.id] != nil && host.activeProviderEngine.id != engine.id
-        releaseLent()
-        guard !borrowed else { return }
         lastUsedAt = ProcessInfo.processInfo.systemUptime
         let settings = host.engineSettings
         let idle = settings.stt.evictionIdleSeconds.map(Double.init)

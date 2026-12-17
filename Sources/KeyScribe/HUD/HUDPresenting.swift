@@ -131,7 +131,7 @@ enum HUDState: Equatable {
     case ready(mode: String)
     case recording(
         mode: String?, level: Float, latchedTrigger: String?, countdown: RecordingCountdown? = nil, agents: AgentRoster? = nil)
-    case loadingModel(mode: String)
+    case loadingModel(mode: String, line: String? = nil)
     case transcribing(mode: String, status: String? = nil, note: String? = nil)
     case waitingForCheck(mode: String, stalled: Bool)
     case waitingForFront(mode: String, host: String, click: Bool = false)
@@ -218,7 +218,7 @@ extension HUDState {
             return agents.targetName ?? AgentRecipient.nothingFocused
         case .recording(let mode, _, _, _, nil):
             return mode
-        case .loadingModel(let mode):
+        case .loadingModel(let mode, _):
             return mode
         case .transcribing(let mode, _, _), .waitingForCheck(let mode, _), .waitingForFront(let mode, _, _):
             return mode
@@ -263,8 +263,8 @@ extension HUDState {
             return "Stops in \(countdown.clockText)"
         case .recording(_, _, let latchedTrigger, nil, _):
             return latchedTrigger.map { "Listening — tap \($0) again to stop" } ?? "Listening"
-        case .loadingModel:
-            return "Loading speech model…"
+        case .loadingModel(_, let line):
+            return line ?? "Loading speech model…"
         case .transcribing(_, let status, let note):
             return status ?? note ?? "Transcribing"
         case .waitingForFront(_, let host, let click):
@@ -454,8 +454,8 @@ extension HUDState {
             return "\(to). \(sessions)"
         case .recording:
             return "Recording"
-        case .loadingModel:
-            return "Loading speech model"
+        case .loadingModel(_, let line):
+            return line ?? "Loading speech model"
         case .transcribing(_, let status, let note):
             return status ?? note ?? "Transcribing"
         case .waitingForFront(_, let host, let click):

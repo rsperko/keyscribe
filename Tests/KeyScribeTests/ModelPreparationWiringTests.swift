@@ -136,12 +136,23 @@ struct ModelPreparationWiringTests {
         hud.states.compactMap { if case .transcribing(_, _, let note?) = $0 { note } else { nil } }
     }
 
+    private func waitLines(_ hud: HUDSpy) -> [String] {
+        hud.states.compactMap { if case .loadingModel(_, let line?) = $0 { line } else { nil } }
+    }
+
+    private func notice(_ hud: HUDSpy) -> String? {
+        hud.states.lazy.compactMap { if case .complete(_, _, let notice, _) = $0 { notice } else { nil } }.first
+    }
+
+    private static let note = "Using Parakeet Ultra while Whisper Large v3 gets ready"
+
     @Test func aTakeBeforeTheSelectedModelIsReadyIsTranscribedByAnotherModel() async {
         let prepared = Prepared()
         let whisper = Engine("whisper", "Whisper", prepared: prepared)
         let parakeet = Engine("parakeet-ultra", "Parakeet", prepared: prepared)
         let qwen = Engine("qwen3-asr-1.7b", "Qwen", rate: 24000, prepared: prepared)
-        let rig = rig([whisper, qwen, parakeet], prepared: prepared)
+        let unified = Engine("parakeet-unified-en", "Unified", prepared: prepared)
+        let rig = rig([whisper, qwen, unified, parakeet], prepared: prepared)
         defer { try? FileManager.default.removeItem(at: rig.supportDir) }
 
         await dictate(rig)
@@ -149,8 +160,9 @@ struct ModelPreparationWiringTests {
         #expect(rig.inserted.all.count == 1)
         #expect(rig.inserted.all.first?.contains("Parakeet") == true)
         #expect(whisper.transcribes == 0 && whisper.loads == 0)
-        #expect(qwen.transcribes == 0)
-        #expect(notes(rig.hud).contains("Using Parakeet while Whisper gets ready"))
+        #expect(qwen.transcribes == 0 && unified.transcribes == 0)
+        #expect(notes(rig.hud).contains(Self.note))
+        #expect(notice(rig.hud) == Self.note + ".")
         rig.controller.waitForHistoryWrites()
         #expect(rig.history.entries().first?.engine == "Parakeet")
         #expect(await waitFor { parakeet.evictions == 1 })
@@ -169,11 +181,12 @@ struct ModelPreparationWiringTests {
         #expect(whisper.transcribes == 1)
         #expect(parakeet.transcribes == 0 && parakeet.loads == 0)
         #expect(notes(rig.hud).isEmpty)
+        #expect(notice(rig.hud) == nil)
         rig.controller.waitForHistoryWrites()
         #expect(rig.history.entries().first?.engine == "Whisper")
     }
 
-    @Test func aTakeDuringThePreparationFallsBackAndTheNextOneUsesThePreparedModel() async {
+    @Test func aTakeDuringThePreparationBorrowsAndTheNextOneUsesThePreparedModel() async {
         let prepared = Prepared()
         let release = Signal("whisper.firstLoad")
         let whisper = Engine("whisper", "Whisper", prepared: prepared, releaseFirstLoad: release)
@@ -188,22 +201,42 @@ struct ModelPreparationWiringTests {
         await dictate(rig)
         #expect(parakeet.transcribes == 1)
         #expect(whisper.transcribes == 0)
-        #expect(parakeet.evictions == 0)
+        #expect(await waitFor { parakeet.evictions == 1 })
 
         release.fire()
         #expect(await waitFor { rig.controller.preparingEngineId == nil })
         #expect(changes == 2)
-        #expect(await waitFor { parakeet.evictions == 1 })
         #expect(await waitFor { whisper.evictions == 1 })
 
         await dictate(rig)
         #expect(whisper.transcribes == 1)
         #expect(parakeet.transcribes == 1)
         #expect(rig.inserted.all.last?.contains("Whisper") == true)
-        #expect(whisper.loads == 2)
     }
 
-    @Test func aFailedPreparationGoesToTheModelHealthCheckAndTakesWaitForTheModel() async {
+    @Test func aStandInChosenAtPressKeepsTheTakeWhenThePreparationEndsBeforeCommit() async {
+        let prepared = Prepared()
+        let release = Signal("whisper.firstLoad")
+        let whisper = Engine("whisper", "Whisper", prepared: prepared, releaseFirstLoad: release)
+        let parakeet = Engine("parakeet-ultra", "Parakeet", prepared: prepared)
+        let rig = rig([whisper, parakeet], prepared: prepared)
+        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+
+        rig.controller.preloadActiveEngineIfNeeded()
+        rig.controller.handleStart()
+        await rig.controller.captureBringUpTask?.value
+        #expect(await waitFor { parakeet.loads == 1 })
+        release.fire()
+        #expect(await waitFor { rig.controller.preparingEngineId == nil })
+        rig.controller.handleCommit()
+        await rig.controller.dictationTask?.value
+
+        #expect(parakeet.transcribes == 1)
+        #expect(whisper.transcribes == 0)
+        #expect(notice(rig.hud) == Self.note + ".")
+    }
+
+    @Test func aFailedPreparationGoesToTheHealthCheckAndTakesKeepBorrowing() async {
         let prepared = Prepared()
         let whisper = Engine("whisper", "Whisper", prepared: prepared, failedLoads: 1)
         let parakeet = Engine("parakeet-ultra", "Parakeet", prepared: prepared)
@@ -216,10 +249,58 @@ struct ModelPreparationWiringTests {
         #expect(rig.controller.preparingEngineId == nil)
 
         rig.controller.preloadActiveEngineIfNeeded()
+        #expect(rig.controller.preparingEngineId == nil)
         await dictate(rig)
+        #expect(parakeet.transcribes == 1)
+        #expect(whisper.transcribes == 0)
+        #expect(whisper.loads == 1)
+    }
+
+    @Test func aStandInWhoseLoadFailsHandsTheTakeToThePreparingModel() async {
+        let prepared = Prepared()
+        let release = Signal("whisper.firstLoad")
+        let whisper = Engine("whisper", "Whisper", prepared: prepared, releaseFirstLoad: release)
+        let parakeet = Engine("parakeet-ultra", "Parakeet", prepared: prepared, failedLoads: 99)
+        let rig = rig([whisper, parakeet], prepared: prepared)
+        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        rig.controller.loadingModelHUDDelayOverride = .milliseconds(1)
+
+        rig.controller.preloadActiveEngineIfNeeded()
+        rig.controller.handleStart()
+        await rig.controller.captureBringUpTask?.value
+        rig.controller.handleCommit()
+        #expect(await waitFor { waitLines(rig.hud).contains("Getting Whisper Large v3 ready…") })
+        #expect(rig.failures.loads == ["parakeet-ultra"])
+        release.fire()
+        await rig.controller.dictationTask?.value
+
         #expect(whisper.transcribes == 1)
-        #expect(parakeet.loads == 0)
-        #expect(notes(rig.hud).isEmpty)
+        #expect(rig.inserted.all.map { $0.trimmingCharacters(in: .whitespaces) } == ["words from Whisper"])
+        #expect(notice(rig.hud) == nil)
+        rig.controller.waitForHistoryWrites()
+        #expect(rig.history.entries().first?.engine == "Whisper")
+    }
+
+    @Test func withNothingToBorrowTheTakeWaitsForThePreparationAndSaysSo() async {
+        let prepared = Prepared()
+        let release = Signal("whisper.firstLoad")
+        let whisper = Engine("whisper", "Whisper", prepared: prepared, releaseFirstLoad: release)
+        let unified = Engine("parakeet-unified-en", "Unified", prepared: prepared)
+        let rig = rig([whisper, unified], prepared: prepared)
+        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        rig.controller.loadingModelHUDDelayOverride = .milliseconds(1)
+
+        rig.controller.preloadActiveEngineIfNeeded()
+        rig.controller.handleStart()
+        await rig.controller.captureBringUpTask?.value
+        rig.controller.handleCommit()
+        #expect(await waitFor { waitLines(rig.hud) == ["Getting Whisper Large v3 ready…"] })
+        release.fire()
+        await rig.controller.dictationTask?.value
+
+        #expect(whisper.transcribes == 1)
+        #expect(unified.loads == 0)
+        #expect(rig.inserted.all.map { $0.trimmingCharacters(in: .whitespaces) } == ["words from Whisper"])
     }
 
     @Test func aPreparationWaitsForTheTakeInProgress() async {
@@ -239,28 +320,5 @@ struct ModelPreparationWiringTests {
         #expect(parakeet.transcribes == 1)
         #expect(await waitFor { prepared.contains("whisper") })
         #expect(await waitFor { rig.controller.preparingEngineId == nil })
-    }
-
-    @Test func aPreparationFinishingBetweenPressAndCommitHandsTheTakeBackToTheSelectedModel() async {
-        let prepared = Prepared()
-        let release = Signal("whisper.firstLoad")
-        let whisper = Engine("whisper", "Whisper", prepared: prepared, releaseFirstLoad: release)
-        let parakeet = Engine("parakeet-ultra", "Parakeet", prepared: prepared)
-        let rig = rig([whisper, parakeet], prepared: prepared)
-        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
-
-        rig.controller.preloadActiveEngineIfNeeded()
-        rig.controller.handleStart()
-        await rig.controller.captureBringUpTask?.value
-        #expect(await waitFor { parakeet.loads == 1 })
-        release.fire()
-        #expect(await waitFor { rig.controller.preparingEngineId == nil })
-        rig.controller.handleCommit()
-        await rig.controller.dictationTask?.value
-
-        #expect(whisper.transcribes == 1)
-        #expect(parakeet.transcribes == 0)
-        #expect(notes(rig.hud).isEmpty)
-        #expect(await waitFor { parakeet.evictions == 1 })
     }
 }
