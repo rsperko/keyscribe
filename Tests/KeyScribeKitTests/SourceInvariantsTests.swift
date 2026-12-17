@@ -76,6 +76,10 @@ struct SourceInvariantsTests {
             "config.computeUnits = fast\n    ? .all\n    : .cpuOnly",
             "let options = ModelComputeOptions(\n    melCompute: .cpuOnly,\n    audioEncoderCompute: .all,\n    textDecoderCompute: .cpuOnly)",
             "switch tier {\ncase .gpu: config.computeUnits = .all\n}",
+            "var units: MLComputeUnits {\n    switch tier {\n    case .fast: .all\n    default: .cpuOnly\n    }\n}",
+            "func units() -> MLComputeUnits {\n    return .all\n}",
+            "static func units(for fast: Bool) -> MLComputeUnits {\n    fast ? .all : .cpuOnly\n}",
+            "var units: MLComputeUnits { .all }",
         ] {
             #expect(rule.violations(in: [Self.enginePath: text]).count == 1, "\(text)")
         }
@@ -83,6 +87,8 @@ struct SourceInvariantsTests {
             "let all = SpeechModelCatalog.all", "case .all: return wipeAll()", "for model in SpeechModelCatalog.all { computeUnits(model) }",
             "case .all:\n    return wipeAll()\nconfig.computeUnits = .cpuOnly", "// computeUnits = .all",
             "let options = ModelComputeOptions(melCompute: .cpuOnly, audioEncoderCompute: .cpuAndNeuralEngine, textDecoderCompute: .cpuOnly)",
+            "var units: MLComputeUnits {\n    .cpuOnly\n}\nvar models: [String] { SpeechModelCatalog.all }",
+            "func names() -> [String] {\n    Catalog.all.map(\\.name) + [.all]\n}",
         ] {
             #expect(rule.violations(in: [Self.enginePath: text]).isEmpty, "\(text)")
         }
@@ -100,6 +106,9 @@ struct SourceInvariantsTests {
             "try await CoherePipeline.loadModels(\n    encoderDir: d, decoderDir: d, vocabDir: d, wordTimestamps: false)",
             "try await ModelHub.loadModels(.vad, modelNames: names, directory: dir)",
             "let model = try MLModel(contentsOf: url)",
+            "let config = WhisperKitConfig(modelFolder: folder, load: true)",
+            "return try await WhisperKit()",
+            "return try await WhisperKit(model: \"base\", download: false)",
         ] {
             #expect(rule.violations(in: [Self.enginePath: text]).count == 1, "\(text)")
         }
@@ -110,6 +119,8 @@ struct SourceInvariantsTests {
             "MLModelConfigurationUtils.defaultConfiguration(computeUnits: .cpuOnly)",
             "// let config = MLModelConfiguration()",
             "try await CoherePipeline.loadModels(\n    encoderDir: d, encoderComputeUnits: e, decoderComputeUnits: c,\n    alignmentComputeUnits: a)",
+            "let config = WhisperKitConfig(\n    modelFolder: folder, computeOptions: Self.computeOptions)",
+            "return try await WhisperKit(config)",
         ] {
             #expect(rule.violations(in: [Self.enginePath: text]).isEmpty, "\(text)")
         }

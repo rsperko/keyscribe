@@ -47,7 +47,10 @@ enum SourceInvariants {
             "ModelHub.loadModels(": ["computeUnits"],
             "MLModel(": ["configuration"],
             "MLModel.load(": ["configuration"],
+            "WhisperKitConfig(": ["computeOptions"],
+            "WhisperKit(": ["computeOptions"],
         ],
+        takesConfiguration: ["WhisperKit("],
         reason: gpuReason)
 
     static let rules = [
@@ -400,6 +403,22 @@ enum SourceText {
         return result
     }
 
+    static func computeUnitsBodies(_ text: String) -> [(line: Int, text: String)] {
+        let code = codeLines(text).joined(separator: "\n")
+        let declaration = try! NSRegularExpression(pattern: #"(?:->|:)\s*MLComputeUnits\s*\{"#)
+        return declaration.matches(in: code, range: NSRange(code.startIndex..., in: code)).compactMap { match in
+            guard let range = Range(match.range, in: code) else { return nil }
+            var depth = 1
+            var end = range.upperBound
+            while end < code.endIndex, depth > 0 {
+                if code[end] == "{" { depth += 1 } else if code[end] == "}" { depth -= 1 }
+                end = code.index(after: end)
+            }
+            let line = code[..<range.lowerBound].filter { $0 == "\n" }.count + 1
+            return (line, String(code[range.lowerBound..<end]))
+        }
+    }
+
     static func calls(of call: String, in text: String) -> [(line: Int, arguments: String)] {
         let code = codeLines(text).joined(separator: "\n")
         var result: [(line: Int, arguments: String)] = []
@@ -429,25 +448,34 @@ struct ComputeStatementRule: Sendable {
     func violations(in files: [String: String]) -> [String] {
         let compute = try! NSRegularExpression(pattern: #"(?i)compute"#)
         let all = try! NSRegularExpression(pattern: #"(?<![\w)\]])\.all\b|\bMLComputeUnits\.all\b"#)
+        func has(_ regex: NSRegularExpression, _ text: String) -> Bool {
+            regex.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)) != nil
+        }
         return files.keys.sorted().filter { $0.hasPrefix("Sources/KeyScribe/") }.flatMap { path in
-            SourceText.statements(files[path]!).compactMap { statement -> String? in
-                let range = NSRange(statement.text.startIndex..., in: statement.text)
-                guard compute.firstMatch(in: statement.text, range: range) != nil,
-                      all.firstMatch(in: statement.text, range: range) != nil else { return nil }
-                return "\(path):\(statement.line): \(statement.text.trimmingCharacters(in: .whitespaces))"
+            var found: [Int: String] = [:]
+            for statement in SourceText.statements(files[path]!) where has(compute, statement.text) && has(all, statement.text) {
+                found[statement.line] = statement.text.trimmingCharacters(in: .whitespaces)
             }
+            for body in SourceText.computeUnitsBodies(files[path]!) where has(all, body.text) {
+                found[body.line] = found[body.line] ?? body.text.trimmingCharacters(in: .whitespacesAndNewlines)
+            }
+            return found.keys.sorted().map { "\(path):\($0): \(found[$0]!)" }
         }
     }
 }
 
 struct ComputeCallRule: Sendable {
     let calls: [String: [String]]
+    var takesConfiguration: Set<String> = []
     let reason: String
 
     func violations(in files: [String: String]) -> [String] {
         files.keys.sorted().filter { $0.hasPrefix("Sources/KeyScribe/") }.flatMap { path in
             calls.keys.sorted().flatMap { call in
                 SourceText.calls(of: call, in: files[path]!).compactMap { found -> String? in
+                    if takesConfiguration.contains(call),
+                       String(found.arguments.dropLast()).trimmingCharacters(in: .whitespacesAndNewlines)
+                        .range(of: #"^[A-Za-z_][\w.]*$"#, options: .regularExpression) != nil { return nil }
                     let missing = calls[call]!.filter { label in
                         found.arguments.range(of: #"\b\#(label)\s*:"#, options: .regularExpression) == nil
                     }
