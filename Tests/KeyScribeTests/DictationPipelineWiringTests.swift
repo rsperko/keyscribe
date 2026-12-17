@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import Testing
 @testable import KeyScribeApp
@@ -8,14 +9,15 @@ import Testing
 @MainActor
 struct DictationPipelineWiringTests {
     private final class FixedEngine: SpeechEngine, @unchecked Sendable {
-        let id = "fixed"
+        let id: String
         let displayName = "Fixed"
         let supportsRecognitionBias: Bool
         private let text: String
         private let lock = NSLock()
         private var _lastBiasTerms: [String] = []
         var lastBiasTerms: [String] { lock.withLock { _lastBiasTerms } }
-        init(text: String, supportsRecognitionBias: Bool = false) {
+        init(text: String, supportsRecognitionBias: Bool = false, id: String = "fixed") {
+            self.id = id
             self.text = text
             self.supportsRecognitionBias = supportsRecognitionBias
         }
@@ -1349,6 +1351,153 @@ struct DictationPipelineWiringTests {
         #expect(second.ok, "\(second.problem ?? "")")
         #expect(await inserted.text == "second take")
     }
+
+    private final class ScriptedAgentTransport: AgentTransport {
+        private(set) var calls = 0
+        func enqueue(_ command: AgentCommand, for session: String, instance: String?, waitsForInstance: Bool) { calls += 1 }
+        func isLive(session: String) -> Bool { true }
+        func isLive(instance: String) -> Bool { true }
+        func liveness(sessions: Set<String>, instances: Set<String>) -> AgentLiveness { .init(sessions: sessions, instances: instances) }
+        func withdraw(_ id: String) -> Bool { false }
+        func forget(session: String) {}
+        func rehello(session: String) { calls += 1 }
+        func silence(agents: Set<String>) { calls += 1 }
+    }
+
+    @Test(arguments: ["insert", "agent"])
+    func scriptedTakeDryRunReportsFinalTextWithoutOutput(destination: String) async throws {
+        let supportDir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let modesDir = supportDir.appendingPathComponent("modes")
+        try FileManager.default.createDirectory(at: modesDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: supportDir) }
+        let modeId = destination == "agent" ? Mode.agentModeId : "preview"
+        var selectedMode = destination == "agent" ? Mode.agentMode : Mode(id: modeId, name: "Preview")
+        selectedMode.replacements = .init(includeGlobal: false, rules: [.init(heard: "draft", replace: "write", regex: false)])
+        try ModeStore.write(selectedMode, to: modesDir)
+        let clip = supportDir.appendingPathComponent("clip.wav")
+        try Data("RIFF".utf8).write(to: clip)
+        var settings = Settings.defaults
+        settings.history.enabled = true
+        settings.features.setEnabled(true, for: .agents)
+        settings.duringDictation = .init(otherAudio: .mute, keepDisplayAwake: true, sounds: true)
+        let provider = try SpeechEngineProvider(engines: [FixedEngine(text: "draft a memo")], activeId: "fixed")
+        let capture = ScriptedCapture(FakeAudio(url: clip))
+        let engines = ScriptedEngines()
+        let history = HistoryStore(supportDir: supportDir)
+        let hud = HUDSpy()
+        let inserted = InsertSpy()
+        var cues = 0
+        var ducks = 0
+        var clipboardReads = 0
+        var sessionLocked = false
+        let effects = DuringDictationEffects(
+            defaultOutputDeviceID: { 1 }, setDuck: { _, _ in ducks += 1; return true },
+            loadStartCueSound: { NSSound(named: "Pop") }, playSound: { _, _ in cues += 1 })
+        let config = ConfigCache(supportDir: supportDir)
+        config.agentsEnabled = true
+        let transport = ScriptedAgentTransport()
+        let hub = AgentHub(transport: transport, discovery: [], accessibilityTrusted: { false })
+        let controller = DictationController(
+            settings: settings, provider: provider, config: config, history: history,
+            hud: hud, permits: { _ in true }, audio: capture, effects: effects,
+            insert: { _, method, paste, text, _ in await inserted.record(method, paste, text); return true },
+            snapshot: { TargetSnapshot(bundleId: "test.bundle") }, micStatus: { .granted }, accessibilityGranted: { true },
+            prefetchClipboard: { clipboardReads += 1 }, isSessionLocked: { sessionLocked })
+        controller.agents = hub
+        let agentCallsBeforeTake = transport.calls
+        controller.engineForTake = engines.engine(for:)
+        controller.rememberResult("previous dictation")
+        let runner = ScriptedTakeRunner(target: controller, capture: capture, engines: engines, pause: .milliseconds(5))
+        let request = ScriptedTakeRequest(id: "dry", wav: clip.path, mode: selectedMode.name, caller: getpid(), issued: Date(), dryRun: true)
+        let result = try #require(await runner.run(request))
+        try #require(result.ok, "\(result.problem ?? "")")
+        #expect(result.mode == selectedMode.name)
+        #expect(result.engine == "fixed")
+        #expect(result.destination == destination)
+        #expect(result.text == "write a memo")
+        #expect(ScriptedTakeCLI.line(for: result, json: false) == "agent-take: dry run — \(selectedMode.name) — fixed — \(destination): write a memo")
+        let json = ScriptedTakeCLI.line(for: result, json: true)
+        #expect(try JSONDecoder().decode(ScriptedTakeResult.self, from: Data(json.utf8)) == result)
+        #expect(result.receipt == nil)
+        #expect(controller.scriptedTakeMarks.receipts == 0)
+        #expect(transport.calls == agentCallsBeforeTake)
+        #expect(await inserted.text == nil)
+        #expect(clipboardReads == 0)
+        #expect(history.entries().isEmpty)
+        #expect(result.history == nil)
+        #expect(controller.lastResult == "previous dictation")
+        #expect(hud.states.isEmpty)
+        #expect(cues == 0)
+        #expect(ducks == 0)
+        controller.setNextModeOverride(id: selectedMode.id)
+        controller.acknowledgeNextMode()
+        #expect(hud.states == [.ready(mode: selectedMode.name)])
+
+        sessionLocked = true
+        let refused = try #require(await runner.run(request))
+        #expect(refused.problem == "The take never started recording.")
+        #expect(hud.states == [.ready(mode: selectedMode.name)])
+        controller.setNextModeOverride(id: selectedMode.id)
+        controller.acknowledgeNextMode()
+        #expect(hud.states == [.ready(mode: selectedMode.name), .ready(mode: selectedMode.name)])
+    }
+
+    @Test func scriptedTakeEngineOverrideLastsOnlyOneTake() async throws {
+        let supportDir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let modesDir = supportDir.appendingPathComponent("modes")
+        try FileManager.default.createDirectory(at: modesDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: supportDir) }
+        try ModeStore.write(mode(id: "plain"), to: modesDir)
+        let clip = supportDir.appendingPathComponent("clip.wav")
+        try Data("RIFF".utf8).write(to: clip)
+        var settings = Settings.defaults
+        settings.duringDictation = .init(otherAudio: .unchanged, keepDisplayAwake: false, sounds: false)
+        let provider = try SpeechEngineProvider(engines: [
+            FixedEngine(text: "selected engine"), FixedEngine(text: "override engine", id: "other"),
+            FixedEngine(text: "uninstalled", id: "missing"),
+        ], activeId: "fixed")
+        let inserted = InsertSpy()
+        let capture = ScriptedCapture(FakeAudio(url: clip))
+        let engines = ScriptedEngines()
+        let controller = DictationController(
+            settings: settings, provider: provider, config: ConfigCache(supportDir: supportDir), history: nil,
+            hud: nil, permits: { _ in true }, audio: capture,
+            insert: { _, method, paste, text, _ in await inserted.record(method, paste, text); return true },
+            snapshot: { TargetSnapshot(bundleId: "test.bundle") }, micStatus: { .granted }, accessibilityGranted: { true },
+            activeEngineUsable: { $0.id != "missing" })
+        controller.engineForTake = engines.engine(for:)
+        let runner = ScriptedTakeRunner(target: controller, capture: capture, engines: engines, agentModesOnly: false)
+        var request = ScriptedTakeRequest(id: "engine", wav: clip.path, mode: "plain", caller: getpid(), issued: Date(), engine: "other")
+        let overridden = try #require(await runner.run(request))
+        #expect(overridden.ok)
+        #expect(overridden.engine == "other")
+        #expect(await inserted.text == "override engine")
+        #expect(provider.active.id == "fixed")
+
+        request.engine = nil
+        let next = try #require(await runner.run(request))
+        #expect(next.ok)
+        #expect(next.engine == "fixed")
+        #expect(await inserted.text == "selected engine")
+
+        request.dryRun = true
+        request.engine = "other"
+        let preview = try #require(await runner.run(request))
+        #expect(preview.ok)
+        #expect(preview.engine == "other")
+        #expect(preview.text == "override engine")
+        #expect(await inserted.text == "selected engine")
+
+        request.engine = "unknown"
+        let unknown = try #require(await runner.run(request))
+        #expect(!unknown.ok)
+        #expect(unknown.problem == "Unknown speech model: unknown.")
+        request.engine = "missing"
+        let uninstalled = try #require(await runner.run(request))
+        #expect(!uninstalled.ok)
+        #expect(uninstalled.problem == "The speech model missing is not installed.")
+    }
+
 }
 
 struct WarmupBiasTermsTests {

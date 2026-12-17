@@ -81,6 +81,8 @@ final class DictationController {
         let captureLoss = CaptureLossFlag()
         let recorder = TakeRecorder()
         let usageId = UUID()
+        var dryRun = false
+        var scriptedModeId: String?
         var pressed = false
         var voiceCommandStopsAtPress: Int
         var building: DictationRecord
@@ -221,7 +223,7 @@ final class DictationController {
 
     func transcribeGateBusy() async -> Bool { await transcriber.gate.isBusy }
 
-    var engineForTake: (any SpeechEngine) -> any SpeechEngine = { $0 }
+    var engineForTake: (SpeechEngineProvider) -> any SpeechEngine = { $0.active }
 
     private var hideTask: Task<Void, Never>?
     private var noticedReasoning: Set<String> = []
@@ -239,6 +241,8 @@ final class DictationController {
         captureTruncated || (session?.captureLoss.isLost ?? false)
     }
     private(set) var lastRecord: DictationRecord?
+    private var lastRecordEngine: String?
+    private var scriptedDryRunOutput: (destination: String, text: String)?
     private(set) var lastHistoryEntry: String?
     private(set) var recordsPublished = 0
     private(set) var nextModeOverrideID: String?
@@ -249,6 +253,17 @@ final class DictationController {
     private let limitWarningSeconds: Double
 
     private var plan: ResolvedConfig { session?.capturedPlan ?? config.resolved }
+
+    private var dryRun: Bool { session?.dryRun == true }
+    private var takeEffects: Settings.DuringDictation {
+        var config = settings.duringDictation
+        if dryRun {
+            config.sounds = false
+            config.otherAudio = .unchanged
+            config.keepDisplayAwake = false
+        }
+        return config
+    }
 
     private var activeEngine: any SpeechEngine { session?.capturedEngine ?? provider.active }
 
@@ -434,6 +449,7 @@ final class DictationController {
         installMemoryPressureHandler()
         self.voiceCommands.onProgress = { [weak self] progress in self?.showCommandProgress(progress) }
         self.hud.onDraw = { [weak self] state in
+            guard self?.hud.quiet != true else { return }
             if state.spokenHelp == nil { self?.help.release() }
             if state == .hidden, self?.hasPendingNotice == true { self?.announcePendingOnceHidden() }
         }
@@ -721,11 +737,12 @@ final class DictationController {
     private var deferredPress: DeferredPress?
 
     func handleStart(
-        triggerKey: String? = nil, pressStyle: PressStyle = .holdOrTap, pressedAt: DispatchTime? = nil
+        triggerKey: String? = nil, pressStyle: PressStyle = .holdOrTap, pressedAt: DispatchTime? = nil,
+        scriptedModeId: String? = nil, dryRun: Bool = false
     ) {
         // A wake key can reach the tap while the login window still owns the console.
         guard !isSessionLocked() else { return }
-        onPress?()
+        if !dryRun { onPress?() }
         if droppingPress, machine.state == .cancellingBringUp {
             deferredPress = DeferredPress(triggerKey: triggerKey, pressStyle: pressStyle, pressedAt: pressedAt)
             return
@@ -744,16 +761,20 @@ final class DictationController {
         }
         dictationStarts += 1
         if !replayingKeys { keysTakenByHUD = [] }
-        effects.pressBegan()
-        answers?.close()
-        silencer.recordingStarted()
+        if !dryRun {
+            effects.pressBegan()
+            answers?.close()
+            silencer.recordingStarted()
+        }
         activeStartTrigger = triggerKey
         hud.setKeyFocusFree(pressStyle == .doubleTap)
         let latches = pressStyle == .tapToToggle || pressStyle == .doubleTap
         let key = latches || usage != nil ? triggerKey.flatMap { try? KeyDescriptor(parsing: $0) } : nil
         latchedTriggerName = latches ? key?.displayString : nil
-        hideTask?.cancel()
-        help.release()
+        if !dryRun {
+            hideTask?.cancel()
+            help.release()
+        }
         if let engaged {
             session?.pendingPress = nil
             session?.voiceCommandStopsAtPress = commandOutput.stops
@@ -763,6 +784,8 @@ final class DictationController {
             captureRefreshTask?.cancel()
             session = DictationSession(voiceCommandStopsAtPress: commandOutput.stops, building: DictationRecord(modeName: currentModeName))
         }
+        session?.dryRun = dryRun
+        session?.scriptedModeId = scriptedModeId
         session?.pressed = true
         if usage != nil { session?.trigger = key.map { UsageTake.Trigger(pressStyle: pressStyle, key: $0) } }
         if let pressedAt {
@@ -778,7 +801,7 @@ final class DictationController {
                 finishError("Microphone access is off", action: .openMicrophoneSettings, failure: .microphone)
                 return
             }
-            engine = engineForTake(provider.active)
+            engine = engineForTake(provider)
             guard activeEngineUsable(engine) else {
                 finishError("The selected speech model is not installed", action: .openSpeechModels, failure: .speechModel)
                 return
@@ -837,7 +860,7 @@ final class DictationController {
     private func playBusyPressCue() {
         guard !machine.isCapturingAudio else { return }
         log.notice("trigger ignored — \(String(describing: self.machine.state), privacy: .public) still in flight")
-        effects.alert(settings.duringDictation, cue: .error)
+        effects.alert(takeEffects, cue: .error)
     }
 
     private func adoptFullSnapshot() {
@@ -943,7 +966,7 @@ final class DictationController {
             // buffer and the cue stays in the recording: cutting it out would also cut the speech under it, which
             // costs more words than the cue does.
             self.session?.effectsBegan = true
-            let cueSeconds = self.effects.begin(self.settings.duringDictation)
+            let cueSeconds = self.dryRun ? 0 : self.effects.begin(self.takeEffects)
             let hold = cueSeconds > 0 ? cueSeconds + Self.cueTailPadSeconds : 0
             // Hold "Listening" and the duck until the cue actually ends, so the HUD never precedes the go-signal
             // and the mute never swallows it.
@@ -958,8 +981,10 @@ final class DictationController {
                 self.building.stageMillis[.arm] = self.elapsedMs(since: pressedAt)
             }
             self.machine.markRecording()
-            self.effects.activateDuck()
-            self.onRecordingChanged?(true)
+            if !self.dryRun {
+                self.effects.activateDuck()
+                self.onRecordingChanged?(true)
+            }
             self.startRecordingLimit()
             self.pollLevelWhileRecording()
             self.hud.present(self.recordingHUD(level: 0))
@@ -1028,7 +1053,7 @@ final class DictationController {
         session?.recorder.stopLimit()
         session?.releasedAt = .now()
         session?.agentFrontCutoff = .now + frontReadingGrace
-        onRecordingChanged?(false)
+        if !dryRun { onRecordingChanged?(false) }
         machine.beginTranscribing()
         // Flip the HUD to transcribing now so the tail-drain (commit-on-release flush, ~one buffer) is
         // invisible; finishDraining keeps the engine running just long enough to capture the final word.
@@ -1052,7 +1077,7 @@ final class DictationController {
             let samples = self.audio.takeDrainedSamples()
             // Capture is done — unmute the output now rather than holding it muted across
             // transcription and the (potentially slow) cloud LLM rewrite.
-            self.effects.restoreAudio()
+            if !self.dryRun { self.effects.restoreAudio() }
             let drainMs = self.elapsedMs(since: drainStart)
             self.building.stageMillis[.drain] = drainMs
             // The audioSeconds the transcribe deadline scales from. Samples already carry the frame count at
@@ -1390,7 +1415,7 @@ final class DictationController {
         // Surface the cancel now, but defer the release tail to finishCanceledBringUp so the in-flight
         // bring-up task unwinds first.
         machine.beginCancellingBringUp()
-        if !silently { effects.end(settings.duringDictation, cue: .cancel) }
+        if !silently, !dryRun { effects.end(takeEffects, cue: .cancel) }
         hud.present(.hidden)
         clearRewriteEscapeHatch()
     }
@@ -1424,10 +1449,11 @@ final class DictationController {
     private func applyResolvedMode(triggerKey: String?, url: String?, windowTitle: String?) {
         let context = RoutingContext(bundleId: capturedSnapshot?.bundleId, url: url, windowTitle: windowTitle)
         session?.routingContext = context
+        let scriptedModeId = session?.scriptedModeId
         let press = PressResolver.phaseA(
-            modes: plan.modes, context: context, triggerKey: triggerKey, overrideId: nextModeOverrideID)
+            modes: plan.modes, context: context, triggerKey: triggerKey, overrideId: scriptedModeId ?? nextModeOverrideID)
         session?.eligibleModes = press.eligible
-        if press.consumesOverride { nextModeOverrideID = nil }
+        if scriptedModeId == nil, press.consumesOverride { nextModeOverrideID = nil }
         guard let choice = press.choice else {
             abortPressWithNoEligibleMode()
             return
@@ -1437,9 +1463,11 @@ final class DictationController {
         session?.shortcutCandidates = choice.shortcutCandidates
         session?.triggerDisplay = choice.triggerDisplay
         activeMode = securePolicyApplied(chosen)
-        agentTake.freezeConversations()
         session?.modeReady = true
-        claimOrDismissVoiceCommandChoice()
+        if !dryRun {
+            agentTake.freezeConversations()
+            claimOrDismissVoiceCommandChoice()
+        }
         onModeAndSnapshotReady()
     }
 
@@ -1449,7 +1477,7 @@ final class DictationController {
     }
 
     private func onModeAndSnapshotReady() {
-        if activeMode?.answersAloud == true { answers?.prepare() }
+        if !dryRun, activeMode?.answersAloud == true { answers?.prepare() }
         maybePreconnect()
         maybeStartPrecedingProbe()
     }
@@ -1513,7 +1541,7 @@ final class DictationController {
     }
 
     func startClipboardPrefetch() -> Task<Void, Never>? {
-        guard let identity = session?.identity else { return nil }
+        guard !dryRun, let identity = session?.identity else { return nil }
         return Task { @MainActor [weak self] in
             await self?.session?.modeResolveTask?.value
             guard let self, self.session?.identity === identity, self.activeMode?.mayPaste ?? true else { return }
@@ -1712,6 +1740,11 @@ final class DictationController {
             capturedSnapshot?.isSecureField = true
         }
 
+        if dryRun {
+            await finishDryRun(raw: raw)
+            return
+        }
+
         if VoiceCommandGrammar.asksForHelp(raw, answersQuestions: activeMode?.answersAloud == true),
            !(activeMode?.runsVoiceCommands == true && session?.choiceId != nil) {
             let said = raw.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -1744,6 +1777,22 @@ final class DictationController {
             await finishVoiceCommand(heard: raw)
             return
         }
+        let routed = routeTranscript(raw)
+        let finalMode = activeMode
+        session?.pendingHeardTranscript = raw
+        if let finalMode, finalMode.output == .agent {
+            await agentTake.finish(routed: routed, heard: raw, mode: finalMode)
+            return
+        }
+        let (final, rewrite, transformed) = await produceFinalText(routed: routed, mode: finalMode)
+
+        if Task.isCancelled { return }
+
+        await dispatch(
+            final, to: finalMode?.answersAloud == true ? .speak : .cursor, heard: raw, transformed: transformed, rewrite: rewrite)
+    }
+
+    private func routeTranscript(_ raw: String) -> PhaseBResult {
         let route = TakeRouting.phaseB(
             raw: raw, eligible: session?.eligibleModes ?? [], context: session?.routingContext ?? RoutingContext(),
             pressMode: activeMode)
@@ -1757,18 +1806,39 @@ final class DictationController {
         // only on the stored activeMode.
         let finalMode = securePolicyApplied(route.mode)
         activeMode = finalMode
-        session?.pendingHeardTranscript = raw
-        if let finalMode, finalMode.output == .agent {
-            await agentTake.finish(routed: routed, heard: raw, mode: finalMode)
+        return routed
+    }
+
+    private func finishDryRun(raw: String) async {
+        let destination: String
+        let text: String
+        if activeMode?.runsVoiceCommands == true {
+            destination = "command"
+            text = raw
+        } else {
+            let routed = routeTranscript(raw)
+            let mode = activeMode
+            if mode?.source == .selection {
+                destination = "selection"
+                text = routed.transcript
+            } else {
+                destination = mode?.output == .agent ? "agent" : mode?.answersAloud == true ? "speak" : "insert"
+                let (final, _, _) = await produceFinalText(routed: routed, mode: mode)
+                guard !Task.isCancelled else { return }
+                switch final {
+                case .insert(let result, _, _): text = result
+                case .abort(let message, _, let failure):
+                    finish(machine: .finish(.failed), cue: nil, state: nil, record: .failed(failure, message))
+                    return
+                }
+            }
+        }
+        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            finish(machine: .finish(.noSpeech), cue: nil, state: nil, record: .noSpeech)
             return
         }
-        let (final, rewrite, transformed) = await produceFinalText(routed: routed, mode: finalMode)
-
-        // Cancelled during the rewrite: bail before any insert or history write.
-        if Task.isCancelled { return }
-
-        await dispatch(
-            final, to: finalMode?.answersAloud == true ? .speak : .cursor, heard: raw, transformed: transformed, rewrite: rewrite)
+        scriptedDryRunOutput = (destination, text)
+        finish(machine: .finish(.inserted), cue: nil, state: nil, record: .inserted)
     }
 
     private enum Destination {
@@ -2355,7 +2425,7 @@ final class DictationController {
                     plan: plan, connection: connection,
                     precedingTextTask: precedingTextTask, precedingTextProbe: probe).build()
             },
-            checkpoint: mode.source == .selection ? nil : { [weak self] point in
+            checkpoint: dryRun || mode.source == .selection ? nil : { [weak self] point in
                 guard let self else { return }
                 self.session?.rewriteStartedAt = point.startedAt
                 self.session?.pendingLocalTranscript = point.localText
@@ -2443,7 +2513,7 @@ final class DictationController {
         }
         // Already tearing a cancelled bring-up down, or mid-insert — nothing safe to cancel here.
         guard machine.state == .recording || machine.state == .transcribing else { return }
-        onRecordingChanged?(false)
+        if !dryRun { onRecordingChanged?(false) }
         dictationTask?.cancel()
         dictationTask = nil
         // Mid-recording stop() hands back the live capture file; nothing downstream will run, so delete
@@ -2636,6 +2706,7 @@ final class DictationController {
         building.outcome = outcome
         if let error { building.error = error }
         lastRecord = building
+        lastRecordEngine = building.stageMillis[.transcribe] == nil ? nil : activeEngine.id
         recordsPublished += 1
         log.debug("\(self.building.humanSummary(), privacy: .public)")
     }
@@ -2691,18 +2762,17 @@ final class DictationController {
         history: HistoryWrite? = nil,
         completion: DictationCompletion? = nil
     ) {
-        silencer.recordingEnded()
-        effects.pressEnded()
+        let isDryRun = dryRun
+        if !isDryRun {
+            silencer.recordingEnded()
+            effects.pressEnded()
+        }
         switch terminal {
         case .cancel: machine.cancel()
         case .finish(let outcome): machine.finish(outcome)
         case .alreadyTransitioned: break
         }
-        if let cue {
-            effects.end(settings.duringDictation, cue: cue)
-        } else if endsQuietly {
-            effects.end(settings.duringDictation, cue: nil)
-        }
+        if !isDryRun, cue != nil || endsQuietly { effects.end(takeEffects, cue: cue) }
         var state = state
         var hideAfter = hideAfter
         var clipboardFact: HistoryEntry.Fact?
@@ -2725,11 +2795,11 @@ final class DictationController {
         }
         if let state {
             hud.present(state)
-            if let hideAfter { scheduleHide(after: hideAfter) }
+            if !isDryRun, let hideAfter { scheduleHide(after: hideAfter) }
         }
         if let resumedChoice { commandOutput.scheduleExpiry(resumedChoice) }
         if let record { finalizeRecord(outcome: record.outcome, error: record.error) }
-        if let history {
+        if !isDryRun, let history {
             recordHistory(heard: history.heard, transformed: history.transformed, result: history.result,
                           insertion: history.insertion, rewrite: history.rewrite,
                           failureReason: history.failureReason, reported: history.reported,
@@ -2738,19 +2808,21 @@ final class DictationController {
                           facts: clipboardFact.map { (history.facts ?? []) + [$0] } ?? history.facts,
                           onRecorded: history.onRecorded)
         }
-        reportUsage(ended: record, command: history?.outcome)
-        if activeMode?.answersAloud == true { answers?.takeEnded() }
+        if !isDryRun {
+            reportUsage(ended: record, command: history?.outcome)
+            if activeMode?.answersAloud == true { answers?.takeEnded() }
+        }
         let engineUsed = activeEngine
         releaseCapturedPlan()
         engines.applyEvictionAfterDictation(engine: engineUsed)
-        if let completion { onDictationCompleted?(completion) }
+        if !isDryRun, let completion { onDictationCompleted?(completion) }
     }
 
     // Terminal for a take whose microphone went away mid-recording. Keeps whatever was transcribed as
     // `lastResult` so the user can still paste it deliberately, and reports the loss rather than dressing a
     // partial take up as a completed dictation.
     func finishTruncatedCapture(transcript: String) {
-        if !transcript.isEmpty { lastResult = transcript }
+        if !dryRun, !transcript.isEmpty { lastResult = transcript }
         let message = transcript.isEmpty
             ? "The microphone stopped. Nothing was recorded."
             : "The microphone stopped, so this dictation is incomplete. Use “Paste last dictation” to insert what was captured."
@@ -2846,7 +2918,7 @@ extension DictationController: VoiceCommandHost {
     func cancelTake() { cancel() }
     func whenIdle(_ work: @escaping () -> Void) { runWhenIdle(work) }
     func hide(after seconds: Double) { scheduleHide(after: seconds) }
-    func alert(_ cue: DuringDictationEffects.EndCue) { effects.alert(settings.duringDictation, cue: cue) }
+    func alert(_ cue: DuringDictationEffects.EndCue) { effects.alert(takeEffects, cue: cue) }
 }
 
 extension DictationController: EngineKeeperHost {
@@ -2929,13 +3001,35 @@ extension DictationController: ScriptedTakeTarget {
         return mode.map { ScriptedTakeMode(id: $0.id, sendsToAgents: $0.output == .agent) }
     }
 
-    func pressForScriptedTake() { handleStart() }
-    func releaseForScriptedTake() { handleCommit() }
-    var isRecordingForScriptedTake: Bool { machine.state == .recording }
+    func scriptedEngineProblem(_ id: String) -> String? {
+        guard let engine = provider.engine(id) else { return "Unknown speech model: \(id)." }
+        return activeEngineUsable(engine) ? nil : "The speech model \(id) is not installed."
+    }
+
+    func setScriptedTakeQuiet(_ quiet: Bool) {
+        hud.quiet = quiet
+        if !quiet { scriptedDryRunOutput = nil }
+    }
+
+    func pressForScriptedTake(modeId: String, dryRun: Bool) -> UUID? {
+        handleStart(scriptedModeId: modeId, dryRun: dryRun)
+        return session?.usageId
+    }
+
+    func scriptedTakeState(_ id: UUID) -> DictationState? {
+        session?.usageId == id ? machine.state : nil
+    }
+
+    func releaseForScriptedTake(_ id: UUID) {
+        guard session?.usageId == id else { return }
+        handleCommit()
+    }
+
     var isIdleForScriptedTake: Bool { !machine.isBusy }
 
-    func finishScriptedTake() async {
-        let task = dictationTask
+    func finishScriptedTake(_ id: UUID) async {
+        guard session?.usageId == id else { return }
+        let task = dictationTask ?? captureBringUpTask
         await task?.value
     }
 
@@ -2944,6 +3038,6 @@ extension DictationController: ScriptedTakeTarget {
             records: recordsPublished, record: lastRecord, receipts: agentTake.receiptCount, receipt: agentTake.lastReceipt,
             recipient: agentTake.lastRecipient, hud: hud.lastPresented.map { String(describing: $0) },
             acted: agentTake.actedCount, actedOn: agentTake.lastActedOn, observesInput: UserInput.isObserved,
-            historyEntry: lastHistoryEntry)
+            historyEntry: lastHistoryEntry, engine: lastRecordEngine, dryRunOutput: scriptedDryRunOutput)
     }
 }
