@@ -179,6 +179,49 @@ downloads and `DevCLI.handleFlags` registers it in FluidAudio's `ModelRegistry.r
 anything downloads. Moving a pin is a model change: `verifyInstalled` stops accepting the old download, so
 every user downloads the model again. Re-measure it like a new model.
 
+## Checking a change live
+
+Check a speech-model or pipeline change in two steps, and run the second only after the first passes.
+
+1. **Without the app.** `--benchmark <dir> --engines <id>` for accuracy, `--commands-check <dir> --engines <id>`
+   for the spoken commands and the pipeline without the rewrite, `--warmup-probe --engines <id>` for the first
+   inference, and the silence sweep below. They load the engine in their own process and touch no window.
+2. **In the running dev app, a dry-run take.** Run the binary of the dev build that is running, with a corpus clip:
+
+   ```bash
+   KeyScribeDev.app/Contents/MacOS/KeyScribe --agent-take-wav corpus/stt/<clip>.wav \
+     --mode "<mode name>" --engine <engine id> --dry-run [--json]
+   ```
+
+   The take is a real press, recording and release with the clip in place of the microphone. The app's own
+   engine keeper loads and warms the engine, both mode resolutions run, then the text stages and the mode's
+   rewrite, and the take stops before its output. `--engine` takes a catalog id (`SpeechModelCatalog`) of an
+   installed model and uses it for that take only: the selected engine stays selected, and an engine that is not
+   the selected one is freed after the take. Without it the take uses the selected engine. Without `--mode` it
+   takes the first Agent mode.
+
+   It prints `agent-take: dry run — <mode> — <engine> — <destination>: <text>`; `--json` carries `mode`,
+   `engine`, `destination`, `text`, `outcome` and `problem`. The destination is where the text would have gone:
+   `insert`, `speak`, `agent`, `command` or `selection`. The command exits non-zero when the take ends without
+   text.
+
+A dry run inserts, sends, runs and speaks nothing, draws no HUD, plays no cue, leaves other audio alone and writes
+no History, so it is safe on a Mac someone is using. It is refused while the app shows or runs something (a
+take, a card, a choice, a clicked command), and the user's own trigger cannot end it. Without `--dry-run` the
+same command pastes into the front app or sends to the agent in front: run that only on a machine nobody is
+using.
+
+What a dry run does not cover:
+
+- The real microphone and capture path: check those with `make capture-probe`.
+- The HUD, its focus, insertion and agent delivery.
+- An Agent take's recipient: the whole transcript is rewritten, without parsing an address out of it first.
+- Voice-command modes and modes that read the selection: they stop before running and report the transcript.
+- The help and cancel phrases: a dry run reports them as text.
+
+The press still reads the focused field of the front app, to know whether it is a password field, and a mode
+with a rewrite connection still calls it.
+
 ## Silence / no-speech behavior — exercise every new model
 
 **First line of defense: the audio-side no-speech gate.** A finished take runs once through Silero VAD

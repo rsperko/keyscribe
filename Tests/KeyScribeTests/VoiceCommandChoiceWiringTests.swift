@@ -92,6 +92,7 @@ struct VoiceCommandChoiceWiringTests {
         let captured = Captured()
         let timer = ManualTimer()
         let supportDir: URL
+        let capture: ScriptedCapture
 
         init(
             places: [VoiceCommandPlace], scripts: [VoiceCommandScript] = [], historyEnabled: Bool = true,
@@ -135,10 +136,11 @@ struct VoiceCommandChoiceWiringTests {
             runner = VoiceCommandRunner(system: system, findsInApps: { findsInApps }, pause: { timer.advance($0) }, now: { timer.now })
             let provider = try SpeechEngineProvider(engines: [engine], activeId: "fixed")
             let captured = captured
+            capture = ScriptedCapture(FakeAudio(url: supportDir.appendingPathComponent("capture.wav")))
             controller = DictationController(
                 settings: settings, provider: provider, config: config,
                 history: history, replacementUsage: usage, hud: hud, permits: { _ in true },
-                audio: FakeAudio(url: supportDir.appendingPathComponent("capture.wav")),
+                audio: capture,
                 presenceDetector: StubPresence(),
                 insert: { _, _, _, text, _ in captured.inserted.append(text); return true },
                 submitKey: { _ in },
@@ -665,6 +667,79 @@ struct VoiceCommandChoiceWiringTests {
         let entries = h.history.entries()
         #expect(entries.count == 1)
         #expect(entries.first?.result.hasPrefix("Selected #random for \u{201C}run channel gen\u{201D}: Asked to choose: ") == true)
+    }
+
+    enum ClickFinish: CaseIterable { case normal, late, stopped }
+
+    @Test(arguments: ClickFinish.allCases)
+    func scriptedTakeDryRunRefusesBothPendingAndRunningClickedChoices(finish: ClickFinish) async throws {
+        let h = try Harness(places: [], scripts: [channel])
+        h.system.scriptResult = offering("#general", "#random")
+        await h.dictate("run channel gen")
+        let prompt = try #require(h.prompt)
+        let entries = h.history.entries()
+        try #require(entries.count == 1)
+        let clip = h.supportDir.appendingPathComponent("preview.wav")
+        try Data("RIFF".utf8).write(to: clip)
+        let engines = ScriptedEngines()
+        h.controller.engineForTake = engines.engine(for:)
+        let runner = ScriptedTakeRunner(target: h.controller, capture: h.capture, engines: engines)
+        let request = ScriptedTakeRequest(id: "dry", wav: clip.path, mode: "Email", caller: getpid(), issued: Date(), dryRun: true)
+        let before = h.controller.takeStarts
+        let pending = try #require(await runner.run(request))
+        #expect(!pending.ok)
+        #expect(pending.problem == "\(Branding.appName) is showing or running something. Try again when it is idle.")
+        #expect(h.prompt == prompt)
+        #expect(h.history.entries() == entries)
+        #expect(h.controller.takeStarts == before)
+
+        let gate = Gate()
+        h.system.suspendScript = { await gate.wait() }
+        let done = ScriptRun.finished(status: 0, lastError: nil, report: ScriptReport(message: .init(level: .done, text: "Opened #random")))
+        h.system.scriptResult = finish == .late ? .stillRunning : done
+        h.controller.chooseVoiceCommand(choice: prompt.id, candidate: prompt.rows[1].identity)
+        try #require(await waitFor { gate.entered })
+        defer { gate.open() }
+        h.controller.hud.present(.hidden)
+        #expect(h.hud.last == .hidden)
+        #expect(h.prompt == nil)
+        let running = try #require(await runner.run(request))
+        #expect(!running.ok)
+        #expect(running.problem == pending.problem)
+        #expect(h.controller.takeStarts == before)
+        h.controller.waitForHistoryWrites()
+        #expect(h.history.entries() == entries)
+
+        if finish == .stopped {
+            h.controller.handleSystemSleep()
+            let stopped = try #require(await runner.run(request))
+            #expect(stopped.ok)
+            #expect(h.controller.takeStarts == before + 1)
+            gate.open()
+            await h.settle { h.history.entries() != entries }
+            return
+        }
+
+        gate.open()
+        if finish == .late {
+            await h.settle { h.history.entries().first?.outcome == .commandStarted }
+            h.controller.clearPassiveHUD()
+            let late = try #require(await runner.run(request))
+            #expect(!late.ok)
+            #expect(late.problem == pending.problem)
+            #expect(h.controller.takeStarts == before)
+            #expect(h.history.entries().first?.outcome == .commandStarted)
+            h.system.finishLate?(done)
+        }
+        await h.settle { h.history.entries().first?.reported == "Opened #random" }
+        #expect(h.history.entries().count == 1)
+        #expect(h.history.entries().first?.id == entries.first?.id)
+        #expect(h.history.entries().first?.outcome == .command)
+        #expect(h.hud.last == .commandDone(summary: "Opened #random", detail: "Channel"))
+        h.controller.clearPassiveHUD()
+        #expect(h.controller.isQuiescentForScriptedDryRun)
+        let accepted = try #require(await runner.run(request))
+        #expect(accepted.ok)
     }
 
     enum ScriptStop: CaseIterable { case turnOff, lockScreen }
