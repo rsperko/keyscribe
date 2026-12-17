@@ -168,6 +168,20 @@ struct ScratchPasteRestoreTests {
         #expect(pb.string(forType: .string) == "USER_ORIGINAL")
     }
 
+    @Test func theLiveBackstopRestoresTheOriginalWithoutAnotherClipboardAction() async throws {
+        let pb = makePasteboard()
+        defer {
+            TextInserter.drainPendingRestoreNow()
+            pb.releaseGlobally()
+        }
+        pb.clearContents()
+        pb.setString("USER_ORIGINAL", forType: .string)
+
+        let scratch = try #require(await TextInserter.beginScratchPaste("dictation", on: pb))
+        await TextInserter.settleScratch(scratch, awaitSettle: false, restoreMs: 25)
+        #expect(await waitFor { pb.string(forType: .string) == "USER_ORIGINAL" })
+    }
+
     @Test func aLongerConfiguredDelayHoldsTheScratchLonger() async throws {
         let pb = makePasteboard()
         defer { pb.releaseGlobally() }

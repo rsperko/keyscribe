@@ -80,20 +80,32 @@ struct ScriptLauncherTests {
         #expect(try String(contentsOf: dir.appendingPathComponent("env"), encoding: .utf8) == "unset")
     }
 
+    @MainActor
     private func runWhileChildHoldsPipe(_ body: String, redirect: String) async throws -> ScriptRun {
-        let (dir, file) = try script("sleep 600 \(redirect) &\nprintf '%s\\n' \"$!\" > \"$1\"\n\(body)")
-        defer { try? FileManager.default.removeItem(at: dir) }
+        let (dir, file) = try script("sleep 120 \(redirect) &\nprintf '%s\\n' \"$!\" > \"$1\"\n\(body)")
         let childFile = dir.appendingPathComponent("child.pid")
-        let result = await ScriptLauncher.run(program: file.path, arguments: [childFile.path], reportWithin: 60)
-        let recorded = try String(contentsOf: childFile, encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines)
-        let pid = try #require(pid_t(recorded).flatMap { $0 > 0 ? $0 : nil })
-        defer { _ = kill(pid, SIGKILL) }
+        func childPID() -> pid_t? {
+            guard let recorded = try? String(contentsOf: childFile, encoding: .utf8),
+                  let pid = pid_t(recorded.trimmingCharacters(in: .whitespacesAndNewlines)), pid > 0 else { return nil }
+            return pid
+        }
+        defer {
+            if let pid = childPID() { _ = kill(pid, SIGKILL) }
+            try? FileManager.default.removeItem(at: dir)
+        }
+        let outcome = await finishes {
+            await ScriptLauncher.run(program: file.path, arguments: [childFile.path], reportWithin: 60)
+        }
+        let result = try #require(outcome, "Script result waited for the background child's pipes to close")
+        let pid = try #require(childPID())
         #expect(kill(pid, 0) == 0)
         return result
     }
 
-    @Test func aBackgroundChildHoldingStandardOutputDoesNotHoldTheResult() async throws {
-        #expect(try await runWhileChildHoldsPipe("echo '::done::Started'\nexit 0", redirect: "2>/dev/null")
+    @Test(arguments: [false, true])
+    func aBackgroundChildHoldingStandardOutputDoesNotHoldTheResult(holdsStandardError: Bool) async throws {
+        let redirect = holdsStandardError ? "" : "2>/dev/null"
+        #expect(try await runWhileChildHoldsPipe("echo '::done::Started'\nexit 0", redirect: redirect)
             == .finished(status: 0, lastError: nil, report: ScriptReport(message: .init(level: .done, text: "Started"))))
     }
 
