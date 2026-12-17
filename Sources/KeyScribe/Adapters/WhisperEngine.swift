@@ -11,7 +11,7 @@ struct WhisperModelProfile {
 
     static let largeV3 = WhisperModelProfile(
         id: "whisper", displayName: "Whisper Large v3",
-        variant: "openai_whisper-large-v3-v20240930_626MB", installDir: "whisper",
+        variant: "openai_whisper-large-v3-v20240930_626MB", installDir: "whisper-large-v3",
         tokenizerRepo: "openai/whisper-large-v3")
     static let smallEnglish = WhisperModelProfile(
         id: "whisper-small-en", displayName: "Whisper Small (English)",
@@ -51,7 +51,6 @@ final class WhisperEngine: SpeechEngine, @unchecked Sendable {
 
     private func load(progress: (@Sendable (ModelLoadProgress) -> Void)?, allowRepair: Bool) async throws {
         guard pipe == nil else { return }
-        defer { if pipe != nil { removeSupersededVariant() } }
         // Reserve a tail of the bar for the opaque CoreML load/compile step (no progress callback), so
         // the download doesn't show 100% while WhisperKit loads the model.
         let downloadShare = 0.9
@@ -138,16 +137,6 @@ final class WhisperEngine: SpeechEngine, @unchecked Sendable {
 
     func verifyInstalled(in modelsDir: URL) -> Bool? {
         installComplete(in: modelsDir)
-    }
-
-    func removeSupersededVariant() {
-        guard id == WhisperModelProfile.largeV3.id else { return }
-        let oldFolder = localModelFolder(in: modelsDir).deletingLastPathComponent()
-            .appendingPathComponent("openai_whisper-large-v3-v20240930_turbo_632MB", isDirectory: true)
-        let fm = FileManager.default
-        guard fm.fileExists(atPath: oldFolder.path), installComplete(in: modelsDir) else { return }
-        do { try fm.removeItem(at: oldFolder) }
-        catch { Log.models.error("whisper: old variant cleanup failed (\(error.localizedDescription, privacy: .public))") }
     }
 
     nonisolated var supportsSampleInput: Bool { true }

@@ -62,13 +62,14 @@ public struct SpeechModelInfo: Equatable, Sendable, Identifiable {
     public let maxRecordingSeconds: Double?
     public let computeRoute: Int
     public let slowFirstLoadPerOSBuild: Bool
+    public let supersededInstallDirs: [String]
 
     public init(
         id: String, kind: EngineKind, displayName: String, summary: String, languageCount: Int?,
         approxDownloadBytes: Int64, systemManaged: Bool, isDefaultEnglish: Bool,
         supportsRecognitionBias: Bool, averageWER: Double, realTimeFactor: Double, approxMemoryBytes: Int64 = 0,
         isLegacy: Bool = false, maxRecordingSeconds: Double? = nil, languageCodes: [String]? = nil,
-        computeRoute: Int = 1, slowFirstLoadPerOSBuild: Bool = false
+        computeRoute: Int = 1, slowFirstLoadPerOSBuild: Bool = false, supersededInstallDirs: [String] = []
     ) {
         self.id = id
         self.kind = kind
@@ -87,6 +88,7 @@ public struct SpeechModelInfo: Equatable, Sendable, Identifiable {
         self.maxRecordingSeconds = maxRecordingSeconds
         self.computeRoute = computeRoute
         self.slowFirstLoadPerOSBuild = slowFirstLoadPerOSBuild
+        self.supersededInstallDirs = supersededInstallDirs
     }
 
     public var accuracy: SpeechAccuracy {
@@ -132,7 +134,8 @@ public enum SpeechModelCatalog {
             summary: "The most languages.",
             languageCount: 99, approxDownloadBytes: 629_500_000, systemManaged: false,
             isDefaultEnglish: false, supportsRecognitionBias: true, averageWER: 7.85, realTimeFactor: 0.116,
-            approxMemoryBytes: 240_000_000, computeRoute: 2, slowFirstLoadPerOSBuild: true),
+            approxMemoryBytes: 240_000_000, computeRoute: 2, slowFirstLoadPerOSBuild: true,
+            supersededInstallDirs: ["whisper"]),
         SpeechModelInfo(
             id: "qwen3-asr-0.6b", kind: .qwen3asr, displayName: "Qwen3-ASR 0.6B",
             summary: "Smaller than Qwen3-ASR 1.7B, with lower accuracy.",

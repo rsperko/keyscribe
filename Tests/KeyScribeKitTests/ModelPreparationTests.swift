@@ -140,11 +140,4 @@ struct ModelPreparationTests {
             id: "whisper-small-en", ready: false, usable: true, captureSampleRate: 16000, readsSamples: true)
         #expect(take([unprepared]) == "whisper")
     }
-
-    @Test func onlySlowModelsDroppedFromTheInstallsAreReinstalledInTheBackground() {
-        let before: Set<String> = ["whisper", "whisper-small-en", "parakeet-ultra", "qwen3-asr-0.6b"]
-        let after: Set<String> = ["whisper-small-en"]
-        #expect(ModelPreparation.supersededInstalls(before: before, after: after) == ["whisper"])
-        #expect(ModelPreparation.supersededInstalls(before: after, after: after).isEmpty)
-    }
 }

@@ -43,4 +43,15 @@ public enum ModelMaintenance {
             .subtracting(protectedDirs)
         return Plan(installed: installed, removeDirs: removeDirs)
     }
+
+    public static func awaitingReinstall(
+        catalog: [SpeechModelInfo], completeIds: Set<String>, dirsOnDisk: Set<String>, markedIds: Set<String>,
+        selectedId: String?
+    ) -> Set<String> {
+        Set(catalog.filter { model in
+            !completeIds.contains(model.id)
+                && (markedIds.contains(model.id) || model.id == selectedId)
+                && !dirsOnDisk.isDisjoint(with: model.supersededInstallDirs)
+        }.map(\.id))
+    }
 }

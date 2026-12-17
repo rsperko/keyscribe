@@ -38,12 +38,6 @@ public struct ModelPreparation: Equatable, Sendable {
         return prepared[id] == PreparedBuild(osBuild: osBuild, route: info.computeRoute)
     }
 
-    public static func supersededInstalls(
-        before: Set<String>, after: Set<String>, catalog: [SpeechModelInfo] = SpeechModelCatalog.all
-    ) -> Set<String> {
-        Set(catalog.filter { $0.slowFirstLoadPerOSBuild && before.contains($0.id) && !after.contains($0.id) }.map(\.id))
-    }
-
     public func shouldPrepare(_ id: String, ready: Bool) -> Bool {
         !ready && running == nil && !failed.contains(id)
     }

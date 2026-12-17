@@ -53,6 +53,34 @@ struct CompileTrackedEngineTests {
         try #require(await waitFor { fixture.isReconciled() })
     }
 
+    private final class Installing: SpeechEngine {
+        let id = "installing"
+        let displayName = "Installing"
+        let supportsRecognitionBias = false
+        let complete = Mutex(false)
+        func verifyInstalled(in modelsDir: URL) -> Bool? { complete.withLock { $0 } }
+        func loadIfNeeded() async throws {}
+        func transcribe(wavURL: URL, biasTerms: [String]) async throws -> String { "" }
+        func evict() async {}
+    }
+
+    @Test func theOlderInstallIsRemovedOnlyAfterALoadOfTheCompleteNewOne() async throws {
+        let models = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: models) }
+        let older = models.appendingPathComponent("older", isDirectory: true)
+        try FileManager.default.createDirectory(at: older, withIntermediateDirectories: true)
+        let base = Installing()
+        let engine = CompileTrackedEngine(
+            base: base, installDirs: [], route: 1, cache: CoreMLCompileCache(root: nil, osBuild: ""),
+            modelsDir: models, supersededDirs: [older])
+
+        try await engine.loadIfNeeded()
+        #expect(FileManager.default.fileExists(atPath: older.path))
+        base.complete.withLock { $0 = true }
+        try await engine.load(progress: nil)
+        #expect(!FileManager.default.fileExists(atPath: older.path))
+    }
+
     private final class Engine: SpeechEngine {
         let fixture: CoreMLCompileCacheTests.Fixture
         let events = Mutex<[String]>([])

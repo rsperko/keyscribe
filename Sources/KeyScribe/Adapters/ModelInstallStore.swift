@@ -40,7 +40,7 @@ enum ModelInstallStore {
     private static let cacheLock = NSLock()
     nonisolated(unsafe) private static var cachedIds: Set<String>?
 
-    static func reconcile(engines: [any SpeechEngine]) {
+    static func reconcile(engines: [any SpeechEngine], selectedId: String?) {
         let marked = installedIds()
         var owned: [String: [String]] = [:]
         var complete: Set<String> = []
@@ -57,9 +57,13 @@ enum ModelInstallStore {
         // No protectedDirs: it only narrows removeDirs, and recency is checked below on the (usually empty)
         // candidate set instead of walking the multi-GB shared models tree every launch.
         let retiredIds = Set(SpeechModelCatalog.retiredDisplayNames.keys)
+        let dirsOnDisk = directoriesOnDisk()
+        let awaiting = ModelMaintenance.awaitingReinstall(
+            catalog: SpeechModelCatalog.all.filter { owned[$0.id] != nil }, completeIds: complete,
+            dirsOnDisk: dirsOnDisk, markedIds: marked, selectedId: selectedId)
         let plan = ModelMaintenance.reconcile(
-            knownIds: Array(owned.keys), owned: owned, completeIds: complete,
-            dirsOnDisk: directoriesOnDisk(), markedIds: marked, retiredIds: retiredIds,
+            knownIds: Array(owned.keys), owned: owned, completeIds: complete.union(awaiting),
+            dirsOnDisk: dirsOnDisk, markedIds: marked, retiredIds: retiredIds,
             keep: [markerFile, VADModel.dirName])
         retiredIds.forEach(ModelHealthStore.clearFailed)
         let adopted = plan.installed.subtracting(marked)
@@ -76,7 +80,7 @@ enum ModelInstallStore {
         let dirs = plan.removeDirs.filter { name in
             !directoryActive(KeyScribePaths.modelsDir.appendingPathComponent(name), since: cutoff)
         }
-        Log.models.notice("reconcile: installed=\(plan.installed.sorted(), privacy: .public) adopted=\(adopted.sorted(), privacy: .public) dropped=\(dropped.sorted(), privacy: .public) orphanDirs=\(dirs.sorted(), privacy: .public)")
+        Log.models.notice("reconcile: installed=\(plan.installed.sorted(), privacy: .public) adopted=\(adopted.sorted(), privacy: .public) dropped=\(dropped.sorted(), privacy: .public) awaitingReinstall=\(awaiting.sorted(), privacy: .public) orphanDirs=\(dirs.sorted(), privacy: .public)")
         guard !dirs.isEmpty else { return }
         Task.detached(priority: .utility) {
             for name in dirs {

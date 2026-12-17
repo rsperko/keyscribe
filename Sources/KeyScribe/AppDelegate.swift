@@ -27,7 +27,6 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
     private let selfWriteGate = ConfigSelfWriteGate()
     private var configProblemAnnouncement = ConfigProblemAnnouncement()
     private var speechModels: SpeechModelsModel!
-    private var reinstallingIds: Set<String> = []
     private let hud = HUDController(escape: HUDPreview.escapeRegistrar(from: CommandLine.arguments))
     private let speakingHUD = SpeakingHUDController()
     private lazy var positionPicker = HUDPositionPickerController(
@@ -198,11 +197,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         loadSettings()
         CoreMLCompileCache.shared.startLaunchCleanup()
         let engines = EngineRegistry.makeAll(modelsDir: KeyScribePaths.modelsDir)
-        let installedBeforeReconcile = ModelInstallStore.installedIds()
-        ModelInstallStore.reconcile(engines: engines)
-        reinstallingIds = ModelPreparation.supersededInstalls(
-            before: installedBeforeReconcile, after: ModelInstallStore.installedIds())
-        reinstallingIds.forEach(ModelPreparationStore.shared.forget)
+        ModelInstallStore.reconcile(engines: engines, selectedId: settings.stt.engine)
         Task.detached(priority: .utility) { ModelInstallStore.deleteRetiredInstallDirs() }
         let launchEngineId = EngineRegistry.launchEngineId(
             saved: settings.stt.engine, installed: ModelInstallStore.installedIds(),
@@ -298,9 +293,8 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
             prefetchClipboard: { TextInserter.prefetchSnapshot() },
             discardPrefetchedClipboard: { TextInserter.discardPrefetchedSnapshot() },
             activeEngineUsable: { [weak self] engine in
-                (InstalledEngineFilter.shouldRun(engineId: engine.id)
-                    && (self?.speechModels?.isEngineUsable(engine.id) ?? true))
-                    || (self?.reinstallingIds.contains(engine.id) ?? false)
+                InstalledEngineFilter.shouldRun(engineId: engine.id)
+                    && (self?.speechModels?.isEngineUsable(engine.id) ?? true)
             },
             isSessionLocked: { SessionLockMonitor.isSessionLocked() },
             llmClient: llmClient)
@@ -456,8 +450,8 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
             },
             replacedActiveId: launchEngineId == settings.stt.engine ? nil : settings.stt.engine)
         Task { [speechModels] in await speechModels?.retestChangedRoutes() }
-        controller.onModelPreparationChange = { [weak self] in self?.modelPreparationChanged() }
-        controller.onModelPreparationFailed = { [weak self] id in self?.modelPreparationFailed(id) }
+        controller.onModelPreparationChange = { [weak self] in self?.refreshStatus() }
+        controller.onModelPreparationFailed = { [weak self] id in self?.speechModels.test(id) }
 
         if case .failure(let error) = surfaces {
             Log.agents.error("agent integrations conflict, agents stay off: \(String(describing: error), privacy: .public)")
@@ -1466,23 +1460,6 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
             alert.runModal()
             AppActivationPolicy.popRegular()
         }
-    }
-
-    private func modelPreparationChanged() {
-        for id in reinstallingIds where ModelPreparationStore.shared.isReady(id) {
-            reinstallingIds.remove(id)
-            do {
-                try speechModels.noteInstalled(id)
-            } catch {
-                Log.models.error("reinstalled \(id, privacy: .public) but could not record it: \(error.localizedDescription, privacy: .public)")
-            }
-        }
-        refreshStatus()
-    }
-
-    private func modelPreparationFailed(_ id: String) {
-        guard reinstallingIds.remove(id) == nil else { return refreshStatus() }
-        speechModels.test(id)
     }
 
     private func refreshStatus() {

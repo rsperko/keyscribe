@@ -29,7 +29,8 @@ enum EngineRegistry {
             let engine = construct(entry.id, modelsDir)
             let dirs = engine.installDirNames.map { modelsDir.appendingPathComponent($0, isDirectory: true) }
             return SerializedEngine(CompileTrackedEngine(
-                base: engine, installDirs: dirs, route: entry.computeRoute, preparation: .shared))
+                base: engine, installDirs: dirs, route: entry.computeRoute, preparation: .shared, modelsDir: modelsDir,
+                supersededDirs: entry.supersededInstallDirs.map { modelsDir.appendingPathComponent($0, isDirectory: true) }))
         }
     }
 
