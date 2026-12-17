@@ -55,7 +55,8 @@ enum EngineRegistry {
 
     private static func wrapped(_ engine: any SpeechEngine, modelsDir: URL, entry: SpeechModelInfo) -> any SpeechEngine {
         let dirs = engine.installDirNames.map { modelsDir.appendingPathComponent($0, isDirectory: true) }
-        return SerializedEngine(CompileTrackedEngine(base: engine, installDirs: dirs, route: entry.computeRoute))
+        return SerializedEngine(CompileTrackedEngine(
+            base: engine, installDirs: dirs, route: entry.computeRoute, cacheKey: entry.id))
     }
 
     static func modelStatus(_ id: String) async -> String? {

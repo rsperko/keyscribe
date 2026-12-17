@@ -41,7 +41,8 @@ enum BenchmarkRunner {
             return false
         }
         let installed = makeEngines(only: only)
-        for id in (only ?? []).subtracting(installed.map(\.id)).sorted() {
+        let unbuilt = (only ?? []).subtracting(installed.map(\.id)).sorted()
+        for id in unbuilt {
             FileHandle.standardError.write(Data("Skipping \(id): not installed.\n".utf8))
         }
         let failedIds = ModelHealthStore.failedIds()
@@ -54,8 +55,8 @@ enum BenchmarkRunner {
         }
         await announceAppleModel(engines)
         if raw {
-            await runRaw(dir: dir, manifest: manifest, engines: engines)
-            return true
+            let rawOK = await runRaw(dir: dir, manifest: manifest, engines: engines, unbuilt: unbuilt)
+            return rawOK && unbuilt.isEmpty
         }
         print("Benchmark: \(manifest.entries.count) clips × \(engines.count) engines\n")
 
@@ -74,7 +75,8 @@ enum BenchmarkRunner {
                 r.status = "load failed"
             }
             // Warm up so RTF excludes one-time JIT/compile cost.
-            if r.status == "ok", let warmup = EngineKeeper.bundledWarmupClip {
+            if r.status == "ok",
+               let warmup = EngineKeeper.bundledWarmupClip ?? manifest.entries.first.map({ dir.appendingPathComponent($0.file) }) {
                 _ = try? await engine.transcribe(wavURL: warmup, biasTerms: [])
             }
             for entry in manifest.entries {
@@ -182,6 +184,10 @@ enum BenchmarkRunner {
                 print("  \(id): \(reason)")
             }
         }
+        for id in unbuilt {
+            failures[id] = Dictionary(manifest.entries.map { ($0.id, "not installed or unknown engine") }) { a, _ in a }
+            print("Audit \(id): requested=\(manifest.entries.count) scored=0 failed=\(manifest.entries.count) (not installed or unknown engine)")
+        }
         printTable(results, engineOrder: engines.map(\.id))
         let jsonName = fuzzy ? "results-fuzzy.json" : "results.json"
         let url = dir.appendingPathComponent(jsonName)
@@ -196,29 +202,49 @@ enum BenchmarkRunner {
         return failures.values.allSatisfy(\.isEmpty)
     }
 
-    private static func runRaw(dir: URL, manifest: BenchmarkManifest, engines: [any SpeechEngine]) async {
+    private static func runRaw(
+        dir: URL, manifest: BenchmarkManifest, engines: [any SpeechEngine], unbuilt: [String]
+    ) async -> Bool {
         FileHandle.standardError.write("raw dump: \(manifest.entries.count) clips × \(engines.count) engines\n".data(using: .utf8)!)
+        var ok = true
+        func emit(_ engine: String, _ clip: String, _ text: String) {
+            let line = text.replacingOccurrences(of: "\n", with: " ").replacingOccurrences(of: "\t", with: " ")
+            print("RAW\t\(engine)\t\(clip)\t\(line)")
+            fflush(stdout)
+        }
+        for id in unbuilt {
+            ok = false
+            for entry in manifest.entries { emit(id, entry.id, "<error: not installed or unknown engine>") }
+        }
         for engine in engines {
             do {
                 try await engine.loadIfNeeded()
             } catch {
-                FileHandle.standardError.write("· \(engine.id): not installed / load failed\n".data(using: .utf8)!)
+                ok = false
+                for entry in manifest.entries { emit(engine.id, entry.id, "<error: load failed>") }
                 continue
             }
             for entry in manifest.entries {
                 let wav = dir.appendingPathComponent(entry.file)
-                guard FileManager.default.fileExists(atPath: wav.path) else { continue }
+                guard FileManager.default.fileExists(atPath: wav.path) else {
+                    ok = false
+                    emit(engine.id, entry.id, "<error: missing wav>")
+                    continue
+                }
                 // Honor the manifest's bias terms so a silence/noise sweep can be run with the dictionary
                 // active (the silence-with-bias probe). Empty biasTerms (the no-speech table's manifests)
                 // reproduce the plain sweep unchanged.
-                let hyp = (try? await engine.transcribe(wavURL: wav, biasTerms: entry.biasTerms)) ?? "<error>"
-                let line = hyp.replacingOccurrences(of: "\n", with: " ").replacingOccurrences(of: "\t", with: " ")
-                print("RAW\t\(engine.id)\t\(entry.id)\t\(line)")
-                fflush(stdout)
+                guard let hyp = try? await engine.transcribe(wavURL: wav, biasTerms: entry.biasTerms) else {
+                    ok = false
+                    emit(engine.id, entry.id, "<error>")
+                    continue
+                }
+                emit(engine.id, entry.id, hyp)
             }
             await engine.evict()
             FileHandle.standardError.write("· \(engine.id): done\n".data(using: .utf8)!)
         }
+        return ok
     }
 
     private static func makeEngines(only: Set<String>?) -> [any SpeechEngine] {
