@@ -14,7 +14,7 @@
   "lander": {
     "checks": [
       {
-        "command": "make test",
+        "command": "./scripts/lander-check.sh",
         "timeout": 1200
       }
     ],

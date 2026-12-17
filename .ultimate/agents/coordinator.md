@@ -22,8 +22,9 @@ addTools: []
 
 ## Builds, tests and landings in KeyScribe
 
-- Run only the tests your change reaches (`make test-kit FILTER=…`, `make test FILTER=…`). The lander runs the full
-  `make test`; `make check` runs once before a release, through `make preflight-pre`.
+- Run only the tests your change reaches (`make test-kit FILTER=…`, `make test FILTER=…`). The lander runs `make test`
+  for changes outside its Swift skip list and `make test-ultimate-connector` for connector input changes, or both when
+  it cannot determine what changed. `make check` runs once before a release, through `make preflight-pre`.
 - Builds and tests go through `make`, which takes the shared build lock; never start a second full suite or app build
   while one runs in another worktree.
 - Never create artificial CPU load on this Mac (`yes`, stress tools); it is shared with other projects.
