@@ -1501,6 +1501,71 @@ struct DictationPipelineWiringTests {
         #expect(controller.scriptedTakeMarks.dryRunOutput?.text == "preview")
     }
 
+    private struct ScriptedCheckEngine: SpeechEngine {
+        let id = "checker"
+        let displayName = "Checker"
+        let supportsRecognitionBias = false
+        let loading = Signal("model check loading")
+        let loaded = Signal("model check may finish loading")
+        let transcribing = Signal("model check transcribing")
+        let transcribed = Signal("model check may finish transcribing")
+
+        func loadIfNeeded() async throws {
+            loading.fire()
+            await loaded.wait()
+        }
+
+        func transcribe(wavURL: URL, biasTerms: [String]) async throws -> String {
+            transcribing.fire()
+            await transcribed.wait()
+            return "The quick brown fox."
+        }
+
+        func evict() async {}
+    }
+
+    @Test(arguments: [false, true])
+    func scriptedTakeDryRunRefusesDuringModelCheck(listen: Bool) async throws {
+        let supportDir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let modesDir = supportDir.appendingPathComponent("modes")
+        try FileManager.default.createDirectory(at: modesDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: supportDir) }
+        try ModeStore.write(mode(id: "plain"), to: modesDir)
+        let clip = supportDir.appendingPathComponent("clip.wav")
+        try Data("RIFF".utf8).write(to: clip)
+        let engine = ScriptedCheckEngine()
+        let provider = try SpeechEngineProvider(engines: [engine], activeId: engine.id)
+        let capture = ScriptedCapture(FakeAudio(url: clip))
+        let controller = DictationController(
+            settings: .defaults, provider: provider, config: ConfigCache(supportDir: supportDir), history: nil,
+            hud: nil, permits: { _ in true }, audio: capture,
+            snapshot: { TargetSnapshot(bundleId: "test.bundle") }, micStatus: { .granted }, accessibilityGranted: { true })
+        controller.selfTestClipURLOverride = clip
+        let runner = ScriptedTakeRunner(target: controller, capture: capture, engines: ScriptedEngines())
+        let request = ScriptedTakeRequest(id: "check", wav: clip.path, mode: "plain", caller: getpid(), issued: Date(), dryRun: true)
+        let check = Task {
+            if listen {
+                return await controller.listenToSpokenReply(wav: clip) == .heard("The quick brown fox.", checker: engine.id)
+            }
+            return await controller.selfTestForSettings(engine) == true
+        }
+        defer { engine.loaded.fire(); engine.transcribed.fire() }
+        await engine.loading.wait()
+        let loading = try #require(await runner.run(request))
+        #expect(!loading.ok)
+        #expect(loading.problem == "\(Branding.appName) is showing or running something. Try again when it is idle.")
+        #expect(controller.takeStarts == 0)
+        engine.loaded.fire()
+        await engine.transcribing.wait()
+        let transcribing = try #require(await runner.run(request))
+        #expect(!transcribing.ok)
+        #expect(transcribing.problem == loading.problem)
+        #expect(controller.takeStarts == 0)
+        engine.transcribed.fire()
+        #expect(await check.value)
+        #expect(controller.isQuiescentForScriptedDryRun)
+    }
+
     @Test(arguments: [Eviction.fastest, .balanced])
     func scriptedTakeEngineOverrideLastsOnlyOneTake(tier: Eviction) async throws {
         let supportDir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)

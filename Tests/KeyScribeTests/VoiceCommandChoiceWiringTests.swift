@@ -669,8 +669,10 @@ struct VoiceCommandChoiceWiringTests {
         #expect(entries.first?.result.hasPrefix("Selected #random for \u{201C}run channel gen\u{201D}: Asked to choose: ") == true)
     }
 
-    @Test(arguments: [false, true])
-    func scriptedTakeDryRunRefusesBothPendingAndRunningClickedChoices(finishesLate: Bool) async throws {
+    enum ClickFinish: CaseIterable { case normal, late, stopped }
+
+    @Test(arguments: ClickFinish.allCases)
+    func scriptedTakeDryRunRefusesBothPendingAndRunningClickedChoices(finish: ClickFinish) async throws {
         let h = try Harness(places: [], scripts: [channel])
         h.system.scriptResult = offering("#general", "#random")
         await h.dictate("run channel gen")
@@ -694,7 +696,7 @@ struct VoiceCommandChoiceWiringTests {
         let gate = Gate()
         h.system.suspendScript = { await gate.wait() }
         let done = ScriptRun.finished(status: 0, lastError: nil, report: ScriptReport(message: .init(level: .done, text: "Opened #random")))
-        h.system.scriptResult = finishesLate ? .stillRunning : done
+        h.system.scriptResult = finish == .late ? .stillRunning : done
         h.controller.chooseVoiceCommand(choice: prompt.id, candidate: prompt.rows[1].identity)
         try #require(await waitFor { gate.entered })
         defer { gate.open() }
@@ -708,8 +710,18 @@ struct VoiceCommandChoiceWiringTests {
         h.controller.waitForHistoryWrites()
         #expect(h.history.entries() == entries)
 
+        if finish == .stopped {
+            h.controller.handleSystemSleep()
+            let stopped = try #require(await runner.run(request))
+            #expect(stopped.ok)
+            #expect(h.controller.takeStarts == before + 1)
+            gate.open()
+            await h.settle { h.history.entries() != entries }
+            return
+        }
+
         gate.open()
-        if finishesLate {
+        if finish == .late {
             await h.settle { h.history.entries().first?.outcome == .commandStarted }
             h.controller.clearPassiveHUD()
             let late = try #require(await runner.run(request))

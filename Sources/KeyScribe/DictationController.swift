@@ -1973,8 +1973,14 @@ final class DictationController {
         agentOutput.recordDelivery(fact, request: request)
     }
 
-    func sendLeftInPromptBox(request: String, conversation: String, handle: String) {
-        Task { await agentTake.sendLeftInPromptBox(request, in: conversation, handle: handle) }
+    func sendLeftInPromptBox(request: String, conversation: String, handle: String) async {
+        if dryRun, isBusy {
+            runWhenIdle { [weak self] in
+                Task { await self?.sendLeftInPromptBox(request: request, conversation: conversation, handle: handle) }
+            }
+            return
+        }
+        await agentTake.sendLeftInPromptBox(request, in: conversation, handle: handle)
     }
 
     func forgetAgentReceipt(request: String) {
@@ -3031,7 +3037,7 @@ extension DictationController: ScriptedTakeTarget {
     var isQuiescentForScriptedDryRun: Bool {
         !machine.isBusy && (hud.lastPresented ?? .hidden) == .hidden && hideTask == nil
             && voiceCommands.pendingChoice == nil && !commandOutput.isRunningClickedCommand
-            && !hasPendingNotice && !help.showing
+            && !hasPendingNotice && !help.showing && !engines.isCheckingModel
     }
 
     func finishScriptedTake(_ id: UUID) async {

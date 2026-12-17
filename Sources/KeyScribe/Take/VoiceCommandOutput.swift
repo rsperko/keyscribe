@@ -120,6 +120,7 @@ final class VoiceCommandOutput {
         stops += 1
         StopGate.closeAll()
         for task in clickedTasks.values { task.cancel() }
+        clickedTasks.removeAll()
         dismiss()
     }
 

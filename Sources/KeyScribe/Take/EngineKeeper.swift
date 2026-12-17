@@ -28,6 +28,8 @@ final class EngineKeeper {
     private var warmClipTask: Task<Void, Never>?
     private var protectedIds: Set<String> = []
     private(set) var selfTestUsers = 0
+    private var modelChecks = 0
+    var isCheckingModel: Bool { modelChecks > 0 || checkGate != nil }
     private var idleTask: Task<Void, Never>?
     private var idleEngine: (any SpeechEngine)?
     private var lastUse: (engineId: String, uptime: Double)?
@@ -128,6 +130,8 @@ final class EngineKeeper {
         timeoutSeconds: Double = EngineKeeper.selfTestTimeoutSeconds,
         preloadTimeoutSeconds: Double = EngineKeeper.selfTestPreloadTimeoutSeconds
     ) async -> Bool? {
+        modelChecks += 1
+        defer { modelChecks -= 1 }
         let clip = selfTestClipOverride ?? ModelSelfTestRunner.clipURL
         return await ModelSelfTestRunner.verify(engine, clipURL: clip) { url, biasTerms in
             guard await !gate.isBusy else { throw ModelSelfTestRunner.Skipped() }
@@ -163,6 +167,8 @@ final class EngineKeeper {
 
     func listen(_ engine: any SpeechEngine, wav: URL, gate: SingleFlightDeadline) async -> Listening {
         guard !isBusy else { return .busy }
+        modelChecks += 1
+        defer { modelChecks -= 1 }
         do { try await warm(engine).value } catch { return .unavailable }
         guard !isBusy else { return .busy }
         let earlier = checkGate
