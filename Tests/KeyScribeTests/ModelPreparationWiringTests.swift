@@ -334,11 +334,13 @@ struct ModelPreparationWiringTests {
         let whisper = Engine("whisper", "Whisper", prepared: prepared, releaseFirstLoad: release, failedLoads: 1)
         let rig = rig([whisper], prepared: prepared)
         defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        rig.controller.loadingModelHUDDelayOverride = .milliseconds(1)
 
         rig.controller.preloadActiveEngineIfNeeded()
         rig.controller.handleStart()
         await rig.controller.captureBringUpTask?.value
         rig.controller.handleCommit()
+        #expect(await waitFor { waitLines(rig.hud).contains("Getting Whisper Large v3 ready…") })
         release.fire()
         await rig.controller.dictationTask?.value
 
