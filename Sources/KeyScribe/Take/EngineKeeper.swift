@@ -31,7 +31,7 @@ final class EngineKeeper {
     private var idleTask: Task<Void, Never>?
     private var idleEngine: (any SpeechEngine)?
     private var lastUsedAt: Double = 0
-    var isReady: (any SpeechEngine) -> Bool = { ModelPreparationStore.shared.isReady($0.id) }
+    var isReady: (any SpeechEngine) -> Bool = { ModelReadiness.isReady($0) ?? true }
     var isUsable: @MainActor (any SpeechEngine) -> Bool = { InstalledEngineFilter.shouldRun(engineId: $0.id) }
     var installIncomplete: (any SpeechEngine) -> Bool = { $0.verifyInstalled(in: KeyScribePaths.modelsDir) == false }
     var onPreparationChange: (() -> Void)?

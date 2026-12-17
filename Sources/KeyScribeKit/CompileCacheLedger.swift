@@ -1,4 +1,16 @@
 public struct CompileCacheLedger: Codable, Equatable, Sendable {
+    public struct Compiled: Hashable, Sendable {
+        public let key: String
+        public let installDirs: [String]
+        public let route: Int
+
+        public init(key: String, installDirs: [String], route: Int) {
+            self.key = key
+            self.installDirs = Set(installDirs).sorted()
+            self.route = route
+        }
+    }
+
     public struct Entry: Codable, Equatable, Sendable {
         public let key: String
         public let installDirs: [String]
@@ -59,12 +71,20 @@ public struct CompileCacheLedger: Codable, Equatable, Sendable {
             dead.formUnion(listing.subtracting(owned))
             ledger.swept = true
         }
+        let delete = dead.subtracting(owned)
         ledger.entries = ledger.entries.compactMap { entry in
             var entry = entry
-            entry.paths.subtract(dead)
+            entry.paths.subtract(delete)
             return entry.paths.isEmpty ? nil : entry
         }
-        return (dead, ledger)
+        return (delete, ledger)
+    }
+
+    public func compiled(listing: Set<String>, isLive: (Entry) -> Bool) -> Set<Compiled> {
+        Set(entries.compactMap { entry in
+            guard !entry.paths.isEmpty, entry.paths.isSubset(of: listing), isLive(entry) else { return nil }
+            return Compiled(key: entry.key, installDirs: entry.installDirs, route: entry.route)
+        })
     }
 
     public static func isHash(_ name: String) -> Bool {

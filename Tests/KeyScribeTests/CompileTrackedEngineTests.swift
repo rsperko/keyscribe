@@ -13,9 +13,8 @@ struct CompileTrackedEngineTests {
         defer { fixture.clean() }
         let base = Engine(fixture: fixture)
         try fixture.makeModel(base.install)
-        let preparation = ModelPreparationStore(root: fixture.root, osBuild: "26A434")
         let engine = SerializedEngine(CompileTrackedEngine(
-            base: base, installDirs: [base.install], route: 1, cache: fixture.cache, preparation: preparation))
+            base: base, installDirs: [base.install], route: 1, cache: fixture.cache))
 
         #expect(engine.id == base.id)
         #expect(engine.displayName == base.displayName)
@@ -41,8 +40,7 @@ struct CompileTrackedEngineTests {
         case .samples:
             #expect(try await engine.transcribe(samples: [0.5], sampleRate: 24000, biasTerms: ["term"]) == "[0.5]:24000:term")
         }
-        #expect(ModelPreparationStore(root: fixture.root, osBuild: "26A434").prepared()
-            == [base.id: PreparedBuild(osBuild: "26A434", route: 1)])
+        #expect(fixture.cache.isCompiled(key: base.id, installDirs: [base.install], route: 1) == true)
         await engine.evict()
         #expect(base.events.withLock { $0 } == ["prepare", load == .install ? "install" : "runtime", "evict"])
         let entry = try #require(fixture.ledger().entries.first)

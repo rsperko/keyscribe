@@ -55,7 +55,7 @@ enum VoiceSweep {
             variant: .english, directory: voice.directory, computeUnits: units, vocoderPrecision: KokoroVoice.vocoderPrecision)
         let computeRoute = options.route == "gpu" ? 1 : KokoroVoice.computeRoute
         do {
-            try await CoreMLCompileCache.shared.window(key: "reply-voice", installDirs: [voice.directory], route: computeRoute) {
+            try await CoreMLCompileCache.shared.window(key: KokoroVoice.compileKey, installDirs: [voice.directory], route: computeRoute) {
                 try await manager.initialize()
             }
         } catch {

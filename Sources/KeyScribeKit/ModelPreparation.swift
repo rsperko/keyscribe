@@ -1,13 +1,3 @@
-public struct PreparedBuild: Codable, Equatable, Sendable {
-    public let osBuild: String
-    public let route: Int
-
-    public init(osBuild: String, route: Int) {
-        self.osBuild = osBuild
-        self.route = route
-    }
-}
-
 public struct ModelPreparation: Equatable, Sendable {
     public struct Candidate: Equatable, Sendable {
         public let id: String
@@ -30,16 +20,12 @@ public struct ModelPreparation: Equatable, Sendable {
 
     public init() {}
 
-    public static func isReady(
-        _ id: String, prepared: [String: PreparedBuild], osBuild: String,
-        catalog: [SpeechModelInfo] = SpeechModelCatalog.all
-    ) -> Bool {
-        guard let info = catalog.first(where: { $0.id == id }), info.slowFirstLoadPerOSBuild else { return true }
-        return prepared[id] == PreparedBuild(osBuild: osBuild, route: info.computeRoute)
+    public static func slowFirstLoad(_ id: String, catalog: [SpeechModelInfo] = SpeechModelCatalog.all) -> Bool {
+        catalog.first { $0.id == id }?.slowFirstLoadPerOSBuild ?? false
     }
 
-    public func shouldPrepare(_ id: String, ready: Bool) -> Bool {
-        !ready && running == nil && !failed.contains(id)
+    public func shouldPrepare(_ id: String, ready: Bool, catalog: [SpeechModelInfo] = SpeechModelCatalog.all) -> Bool {
+        Self.slowFirstLoad(id, catalog: catalog) && !ready && running == nil && !failed.contains(id)
     }
 
     public mutating func start(_ id: String) {
@@ -55,7 +41,7 @@ public struct ModelPreparation: Equatable, Sendable {
         forTakeOn selected: String, ready: Bool, captureSampleRate: Int, candidates: [Candidate],
         catalog: [SpeechModelInfo] = SpeechModelCatalog.all
     ) -> String {
-        guard !ready, !failed.contains(selected) else { return selected }
+        guard Self.slowFirstLoad(selected, catalog: catalog), !ready, !failed.contains(selected) else { return selected }
         let fitting = Set(candidates.filter { candidate in
             candidate.id != selected && candidate.ready && candidate.usable
                 && (!candidate.readsSamples || candidate.captureSampleRate == captureSampleRate)

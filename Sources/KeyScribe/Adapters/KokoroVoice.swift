@@ -113,6 +113,7 @@ actor KokoroVoice: VoiceInstalling {
 
     nonisolated static let computeUnits = KokoroAneComputeUnits.aneTailCpu
     nonisolated static let computeRoute = 2
+    nonisolated static let compileKey = "reply-voice"
 
     nonisolated static var route: String { route(computeUnits) }
 
@@ -305,7 +306,7 @@ actor KokoroVoice: VoiceInstalling {
     }
 
     private nonisolated func compileWindow<T>(_ body: @Sendable () async throws -> sending T) async rethrows -> sending T {
-        try await CoreMLCompileCache.shared.window(key: "reply-voice", installDirs: [directory], route: Self.computeRoute, body)
+        try await CoreMLCompileCache.shared.window(key: Self.compileKey, installDirs: [directory], route: Self.computeRoute, body)
     }
 
     private func loaded() async throws -> KokoroAneManager {

@@ -12,6 +12,7 @@ actor CoreMLCompileCache {
     private let osBuild: String
     private let lockWait: Duration
     private let launchTask = Mutex<Task<Void, Never>?>(nil)
+    private let compiled = Mutex<Set<CompileCacheLedger.Compiled>?>(nil)
 
     init(root: URL?, osBuild: String, lockWait: Duration = .seconds(10)) {
         self.root = root
@@ -26,6 +27,27 @@ actor CoreMLCompileCache {
                 await self.launchCleanup()
             }
         }
+    }
+
+    nonisolated func isCompiled(key: String, installDirs: [URL], route: Int) -> Bool? {
+        let model = CompileCacheLedger.Compiled(key: key, installDirs: installDirs.map(\.path), route: route)
+        return compiled.withLock { $0?.contains(model) }
+    }
+
+    func settleCompiled() async {
+        await launchTask.withLock { $0 }?.value
+        if compiled.withLock({ $0 }) == nil { refreshCompiled() }
+    }
+
+    private func refreshCompiled() {
+        guard root != nil, let listing = listPaths() else { return }
+        let current = readLedger().compiled(listing: listing, isLive: isLive)
+        compiled.withLock { $0 = current }
+    }
+
+    private func isLive(_ entry: CompileCacheLedger.Entry) -> Bool {
+        guard !entry.fingerprint.isEmpty, entry.route == CompileRoutes.current(for: entry.key) else { return false }
+        return Self.fingerprint(entry.installDirs.map { URL(fileURLWithPath: $0) }) == entry.fingerprint
     }
 
     func window<T>(
@@ -57,6 +79,7 @@ actor CoreMLCompileCache {
         var ledger = original
         ledger.record(key: key, installDirs: installDirs.map(\.path), fingerprint: fingerprint, route: route, paths: paths)
         if ledger != original { writeLedger(ledger) }
+        refreshCompiled()
         close(windowLock)
         close(ledgerLock)
         if ledger.pending {
@@ -126,6 +149,11 @@ actor CoreMLCompileCache {
     }
 
     private func reconcile(sweep: Bool) async {
+        await reconcileLedger(sweep: sweep)
+        refreshCompiled()
+    }
+
+    private func reconcileLedger(sweep: Bool) async {
         while let (cacheLock, ledger) = await beginReconcile() {
             let result = reconcileNow(ledger, sweep: sweep)
             guard let ledgerLock = await acquireLock("compiled-models-ledger.lock", operation: LOCK_EX) else {
@@ -161,11 +189,7 @@ actor CoreMLCompileCache {
             }
         }
         guard let listing = listPaths() else { return nil }
-        let plan = ledger.reconcile(listing: listing, sweep: sweep) { entry in
-            guard !entry.fingerprint.isEmpty,
-                  entry.route == (SpeechModelCatalog.entry(for: entry.key)?.computeRoute ?? 1) else { return false }
-            return Self.fingerprint(entry.installDirs.map { URL(fileURLWithPath: $0) }) == entry.fingerprint
-        }
+        let plan = ledger.reconcile(listing: listing, sweep: sweep, isLive: isLive)
         var deleted = true
         for path in plan.delete {
             let components = path.split(separator: "/")

@@ -48,6 +48,42 @@ struct CoreMLCompileCacheTests {
         #expect(try fixture.hashes() == [Fixture.hash("B")])
     }
 
+    @Test(arguments: [1, 2])
+    func theReplyVoiceKeepsItsCompileOnlyOnItsCurrentRoute(route: Int) async throws {
+        let fixture = try Fixture()
+        defer { fixture.clean() }
+        let voice = fixture.model("voice")
+        try fixture.makeModel(voice)
+        #expect(fixture.cache.isCompiled(key: KokoroVoice.compileKey, installDirs: [voice], route: route) == nil)
+        try await fixture.cache.window(key: KokoroVoice.compileKey, installDirs: [voice], route: route) {
+            try fixture.makeBundle("A")
+        }
+        try #require(await waitFor { fixture.isReconciled() })
+        await fixture.cache.reconcile()
+        let current = route == KokoroVoice.computeRoute
+        #expect(KokoroVoice.computeRoute == 2)
+        #expect(CompileRoutes.current(for: KokoroVoice.compileKey) == KokoroVoice.computeRoute)
+        #expect(try fixture.hashes() == (current ? [Fixture.hash("A")] : []))
+        #expect(fixture.cache.isCompiled(key: KokoroVoice.compileKey, installDirs: [voice], route: route) == current)
+    }
+
+    @Test func aModelStopsCountingAsCompiledWhenItsInstallChanges() async throws {
+        let fixture = try Fixture()
+        defer { fixture.clean() }
+        let dir = fixture.model("model")
+        try await fixture.install(dir, hash: "A")
+        #expect(fixture.cache.isCompiled(key: "model", installDirs: [dir], route: 1) == true)
+        #expect(fixture.cache.isCompiled(key: "model", installDirs: [fixture.model("other")], route: 1) == false)
+        try FileManager.default.removeItem(at: dir)
+        try fixture.makeModel(dir)
+        await fixture.cache.reconcile()
+        #expect(fixture.cache.isCompiled(key: "model", installDirs: [dir], route: 1) == false)
+        let fresh = fixture.otherCache()
+        #expect(fresh.isCompiled(key: "model", installDirs: [dir], route: 1) == nil)
+        await fresh.settleCompiled()
+        #expect(fresh.isCompiled(key: "model", installDirs: [dir], route: 1) == false)
+    }
+
     @Test func concurrentClosesOnTwoInstancesKeepBothLedgerEntries() async throws {
         let fixture = try Fixture()
         defer { fixture.clean() }
@@ -162,7 +198,7 @@ struct CoreMLCompileCacheTests {
     }
 
     @Test(arguments: [false, true])
-    func reinstallReclaimsPathsSharedByOverlappingLoadsEvenWhenOneThrows(separateInstances: Bool) async throws {
+    func aReinstallKeepsPathsALiveOverlappingLoadAlsoClaims(separateInstances: Bool) async throws {
         enum Failed: Error, Equatable { case load }
         let fixture = try Fixture()
         defer { fixture.clean() }
@@ -188,8 +224,11 @@ struct CoreMLCompileCacheTests {
         let file = b.appendingPathComponent("component.mlmodelc/weights")
         try Data([1]).write(to: file, options: .atomic)
         try await fixture.install(b, hash: "B")
+        #expect(try fixture.hashes() == [Fixture.hash("A"), Fixture.hash("B")])
+        #expect(Set(try fixture.ledger().entries.map(\.key)) == ["a", "b"])
+        try FileManager.default.removeItem(at: a)
+        await fixture.cache.reconcile()
         #expect(try fixture.hashes() == [Fixture.hash("B")])
-        #expect(try fixture.ledger().entries.map(\.key) == ["b"])
     }
 
     @Test func routeChangeReclaimsOnlyOldRoute() async throws {

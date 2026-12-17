@@ -157,7 +157,6 @@ enum ModelInstallStore {
             throw EngineUnavailable.notWired(id)
         }
         defer { Task(priority: .utility) { await CoreMLCompileCache.shared.reconcile() } }
-        ModelPreparationStore.shared.forget(id)
         Log.models.notice("removing files for \(id, privacy: .public): \(engine.installDirNames, privacy: .public)")
         for name in engine.installDirNames {
             let url = KeyScribePaths.modelsDir.appendingPathComponent(name)

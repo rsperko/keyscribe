@@ -151,6 +151,7 @@ struct ModelPreparationWiringTests {
         #expect(whisper.transcribes == 0 && whisper.loads == 0)
         #expect(qwen.transcribes == 0)
         #expect(notes(rig.hud).contains("Using Parakeet while Whisper gets ready"))
+        rig.controller.waitForHistoryWrites()
         #expect(rig.history.entries().first?.engine == "Parakeet")
         #expect(await waitFor { parakeet.evictions == 1 })
     }
@@ -168,6 +169,7 @@ struct ModelPreparationWiringTests {
         #expect(whisper.transcribes == 1)
         #expect(parakeet.transcribes == 0 && parakeet.loads == 0)
         #expect(notes(rig.hud).isEmpty)
+        rig.controller.waitForHistoryWrites()
         #expect(rig.history.entries().first?.engine == "Whisper")
     }
 

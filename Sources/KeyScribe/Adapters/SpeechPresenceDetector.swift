@@ -40,6 +40,8 @@ struct SpeechPresenceManager: Sendable {
 
 enum VADModel {
     static let dirName = Repo.vad.folderName
+    static let compileKey = "silero-vad"
+    static let computeRoute = 1
 
     // PINNED, deliberately not ModelNames.VAD.sileroVadFile. FluidAudio PR #734 swapped the SDK's default
     // Silero artifact v6.0.0 -> v6.2.1 (one line, no logic change). v6.2.1 is tuned recall-first at
@@ -66,7 +68,7 @@ enum VADModel {
         progressHandler: ProgressHandler? = nil
     ) async throws -> MLModel {
         let dir = modelsDir.appendingPathComponent(dirName, isDirectory: true)
-        return try await CoreMLCompileCache.shared.window(key: "silero-vad", installDirs: [dir], route: 1) {
+        return try await CoreMLCompileCache.shared.window(key: compileKey, installDirs: [dir], route: computeRoute) {
             let models = try await ModelHub.loadModels(
                 .vad, modelNames: [pinnedArtifact],
                 directory: modelsDir, progressHandler: progressHandler)

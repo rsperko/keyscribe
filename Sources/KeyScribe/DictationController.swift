@@ -385,7 +385,7 @@ final class DictationController {
         recordModelLoadFailure: @escaping @MainActor (String, Bool, String) -> Void = {
             ModelLoadDiagnosticsWriter.record(engineId: $0, timedOut: $1, error: $2)
         },
-        modelReady: @escaping (any SpeechEngine) -> Bool = { ModelPreparationStore.shared.isReady($0.id) },
+        modelReady: @escaping (any SpeechEngine) -> Bool = { ModelReadiness.isReady($0) ?? true },
         maxRecordingSeconds: Double = RecordingLimit.backstopSeconds,
         modelRecordingLimit: @escaping (String) -> Double? = RecordingLimit.modelLimit(engineId:),
         limitWarningSeconds: Double = 30,

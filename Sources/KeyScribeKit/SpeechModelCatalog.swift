@@ -2,6 +2,13 @@ import Foundation
 
 public enum EngineKind: String, Codable, Sendable, Equatable {
     case parakeet, whisper, apple, qwen3asr, cohere
+
+    public var compilesCoreMLModels: Bool {
+        switch self {
+        case .parakeet, .whisper, .cohere: true
+        case .apple, .qwen3asr: false
+        }
+    }
 }
 
 // Graded against the best model offered rather than a fixed scale, so the top label always means "nothing

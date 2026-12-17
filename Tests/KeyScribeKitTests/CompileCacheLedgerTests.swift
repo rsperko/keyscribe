@@ -57,7 +57,7 @@ struct CompileCacheLedgerTests {
         let retained: Set<String>
         switch scenario {
         case "fingerprint", "route", "missing": (deleted, retained) = ([Self.first, Self.second], [])
-        case "shared": (deleted, retained) = ([Self.first, Self.second], [Self.untracked])
+        case "shared": (deleted, retained) = ([Self.second], [Self.first, Self.untracked])
         case "sweep": (deleted, retained) = ([Self.empty, Self.untracked], [Self.first, Self.second])
         case "vanished": (deleted, retained) = ([], [Self.first])
         default: (deleted, retained) = ([], [Self.first, Self.second])
@@ -69,5 +69,14 @@ struct CompileCacheLedgerTests {
         if scenario == "sweep" {
             #expect(plan.ledger.reconcile(listing: listing, sweep: true, isLive: { _ in true }).delete.isEmpty)
         }
+    }
+
+    @Test func aModelIsCompiledWhileALiveEntryForItsInstallAndRouteHasAllItsPaths() {
+        var ledger = CompileCacheLedger(osBuild: "26A434")
+        ledger.record(key: "model", installDirs: ["/b", "/a"], fingerprint: "current", route: 2, paths: [Self.first, Self.second])
+        ledger.record(key: "stale", installDirs: ["/s"], fingerprint: "old", route: 1, paths: [Self.first])
+        ledger.record(key: "partial", installDirs: ["/p"], fingerprint: "current", route: 1, paths: [Self.untracked])
+        let compiled = ledger.compiled(listing: [Self.first, Self.second]) { $0.fingerprint == "current" }
+        #expect(compiled == [CompileCacheLedger.Compiled(key: "model", installDirs: ["/a", "/b"], route: 2)])
     }
 }

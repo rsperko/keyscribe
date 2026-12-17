@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 
 // Makes engine load/transcribe/evict safe under concurrency (engines-models.md §1.1, §1.4). Base
 // adapters (Whisper/Qwen) hold their SDK handle in `nonisolated(unsafe)` storage assuming
@@ -19,6 +20,7 @@ import Foundation
 //    never tears the handle down under a running (or deadline-abandoned) transcribe.
 public actor SerializedEngine: SpeechEngine {
     private let base: any SpeechEngine
+    private let resident = Mutex(false)
     private var runtimeLoaded = false   // base.loadIfNeeded() has completed
     private var fullLoaded = false      // base.load(progress:) has completed (implies runtimeLoaded)
     private var runtimeInFlight: Task<Void, Error>?
@@ -39,6 +41,7 @@ public actor SerializedEngine: SpeechEngine {
     public nonisolated var installDirNames: [String] { base.installDirNames }
     public nonisolated var benefitsFromWarmupClip: Bool { base.benefitsFromWarmupClip }
     public nonisolated var supportsSampleInput: Bool { base.supportsSampleInput }
+    public nonisolated var isResident: Bool { resident.withLock { $0 } }
     public nonisolated func verifyInstalled(in modelsDir: URL) -> Bool? { base.verifyInstalled(in: modelsDir) }
 
     // Forward under the exclusive lock so prepare never races a base op on the non-Sendable handle.
@@ -94,6 +97,7 @@ public actor SerializedEngine: SpeechEngine {
             if !runtimeLoaded && !fullLoaded {
                 try await base.loadIfNeeded()
                 runtimeLoaded = true
+                resident.withLock { $0 = true }
             }
             runtimeInFlight = nil
         } catch {
@@ -110,6 +114,7 @@ public actor SerializedEngine: SpeechEngine {
                 try await base.load(progress: progress)
                 fullLoaded = true
                 runtimeLoaded = true
+                resident.withLock { $0 = true }
             }
             fullInFlight = nil
             loadProgress = nil
@@ -128,6 +133,7 @@ public actor SerializedEngine: SpeechEngine {
         if runtimeLoaded || fullLoaded { return }
         try await base.loadIfNeeded()
         runtimeLoaded = true
+        resident.withLock { $0 = true }
     }
 
     public func transcribe(wavURL: URL, biasTerms: [String]) async throws -> String {
@@ -163,6 +169,7 @@ public actor SerializedEngine: SpeechEngine {
         await base.evict()
         runtimeLoaded = false
         fullLoaded = false
+        resident.withLock { $0 = false }
     }
 }
 

@@ -6,7 +6,6 @@ struct CompileTrackedEngine: SpeechEngine {
     let installDirs: [URL]
     let route: Int
     var cache: CoreMLCompileCache = .shared
-    var preparation: ModelPreparationStore?
     var modelsDir: URL?
     var supersededDirs: [URL] = []
 
@@ -23,7 +22,6 @@ struct CompileTrackedEngine: SpeechEngine {
         try await cache.window(key: base.id, installDirs: installDirs, route: route) { [base] in
             try await base.loadIfNeeded()
         }
-        preparation?.recordLoad(base.id, route: route)
         retireSupersededInstall()
     }
 
@@ -31,7 +29,6 @@ struct CompileTrackedEngine: SpeechEngine {
         try await cache.window(key: base.id, installDirs: installDirs, route: route) { [base] in
             try await base.load(progress: progress)
         }
-        preparation?.recordLoad(base.id, route: route)
         retireSupersededInstall()
     }
 

@@ -31,6 +31,8 @@ public protocol SpeechEngine: Sendable {
     // the real dictation (prepareForDictation is its warmup instead).
     var benefitsFromWarmupClip: Bool { get }
 
+    var isResident: Bool { get }
+
     // Subdirectory names under modelsDir the engine downloads into (reconcile/delete); empty for
     // system-managed engines.
     var installDirNames: [String] { get }
@@ -51,6 +53,7 @@ public extension SpeechEngine {
 
     func prepareForDictation() async {}
     var benefitsFromWarmupClip: Bool { true }
+    var isResident: Bool { false }
 
     var supportsSampleInput: Bool { false }
     // Never reached: the controller only calls this when supportsSampleInput is true. Present so WAV-only

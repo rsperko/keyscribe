@@ -142,6 +142,21 @@ struct SerializedEngineTests {
         #expect(spy.prepareCount == 1)
     }
 
+    @Test func residentFromALoadOrATranscribeUntilEvicted() async throws {
+        for path in ["runtime", "install", "transcribe"] {
+            let engine = SerializedEngine(SpyEngine())
+            #expect(!engine.isResident)
+            switch path {
+            case "runtime": try await engine.loadIfNeeded()
+            case "install": try await engine.load(progress: nil)
+            default: _ = try await engine.transcribe(samples: [0], sampleRate: 16000, biasTerms: [])
+            }
+            #expect(engine.isResident)
+            await engine.evict()
+            #expect(!engine.isResident)
+        }
+    }
+
     @Test func benefitsFromWarmupClipForwardsFromBase() {
         let engine = SerializedEngine(SpyEngine())
         #expect(engine.benefitsFromWarmupClip == false)
