@@ -39,7 +39,7 @@ final class EngineKeeper {
     var isUsable: @MainActor (any SpeechEngine) -> Bool = { InstalledEngineFilter.shouldRun(engineId: $0.id) }
     var installIncomplete: (any SpeechEngine) -> Bool = { $0.verifyInstalled(in: KeyScribePaths.modelsDir) == false }
     var onPreparationChange: (() -> Void)?
-    var onPreparationFailed: ((_ id: String, _ error: Error, _ installIncomplete: Bool) -> Void)?
+    var onPreparationFailed: ((_ id: String, _ error: Error, _ runsHealthCheck: Bool) -> Void)?
     private(set) var preparation = ModelPreparation()
     private var preparationEnd: Task<Bool, Never>?
 
@@ -330,11 +330,16 @@ final class EngineKeeper {
             }
         case .failed(let error):
             invalidateWarm(engine.id)
-            onPreparationFailed?(engine.id, error, installIncomplete)
+            onPreparationFailed?(engine.id, error, !installIncomplete)
         case .stalled:
-            onPreparationFailed?(engine.id, PreparationStalled(), installIncomplete)
+            onPreparationFailed?(engine.id, PreparationStalled(), false)
             Task { @MainActor [weak self] in
-                guard await load.value == nil, let self, let host = self.host else { return }
+                let lateFailure = await load.value
+                guard let self, let host = self.host else { return }
+                if let lateFailure {
+                    self.onPreparationFailed?(engine.id, lateFailure, !installIncomplete)
+                    return
+                }
                 if host.activeProviderEngine.id == engine.id {
                     host.whenIdle { [weak self] in self?.applyEvictionAfterDictation(engine: engine) }
                 } else {

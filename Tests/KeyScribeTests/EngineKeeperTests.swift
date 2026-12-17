@@ -140,7 +140,9 @@ struct EngineKeeperTests {
         keeper.isUsable = { _ in true }
         keeper.preparationStallSeconds = 0.05
         var failures: [String] = []
-        keeper.onPreparationFailed = { id, error, _ in if error is EngineKeeper.PreparationStalled { failures.append(id) } }
+        keeper.onPreparationFailed = { id, error, runsHealthCheck in
+            if error is EngineKeeper.PreparationStalled, !runsHealthCheck { failures.append(id) }
+        }
         keeper.preload(engine)
         let end = keeper.preparationEnd(for: "whisper")
         #expect(end != nil)

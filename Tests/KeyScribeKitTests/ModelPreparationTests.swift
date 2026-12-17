@@ -27,7 +27,7 @@ struct ModelPreparationTests {
         mutating func end(_ outcome: Outcome) {
             guard let id = state.running else { return }
             state.finish(id, succeeded: outcome == .success)
-            if outcome == .success { compiled.insert(id) } else if install == .complete { log.append("test \(id)") }
+            if outcome == .success { compiled.insert(id) } else if outcome == .failure, install == .complete { log.append("test \(id)") }
             guard let waiting else { return }
             self.waiting = nil
             switch ModelPreparation.afterPreparation(succeeded: outcome == .success, standInUsable: waiting.standInUsable) {
@@ -51,9 +51,14 @@ struct ModelPreparationTests {
             guard let take else { return }
             self.take = nil
             let standInUsed = take.standIn && !take.standInFails
-            switch state.commitLoad(selected: take.selected, standIn: standInUsed) {
+            switch state.commitLoad(selected: take.selected, standIn: standInUsed, ready: ready(take.selected)) {
             case .standIn: log.append("take apple")
             case .awaitPreparation: waiting = (take.selected, appleUsable && !take.standIn)
+            case .preparationFailed:
+                switch ModelPreparation.afterPreparation(succeeded: false, standInUsable: appleUsable && !take.standIn) {
+                case .standIn: log.append("take apple")
+                default: log.append("not ready \(take.selected)")
+                }
             case .load: loadSelected(take.selected)
             }
         }
@@ -98,15 +103,18 @@ struct ModelPreparationTests {
             if cell.press == position { world.press(standInFails: cell.appleFails) }
             if cell.commit == position { world.commit() }
         }
+        world.press()
+        world.commit()
 
         let readyAtPress = cell.press == 2 && cell.outcome == .success
         let borrows = !readyAtPress && cell.appleUsable
         var expected: [String] = []
         let loadsBeforePreparation = cell.commit == 0 && !(borrows && !cell.appleFails)
+        let failedAfterward = cell.outcome != .success && !loadsBeforePreparation
         if cell.commit == 0 { expected.append(borrows && !cell.appleFails ? "take apple" : "load whisper") }
         if !loadsBeforePreparation {
             expected.append("prepare whisper")
-            let health = cell.outcome != .success && cell.install == .complete ? ["test whisper"] : []
+            let health = cell.outcome == .failure && cell.install == .complete ? ["test whisper"] : []
             if cell.commit == 1 {
                 if borrows && !cell.appleFails {
                     expected += ["take apple"] + health
@@ -118,10 +126,12 @@ struct ModelPreparationTests {
             } else {
                 expected += health
                 if cell.commit == 2 {
-                    expected.append(borrows && !cell.appleFails ? "take apple" : "load whisper")
+                    expected.append(borrows && !cell.appleFails ? "take apple"
+                        : cell.outcome == .success ? "load whisper" : "not ready whisper")
                 }
             }
         }
+        expected.append(!failedAfterward ? "load whisper" : cell.appleUsable ? "take apple" : "not ready whisper")
         #expect(world.log == expected)
         #expect(world.state.running == nil)
         #expect(world.take == nil && world.waiting == nil)
@@ -141,7 +151,7 @@ struct ModelPreparationTests {
         #expect(state.shouldPrepare("whisper", ready: false))
         state.start("whisper")
         #expect(!state.shouldPrepare("whisper-small-en", ready: false))
-        #expect(state.commitLoad(selected: "whisper-small-en", standIn: false) == .load)
+        #expect(state.commitLoad(selected: "whisper-small-en", standIn: false, ready: false) == .load)
         state.finish("whisper", succeeded: true)
         #expect(state.shouldPrepare("whisper-small-en", ready: false))
         #expect(!state.shouldPrepare("parakeet-ultra", ready: false))
@@ -149,5 +159,8 @@ struct ModelPreparationTests {
         state.finish("whisper-small-en", succeeded: false)
         #expect(!state.shouldPrepare("whisper-small-en", ready: false))
         #expect(state.failed == ["whisper-small-en"])
+        #expect(state.commitLoad(selected: "whisper-small-en", standIn: false, ready: false) == .preparationFailed)
+        #expect(state.commitLoad(selected: "whisper-small-en", standIn: false, ready: true) == .load)
+        #expect(state.commitLoad(selected: "whisper-small-en", standIn: true, ready: false) == .standIn)
     }
 }

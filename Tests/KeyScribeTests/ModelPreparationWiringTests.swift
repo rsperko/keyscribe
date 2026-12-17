@@ -350,6 +350,29 @@ struct ModelPreparationWiringTests {
         #expect(rig.inserted.all.isEmpty)
     }
 
+    @Test(arguments: [false, true])
+    func aTakeAfterAFailedPreparationNeverLoadsTheModelAgain(appleInstalled: Bool) async {
+        let prepared = Prepared()
+        let whisper = Engine("whisper", "Whisper", prepared: prepared, failedLoads: 1)
+        let apple = apple(prepared)
+        let rig = rig(appleInstalled ? [whisper, apple] : [whisper], prepared: prepared)
+        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+
+        rig.controller.preloadActiveEngineIfNeeded()
+        #expect(await waitFor { rig.controller.preparingEngineId == nil && whisper.loads == 1 })
+        await dictate(rig)
+
+        #expect(whisper.loads == 1)
+        #expect(whisper.transcribes == 0)
+        if appleInstalled {
+            #expect(apple.transcribes == 1)
+            #expect(notes(rig.hud).contains("Using Apple Speech: Whisper Large v3 isn’t ready"))
+        } else {
+            #expect(errors(rig.hud) == ["Whisper Large v3 isn’t ready yet"])
+            #expect(rig.inserted.all.isEmpty)
+        }
+    }
+
     @Test func aPreparationWaitsForTheTakeInProgress() async {
         let prepared = Prepared()
         let whisper = Engine("whisper", "Whisper", prepared: prepared)

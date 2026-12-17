@@ -2,6 +2,7 @@ public struct ModelPreparation: Equatable, Sendable {
     public enum CommitLoad: Equatable, Sendable {
         case standIn
         case awaitPreparation
+        case preparationFailed
         case load
     }
 
@@ -44,8 +45,9 @@ public struct ModelPreparation: Equatable, Sendable {
         if succeeded { failed.remove(id) } else { failed.insert(id) }
     }
 
-    public func commitLoad(selected: String, standIn: Bool) -> CommitLoad {
+    public func commitLoad(selected: String, standIn: Bool, ready: Bool) -> CommitLoad {
         if standIn { return .standIn }
-        return running == selected ? .awaitPreparation : .load
+        if running == selected { return .awaitPreparation }
+        return failed.contains(selected) && !ready ? .preparationFailed : .load
     }
 }

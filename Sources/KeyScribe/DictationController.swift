@@ -357,7 +357,11 @@ final class DictationController {
     }
 
     private var standInNote: String? {
-        session?.standIn.map { "Using \(Self.modelName($0)) while \(Self.modelName(captureEngine)) gets ready" }
+        session?.standIn.map { standIn in
+            engines.preparation.failed.contains(captureEngine.id)
+                ? "Using \(Self.modelName(standIn)): \(Self.modelName(captureEngine)) isn’t ready"
+                : "Using \(Self.modelName(standIn)) while \(Self.modelName(captureEngine)) gets ready"
+        }
     }
 
     private static func modelName(_ engine: any SpeechEngine) -> String {
@@ -470,9 +474,9 @@ final class DictationController {
         agentTake.host = self
         engines.host = self
         engines.onPreparationChange = { [weak self] in self?.onModelPreparationChange?() }
-        engines.onPreparationFailed = { [weak self] id, error, installIncomplete in
+        engines.onPreparationFailed = { [weak self] id, error, runsHealthCheck in
             self?.recordModelLoadFailure(id, error is DeadlineExceeded, String(describing: error))
-            if !installIncomplete { self?.onModelPreparationFailed?(id) }
+            if runsHealthCheck { self?.onModelPreparationFailed?(id) }
         }
     }
 
@@ -586,7 +590,9 @@ final class DictationController {
 
     private func warmEngineForTake() {
         let engine = activeEngine
-        guard engines.preparationEnd(for: engine.id) == nil else { return }
+        let route = engines.preparation.commitLoad(
+            selected: engine.id, standIn: false, ready: engines.isReady(engine) == true)
+        guard route == .load else { return }
         engines.warm(engine)
         Task { await engine.prepareForDictation() }
     }
@@ -1656,25 +1662,23 @@ final class DictationController {
             if case .loadingModel? = hud.lastPresented { hud.present(waitingHUD) } else { hud.present(transcribingHUD) }
         }
         func loadSelected(standInAllowed: Bool) async throws {
-            if engines.preparation.commitLoad(selected: engine.id, standIn: false) == .awaitPreparation,
-               let preparation = engines.preparationEnd(for: engine.id) {
-                let succeeded = await preparation.value
+            let route = engines.preparation.commitLoad(
+                selected: engine.id, standIn: false, ready: engines.isReady(engine) == true)
+            var preparationFailed = route == .preparationFailed
+            if route == .awaitPreparation, let preparation = engines.preparationEnd(for: engine.id) {
+                preparationFailed = !(await preparation.value)
                 try Task.checkCancellation()
+            }
+            if preparationFailed {
                 let standIn = standInAllowed ? standInEngine.flatMap { standInUsable($0) ? engineForTake($0) : nil } : nil
-                switch ModelPreparation.afterPreparation(succeeded: succeeded, standInUsable: standIn != nil) {
-                case .load:
-                    break
-                case .standIn:
-                    guard let standIn else { throw SelectedModelNotReady() }
-                    await useForTake(standIn, standIn: true)
-                    try Task.checkCancellation()
-                    do {
-                        return try await loadWithRetry(standIn)
-                    } catch where !Task.isCancelled {
-                        recordModelLoadFailure(standIn.id, error is DeadlineExceeded, String(describing: error))
-                        throw SelectedModelNotReady()
-                    }
-                case .notReady:
+                guard ModelPreparation.afterPreparation(succeeded: false, standInUsable: standIn != nil) == .standIn,
+                      let standIn else { throw SelectedModelNotReady() }
+                await useForTake(standIn, standIn: true)
+                try Task.checkCancellation()
+                do {
+                    return try await loadWithRetry(standIn)
+                } catch where !Task.isCancelled {
+                    recordModelLoadFailure(standIn.id, error is DeadlineExceeded, String(describing: error))
                     throw SelectedModelNotReady()
                 }
             }
@@ -1699,7 +1703,7 @@ final class DictationController {
         // it exceeds ~1 s. Cancelled on resolution; guarded on machine.state so a cancel can't render it stale.
         let loadingHUD = scheduleLoadingModelHUD()
         do {
-            if engines.preparation.commitLoad(selected: captureEngine.id, standIn: session?.standIn != nil) == .standIn {
+            if session?.standIn != nil {
                 do {
                     try await loadWithRetry(engine)
                 } catch where !Task.isCancelled {
