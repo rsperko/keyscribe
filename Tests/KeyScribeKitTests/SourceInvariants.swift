@@ -24,6 +24,12 @@ struct SourceRule: Sendable {
 enum SourceInvariants {
     static let rules = [
         SourceRule(
+            pattern: #"\.cpuAndGPU\b(?!:)|\bMLComputeUnits\.all\b|\b(?:computeUnits|\w+Compute)(?:\s*[:=]|\s*:\s*MLComputeUnits\s*=)\s*\.all\b"#,
+            allowed: [:],
+            reason: "Core ML must not run predictions on the GPU: an MPSGraph assertion can end the app "
+                + "(docs/development/areas/stt-engines.md).",
+            exempt: { !$0.hasPrefix("Sources/KeyScribe/") }),
+        SourceRule(
             pattern: #"\bTask\.detached\b"#,
             allowed: [:],
             reason: "The focus probe reads the app in front, which can be our own window; its off-main reads go through "

@@ -6,9 +6,9 @@ struct ModelMemoryTests {
     private func ram(_ g: Double) -> UInt64 { UInt64(g * 1_000_000_000) }
 
     @Test func heavyModelIsComfortableOnLargeRamHeavyOnSmall() {
-        let whisperTurbo: Int64 = 3_700_000_000
-        #expect(ModelMemory.verdict(peakBytes: whisperTurbo, physicalBytes: ram(16)) == .comfortable)
-        #expect(ModelMemory.verdict(peakBytes: whisperTurbo, physicalBytes: ram(8)) == .heavy)
+        let largeModel: Int64 = 3_700_000_000
+        #expect(ModelMemory.verdict(peakBytes: largeModel, physicalBytes: ram(16)) == .comfortable)
+        #expect(ModelMemory.verdict(peakBytes: largeModel, physicalBytes: ram(8)) == .heavy)
     }
 
     @Test func lightModelIsComfortableEvenOnSmallRam() {

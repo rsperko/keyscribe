@@ -106,7 +106,7 @@ public enum DevCLI {
                                       to listen to. Keep private text out of committed files.
                 --out <dir>             Where to write the takes (default: a new folder in the temporary directory).
                 --takes <n>             Takes per line (default 2).
-                --route <r>             default, gpu or cpu: where the noise and tail stages run (default: this OS's).
+                --route <r>             default, gpu or cpu: where the noise and tail stages run (default: the app's route).
                 --voice <id>            Speaker (default: the recommended one).
                 --stop-first            Before each line, start it and cancel after --stop-after ms, then go at once.
                 --stop-after <ms>       Default 150.

@@ -123,9 +123,8 @@ are the ones that must never break; the guide explains why and what else applies
   - Sweep every new model, and every dependency bump, over silence. The audio-side gate fails open.
   - A bias-capable engine passes the distractor false-fire sweep before bias ships enabled.
   - Do not raise `minSpeechChunks` without the measurements the guide names.
-  - A Core ML model never predicts on the GPU (`.cpuAndGPU`, `.all`, or a default that includes it) without a
-    measured reason, a check on an M1–M4 Mac, and every prediction behind the exception catch: MPSGraph aborts
-    end the app. The guide names the three routes that predate the rule; add no fourth.
+  - No app Core ML prediction may reach the GPU. Record the Mac and macOS version behind each measured
+    compute-route choice, and re-measure on a new major macOS version.
 - **Dependencies** → `docs/development/areas/dependencies.md` (forks, pins, upstream mutation, MLX shaders).
   - Never bump WhisperKit below 1.1.0. Keep the Silero VAD artifact pinned. The speech-swift fork is
     still required.

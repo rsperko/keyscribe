@@ -57,7 +57,7 @@ enum EngineRegistry {
         case "parakeet-unified-en": return ParakeetUnifiedEngine(modelsDir: modelsDir)
         case "parakeet-ultra": return ParakeetEngine(profile: .ultra, modelsDir: modelsDir)
         case "parakeet-tdt-ctc-110m": return ParakeetEngine(profile: .tdtCtc110m, modelsDir: modelsDir)
-        case "whisper": return WhisperEngine(profile: .largeV3Turbo, modelsDir: modelsDir)
+        case "whisper": return WhisperEngine(profile: .largeV3, modelsDir: modelsDir)
         case "whisper-small-en": return WhisperEngine(profile: .smallEnglish, modelsDir: modelsDir)
         case "apple":
             if #available(macOS 26, *) { return AppleEngine() }

@@ -34,7 +34,7 @@ enum VoiceSweep {
 
     static func units(_ route: String) -> KokoroAneComputeUnits? {
         switch route {
-        case "default": .default
+        case "default": KokoroVoice.computeUnits
         case "gpu": .aneTailGpu
         case "cpu": .aneTailCpu
         default: nil
@@ -53,8 +53,9 @@ enum VoiceSweep {
         }
         let manager = KokoroAneManager(
             variant: .english, directory: voice.directory, computeUnits: units, vocoderPrecision: KokoroVoice.vocoderPrecision)
+        let computeRoute = options.route == "gpu" ? 1 : KokoroVoice.computeRoute
         do {
-            try await CoreMLCompileCache.shared.window(key: "reply-voice", installDirs: [voice.directory], route: 1) {
+            try await CoreMLCompileCache.shared.window(key: "reply-voice", installDirs: [voice.directory], route: computeRoute) {
                 try await manager.initialize()
             }
         } catch {

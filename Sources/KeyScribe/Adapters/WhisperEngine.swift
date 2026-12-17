@@ -2,11 +2,6 @@ import Foundation
 import KeyScribeKit
 import WhisperKit
 
-// Not an actor: WhisperKit's class isn't Sendable. `pipe` is serialized by the SerializedEngine actor
-// decorator applied at EngineRegistry.makeAll (single-flight load; load/transcribe/evict never overlap),
-// so `nonisolated(unsafe)` is safe — the decorator is the guarantee, not an "loads between dictations"
-// assumption. Each profile owns its install subdir so reconcile/delete treats variants independently
-// (Large v3 Turbo keeps the original "whisper" dir).
 struct WhisperModelProfile {
     let id: String
     let displayName: String
@@ -14,9 +9,9 @@ struct WhisperModelProfile {
     let installDir: String
     let tokenizerRepo: String
 
-    static let largeV3Turbo = WhisperModelProfile(
-        id: "whisper", displayName: "Whisper Large v3 Turbo",
-        variant: "openai_whisper-large-v3-v20240930_turbo_632MB", installDir: "whisper",
+    static let largeV3 = WhisperModelProfile(
+        id: "whisper", displayName: "Whisper Large v3",
+        variant: "openai_whisper-large-v3-v20240930_626MB", installDir: "whisper",
         tokenizerRepo: "openai/whisper-large-v3")
     static let smallEnglish = WhisperModelProfile(
         id: "whisper-small-en", displayName: "Whisper Small (English)",
@@ -56,6 +51,7 @@ final class WhisperEngine: SpeechEngine, @unchecked Sendable {
 
     private func load(progress: (@Sendable (ModelLoadProgress) -> Void)?, allowRepair: Bool) async throws {
         guard pipe == nil else { return }
+        defer { if pipe != nil { removeSupersededVariant() } }
         // Reserve a tail of the bar for the opaque CoreML load/compile step (no progress callback), so
         // the download doesn't show 100% while WhisperKit loads the model.
         let downloadShare = 0.9
@@ -90,12 +86,8 @@ final class WhisperEngine: SpeechEngine, @unchecked Sendable {
         folder: URL, progress: (@Sendable (ModelLoadProgress) -> Void)?, downloadShare: Double
     ) async throws -> WhisperKit {
         progress?(.init(phase: "Compiling speech model…", fraction: downloadShare))
-        // GPU, not ANE: WhisperKit's default .cpuAndNeuralEngine pays a ~140 s first-load ANE
-        // device-compile that measured as failing to cache (paid EVERY load). .cpuAndGPU compiles Metal
-        // shaders once (~24 s first, ~2 s cached, persisted across launches) at a slightly higher RTF —
-        // load saving dominates for an intermittent dictation model.
         let compute = ModelComputeOptions(
-            melCompute: .cpuAndGPU, audioEncoderCompute: .cpuAndGPU, textDecoderCompute: .cpuAndGPU)
+            melCompute: .cpuOnly, audioEncoderCompute: .cpuAndNeuralEngine, textDecoderCompute: .cpuAndNeuralEngine)
         // Pin the tokenizer under installBase — the Hub default writes it to ~/Documents/huggingface,
         // triggering a Documents TCC prompt.
         let config = WhisperKitConfig(
@@ -146,6 +138,16 @@ final class WhisperEngine: SpeechEngine, @unchecked Sendable {
 
     func verifyInstalled(in modelsDir: URL) -> Bool? {
         installComplete(in: modelsDir)
+    }
+
+    func removeSupersededVariant() {
+        guard id == WhisperModelProfile.largeV3.id else { return }
+        let oldFolder = localModelFolder(in: modelsDir).deletingLastPathComponent()
+            .appendingPathComponent("openai_whisper-large-v3-v20240930_turbo_632MB", isDirectory: true)
+        let fm = FileManager.default
+        guard fm.fileExists(atPath: oldFolder.path), installComplete(in: modelsDir) else { return }
+        do { try fm.removeItem(at: oldFolder) }
+        catch { Log.models.error("whisper: old variant cleanup failed (\(error.localizedDescription, privacy: .public))") }
     }
 
     nonisolated var supportsSampleInput: Bool { true }

@@ -121,16 +121,16 @@ public enum SpeechModelCatalog {
             approxMemoryBytes: 685_000_000),
         SpeechModelInfo(
             id: "whisper-small-en", kind: .whisper, displayName: "Whisper Small (English)",
-            summary: "Smaller than Whisper Large v3 Turbo, with lower accuracy.",
+            summary: "Smaller than Whisper Large v3, with lower accuracy.",
             languageCount: 1, approxDownloadBytes: 220_000_000, systemManaged: false,
             isDefaultEnglish: false, supportsRecognitionBias: true, averageWER: 11.05, realTimeFactor: 0.059,
-            approxMemoryBytes: 1_200_000_000),
+            approxMemoryBytes: 1_200_000_000, computeRoute: 2),
         SpeechModelInfo(
-            id: "whisper", kind: .whisper, displayName: "Whisper Large v3 Turbo",
+            id: "whisper", kind: .whisper, displayName: "Whisper Large v3",
             summary: "The most languages.",
-            languageCount: 99, approxDownloadBytes: 648_000_000, systemManaged: false,
+            languageCount: 99, approxDownloadBytes: 629_500_000, systemManaged: false,
             isDefaultEnglish: false, supportsRecognitionBias: true, averageWER: 7.85, realTimeFactor: 0.116,
-            approxMemoryBytes: 3_700_000_000),
+            approxMemoryBytes: 240_000_000, computeRoute: 2),
         SpeechModelInfo(
             id: "qwen3-asr-0.6b", kind: .qwen3asr, displayName: "Qwen3-ASR 0.6B",
             summary: "Smaller than Qwen3-ASR 1.7B, with lower accuracy.",
@@ -139,7 +139,7 @@ public enum SpeechModelCatalog {
             approxMemoryBytes: 1_700_000_000, maxRecordingSeconds: 480),
         SpeechModelInfo(
             id: "qwen3-asr-1.7b", kind: .qwen3asr, displayName: "Qwen3-ASR 1.7B",
-            summary: "Multilingual, and faster than Whisper Large v3 Turbo.",
+            summary: "Multilingual, and faster than Whisper Large v3.",
             languageCount: 52, approxDownloadBytes: 2_470_000_000, systemManaged: false,
             isDefaultEnglish: false, supportsRecognitionBias: true, averageWER: 8.2, realTimeFactor: 0.039,
             approxMemoryBytes: 3_300_000_000, maxRecordingSeconds: 720),
@@ -165,7 +165,7 @@ public enum SpeechModelCatalog {
             summary: "Compact English model — fast and small.",
             languageCount: 1, approxDownloadBytes: 330_000_000, systemManaged: false,
             isDefaultEnglish: false, supportsRecognitionBias: false, averageWER: 15.45, realTimeFactor: 0.003,
-            approxMemoryBytes: 250_000_000, isLegacy: true),
+            approxMemoryBytes: 250_000_000, isLegacy: true, computeRoute: 2),
     ]
 
     // Models that no longer ship, kept so a saved setting that still names one can say what replaced it.

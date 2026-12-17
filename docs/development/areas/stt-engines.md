@@ -4,24 +4,37 @@ Read before adding or changing a speech model, an engine adapter, the no-speech 
 
 ## Compute units
 
-**A Core ML model never predicts on the GPU without three things.** A GPU route is any route whose predictions
-can reach the GPU: `.cpuAndGPU`, `.all`, or a library default that includes the GPU. It ships only with all of:
+**No Core ML prediction in the app may reach the GPU.** This includes `.cpuAndGPU`, `.all`, and
+library defaults that include the GPU. Core ML's GPU path runs through MPSGraph, which has raised
+exceptions and asserted inside predictions on macOS 27 (FluidAudio #843 and #1103, FB24243070).
+The exception catch can turn an exception into an error, but an MPSGraph assertion still ends the app.
+Cohere Transcribe 2 measured 3.9× faster on the GPU of an M5 Pro, then aborted a downstream app on an
+M3 Pro under macOS 27.2.1 during its post-download self-test (2026-12-15); it now runs on the Neural Engine.
 
-1. a measured reason, written next to the route;
-2. a check on an M1–M4 Mac, not only the Mac it was measured on;
-3. every prediction it runs behind the exception catch (`MLModel.checkedPrediction` in the FluidAudio fork). The
-   catch is needed, not enough: it turns an exception into an error, but an MPSGraph assert still ends the app.
+Document the measured reason for a compute route here, naming the Mac and macOS version. Re-measure
+on a new major macOS version. Bump the compile-cache route when changing compute units.
 
-Core ML's GPU path runs through MPSGraph, which on the macOS 27 line has raised exceptions and asserted inside
-predictions (FluidAudio #843 and #1103, FB24243070). Swift cannot catch either, so one bad prediction ends the
-app. Cohere Transcribe 2 measured 3.9× faster on the GPU of an M5 Pro, then aborted a downstream app on an M3 Pro
-under macOS 27.2.1 during its post-download self-test (2026-12-15); it now runs on the Neural Engine.
+Measured 2026-12-17 on an M5 Pro (macOS 27.0.1) and an M1 Pro with 16 GB (macOS 26.5.2), in that
+order below. Dictation measurements used the 107-clip `corpus/stt` set.
 
-Three routes predate the rule and do not meet it yet: Whisper (`WhisperEngine.loadPipe`, `.cpuAndGPU` for load
-time; its predictions run inside WhisperKit, out of reach of the catch), Parakeet TDT-CTC 110M
-(`ParakeetEngine.modelConfiguration`, `.cpuAndGPU` because its Neural Engine compile fails on macOS 27), and the
-spoken result voice before macOS 27, whose library default (`KokoroAneComputeUnits.default`) runs its noise and
-tail stages on the GPU; on macOS 27 it keeps them off the GPU. Do not add a fourth.
+- **Whisper Large v3:** the standard build uses the CPU for mel and the Neural Engine for the encoder
+  and decoder. One-time preparation took 65 s / 215 s; subsequent loads took 0.84 s / 1.3 s. Per dictation:
+  0.62 s / 1.1 s, RTF 0.153 / 0.278, WER 6.9% on both. Peak process footprint was about 85 MB; resident
+  memory was about 240 MB. The former GPU Turbo build on M1 took 2.4 s per dictation, RTF 0.574, and
+  3.6 GB resident. Turbo took 557 s to prepare on the M1 Neural Engine; on M6, preparation was reported
+  at 20+ minutes with disk-filling swap (argmax-oss-swift #560). That preparation cost is why the
+  standard build ships. An old Turbo install needs a fresh download.
+- **Whisper Small:** the same compute route took 19 s / 41 s to prepare, 0.24–0.41 s per dictation,
+  and scored 7.9% WER (GPU 7.7%). On M1, memory was 79 MB vs 1.18 GB on GPU.
+- **Parakeet TDT-CTC 110M:** CPU WER was 11.8% / 11.5% (GPU 12.0%); first dictation took 54 / 75 ms
+  (GPU 412 / 226 ms), later dictations 30 / 50 ms (GPU 15 / 33 ms). Memory was 18–32 MB vs 189–336 MB
+  on GPU. The Neural Engine still decodes blank on macOS 27.0.1.
+- **Spoken reply voice:** the vocoder uses the Neural Engine; noise and tail use the CPU. The CPU-tail
+  route took 61 / 50 ms of compute per second of speech versus 129 / 52 ms on the GPU-tail route,
+  with no failed takes.
+
+The Neural Engine compile was cached across processes on both tested macOS builds. The June 2026
+observation that Whisper paid for the compile on every load no longer holds.
 
 ## Core ML compile cache
 
@@ -54,9 +67,8 @@ The dev CLI records loads and reconciles removals but does not sweep.
   `BGContinuedProcessingTask` does not exist there (the sibling `…continued-processing.gpu`
   entitlement is iOS-only, which is why this is easy to dismiss as inapplicable).
   **Why KeyScribe is exposed:** it is `LSUIElement` and by construction dictates into *another* app,
-  so it is essentially never frontmost; Parakeet (both TDT and Unified) and the Silero VAD run
-  `.cpuAndNeuralEngine` by FluidAudio default, and Qwen3 runs on MLX, not Core ML. (Whisper is
-  already `.cpuAndGPU`, but for load-time reasons — `WhisperEngine.swift` — not entitlements.)
+  so it is essentially never frontmost. Parakeet normally uses the Neural Engine through FluidAudio,
+  as does the Silero VAD; Whisper also uses the Neural Engine, while Qwen3 runs on MLX, not Core ML.
   **What is NOT known** (searched 2026-09-09, no evidence either way — do not invent an answer):
   whether an actively hotkey-driven menu-bar agent counts as "background" at all; whether the
   capability is approval-gated; whether a Developer ID (non-App-Store) app can carry it. Adding the
@@ -78,9 +90,8 @@ The dev CLI records loads and reconciles removals but does not sweep.
   should be multiple of 8 for large kernel but are 512 and 1` — 512 is that model's encoder width, and it is
   the only Parakeet whose preprocessor+encoder is one fused model on the ANE. Every other engine on the ANE
   was unaffected, and the v0.8.0 binary that passed preflight on macOS 26.6.2 fails identically on 27.0.1.
-  `ParakeetEngine.modelConfiguration(for:)` pins that one model to `.cpuAndGPU`, which restores its baseline
-  exactly. A silent blank decode is precisely the failure shape the release gate exists for — it shipped in
-  0.8.0 only because preflight had never run on macOS 27.
+  Running that model on the CPU restores transcription. A silent blank decode is precisely the failure
+  shape the release gate exists for — it shipped in 0.8.0 only because preflight had never run on macOS 27.
   **Two gaps this exposes regardless of macOS 27:** `preflight.sh`'s `a-entitlements` greps only for
   the literal `com.apple.security`, so it cannot see a missing or malformed `com.apple.developer.*`
   key; and **no preflight gate measures latency/RTF** — `b-benchmark` gates WER only, and an ANE→CPU
@@ -142,8 +153,8 @@ commands-check run prints `· apple: Using …` to stderr.
 
 A dev **STT benchmark** (`KeyScribe --benchmark <dir> [--engines …]`, runner + pure scoring in
 KeyScribeKit) measures WER (biased vs unbiased) / term recall / RTF over recorded clips. On a
-107-clip single-voice corpus the top engines (Whisper Large v3 Turbo, Qwen3-ASR 1.7B, Whisper
-Small) cluster around 5.7–6.0% biased WER; Apple Speech measured 8.7% and its Apple Dictation
+107-clip single-voice corpus, the then-leading engines (Whisper Large v3 Turbo, Qwen3-ASR 1.7B, Whisper
+Small) clustered around 5.7–6.0% biased WER; Apple Speech measured 8.7% and its Apple Dictation
 fallback 12.6% (as measured 2026-09-25). These numbers are
 speaker/mic/room dependent — reference table + caveats in
 `docs/reference/stt_benchmarks.md`, reproduction in `corpus/stt/README.md`. The shipped list order is
@@ -254,7 +265,7 @@ Empirically observed no-speech output (2026-07-01, one machine — deterministic
 | Parakeet Ultra | `""` (clean empty; swept 2026-10-13 over 1/2/3/5/7 s silence + 4 s hiss at 0.01–0.05 and 6 s hiss) |
 | Qwen3-ASR 0.6B | `""` |
 | Whisper Small (en) | bracketed marker `[BLANK_AUDIO]`, **and** parenthetical sound-tags e.g. `(water running)` |
-| Whisper Large v3 Turbo | lexical hallucinations: `Thank you.`, `.`, `...` |
+| Former Whisper Large v3 Turbo build (historical) | lexical hallucinations: `Thank you.`, `.`, `...` |
 | Qwen3-ASR 1.7B | lexical, e.g. `嗯。` / `哦。` (CJK), and on a biased mode an echoed dictionary term |
 | Apple Speech (`SpeechTranscriber`) | `""` on silence (swept 2026-09-25 over 1/2/3/5/7 s); **lexical on white noise**: `.`, `I`, `So` at amplitude 0.02–0.03, `""` at 0.01 and 0.05 (swept 2026-09-26, 4 s and 6 s × three seeds — every clip that emitted text was suppressed by the gate here, but a lone `-` on 6 s of 0.02 noise that passed the gate was reported from another generator) |
 | Apple Dictation (`DictationTranscriber`, the fallback) | rare lexical, e.g. `No` (reproduced 2026-09-25 on 3 s silence) |

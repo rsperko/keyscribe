@@ -34,7 +34,7 @@ the property of its publisher and is used under its own license.
 | Parakeet Ultra | moondream, post-trained from NVIDIA's Parakeet TDT v3; Core ML conversion by Fluid Inference | CC-BY-4.0 |
 | pyannote segmentation/speaker models (via FluidAudio) | pyannote | CC-BY-4.0 |
 | Silero VAD Core ML (speech-presence detection) | Silero Team; Core ML conversion by Fluid Inference | MIT |
-| Whisper Large v3 Turbo / Whisper Small (English) | OpenAI | MIT |
+| Whisper Large v3 / Whisper Small (English) | OpenAI | MIT |
 | Qwen3-ASR 0.6B / 1.7B | Alibaba Cloud (Qwen) | Apache-2.0 |
 | Cohere Transcribe 2 Nano / Cohere Transcribe 2 | Cohere Labs; Core ML conversion by Fluid Inference | Apache-2.0 |
 | Kokoro 82M (Spoken result voice) | hexgrad; Core ML conversion by Fluid Inference | Apache-2.0 |

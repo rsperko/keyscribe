@@ -90,9 +90,9 @@ struct EvictionCopyTests {
 
     @Test func frugalLeadsWithFreeingWithoutBytes() {
         let s = EvictionCopy.footer(
-            policy: .frugal, modelName: "Whisper Large v3 Turbo",
+            policy: .frugal, modelName: "Whisper Large v3",
             systemManaged: false, idleLabel: "30 min")
-        #expect(s.contains("Frees Whisper Large v3 Turbo"))
+        #expect(s.contains("Frees Whisper Large v3"))
         #expect(s.contains("after each dictation"))
         #expect(s.contains("microphone"))
         #expect(hasNoByteCount(s))

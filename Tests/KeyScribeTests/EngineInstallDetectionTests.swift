@@ -40,34 +40,58 @@ final class EngineInstallDetectionTests: XCTestCase {
     }
 
     func testWhisperUnverifiedWhenAbsent() {
-        let engine = WhisperEngine(profile: .largeV3Turbo, modelsDir: dir)
+        let engine = WhisperEngine(profile: .largeV3, modelsDir: dir)
         XCTAssertEqual(engine.verifyInstalled(in: dir), false)
     }
 
     func testWhisperVerifiedWhenAllRequiredBundlesPresent() throws {
         try writeBundles(Self.whisperBundles,
-            into: variantDir("whisper", "openai_whisper-large-v3-v20240930_turbo_632MB"))
+            into: variantDir("whisper", "openai_whisper-large-v3-v20240930_626MB"))
         try writeTokenizer(installDir: "whisper", repo: "openai/whisper-large-v3")
-        XCTAssertEqual(WhisperEngine(profile: .largeV3Turbo, modelsDir: dir).verifyInstalled(in: dir), true)
+        XCTAssertEqual(WhisperEngine(profile: .largeV3, modelsDir: dir).verifyInstalled(in: dir), true)
     }
 
     func testWhisperUnverifiedWhenCacheIsPartial() throws {
         try writeBundles(["AudioEncoder"],
-            into: variantDir("whisper", "openai_whisper-large-v3-v20240930_turbo_632MB"))
-        XCTAssertEqual(WhisperEngine(profile: .largeV3Turbo, modelsDir: dir).verifyInstalled(in: dir), false)
+            into: variantDir("whisper", "openai_whisper-large-v3-v20240930_626MB"))
+        XCTAssertEqual(WhisperEngine(profile: .largeV3, modelsDir: dir).verifyInstalled(in: dir), false)
     }
 
     func testWhisperUnverifiedWhenTokenizerMissing() throws {
         try writeBundles(Self.whisperBundles,
-            into: variantDir("whisper", "openai_whisper-large-v3-v20240930_turbo_632MB"))
-        XCTAssertEqual(WhisperEngine(profile: .largeV3Turbo, modelsDir: dir).verifyInstalled(in: dir), false)
+            into: variantDir("whisper", "openai_whisper-large-v3-v20240930_626MB"))
+        XCTAssertEqual(WhisperEngine(profile: .largeV3, modelsDir: dir).verifyInstalled(in: dir), false)
+    }
+
+    func testWhisperTurboIsNotUsableAndIsRemovedOnceItsReplacementIsComplete() throws {
+        let engine = try XCTUnwrap(EngineRegistry.engine("whisper", modelsDir: dir))
+        let oldFolder = variantDir("whisper", "openai_whisper-large-v3-v20240930_turbo_632MB")
+        let standardFolder = variantDir("whisper", "openai_whisper-large-v3-v20240930_626MB")
+        try writeBundles(Self.whisperBundles, into: oldFolder)
+        try writeTokenizer(installDir: "whisper", repo: "openai/whisper-large-v3")
+
+        let installed = try XCTUnwrap(engine.verifyInstalled(in: dir))
+        XCTAssertFalse(installed)
+        let plan = ModelMaintenance.reconcile(
+            knownIds: [engine.id], owned: [engine.id: engine.installDirNames],
+            completeIds: installed ? [engine.id] : [], dirsOnDisk: ["whisper"], markedIds: [engine.id])
+        XCTAssertEqual(plan.installed, [])
+        XCTAssertEqual(plan.removeDirs, ["whisper"])
+        let whisper = try XCTUnwrap(engine as? WhisperEngine)
+        whisper.removeSupersededVariant()
+        XCTAssertTrue(FileManager.default.fileExists(atPath: oldFolder.path))
+
+        try writeBundles(Self.whisperBundles, into: standardFolder)
+        whisper.removeSupersededVariant()
+        XCTAssertFalse(FileManager.default.fileExists(atPath: oldFolder.path))
+        XCTAssertEqual(engine.verifyInstalled(in: dir), true)
     }
 
     func testWhisperVariantsAreIsolated() throws {
         try writeBundles(Self.whisperBundles, into: variantDir("whisper-small-en", "openai_whisper-small.en_217MB"))
         try writeTokenizer(installDir: "whisper-small-en", repo: "openai/whisper-small.en")
         XCTAssertEqual(WhisperEngine(profile: .smallEnglish, modelsDir: dir).verifyInstalled(in: dir), true)
-        XCTAssertEqual(WhisperEngine(profile: .largeV3Turbo, modelsDir: dir).verifyInstalled(in: dir), false)
+        XCTAssertEqual(WhisperEngine(profile: .largeV3, modelsDir: dir).verifyInstalled(in: dir), false)
     }
 
     func testQwenUnverifiedWhenAbsent() {

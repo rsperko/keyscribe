@@ -111,9 +111,12 @@ actor KokoroVoice: VoiceInstalling {
 
     nonisolated static let vocoderPrecision = KokoroAneVocoderPrecision.float16
 
-    nonisolated static var route: String { route(KokoroAneComputeUnits.default) }
+    nonisolated static let computeUnits = KokoroAneComputeUnits.aneTailCpu
+    nonisolated static let computeRoute = 2
 
-    nonisolated static var usageRoute: UsageSpokenReply.Route { usageRoute(KokoroAneComputeUnits.default) }
+    nonisolated static var route: String { route(computeUnits) }
+
+    nonisolated static var usageRoute: UsageSpokenReply.Route { usageRoute(computeUnits) }
 
     nonisolated static func usageRoute(_ units: KokoroAneComputeUnits) -> UsageSpokenReply.Route {
         switch units {
@@ -302,14 +305,15 @@ actor KokoroVoice: VoiceInstalling {
     }
 
     private nonisolated func compileWindow<T>(_ body: @Sendable () async throws -> sending T) async rethrows -> sending T {
-        try await CoreMLCompileCache.shared.window(key: "reply-voice", installDirs: [directory], route: 1, body)
+        try await CoreMLCompileCache.shared.window(key: "reply-voice", installDirs: [directory], route: Self.computeRoute, body)
     }
 
     private func loaded() async throws -> KokoroAneManager {
         if let loading { return try await loading.value }
         let directory = directory
         let task = Task {
-            let manager = KokoroAneManager(variant: .english, directory: directory, vocoderPrecision: Self.vocoderPrecision)
+            let manager = KokoroAneManager(
+                variant: .english, directory: directory, computeUnits: Self.computeUnits, vocoderPrecision: Self.vocoderPrecision)
             try await compileWindow {
                 try await manager.initialize()
             }

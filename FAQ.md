@@ -488,7 +488,7 @@ time runs out, KeyScribe stops listening and inserts everything you said, just a
 the key. Start another dictation to keep going.
 
 A long dictation is transcribed after you stop, so the wait grows with its length. On the Parakeet
-models it stays at a few seconds even for 15 minutes; on Whisper Large v3 Turbo it can reach a
+models it stays at a few seconds even for 15 minutes; on Whisper Large v3 it can reach a
 minute or more. If a mode uses `insertion = "type"`, a long dictation also takes a while to type out.
 
 A dictation stopped by the limit is inserted **without** its AI rewrite, even in a mode that normally

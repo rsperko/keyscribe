@@ -9,10 +9,6 @@ public enum ModelFitVerdict: Equatable, Sendable {
 }
 
 public enum ModelMemory {
-    // Flag "heavy" once a model would claim ~40% of installed RAM. 0.40 (not 0.50) so an 8 GB Mac warns on
-    // the 3+ GB engines (Whisper Turbo, Qwen 1.7B) — which genuinely crowd the OS + a browser there — while a
-    // 16 GB+ Mac stays quiet for every shipping model. These are background models sharing RAM with the
-    // user's real work, so under-warning is worse than a gentle heads-up.
     public static let heavyFraction = 0.40
 
     public static func verdict(

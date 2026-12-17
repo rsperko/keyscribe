@@ -189,8 +189,8 @@ except the system-managed Apple engine:
   capitalization. English only, so it is not the default. Reached
   through `UnifiedAsrManager`, not `AsrModels`, so it is a separate adapter under the same kind.
 - **FluidAudio / Parakeet TDT-CTC 110M** — compact (~330MB), fast. English only.
-- **Whisper** (Large v3 Turbo via WhisperKit) — broad multilingual coverage, 99 languages.
-- **Whisper Small (English)** — compact English Whisper, smaller and faster than Turbo.
+- **Whisper** (Large v3 via WhisperKit) — broad multilingual coverage, 99 languages.
+- **Whisper Small (English)** — compact English Whisper, smaller and faster than Large v3.
 - **Apple Speech** (SpeechAnalyzer, macOS 26+) — zero-install, system-managed. It is hidden on older
   supported macOS releases. One catalog entry, two Apple models: it runs **Apple Speech**
   (`SpeechTranscriber`, Apple's current on-device transcription model) wherever this Mac and language

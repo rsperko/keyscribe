@@ -57,8 +57,8 @@ struct SpeechModelCatalogTests {
         #expect(small?.languageCount == 1)
         #expect(small?.supportsRecognitionBias == true)
         #expect(small?.isDefaultEnglish == false)
-        let turbo = SpeechModelCatalog.entry(for: "whisper")
-        #expect((small?.approxDownloadBytes ?? .max) < (turbo?.approxDownloadBytes ?? 0))
+        let large = SpeechModelCatalog.entry(for: "whisper")
+        #expect((small?.approxDownloadBytes ?? .max) < (large?.approxDownloadBytes ?? 0))
     }
 
     @Test func parakeetUnifiedIsEnglishOnlyAndNotTheDefault() {

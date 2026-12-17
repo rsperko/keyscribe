@@ -9,6 +9,10 @@
 
 ## Current comparison — no dictionary
 
+**2026-12-17 update:** The table preserves the original measurements. The app now uses standard
+Whisper Large v3 on the Neural Engine, Whisper Small on the Neural Engine, and Parakeet TDT-CTC 110M
+on CPU. See the [compute-route measurements](../development/areas/stt-engines.md#compute-units).
+
 As measured, 2026-10-13, every model on the same day and machine, with an **empty dictionary** — what a
 new user gets before adding any terms; the two Cohere Transcribe models were added 2026-12-14 on the same
 machine and corpora. "Quiet" is `corpus/stt`; "noisy" is the same sentences re-recorded

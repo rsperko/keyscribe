@@ -6,7 +6,7 @@ import Testing
 struct ParakeetComputeUnitsTests {
     @Test func theFusedEncoderModelIsKeptOffTheNeuralEngine() {
         let configuration = ParakeetEngine.modelConfiguration(for: .tdtCtc110m)
-        #expect(configuration?.computeUnits == .cpuAndGPU)
+        #expect(configuration?.computeUnits == .cpuOnly)
     }
 
     @Test func theOtherParakeetModelsKeepFluidAudiosDefaults() {

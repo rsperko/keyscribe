@@ -116,6 +116,9 @@ current KeyScribe 107-clip single-speaker benchmark the ranking has since moved;
 | **Qwen3-ASR** (0.6B + 1.7B) | 0.6B is the compact tier; both bias natively toward dictionary terms | Near the top accuracy cluster on the current KeyScribe real-voice corpus; 1.7B is the stronger Qwen tier | **52** | Two shipping tiers. Native on-device bias (`Qwen3DecodingOptions.context`). |
 | **Cohere Transcribe 2** (Nano + 2B) | Faster than real time on our corpus; see `../reference/stt_benchmarks.md` | Leads the downloadable models on our English corpus and loses the least to noise | **14** | Two shipping tiers through FluidAudio. Detects the language itself; no prompt, so no recognition bias. |
 
+**2026-12-17 update:** The Whisper Turbo comparisons above are historical; KeyScribe now ships standard
+Whisper Large v3 on the Neural Engine. See [compute units](areas/stt-engines.md#compute-units).
+
 **Implications for KeyScribe's pluggable-STT design (as shipped):**
 - The families cover different needs: **Parakeet** is the fast, low-memory default family and
   includes the only tier that punctuates; **Whisper** and **Qwen3-ASR** carry the broad multilingual

@@ -46,13 +46,16 @@ wrote `Yugabyte` raw on 11 and 8 of 15 clips; TDT v3 and Ultra never did raw and
 recovery on 8 and 13. The recorded (not tabulated) observation is that Whisper Large v3 Turbo and
 Qwen3-ASR 1.7B hear the term from the audio and bias toward it.
 
+**2026-12-17 update:** The app now ships standard Whisper Large v3 with recognition bias; the
+Turbo-specific measurements below are historical.
+
 What to tell the user, in order:
 
 1. **A Replacement for the heard form** (`yuga bite` → Yugabyte, `ugbte` → Yugabyte). It is exact,
    every time, on every engine, and History shows the heard text to copy. This is the supported
    path for a form recovery cannot reach, and it is the only path that also works with no LLM.
-2. **A model that biases while listening** (Whisper Large v3 Turbo or Qwen3-ASR 1.7B) if they say
-   many such terms: §3 shows the recall gain.
+2. **A model that biases while listening** (such as Whisper Large v3 or Qwen3-ASR 1.7B) if they say
+   many such terms. See §3 for recall gains on the tested builds.
 3. Keep the term in the dictionary regardless; it still fixes the one-edit forms and tells an AI
    rewrite not to "correct" it.
 
