@@ -85,6 +85,12 @@ final class HUDController: HUDPresenting {
         anchor = HUDAnchorStore.load(defaults)
     }
 
+    isolated deinit {
+        if let localKeyMonitor { NSEvent.removeMonitor(localKeyMonitor) }
+        if let screenObserver { NotificationCenter.default.removeObserver(screenObserver) }
+        panel?.orderOut(nil)
+    }
+
     var takesKeyFocus: Bool {
         model.state.holdsKeyFocus && canCancel?() != false && (!keyFocusFree || !escapeClaimed)
     }

@@ -6,6 +6,15 @@ import Testing
 
 @MainActor
 struct HUDStateTests {
+    @Test func aReleasedHUDTakesItsPanelOffTheScreen() {
+        var hud: HUDController? = HUDController(escape: FakeChordRegistrar())
+        hud?.render(.transcribing(mode: "Plain Dictation"))
+        let panel = hud?.panelContentView?.window
+        #expect(panel?.isVisible == true)
+        hud = nil
+        #expect(panel?.isVisible == false)
+    }
+
     @Test func escapeHintFollowsCancellationWithoutChangingTheDisplayedState() {
         let hud = HUDController(escape: FakeChordRegistrar())
         defer { hud.render(.hidden) }

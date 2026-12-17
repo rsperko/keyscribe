@@ -9,6 +9,16 @@ struct SpeakingHUDTests {
         UserDefaults(suiteName: "speaking-hud-\(UUID().uuidString)")!
     }
 
+    @Test func aReleasedSpeakingHUDTakesItsPanelOffTheScreen() {
+        var hud: SpeakingHUDController? = SpeakingHUDController(
+            escape: FakeChordRegistrar(), defaults: scratchDefaults(), displays: .unfocused)
+        hud?.show(name: "keyscribe blue", summary: "Done.")
+        let panel = hud?.panelContentView?.window
+        #expect(panel?.isVisible == true)
+        hud = nil
+        #expect(panel?.isVisible == false)
+    }
+
     @Test func theSummaryIsHiddenByDefault() {
         let hud = SpeakingHUDController(escape: FakeChordRegistrar(), defaults: scratchDefaults(), displays: .unfocused)
         defer { hud.hide() }
