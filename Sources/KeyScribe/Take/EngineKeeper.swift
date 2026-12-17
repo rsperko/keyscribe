@@ -42,7 +42,6 @@ final class EngineKeeper {
     var onPreparationFailed: ((_ id: String, _ error: Error, _ installIncomplete: Bool) -> Void)?
     private(set) var preparation = ModelPreparation()
     private var preparationEnd: Task<Bool, Never>?
-    private var lent: [String: any SpeechEngine] = [:]
 
     init(warmupClip: URL?) {
         self.warmupClip = warmupClip
@@ -323,7 +322,6 @@ final class EngineKeeper {
         preparation.finish(engine.id, succeeded: succeeded)
         preparationEnd = nil
         onPreparationChange?()
-        releaseLent()
         guard let host else { return }
         switch outcome {
         case .loaded:
@@ -346,25 +344,6 @@ final class EngineKeeper {
         }
         let active = host.activeProviderEngine
         if active.id != engine.id { prepare(active) }
-    }
-
-    func lend(_ engine: any SpeechEngine) {
-        lent[engine.id] = engine
-    }
-
-    private func releaseLent() {
-        guard preparation.running == nil else { return }
-        evictLent()
-    }
-
-    func evictLent() {
-        guard let host else { return }
-        for (id, engine) in lent where !protectedIds.contains(id) {
-            lent[id] = nil
-            guard id != host.activeProviderEngine.id else { continue }
-            invalidateWarm(id)
-            Task { await engine.evict() }
-        }
     }
 
     // Evicts the engine the dictation actually used (the captured one), not whatever is active now —

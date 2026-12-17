@@ -20,6 +20,7 @@ actor AppleEngine: SpeechEngine {
     private var speechLocaleAwaitingRetry: Locale?
     private var speechRetry: Task<Void, Never>?
     private static let loadFallback = Mutex<AppleSpeechModelChoice?>(nil)
+    private let assetsInstalled = Mutex(false)
     private var assetsReady = false
     // One-shot: preheated at press, consumed by the next transcribe, else rebuilt.
     private var prepared: (analyzer: SpeechAnalyzer, transcriber: AppleTranscriber)?
@@ -82,7 +83,18 @@ actor AppleEngine: SpeechEngine {
             Self.loadFallback.withLock { $0 = fallback }
         }
         assetsReady = true
+        assetsInstalled.withLock { $0 = true }
         retrySpeechIfWaiting()
+    }
+
+    nonisolated var loadsWithoutDownload: Bool { assetsInstalled.withLock { $0 } }
+
+    func checkLoadsWithoutDownload() async {
+        guard !assetsReady else { return assetsInstalled.withLock { $0 = true } }
+        guard let resolved = try? await resolveOnce() else { return assetsInstalled.withLock { $0 = false } }
+        let module = AppleTranscriber(resolved.model, locale: resolved.locale).module
+        let installed = await AssetInventory.status(forModules: [module]) == .installed
+        assetsInstalled.withLock { $0 = installed }
     }
 
     private static func installAssets(_ model: AppleSpeechModel, locale: Locale) async throws {

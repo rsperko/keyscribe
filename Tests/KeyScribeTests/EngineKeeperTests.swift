@@ -131,9 +131,8 @@ struct EngineKeeperTests {
         func evict() async { evicted.fire() }
     }
 
-    @Test func aStalledPreparationCountsAsFailedReleasesBorrowedModelsAndALateLoadIsSettled() async {
+    @Test func aStalledPreparationCountsAsFailedAndALateLoadFollowsTheTier() async {
         let engine = StalledEngine()
-        let borrowed = Engine(id: "parakeet-ultra")
         let host = Host(engine: engine)
         host.engineSettings.stt.eviction = .frugal
         let keeper = keeper(host)
@@ -143,34 +142,14 @@ struct EngineKeeperTests {
         var failures: [String] = []
         keeper.onPreparationFailed = { id, error, _ in if error is EngineKeeper.PreparationStalled { failures.append(id) } }
         keeper.preload(engine)
-        keeper.lend(borrowed)
         let end = keeper.preparationEnd(for: "whisper")
         #expect(end != nil)
         #expect(await end?.value == false)
         #expect(keeper.preparation.running == nil)
         #expect(keeper.preparation.failed == ["whisper"])
         #expect(failures == ["whisper"])
-        await borrowed.evicted.wait()
         engine.release.fire()
         await engine.evicted.wait()
-    }
-
-    @Test func borrowedModelsFollowTheTierAndGoUnderMemoryPressureUnlessInUse() async {
-        let active = Engine(id: "whisper")
-        let borrowed = Engine(id: "parakeet-ultra")
-        let inUse = Engine(id: "parakeet")
-        let host = Host(engine: active)
-        host.engineSettings.stt.eviction = .frugal
-        let keeper = keeper(host)
-        keeper.lend(borrowed)
-        keeper.applyEvictionAfterDictation(engine: borrowed)
-        await borrowed.evicted.wait()
-        keeper.lend(inUse)
-        keeper.protect(inUse)
-        keeper.lend(borrowed)
-        keeper.evictLent()
-        #expect(await waitFor { borrowed.evictions == 2 })
-        #expect(inUse.evictions == 0)
     }
 
     @Test func aSwitchDuringThePreparationPreparesTheNewModelAfterwards() async {

@@ -1,26 +1,14 @@
 public struct ModelPreparation: Equatable, Sendable {
-    public struct Candidate: Equatable, Sendable {
-        public let id: String
-        public let usable: Bool
-        public let ready: Bool
-        public let loaded: Bool
-        public let readsCapture: Bool
-        public let heavy: Bool
-
-        public init(id: String, usable: Bool, ready: Bool, loaded: Bool, readsCapture: Bool, heavy: Bool) {
-            self.id = id
-            self.usable = usable
-            self.ready = ready
-            self.loaded = loaded
-            self.readsCapture = readsCapture
-            self.heavy = heavy
-        }
-    }
-
     public enum CommitLoad: Equatable, Sendable {
-        case standIn(String)
+        case standIn
         case awaitPreparation
         case load
+    }
+
+    public enum AfterPreparation: Equatable, Sendable {
+        case load
+        case standIn
+        case notReady
     }
 
     public private(set) var running: String?
@@ -30,6 +18,17 @@ public struct ModelPreparation: Equatable, Sendable {
 
     public static func slowFirstLoad(_ id: String, catalog: [SpeechModelInfo] = SpeechModelCatalog.all) -> Bool {
         catalog.first { $0.id == id }?.slowFirstLoadPerOSBuild ?? false
+    }
+
+    public static func borrowsStandIn(
+        selected: String, ready: Bool?, standInUsable: Bool, catalog: [SpeechModelInfo] = SpeechModelCatalog.all
+    ) -> Bool {
+        slowFirstLoad(selected, catalog: catalog) && ready != true && standInUsable
+    }
+
+    public static func afterPreparation(succeeded: Bool, standInUsable: Bool) -> AfterPreparation {
+        if succeeded { return .load }
+        return standInUsable ? .standIn : .notReady
     }
 
     public func shouldPrepare(_ id: String, ready: Bool, catalog: [SpeechModelInfo] = SpeechModelCatalog.all) -> Bool {
@@ -45,28 +44,8 @@ public struct ModelPreparation: Equatable, Sendable {
         if succeeded { failed.remove(id) } else { failed.insert(id) }
     }
 
-    public static func standIn(
-        for selected: String, ready: Bool, candidates: [Candidate], catalog: [SpeechModelInfo] = SpeechModelCatalog.all
-    ) -> String? {
-        guard slowFirstLoad(selected, catalog: catalog), !ready,
-              let selectedInfo = catalog.first(where: { $0.id == selected }) else { return nil }
-        let multilingual = (selectedInfo.languageCount ?? 0) > 1
-        let eligible: [(info: SpeechModelInfo, loaded: Bool, order: Int)] = candidates.compactMap { candidate in
-            guard candidate.id != selected, candidate.usable, candidate.ready, candidate.readsCapture, !candidate.heavy,
-                  let order = catalog.firstIndex(where: { $0.id == candidate.id }) else { return nil }
-            let info = catalog[order]
-            guard !multilingual || (info.languageCount ?? 0) > 1 else { return nil }
-            return (info, candidate.loaded, order)
-        }
-        return eligible.min { lhs, rhs in
-            let left = (lhs.info.systemManaged ? 1 : 0, lhs.loaded ? 0 : 1, lhs.info.averageWER, lhs.order)
-            let right = (rhs.info.systemManaged ? 1 : 0, rhs.loaded ? 0 : 1, rhs.info.averageWER, rhs.order)
-            return left < right
-        }?.info.id
-    }
-
-    public func commitLoad(selected: String, standIn: String?, standInFailed: Bool) -> CommitLoad {
-        if let standIn, !standInFailed { return .standIn(standIn) }
+    public func commitLoad(selected: String, standIn: Bool) -> CommitLoad {
+        if standIn { return .standIn }
         return running == selected ? .awaitPreparation : .load
     }
 }

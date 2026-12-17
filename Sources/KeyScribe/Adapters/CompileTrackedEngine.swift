@@ -16,6 +16,8 @@ struct CompileTrackedEngine: SpeechEngine {
     var supportsSampleInput: Bool { base.supportsSampleInput }
     var benefitsFromWarmupClip: Bool { base.benefitsFromWarmupClip }
     var installDirNames: [String] { base.installDirNames }
+    var loadsWithoutDownload: Bool { base.loadsWithoutDownload }
+    func checkLoadsWithoutDownload() async { await base.checkLoadsWithoutDownload() }
     func verifyInstalled(in modelsDir: URL) -> Bool? { base.verifyInstalled(in: modelsDir) }
 
     func loadIfNeeded() async throws {
