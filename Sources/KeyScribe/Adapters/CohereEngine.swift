@@ -24,7 +24,7 @@ struct CohereModelProfile: Sendable {
 }
 
 actor CohereEngine: SpeechEngine {
-    nonisolated var id: String { profile.id }
+    nonisolated let id: String
     nonisolated var displayName: String { profile.displayName }
     nonisolated var benefitsFromWarmupClip: Bool { profile.benefitsFromWarmupClip }
     nonisolated let supportsRecognitionBias = false
@@ -42,11 +42,14 @@ actor CohereEngine: SpeechEngine {
 
     private let profile: CohereModelProfile
     private let modelsDir: URL
+    private let language: CohereAsrConfig.Language?
     private var loaded: (models: CoherePipeline.LoadedModels, pipeline: CoherePipeline)?
 
-    init(profile: CohereModelProfile, modelsDir: URL) {
+    init(profile: CohereModelProfile, modelsDir: URL, id: String? = nil, language: CohereAsrConfig.Language? = nil) {
+        self.id = id ?? profile.id
         self.profile = profile
         self.modelsDir = modelsDir
+        self.language = language
     }
 
     nonisolated func verifyInstalled(in modelsDir: URL) -> Bool? {
@@ -128,7 +131,7 @@ actor CohereEngine: SpeechEngine {
         try await loadIfNeeded()
         guard let loaded else { throw EngineError.notInitialized }
         let result = try await loaded.pipeline.transcribeLong(
-            audio: samples, models: loaded.models, language: nil, transcriptMode: .verbatim)
+            audio: samples, models: loaded.models, language: language, transcriptMode: .verbatim)
         return result.text.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 

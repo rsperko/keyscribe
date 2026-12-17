@@ -27,6 +27,50 @@ public enum BenchmarkScoring {
         return Double(editDistance(r, h)) / Double(r.count)
     }
 
+    public struct NormalizedErrorCounts: Sendable, Equatable {
+        public fileprivate(set) var substitutions = 0
+        public fileprivate(set) var deletions = 0
+        public fileprivate(set) var insertions = 0
+        public let referenceWords: Int
+
+        private var total: Int { substitutions + deletions + insertions }
+
+        public var wer: Double {
+            guard referenceWords > 0 else { return total == 0 ? 0 : 1 }
+            return Double(total) / Double(referenceWords)
+        }
+
+        fileprivate static func best(_ substitution: Self, _ deletion: Self, _ insertion: Self) -> Self {
+            if substitution.total <= min(deletion.total, insertion.total) { return substitution }
+            return deletion.total <= insertion.total ? deletion : insertion
+        }
+    }
+
+    public static func normalizedErrorCounts(reference: String, hypothesis: String) -> NormalizedErrorCounts {
+        let r = canonicalTokens(reference)
+        let h = canonicalTokens(hypothesis)
+        var previous = (0...h.count).map { NormalizedErrorCounts(insertions: $0, referenceWords: r.count) }
+        var current = previous
+        for (i, refWord) in r.enumerated() {
+            current[0] = NormalizedErrorCounts(deletions: i + 1, referenceWords: r.count)
+            for (j, hypWord) in h.enumerated() {
+                if refWord == hypWord {
+                    current[j + 1] = previous[j]
+                } else {
+                    var substitution = previous[j]
+                    var deletion = previous[j + 1]
+                    var insertion = current[j]
+                    substitution.substitutions += 1
+                    deletion.deletions += 1
+                    insertion.insertions += 1
+                    current[j + 1] = .best(substitution, deletion, insertion)
+                }
+            }
+            swap(&previous, &current)
+        }
+        return previous[h.count]
+    }
+
     static func canonicalTokens(_ s: String) -> [String] {
         let spelled = tokens(spokenForms(s)).map { americanSpelling[$0] ?? $0 }
         return numbersAsDigits(spelled)
@@ -184,8 +228,11 @@ public enum BenchmarkScoring {
 
     // Fraction of non-blank bias terms that appear (case-insensitively) in the hypothesis. Returns 1
     // when there are no terms to find (nothing to recover → vacuously complete).
-    public static func termRecall(terms: [String], in hypothesis: String) -> Double {
-        let wanted = terms.map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+    public static func termRecall(terms: [String], reference: String? = nil, in hypothesis: String) -> Double {
+        let spoken = reference.map(collapsed)
+        let wanted = terms.map { $0.trimmingCharacters(in: .whitespaces) }.filter {
+            !$0.isEmpty && (spoken?.contains(collapsed($0)) ?? true)
+        }
         guard !wanted.isEmpty else { return 1 }
         let hits = wanted.filter { hypothesis.range(of: $0, options: .caseInsensitive) != nil }.count
         return Double(hits) / Double(wanted.count)

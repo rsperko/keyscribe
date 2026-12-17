@@ -48,6 +48,8 @@ public enum DevCLI {
                                         kind, length and SHA-256 (or how the turn ended), never its text.
               --benchmark <dir>       Run the STT benchmark over recordings in <dir> and exit.
                 --engines <a,b,...>     Limit the benchmark run to these engine ids, including installed models marked failed.
+                                        Benchmark-only ids: qwen3-asr-0.6b@en, qwen3-asr-1.7b@en,
+                                        cohere-transcribe-2@en, cohere-transcribe-2-nano@en, whisper@no-fallback.
                 --raw                   Emit raw per-clip benchmark output.
                 --fuzzy                 Apply the post-STT fuzzy corrector (dict = clip bias terms) before scoring.
               --commands-check <dir>  Exercise every spoken command (scratch that, verbatim, insert new
@@ -520,12 +522,13 @@ public enum DevCLI {
             let raw = CommandLine.arguments.contains("--raw")
             let fuzzy = CommandLine.arguments.contains("--fuzzy")
             let done = DispatchSemaphore(value: 0)
+            let ok = Atomic<Bool>(false)
             Task.detached {
-                await BenchmarkRunner.run(dir: dir, only: only, raw: raw, fuzzy: fuzzy)
+                ok.store(await BenchmarkRunner.run(dir: dir, only: only, raw: raw, fuzzy: fuzzy), ordering: .relaxed)
                 done.signal()
             }
             done.wait()
-            exit(0)
+            exit(ok.load(ordering: .relaxed) ? 0 : 1)
         }
 
         if let i = CommandLine.arguments.firstIndex(of: PromptRunnerCommand.flag) {

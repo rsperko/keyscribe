@@ -8,13 +8,15 @@ public struct BenchmarkEntry: Sendable, Equatable {
     public let id: String
     public let file: String
     public let text: String
+    public let spoken: String?
     public let biasTerms: [String]
     public let expectedPresence: SpeechPresence?
 
-    public init(id: String, text: String, biasTerms: [String] = [], file: String? = nil,
+    public init(id: String, text: String, spoken: String? = nil, biasTerms: [String] = [], file: String? = nil,
                 expectedPresence: SpeechPresence? = nil) {
         self.id = id
         self.text = text
+        self.spoken = spoken
         self.biasTerms = biasTerms
         self.file = file ?? "\(id).wav"
         self.expectedPresence = expectedPresence
@@ -40,7 +42,7 @@ public struct BenchmarkManifest: Sendable, Equatable {
     public static func load(from url: URL) throws -> BenchmarkManifest {
         let raw = try JSONDecoder().decode(RawManifest.self, from: Data(contentsOf: url))
         return BenchmarkManifest(entries: try raw.clips.map {
-            BenchmarkEntry(id: $0.id, text: $0.text,
+            BenchmarkEntry(id: $0.id, text: $0.text, spoken: $0.spoken,
                            biasTerms: $0.checks?.stt?.biasTerms ?? [], file: $0.file,
                            expectedPresence: try Self.presence($0.checks?.vad?.presence, clip: $0.id))
         })
@@ -61,6 +63,7 @@ public struct BenchmarkManifest: Sendable, Equatable {
         let id: String
         let file: String?
         let text: String
+        let spoken: String?
         let checks: RawChecks?
         struct RawChecks: Decodable { let stt: RawSTT?; let vad: RawVAD? }
         struct RawSTT: Decodable { let biasTerms: [String]? }
