@@ -34,6 +34,24 @@ app one recompile. At launch the app also removes older OS-build caches when the
 and sweeps untracked entries once per build. If a window blocks the sweep, the next launch tries again.
 The dev CLI records loads and reconciles removals but does not sweep.
 
+## Preparation and stand-in takes
+
+A catalog entry with `slowFirstLoadPerOSBuild` compiles on its first load under each macOS build, which takes
+minutes on the Neural Engine where later loads take about a second. Every
+successful load through `CompileTrackedEngine` records the model's OS build and compute route in
+`prepared-models.json` beside the compile cache (`ModelPreparationStore`), so the record and the compiled models
+share one cache folder and one variant. A flagged model with no record for the current build and route is not
+ready (`ModelPreparation.isReady`). Deleting a model's files forgets its record.
+
+`EngineKeeper.preload` prepares a model that is not ready instead of preloading it, whatever the eviction tier:
+one preparation at a time, started only while no take runs, then the tier's normal eviction. A model the launch
+reconcile dropped from the installed set (an app update changed its files) is reinstalled the same way through
+`load(progress:)`. A take on a model that is not ready borrows another (`ModelPreparation.engine(forTakeOn:)`):
+installed, usable, ready, and either reading the samples at the capture's rate or reading the WAV. A borrowed
+model is evicted when the preparation ends. A failed preparation is not retried until the next launch; it runs
+the model's self-test, and takes wait for the selected model meanwhile. The decision table is
+`ModelPreparationTests`.
+
 ## Platform facts
 
 - **STT (Parakeet/FluidAudio):** reload-from-cache ~0.13s, transcribe 74–90ms, resident

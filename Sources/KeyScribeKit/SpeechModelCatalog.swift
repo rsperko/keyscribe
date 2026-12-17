@@ -61,13 +61,14 @@ public struct SpeechModelInfo: Equatable, Sendable, Identifiable {
     // rather than at the global backstop. Nil means the model held up through the backstop.
     public let maxRecordingSeconds: Double?
     public let computeRoute: Int
+    public let slowFirstLoadPerOSBuild: Bool
 
     public init(
         id: String, kind: EngineKind, displayName: String, summary: String, languageCount: Int?,
         approxDownloadBytes: Int64, systemManaged: Bool, isDefaultEnglish: Bool,
         supportsRecognitionBias: Bool, averageWER: Double, realTimeFactor: Double, approxMemoryBytes: Int64 = 0,
         isLegacy: Bool = false, maxRecordingSeconds: Double? = nil, languageCodes: [String]? = nil,
-        computeRoute: Int = 1
+        computeRoute: Int = 1, slowFirstLoadPerOSBuild: Bool = false
     ) {
         self.id = id
         self.kind = kind
@@ -85,6 +86,7 @@ public struct SpeechModelInfo: Equatable, Sendable, Identifiable {
         self.isLegacy = isLegacy
         self.maxRecordingSeconds = maxRecordingSeconds
         self.computeRoute = computeRoute
+        self.slowFirstLoadPerOSBuild = slowFirstLoadPerOSBuild
     }
 
     public var accuracy: SpeechAccuracy {
@@ -124,13 +126,15 @@ public enum SpeechModelCatalog {
             summary: "Smaller than Whisper Large v3 Turbo, with lower accuracy.",
             languageCount: 1, approxDownloadBytes: 220_000_000, systemManaged: false,
             isDefaultEnglish: false, supportsRecognitionBias: true, averageWER: 11.05, realTimeFactor: 0.059,
-            approxMemoryBytes: 1_200_000_000),
+            approxMemoryBytes: 1_200_000_000,
+            slowFirstLoadPerOSBuild: true),
         SpeechModelInfo(
             id: "whisper", kind: .whisper, displayName: "Whisper Large v3 Turbo",
             summary: "The most languages.",
             languageCount: 99, approxDownloadBytes: 648_000_000, systemManaged: false,
             isDefaultEnglish: false, supportsRecognitionBias: true, averageWER: 7.85, realTimeFactor: 0.116,
-            approxMemoryBytes: 3_700_000_000),
+            approxMemoryBytes: 3_700_000_000,
+            slowFirstLoadPerOSBuild: true),
         SpeechModelInfo(
             id: "qwen3-asr-0.6b", kind: .qwen3asr, displayName: "Qwen3-ASR 0.6B",
             summary: "Smaller than Qwen3-ASR 1.7B, with lower accuracy.",

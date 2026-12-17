@@ -76,6 +76,67 @@ struct EngineKeeperTests {
         #expect(host.releasedCapture == 1)
     }
 
+    @Test func aModelThatIsNotReadyIsPreparedEvenWhenTheTierDoesNotPreloadThenEvictedByTheTier() async {
+        let engine = Engine(id: "whisper")
+        let host = Host(engine: engine)
+        host.engineSettings.stt.eviction = .frugal
+        let keeper = keeper(host)
+        var ready = false
+        keeper.isReady = { _ in ready }
+        keeper.isUsable = { _ in true }
+        keeper.preload(engine)
+        #expect(keeper.preparation.running == "whisper")
+        #expect(await waitFor { keeper.preparation.running == nil })
+        #expect(engine.loads == 1)
+        await engine.evicted.wait()
+        ready = true
+        keeper.preload(engine)
+        #expect(keeper.preparation.running == nil)
+        #expect(engine.loads == 1)
+    }
+
+    private final class RepairingEngine: SpeechEngine, @unchecked Sendable {
+        let id = "whisper"
+        let displayName = "Whisper"
+        let supportsRecognitionBias = false
+        var calls: [String] = []
+        func loadIfNeeded() async throws { calls.append("runtime") }
+        func load(progress: (@Sendable (ModelLoadProgress) -> Void)?) async throws { calls.append("repair") }
+        func transcribe(wavURL: URL, biasTerms: [String]) async throws -> String { "" }
+        func evict() async {}
+    }
+
+    @Test(arguments: [true, false])
+    func anIncompleteInstallIsDownloadedAgainByThePreparation(incomplete: Bool) async {
+        let engine = RepairingEngine()
+        let host = Host(engine: engine)
+        let keeper = keeper(host)
+        keeper.isReady = { _ in false }
+        keeper.isUsable = { _ in true }
+        keeper.installIncomplete = { _ in incomplete }
+        keeper.preload(engine)
+        #expect(keeper.preparation.running == "whisper")
+        #expect(await waitFor { keeper.preparation.running == nil })
+        #expect(engine.calls == [incomplete ? "repair" : "runtime"])
+    }
+
+    @Test func aSwitchDuringThePreparationPreparesTheNewModelAfterwards() async {
+        let first = Engine(id: "whisper")
+        let second = Engine(id: "whisper-small-en")
+        let host = Host(engine: first)
+        let keeper = keeper(host)
+        keeper.isReady = { _ in false }
+        keeper.isUsable = { _ in true }
+        keeper.preload(first)
+        host.activeProviderEngine = second
+        keeper.preload(second)
+        #expect(keeper.preparation.running == "whisper")
+        #expect(await waitFor { keeper.preparation.running == "whisper-small-en" || second.loads == 1 })
+        #expect(await waitFor { keeper.preparation.running == nil })
+        #expect(first.loads == 1)
+        #expect(second.loads == 1)
+    }
+
     private final class Listener: SpeechEngine, @unchecked Sendable {
         let id = "listener"
         let displayName = "Listener"

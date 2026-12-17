@@ -128,6 +128,7 @@ final class DictationController {
         var agentFocusUnconfirmed = false
         var agentHostCopyNotReady: AgentHub.HostCopyNotReady?
         var agentPaneProblem: String?
+        var standInNote: String?
         var agentFrontTask: Task<Void, Never>?
         var agentFrontCutoff: ContinuousClock.Instant?
         var agentFrontReader = AgentFrontReader()
@@ -346,6 +347,8 @@ final class DictationController {
     }
     private var currentModeName: String { activeMode?.name ?? Self.fallbackModeName }
 
+    private var transcribingHUD: HUDState { .transcribing(mode: hudTitle, note: session?.standInNote) }
+
     private var hudTitle: String {
         guard activeMode?.output == .agent else { return currentModeName }
         return agentTake.roster?.targetName ?? AgentRecipient.nothingFocused
@@ -382,6 +385,7 @@ final class DictationController {
         recordModelLoadFailure: @escaping @MainActor (String, Bool, String) -> Void = {
             ModelLoadDiagnosticsWriter.record(engineId: $0, timedOut: $1, error: $2)
         },
+        modelReady: @escaping (any SpeechEngine) -> Bool = { ModelPreparationStore.shared.isReady($0.id) },
         maxRecordingSeconds: Double = RecordingLimit.backstopSeconds,
         modelRecordingLimit: @escaping (String) -> Double? = RecordingLimit.modelLimit(engineId:),
         limitWarningSeconds: Double = 30,
@@ -430,6 +434,8 @@ final class DictationController {
         self.modelRecordingLimit = modelRecordingLimit
         self.limitWarningSeconds = limitWarningSeconds
         self.engines = EngineKeeper(warmupClip: warmupClip)
+        engines.isReady = modelReady
+        engines.isUsable = activeEngineUsable
         self.audio.setPreferredInputUID(settings.audio.inputDeviceUID)
         installMemoryPressureHandler()
         self.voiceCommands.onProgress = { [weak self] progress in self?.showCommandProgress(progress) }
@@ -448,6 +454,11 @@ final class DictationController {
         commandOutput.host = self
         agentTake.host = self
         engines.host = self
+        engines.onPreparationChange = { [weak self] in self?.onModelPreparationChange?() }
+        engines.onPreparationFailed = { [weak self] id, error in
+            self?.recordModelLoadFailure(id, error is DeadlineExceeded, String(describing: error))
+            self?.onModelPreparationFailed?(id)
+        }
     }
 
     private func showCommandProgress(_ progress: VoiceCommandProgress) {
@@ -546,7 +557,7 @@ final class DictationController {
         }
         await engines.awaitSelfTestClearance(on: gate)
         stalled.cancel()
-        if !Task.isCancelled { hud.present(.transcribing(mode: mode)) }
+        if !Task.isCancelled { hud.present(.transcribing(mode: mode, note: session?.standInNote)) }
     }
 
     func listenToSpokenReply(wav: URL) async -> EngineKeeper.Listening {
@@ -554,13 +565,29 @@ final class DictationController {
         return await engines.listen(activeEngine, wav: wav, gate: transcriber.gate)
     }
 
-    private func warmActiveEngine() {
-        engines.warm(activeEngine)
+    var onModelPreparationChange: (() -> Void)?
+    var onModelPreparationFailed: ((String) -> Void)?
+    var preparingEngineId: String? { engines.preparation.running }
+
+    private func warmEngineForTake() {
+        let engine = transcriptionEngine(for: activeEngine)
+        if engine.id != activeEngine.id { engines.lend(engine) }
+        engines.warm(engine)
+        Task { await engine.prepareForDictation() }
     }
 
-    private func prepareActiveEngineForDictation() {
-        let engine = activeEngine
-        Task { await engine.prepareForDictation() }
+    private func transcriptionEngine(for selected: any SpeechEngine) -> any SpeechEngine {
+        let ready = engines.isReady(selected)
+        guard !ready else { return selected }
+        let others = SpeechModelCatalog.all.compactMap { provider.engine($0.id) }.filter { $0.id != selected.id }
+        let candidates = others.map { engine in
+            ModelPreparation.Candidate(
+                id: engine.id, ready: engines.isReady(engine), usable: activeEngineUsable(engine),
+                captureSampleRate: engine.captureSampleRate, readsSamples: engine.supportsSampleInput)
+        }
+        let id = engines.preparation.engine(
+            forTakeOn: selected.id, ready: ready, captureSampleRate: selected.captureSampleRate, candidates: candidates)
+        return others.first { $0.id == id }.map(engineForTake) ?? selected
     }
 
     static func warmupBiasTerms(settings: Settings, engine: any SpeechEngine, plan: ResolvedConfig) -> [String] {
@@ -569,7 +596,7 @@ final class DictationController {
 
     func preloadActiveEngineIfNeeded() {
         let engine = activeEngine
-        guard InstalledEngineFilter.shouldRun(engineId: engine.id) else { return }
+        guard activeEngineUsable(engine) else { return }
         prewarmPresenceDetector()
         engines.preload(engine)
     }
@@ -829,8 +856,7 @@ final class DictationController {
         // Keep the HUD hidden until the cue has played; showing it earlier invites speech before the mic is live.
         hud.present(.hidden)
 
-        warmActiveEngine()
-        prepareActiveEngineForDictation()
+        warmEngineForTake()
         prewarmPresenceDetector()
     }
 
@@ -1505,7 +1531,7 @@ final class DictationController {
 
     private func renameTranscribingHUD() {
         switch hud.lastPresented {
-        case .transcribing(_, let status)?: hud.present(.transcribing(mode: hudTitle, status: status))
+        case .transcribing(_, let status, let note)?: hud.present(.transcribing(mode: hudTitle, status: status, note: note))
         case .loadingModel?: hud.present(.loadingModel(mode: hudTitle))
         case .waitingForCheck(_, let stalled)?: hud.present(.waitingForCheck(mode: hudTitle, stalled: stalled))
         default: break
@@ -1564,7 +1590,16 @@ final class DictationController {
         // commit and fold the result in before the rewrite and history read it (X-1). Started here so the AX
         // walk overlaps transcription; awaited just before Phase-B, so it costs no user-visible latency.
         let commitSecureProbe = Task { @MainActor [snapshotAsync] in await snapshotAsync().isSecureField }
-        let engine = activeEngine
+        let selected = activeEngine
+        let engine = transcriptionEngine(for: selected)
+        if engine.id != selected.id {
+            session?.capturedEngine = engine
+            session?.standInNote = "Using \(engine.displayName) while \(selected.displayName) gets ready"
+            engines.protect(engine)
+            engines.lend(engine)
+            log.notice("transcribing with \(engine.id, privacy: .public) while \(selected.id, privacy: .public) gets ready")
+            hud.present(transcribingHUD)
+        }
         building.audioSeconds = audioSeconds
         let recovery = Transcriber.RecoveryProgress()
 
@@ -1625,7 +1660,7 @@ final class DictationController {
         if Task.isCancelled { try? FileManager.default.removeItem(at: url); return }
         // Flip back to Transcribing for the inference that follows. A no-op (render dedupes) unless the
         // loading-model state was actually shown during a slow load.
-        hud.present(.transcribing(mode: hudTitle))
+        hud.present(transcribingHUD)
         building.stageMillis[.modelWait] = elapsedMs(since: modelWaitStart)
 
         let transcribeStart = DispatchTime.now()

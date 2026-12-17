@@ -4,10 +4,9 @@ import KeyScribeKit
 import Synchronization
 
 actor CoreMLCompileCache {
-    static let shared = CoreMLCompileCache(
-        root: FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first?
-            .appendingPathComponent(Bundle.main.bundleIdentifier ?? ProcessInfo.processInfo.processName),
-        osBuild: currentOSBuild())
+    static let defaultRoot = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first?
+        .appendingPathComponent(Bundle.main.bundleIdentifier ?? ProcessInfo.processInfo.processName)
+    static let shared = CoreMLCompileCache(root: defaultRoot, osBuild: currentOSBuild())
 
     private let root: URL?
     private let osBuild: String
@@ -297,7 +296,7 @@ actor CoreMLCompileCache {
         value.wholeMatch(of: /[0-9]{2}[A-Z][0-9]{1,5}[a-z]?/) != nil
     }
 
-    private static func currentOSBuild() -> String {
+    nonisolated static func currentOSBuild() -> String {
         var size = 0
         guard sysctlbyname("kern.osversion", nil, &size, nil, 0) == 0, size > 1 else { return "" }
         var bytes = [UInt8](repeating: 0, count: size)

@@ -132,7 +132,7 @@ enum HUDState: Equatable {
     case recording(
         mode: String?, level: Float, latchedTrigger: String?, countdown: RecordingCountdown? = nil, agents: AgentRoster? = nil)
     case loadingModel(mode: String)
-    case transcribing(mode: String, status: String? = nil)
+    case transcribing(mode: String, status: String? = nil, note: String? = nil)
     case waitingForCheck(mode: String, stalled: Bool)
     case waitingForFront(mode: String, host: String, click: Bool = false)
     case rewriting(
@@ -220,7 +220,7 @@ extension HUDState {
             return mode
         case .loadingModel(let mode):
             return mode
-        case .transcribing(let mode, _), .waitingForCheck(let mode, _), .waitingForFront(let mode, _, _):
+        case .transcribing(let mode, _, _), .waitingForCheck(let mode, _), .waitingForFront(let mode, _, _):
             return mode
         case .rewriting(_, let mode, _, _, _, _):
             return mode
@@ -265,8 +265,8 @@ extension HUDState {
             return latchedTrigger.map { "Listening — tap \($0) again to stop" } ?? "Listening"
         case .loadingModel:
             return "Loading speech model…"
-        case .transcribing(_, let status):
-            return status ?? "Transcribing"
+        case .transcribing(_, let status, let note):
+            return status ?? note ?? "Transcribing"
         case .waitingForFront(_, let host, let click):
             return Self.waitingForFrontLine(host, click: click)
         case .waitingForCheck(_, false):
@@ -456,8 +456,8 @@ extension HUDState {
             return "Recording"
         case .loadingModel:
             return "Loading speech model"
-        case .transcribing(_, let status):
-            return status ?? "Transcribing"
+        case .transcribing(_, let status, let note):
+            return status ?? note ?? "Transcribing"
         case .waitingForFront(_, let host, let click):
             return Self.waitingForFrontLine(host, click: click)
         case .rewriting(let connection, _, _, _, _, let answering):
@@ -652,7 +652,7 @@ extension HUDState {
     // even with a global Escape claim, so ordinary takes keep their existing keyboard routing.
     var holdsKeyFocus: Bool {
         switch self {
-        case .transcribing(_, _?): return false
+        case .transcribing(_, _?, _): return false
         case .recording, .loadingModel, .transcribing, .rewriting, .waitingForFront: return true
         case .choice(_, .listening, _), .choice(_, .working, _): return true
         default: return false

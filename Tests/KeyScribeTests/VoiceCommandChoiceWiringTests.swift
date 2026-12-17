@@ -297,7 +297,7 @@ struct VoiceCommandChoiceWiringTests {
         h.system.sidebarOnceOpened = .listing(SidebarListing(items: [general], isComplete: true))
         await h.dictate("open work general")
         let statuses = h.hud.states.compactMap { state -> String? in
-            if case .transcribing(_, let status?) = state { return status }
+            if case .transcribing(_, let status?, _) = state { return status }
             return nil
         }
         #expect(statuses == ["Opening Slack\u{2026}", "Looking in Slack\u{2026}"])
