@@ -5,14 +5,20 @@ addTools: []
 
 ## Reviews in KeyScribe
 
-- Code that ships in the app gets the user's review loop: the duel `review` shape with two models (`--security` for
-  guard or security code: privacy pins, tokenization, the LLM gate, unsafe buffer reads, window targeting, anything
-  that decides what leaves the Mac), then another round on the fix commits, until a round finds no blocker and no
-  should-fix, at most 3 rounds. Findings left after round 3 go in the report.
+- Code that ships in the app gets the user's review loop. Round 1 is the duel `review` shape with two models
+  (`--security` for guard or security code: privacy pins, tokenization, the LLM gate, unsafe buffer reads, window
+  targeting, anything that decides what leaves the Mac). Rounds 2 and 3 use one model (`--solo`) on the fix commits
+  only, until a round finds no blocker and no should-fix. The fixes after round 3 get one more `--solo` check of
+  those commits; nothing lands unreviewed. Findings left after that go in the report.
 - Tools that never ship in the app (`scripts/`, probes, replay and soak tools) and docs-only changes: one review by
   one model (`--solo`), no follow-up round.
 - A review brief may mark only the user's own decisions as out of scope. A technical choice the branch made (compute
   units, defaults, thresholds, fallbacks) goes in as a claim for the reviewers to check, with what it was measured on.
+
+## Stay within what was approved
+
+- When a build grows past twice the size the user approved, or a review round finds problems in code written to fix
+  the round before, stop and report to @ultimate with the smaller option before going on.
 
 ## Loosened checks
 
@@ -30,6 +36,8 @@ addTools: []
 - When a landing fails in tests your change doesn't touch, don't resubmit or rerun the suite: report the failing test
   names to @ultimate and hold.
 - Submit only when the machine is quiet; the lander waits for quiet too.
+- No agent runs `release.sh`: its disk-image step drives Finder, and node is never allowed to control Finder. A release
+  branch stops after `make preflight-pre` and the release notes, and hands the user the one Terminal command to run.
 - Model weights downloaded for testing go into a scratch folder, or are deleted before you submit, unless the brief
   says to keep them; the report names what was kept and its size.
 
