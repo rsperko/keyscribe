@@ -74,7 +74,8 @@ As measured, 2026-10-27, with no dictionary. These numbers set each model's reco
 takes are `corpus/stt` clips joined with 0.7 s pauses, which makes clip boundaries easier than continuous
 speech. The "continuous" take is the same sentences read aloud without pauses by macOS's `say` (Samantha,
 140 words per minute). Every model in the table transcribed every take through to its last words unless a
-cell says otherwise.
+cell says otherwise. The Whisper row is Whisper Large v3 Turbo; standard Whisper Large v3, shipped since
+2026-12-17, has not been measured on long takes yet and has no recording limit of its own below the backstop.
 
 | Model | 4 min | 8 min | 13.4 min | 15.8 min | Continuous 14.9 min |
 |---|---|---|---|---|---|

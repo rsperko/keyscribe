@@ -96,8 +96,8 @@ preparation fails it uses Apple Speech if it can and otherwise ends at once, nev
 same model (`ModelPreparation.commitLoad`, `ModelPreparation.afterPreparation`). Later takes that session, while
 the model is neither loaded nor compiled, take the same route without waiting, and a press does not warm it. A
 system-managed engine has nothing to evict, so a take on it leaves the idle-eviction slot to the model that
-needs it. A scripted take never uses the stand-in: it waits for its model, or ends with "isn't ready yet". The orderings are the grid in
-`ModelPreparationTests`.
+needs it. A scripted take never uses the stand-in: it waits for its model, or ends with "isn't ready yet". The
+orderings are the grid in `ModelPreparationTests`; the scripted takes' grid is in `ModelPreparationWiringTests`.
 
 An entry's `supersededInstallDirs` names the folders an older build of it used. While one of them is on disk, the
 selected model whose own install is incomplete stays installed (`ModelMaintenance.awaitingReinstall`), so
