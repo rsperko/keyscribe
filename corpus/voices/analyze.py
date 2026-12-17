@@ -62,4 +62,4 @@ table("COMMAND", cmd)
 print("\nLITERAL clips — CONT = correctly left as text; TERM/COMMA/END = false boundary (would misfire)")
 table("LITERAL", lit)
 if errors:
-    print(f"\nSkipped {errors} engine/clip pairs that could not be decoded (<error …> lines).")
+    print(f"\nSkipped {errors} engine/clip pairs with no transcript (<error …> lines: a missing wav, a failed load or a failed decode).")

@@ -68,8 +68,8 @@ Every engine, speaker-mean normalized WER over all 91 speakers' clips:
 
 - Among L2-ARCTIC's second-language speakers, Cohere Transcribe 2 leads for Arabic, Korean, Spanish and
   Vietnamese first languages, ties Parakeet Ultra for Mandarin (10.7% and 10.9%), and trails it for Hindi
-  (4.9% against 4.0%). Its largest leads over the next engine are Vietnamese (16.8% against 20.3%) and
-  Spanish (5.5% against 7.0% for Parakeet Unified 0.6B).
+  (4.9% against 4.0%). Its leads over the next engine are largest for Vietnamese (16.8% against
+  20.3%), Arabic (9.8% against 11.3%) and Spanish (5.5% against 7.0% for Parakeet Unified 0.6B).
 - It is also the slowest engine here: a real-time factor of 0.2 to 0.5 on the public sets and 1.3 on
   the voice-kit speaker, against Parakeet Ultra's 0.01 to 0.03 on the same runs. A 10-second dictation
   takes seconds with it rather than a fraction of one.
@@ -92,9 +92,10 @@ With English pinned, Qwen3 writes words into digital silence and hiss, and Coher
 silence, where their automatic setting writes nothing: "I'm gonna go ahead and put that in the middle." (Cohere 2, 2 s of silence), "So,
 I'm going to go ahead and start with the first one." (Qwen3 1.7B, 5 s of silence). On the silent and
 breath presses in `corpus/blips`, pinned Qwen3 writes "The.", "Oh." or "Okay." where the automatic
-setting mostly writes nothing (0.6B) or a Chinese hesitation mark (1.7B); pinned Cohere Transcribe 2 adds
-"Yes." and "Thank you." on two presses. The sweep covered the 24 `corpus/blips` clips whose recordings
-are on this Mac; Cohere Transcribe 2 Nano wrote nothing new with English pinned. Pinning fails item 4 and helps nothing, so engines keep detecting the language themselves.
+setting mostly writes nothing (0.6B) or a Chinese hesitation mark (1.7B). Pinned Cohere Transcribe 2 and
+Nano each write "Thank you." on a silent double press where their automatic setting writes nothing. The
+sweep covered the 24 `corpus/blips` clips whose recordings are on this Mac. Pinning fails item 4 and helps
+nothing, so engines keep detecting the language themselves.
 Whisper without temperature fallback gives the same transcripts as with it, on speech and on silence.
 
 ### The shipped rewrite does not repair accent errors
