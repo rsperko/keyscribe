@@ -828,6 +828,9 @@ final class SpeechModelsModelTests: XCTestCase {
         XCTAssertEqual(SpeechModelChoiceCopy.memoryUse(for: formerDefault), "Light memory use")
         XCTAssertEqual(
             SpeechModelChoiceCopy.memoryUse(for: SpeechModelCatalog.entry(for: "whisper")!),
+            "Light memory use")
+        XCTAssertEqual(
+            SpeechModelChoiceCopy.memoryUse(for: SpeechModelCatalog.entry(for: "cohere-transcribe-2")!),
             "High memory use")
     }
 
