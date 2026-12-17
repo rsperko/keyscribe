@@ -60,24 +60,29 @@ actor CoreMLCompileCache {
         let before = listPaths()
         do {
             let result = try await body()
-            await closeWindow(windowLock, before: before, key: key, installDirs: installDirs, route: route)
+            await closeWindow(windowLock, before: before, key: key, installDirs: installDirs, route: route, succeeded: true)
             return result
         } catch {
-            await closeWindow(windowLock, before: before, key: key, installDirs: installDirs, route: route)
+            await closeWindow(windowLock, before: before, key: key, installDirs: installDirs, route: route, succeeded: false)
             throw error
         }
     }
 
-    private func closeWindow(_ windowLock: Int32, before: Set<String>?, key: String, installDirs: [URL], route: Int) async {
+    private func closeWindow(
+        _ windowLock: Int32, before: Set<String>?, key: String, installDirs: [URL], route: Int, succeeded: Bool
+    ) async {
         let paths = before.flatMap { before in listPaths()?.subtracting(before) } ?? []
-        let fingerprint = paths.isEmpty ? "" : Self.fingerprint(installDirs)
+        let clearsFailure = succeeded && readLedger().hasFailedEntry(for: key)
+        let fingerprint = paths.isEmpty && !clearsFailure ? "" : Self.fingerprint(installDirs)
         guard let ledgerLock = await acquireLock("compiled-models-ledger.lock", operation: LOCK_EX) else {
             close(windowLock)
             return
         }
         let original = readLedger()
         var ledger = original
-        ledger.record(key: key, installDirs: installDirs.map(\.path), fingerprint: fingerprint, route: route, paths: paths)
+        ledger.record(
+            key: key, installDirs: installDirs.map(\.path), fingerprint: fingerprint, route: route, paths: paths,
+            succeeded: succeeded)
         if ledger != original { writeLedger(ledger) }
         refreshCompiled()
         close(windowLock)

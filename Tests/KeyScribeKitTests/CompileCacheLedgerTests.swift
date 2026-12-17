@@ -79,4 +79,17 @@ struct CompileCacheLedgerTests {
         let compiled = ledger.compiled(listing: [Self.first, Self.second]) { $0.fingerprint == "current" }
         #expect(compiled == [CompileCacheLedger.Compiled(key: "model", installDirs: ["/a", "/b"], route: 2)])
     }
+
+    @Test func aFailedWindowKeepsItsPathsForCleanupButIsNeverCompiledUntilALaterSuccess() {
+        var ledger = CompileCacheLedger(osBuild: "26A434")
+        ledger.record(key: "model", installDirs: ["/m"], fingerprint: "current", route: 1, paths: [Self.first], succeeded: false)
+        #expect(ledger.entries.map(\.paths) == [[Self.first]])
+        #expect(ledger.hasFailedEntry(for: "model"))
+        #expect(ledger.compiled(listing: [Self.first]) { _ in true }.isEmpty)
+        #expect(ledger.reconcile(listing: [Self.first], sweep: true) { _ in true }.delete.isEmpty)
+        ledger.record(key: "model", installDirs: ["/m"], fingerprint: "current", route: 1, paths: [])
+        #expect(!ledger.hasFailedEntry(for: "model"))
+        #expect(ledger.compiled(listing: [Self.first]) { _ in true }
+            == [CompileCacheLedger.Compiled(key: "model", installDirs: ["/m"], route: 1)])
+    }
 }

@@ -17,6 +17,7 @@ public struct CompileCacheLedger: Codable, Equatable, Sendable {
         public let fingerprint: String
         public let route: Int
         public fileprivate(set) var paths: Set<String>
+        public fileprivate(set) var failed: Bool?
     }
 
     public let osBuild: String
@@ -34,18 +35,29 @@ public struct CompileCacheLedger: Codable, Equatable, Sendable {
 
     public mutating func setPending(_ value: Bool) { storedPending = value ? true : nil }
 
-    public mutating func record(key: String, installDirs: [String], fingerprint: String, route: Int, paths: Set<String>) {
+    public mutating func record(
+        key: String, installDirs: [String], fingerprint: String, route: Int, paths: Set<String>, succeeded: Bool = true
+    ) {
         let paths = paths.filter(Self.isCachePath)
-        guard !paths.isEmpty, !fingerprint.isEmpty else { return }
-        setPending(true)
+        guard !fingerprint.isEmpty else { return }
         let installDirs = Set(installDirs).sorted()
-        if let index = entries.firstIndex(where: {
+        let index = entries.firstIndex {
             $0.key == key && $0.installDirs == installDirs && $0.fingerprint == fingerprint && $0.route == route
-        }) {
+        }
+        if succeeded, let index { entries[index].failed = nil }
+        guard !paths.isEmpty else { return }
+        setPending(true)
+        if let index {
             entries[index].paths.formUnion(paths)
         } else {
-            entries.append(Entry(key: key, installDirs: installDirs, fingerprint: fingerprint, route: route, paths: paths))
+            entries.append(Entry(
+                key: key, installDirs: installDirs, fingerprint: fingerprint, route: route, paths: paths,
+                failed: succeeded ? nil : true))
         }
+    }
+
+    public func hasFailedEntry(for key: String) -> Bool {
+        entries.contains { $0.key == key && $0.failed == true }
     }
 
     public func reconcile(
@@ -82,7 +94,9 @@ public struct CompileCacheLedger: Codable, Equatable, Sendable {
 
     public func compiled(listing: Set<String>, isLive: (Entry) -> Bool) -> Set<Compiled> {
         Set(entries.compactMap { entry in
-            guard !entry.paths.isEmpty, entry.paths.isSubset(of: listing), isLive(entry) else { return nil }
+            guard !entry.paths.isEmpty, entry.failed != true, entry.paths.isSubset(of: listing), isLive(entry) else {
+                return nil
+            }
             return Compiled(key: entry.key, installDirs: entry.installDirs, route: entry.route)
         })
     }

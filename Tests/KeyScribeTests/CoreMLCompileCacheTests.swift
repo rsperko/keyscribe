@@ -67,6 +67,25 @@ struct CoreMLCompileCacheTests {
         #expect(fixture.cache.isCompiled(key: KokoroVoice.compileKey, installDirs: [voice], route: route) == current)
     }
 
+    @Test func aLoadThatThrowsNeverMakesTheModelReadAsCompiledUntilALoadSucceeds() async throws {
+        struct Failed: Error {}
+        let fixture = try Fixture()
+        defer { fixture.clean() }
+        let dir = fixture.model("model")
+        try fixture.makeModel(dir)
+        await #expect(throws: Failed.self) {
+            try await fixture.cache.window(key: "model", installDirs: [dir], route: 1) {
+                try fixture.makeBundle("A")
+                throw Failed()
+            }
+        }
+        try #require(await waitFor { fixture.isReconciled() })
+        #expect(try fixture.hashes() == [Fixture.hash("A")])
+        #expect(fixture.cache.isCompiled(key: "model", installDirs: [dir], route: 1) == false)
+        try await fixture.cache.window(key: "model", installDirs: [dir], route: 1) {}
+        #expect(fixture.cache.isCompiled(key: "model", installDirs: [dir], route: 1) == true)
+    }
+
     @Test func aModelStopsCountingAsCompiledWhenItsInstallChanges() async throws {
         let fixture = try Fixture()
         defer { fixture.clean() }
