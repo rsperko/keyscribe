@@ -28,3 +28,92 @@ each accent group choose the best single engine, the other half judge it. Each j
 are split into 6 enrollment clips and the rest held back. Four arms are compared on the held-back clips:
 Parakeet Ultra (the default), the best single engine, the engine each speaker's enrollment clips pick,
 and each speaker's best engine on the held-back clips themselves (the ceiling no pick can pass).
+
+## Result (measured 2026-12-17): no per-speaker pick; Cohere Transcribe 2 understands accents best
+
+91 speakers, 1,473 clips: 24 L2-ARCTIC speakers (Arabic, Mandarin, Hindi, Korean, Spanish and Vietnamese
+first languages), 33 SD-QA speakers (eleven English dialects), 18 VCTK speakers (six regional varieties),
+15 GLOBE speakers (six regional varieties) and one Arabic-English speaker recorded with the voice kit.
+46 speakers chose the best single engine, 45 judged it. Read speech, no dictionary, no rewrite, on an
+M-series Mac, measured 2026-12-17.
+
+| Arm, on the judging speakers' held-back clips | Normalized WER, speaker mean |
+|---|---:|
+| Parakeet Ultra, the default | 6.03% |
+| Best single engine, chosen by the other speakers: Cohere Transcribe 2 | 4.51% |
+| Engine picked from each speaker's first 2 clips | 5.61% |
+| Engine picked from each speaker's first 6 clips | 5.69% |
+| Each speaker's best engine on the held-back clips (ceiling) | 3.55% |
+
+**The bar fails at item 1.** The 6-clip pick is 1.18 points *worse* than the best single engine (95%
+speaker-bootstrap interval 0.53 to 1.97 points worse), not 1 point better. Six short clips do not tell
+the engines apart for one speaker: the pick matched each speaker's best engine for 9 of 45 speakers.
+The ceiling shows a per-speaker choice has room (about 1 point), but a few clips cannot find it.
+
+Every engine, speaker-mean normalized WER over all 91 speakers' clips:
+
+| Engine | All | L2-ARCTIC | SD-QA | GLOBE | VCTK | Voice kit |
+|---|---:|---:|---:|---:|---:|---:|
+| Cohere Transcribe 2 | 4.4% | 8.6% | 4.9% | 0.9% | 0.7% | 5.7% |
+| Cohere Transcribe 2 Nano | 5.6% | 10.5% | 6.1% | 1.4% | 1.2% | 9.8% |
+| Qwen3-ASR 1.7B | 5.6% | 10.7% | 6.4% | 1.3% | 0.9% | 6.7% |
+| Parakeet Unified (English) | 5.6% | 11.0% | 6.1% | 1.6% | 0.7% | 9.8% |
+| Parakeet Ultra | 5.6% | 9.9% | 6.7% | 1.6% | 1.0% | 11.2% |
+| Whisper Large v3 Turbo | 6.5% | 11.9% | 7.0% | 2.0% | 1.8% | 9.2% |
+| Parakeet v3 | 6.7% | 11.5% | 8.3% | 1.9% | 1.0% | 11.0% |
+| Qwen3-ASR 0.6B | 7.5% | 13.3% | 8.4% | 2.8% | 1.9% | 13.1% |
+| Apple Speech | 7.7% | 13.4% | 8.6% | 3.4% | 1.9% | 12.9% |
+| Parakeet TDT CTC 110M | 8.4% | 14.3% | 9.7% | 3.4% | 1.5% | 20.7% |
+| Whisper Small (English) | 8.7% | 15.0% | 9.9% | 3.3% | 2.2% | 15.1% |
+
+- Cohere Transcribe 2 leads on every second-language group except Mandarin, where it ties Parakeet Ultra
+  (10.8% and 10.9%). Its lead is largest for Spanish (5.5% against 7.5%) and Vietnamese (16.9% against
+  20.3%) first languages.
+- It is also the slowest engine here: a real-time factor of 0.2 to 0.5 against Parakeet Ultra's 0.01 to
+  0.02 on the same runs, so a 10-second dictation takes seconds rather than a fraction of one.
+- GLOBE and VCTK are near the floor for every good engine: regional first-language English is not where
+  accents cost accuracy. Second-language speakers are.
+- L2-ARCTIC and VCTK read published sentence sets that engines may have seen in training, and GLOBE's
+  audio is enhanced, so absolute numbers flatter the engines. The comparison between engines holds.
+
+### Pinning the language to English does not help, and invents text from silence
+
+| Arm against its own engine on the same clips | Change in WER |
+|---|---:|
+| Qwen3-ASR 1.7B, English pinned | 0.11 points better |
+| Qwen3-ASR 0.6B, English pinned | 0.05 points better |
+| Cohere Transcribe 2, English pinned | no change |
+| Cohere Transcribe 2 Nano, English pinned | no change |
+| Whisper Large v3 Turbo, no temperature fallback | no change |
+
+With English pinned, Qwen3 and Cohere write words into digital silence and hiss where their automatic
+setting writes nothing: "I'm gonna go ahead and put that in the middle." (Cohere 2, 2 s of silence), "So,
+I'm going to go ahead and start with the first one." (Qwen3 1.7B, 5 s of silence). On the silent and
+breath presses in `corpus/blips`, pinned Qwen3 writes "The.", "Oh." or "Okay." where the automatic
+setting writes nothing (0.6B) or a Chinese hesitation mark (1.7B). Pinning fails item 4 and helps nothing, so engines keep detecting the language themselves.
+Whisper without temperature fallback gives the same transcripts as with it, on speech and on silence.
+
+### The shipped rewrite does not repair accent errors
+
+The default cleanup prompt (no dictionary, no candidate list) on the judging speakers' held-back clips,
+through a local model (Qwen3-Coder 30B on oMLX), measured 2026-12-17:
+
+| Transcripts from | WER before | WER after | Words repaired | Words damaged |
+|---|---:|---:|---:|---:|
+| Parakeet Ultra | 6.0% | 8.1% | 20 | 98 |
+| Cohere Transcribe 2 | 4.3% | 6.7% | 6 | 90 |
+
+It does fix some sound-alike mistakes from context ("Danube walls" to "Danube Waltz", "Astenbil" to
+Istanbul), but it also reorders sentences and drops clauses the speaker said. Part of the damage is the
+prompt doing its job (it removes "scratch that" self-corrections the reference keeps), so WER overstates
+the harm, but the rewrite is no substitute for a better engine on accented speech. A cloud model was not
+measured: the recordings never leave this Mac.
+
+## What this supports
+
+- Do not build a per-speaker engine pick from a few enrollment clips.
+- For accented English, the measured answer is Cohere Transcribe 2, at a large speed cost. Whether to
+  point second-language speakers at it is a product choice this file does not make.
+- Keep automatic language detection for Qwen3 and Cohere.
+- New voice-kit speakers join the tournament with no code change (`corpus/accents/README.md`); rerun it
+  when a group has enough speakers of its own to judge.
