@@ -257,7 +257,6 @@ struct ScriptedTakeMarks {
 protocol ScriptedTakeTarget: AnyObject {
     func scriptedTakeMode(_ named: String?) -> ScriptedTakeMode?
     func scriptedEngineProblem(_ id: String) -> String?
-    func setScriptedTakeQuiet(_ quiet: Bool)
     func pressForScriptedTake(modeId: String, dryRun: Bool) -> UUID?
     func releaseForScriptedTake(_ id: UUID)
     func scriptedTakeState(_ id: UUID) -> DictationState?
@@ -312,11 +311,9 @@ final class ScriptedTakeRunner {
         let before = target.scriptedTakeMarks
         capture.arm(URL(fileURLWithPath: request.wav))
         engines.arm(request.transcript, engine: request.engine)
-        if dryRun { target.setScriptedTakeQuiet(true) }
         defer {
             capture.disarm()
             engines.disarm()
-            if dryRun { target.setScriptedTakeQuiet(false) }
         }
         guard let id = target.pressForScriptedTake(modeId: mode.id, dryRun: dryRun) else {
             return report(request, mode: mode, before: before, problem: "The take never started recording.")
@@ -328,7 +325,9 @@ final class ScriptedTakeRunner {
             try? await Task.sleep(for: pause)
             state = target.scriptedTakeState(id)
         }
-        guard state != nil else { return refused("The take was cancelled.") }
+        guard state != nil else {
+            return report(request, mode: mode, before: before, problem: "The take was cancelled.")
+        }
         target.releaseForScriptedTake(id)
         await target.finishScriptedTake(id)
         guard state == .recording || state == .transcribing else {
@@ -368,12 +367,12 @@ final class ScriptedTakeRunner {
                 observesInput: after.observesInput, mode: record?.modeName, engine: record == nil ? nil : after.engine,
                 destination: output?.destination, text: output?.text)
         }
-        let receipt = after.receipts > before.receipts ? after.receipt : nil
-        let recipient = receipt == nil ? (after.acted > before.acted ? after.actedOn : nil) : after.recipient
+        let receipt = problem == nil && after.receipts > before.receipts ? after.receipt : nil
+        let recipient = receipt == nil ? (problem == nil && after.acted > before.acted ? after.actedOn : nil) : after.recipient
         let succeeded = record?.outcome.map(Self.succeeded) ?? false
         let sent = receipt.map(Self.sent) ?? (!mode.sendsToAgents || record?.outcome == .command)
         let ok = problem == nil && succeeded && sent
-        let why = problem ?? (record == nil ? "The take finished without a result." : ok ? nil : "The take did not deliver.")
+        let why = problem.map { record?.error ?? $0 } ?? (record == nil ? "The take finished without a result." : ok ? nil : "The take did not deliver.")
         return ScriptedTakeResult(
             id: request.id, ok: ok, outcome: record?.outcome?.rawValue, receipt: receipt.map { String(describing: $0) },
             receiptKind: receipt.map(Self.kind), conversation: recipient?.conversation, agent: recipient?.agent, request: recipient?.request,

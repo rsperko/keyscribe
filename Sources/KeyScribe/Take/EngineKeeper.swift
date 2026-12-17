@@ -223,6 +223,9 @@ final class EngineKeeper {
         guard let host else { return }
         if temporary, engine.id != host.activeProviderEngine.id {
             evictNow(engine)
+            if host.engineSettings.stt.eviction == .balanced, idleEngine?.id == host.activeProviderEngine.id {
+                rescheduleIdleEviction()
+            }
             return
         }
         lastUsedAt = ProcessInfo.processInfo.systemUptime

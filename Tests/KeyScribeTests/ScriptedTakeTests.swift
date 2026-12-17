@@ -127,6 +127,7 @@ struct ScriptedTakeTests {
         var idle = true
         var published = 0
         var outcome: DictationRecord.Outcome? = .inserted
+        var recordError: String?
         var receipts = 0
         var receipt: AgentReceipt? = .sent("docs")
         var recipient: ScriptedTakeRecipient? = ScriptedTakeRecipient(conversation: "claude:abc-123", agent: "claude", request: "req-1")
@@ -141,7 +142,6 @@ struct ScriptedTakeTests {
         var modes = ["agent-mode": ScriptedTakeMode(id: "agent-mode", sendsToAgents: true), "": ScriptedTakeMode(id: "agent-mode", sendsToAgents: true)]
         func scriptedTakeMode(_ named: String?) -> ScriptedTakeMode? { modes[named ?? ""] }
         func scriptedEngineProblem(_ id: String) -> String? { nil }
-        func setScriptedTakeQuiet(_ quiet: Bool) {}
         func pressForScriptedTake(modeId: String, dryRun: Bool) -> UUID? {
             steps += ["mode \(modeId)", "press"]
             idle = false
@@ -172,6 +172,7 @@ struct ScriptedTakeTests {
         var scriptedTakeMarks: ScriptedTakeMarks {
             var record = DictationRecord(modeName: "Agent")
             record.outcome = outcome
+            record.error = recordError
             return ScriptedTakeMarks(
                 records: published, record: record, receipts: receipts, receipt: receipt, recipient: recipient, hud: hudSays,
                 acted: acted, actedOn: actedOn, observesInput: observesInput, historyEntry: historyEntry)
@@ -472,6 +473,27 @@ struct ScriptedTakeTests {
         #expect(result.problem == "The take was cancelled.")
         #expect(target.recording)
         #expect(target.steps == ["mode agent-mode", "press"])
+    }
+
+    @Test(arguments: [false, true], [false, true])
+    func scriptedTakeReportsItsOwnEarlyRecordError(dryRun: Bool, sessionStarted: Bool) async throws {
+        final class Failed: Target {
+            var sessionStarted = false
+            override func pressForScriptedTake(modeId: String, dryRun: Bool) -> UUID? {
+                published += 1
+                return sessionStarted ? takeID : nil
+            }
+        }
+        let target = Failed()
+        target.sessionStarted = sessionStarted
+        target.outcome = .failed
+        target.recordError = "Could not start the microphone"
+        let runner = ScriptedTakeRunner(target: target, capture: ScriptedCapture(Microphone()), engines: ScriptedEngines())
+        let result = try await take(runner, .init(id: "failed", wav: try wav().path, caller: getpid(), issued: Date(), dryRun: dryRun))
+        #expect(!result.ok)
+        #expect(result.problem == target.recordError)
+        #expect(result.outcome == "failed")
+        #expect(target.steps.isEmpty)
     }
 
     @Test func aTakeWhoseAgentDidNotGetItIsNotOk() async throws {

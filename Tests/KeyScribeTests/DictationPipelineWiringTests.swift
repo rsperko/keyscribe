@@ -1366,14 +1366,26 @@ struct DictationPipelineWiringTests {
         func silence(agents: Set<String>) { calls += 1 }
     }
 
-    @Test(arguments: ["insert", "agent"])
+    private struct ScriptedPresence: SpeechPresenceDetecting {
+        let presence: @Sendable () async -> SpeechPresence
+        func read(samples: [Float]?, url: URL, sampleRate: Int) async -> SpeechPresenceReading {
+            .init(presence: await presence(), peak: 0, latencyMs: 0, modelUsed: false)
+        }
+    }
+
+    @Test(arguments: ["insert", "agent", "selection", "command", "noSpeech"])
     func scriptedTakeDryRunReportsFinalTextWithoutOutput(destination: String) async throws {
         let supportDir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         let modesDir = supportDir.appendingPathComponent("modes")
         try FileManager.default.createDirectory(at: modesDir, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: supportDir) }
-        let modeId = destination == "agent" ? Mode.agentModeId : "preview"
-        var selectedMode = destination == "agent" ? Mode.agentMode : Mode(id: modeId, name: "Preview")
+        var selectedMode = Mode(id: "preview", name: "Preview")
+        switch destination {
+        case "agent": selectedMode = .agentMode
+        case "command": selectedMode = .voiceCommands
+        case "selection": selectedMode.source = .selection; selectedMode.output = .replaceSelection
+        default: break
+        }
         selectedMode.replacements = .init(includeGlobal: false, rules: [.init(heard: "draft", replace: "write", regex: false)])
         try ModeStore.write(selectedMode, to: modesDir)
         let clip = supportDir.appendingPathComponent("clip.wav")
@@ -1381,6 +1393,7 @@ struct DictationPipelineWiringTests {
         var settings = Settings.defaults
         settings.history.enabled = true
         settings.features.setEnabled(true, for: .agents)
+        settings.features.setEnabled(true, for: .voiceCommands)
         settings.duringDictation = .init(otherAudio: .mute, keepDisplayAwake: true, sounds: true)
         let provider = try SpeechEngineProvider(engines: [FixedEngine(text: "draft a memo")], activeId: "fixed")
         let capture = ScriptedCapture(FakeAudio(url: clip))
@@ -1397,12 +1410,15 @@ struct DictationPipelineWiringTests {
             loadStartCueSound: { NSSound(named: "Pop") }, playSound: { _, _ in cues += 1 })
         let config = ConfigCache(supportDir: supportDir)
         config.agentsEnabled = true
+        config.voiceCommandsEnabled = true
         let transport = ScriptedAgentTransport()
         let hub = AgentHub(transport: transport, discovery: [], accessibilityTrusted: { false })
         let controller = DictationController(
             settings: settings, provider: provider, config: config, history: history,
-            hud: hud, permits: { _ in true }, audio: capture, effects: effects,
+            hud: hud, permits: { _ in true }, audio: capture,
+            presenceDetector: ScriptedPresence { destination == "noSpeech" ? .noSpeech : .speech }, effects: effects,
             insert: { _, method, paste, text, _ in await inserted.record(method, paste, text); return true },
+            captureSelection: { _ in clipboardReads += 1; return "selected text" },
             snapshot: { TargetSnapshot(bundleId: "test.bundle") }, micStatus: { .granted }, accessibilityGranted: { true },
             prefetchClipboard: { clipboardReads += 1 }, isSessionLocked: { sessionLocked })
         controller.agents = hub
@@ -1412,16 +1428,25 @@ struct DictationPipelineWiringTests {
         let runner = ScriptedTakeRunner(target: controller, capture: capture, engines: engines, pause: .milliseconds(5))
         let request = ScriptedTakeRequest(id: "dry", wav: clip.path, mode: selectedMode.name, caller: getpid(), issued: Date(), dryRun: true)
         let result = try #require(await runner.run(request))
-        try #require(result.ok, "\(result.problem ?? "")")
-        #expect(result.mode == selectedMode.name)
-        #expect(result.engine == "fixed")
-        #expect(result.destination == destination)
-        #expect(result.text == "write a memo")
-        #expect(ScriptedTakeCLI.line(for: result, json: false) == "agent-take: dry run — \(selectedMode.name) — fixed — \(destination): write a memo")
+        if destination == "noSpeech" {
+            #expect(!result.ok)
+            #expect(result.outcome == "noSpeech")
+            #expect(result.problem != nil)
+            #expect(result.text == nil)
+        } else {
+            try #require(result.ok, "\(result.problem ?? "")")
+            let text = ["selection", "command"].contains(destination) ? "draft a memo" : "write a memo"
+            #expect(result.mode == selectedMode.name)
+            #expect(result.engine == "fixed")
+            #expect(result.destination == destination)
+            #expect(result.text == text)
+            #expect(ScriptedTakeCLI.line(for: result, json: false) == "agent-take: dry run — \(selectedMode.name) — fixed — \(destination): \(text)")
+        }
         let json = ScriptedTakeCLI.line(for: result, json: true)
         #expect(try JSONDecoder().decode(ScriptedTakeResult.self, from: Data(json.utf8)) == result)
         #expect(result.receipt == nil)
         #expect(controller.scriptedTakeMarks.receipts == 0)
+        #expect(controller.scriptedTakeMarks.acted == 0)
         #expect(transport.calls == agentCallsBeforeTake)
         #expect(await inserted.text == nil)
         #expect(clipboardReads == 0)
@@ -1444,7 +1469,57 @@ struct DictationPipelineWiringTests {
         #expect(hud.states == [.ready(mode: selectedMode.name), .ready(mode: selectedMode.name)])
     }
 
-    @Test func scriptedTakeEngineOverrideLastsOnlyOneTake() async throws {
+    @Test func scriptedTakeDryRunLetsAnExistingCardHideAndARealPressPlayTheBusyCue() async throws {
+        let supportDir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let modesDir = supportDir.appendingPathComponent("modes")
+        try FileManager.default.createDirectory(at: modesDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: supportDir) }
+        try ModeStore.write(mode(id: "plain"), to: modesDir)
+        let clip = supportDir.appendingPathComponent("clip.wav")
+        try Data("RIFF".utf8).write(to: clip)
+        let began = Signal("presence check began")
+        let release = Signal("presence check released")
+        let presence = ScriptedPresence {
+            began.fire()
+            await release.wait()
+            return .speech
+        }
+        var settings = Settings.defaults
+        settings.duringDictation = .init(otherAudio: .unchanged, keepDisplayAwake: false, sounds: true)
+        let provider = try SpeechEngineProvider(engines: [FixedEngine(text: "preview")], activeId: "fixed")
+        let capture = ScriptedCapture(FakeAudio(url: clip))
+        let engines = ScriptedEngines()
+        let hud = HUDSpy()
+        var cues = 0
+        let effects = DuringDictationEffects(playSound: { _, _ in cues += 1 })
+        let controller = DictationController(
+            settings: settings, provider: provider, config: ConfigCache(supportDir: supportDir), history: nil,
+            hud: hud, permits: { _ in true }, audio: capture, presenceDetector: presence, effects: effects,
+            snapshot: { TargetSnapshot(bundleId: "test.bundle") }, micStatus: { .granted }, accessibilityGranted: { true })
+        controller.engineForTake = engines.engine(for:)
+        controller.hideScale = 0
+        controller.setNextModeOverride(id: "plain")
+        controller.acknowledgeNextMode()
+        let runner = ScriptedTakeRunner(target: controller, capture: capture, engines: engines, pause: .milliseconds(5))
+        let duringTake = Task { @MainActor in
+            defer { release.fire() }
+            guard await waitFor({ began.hasFired }) else { Issue.record("The dry run did not reach the presence check"); return }
+            #expect(await waitFor { controller.hasPendingIdleWork })
+            #expect(hud.states == [.ready(mode: "plain")])
+            #expect(controller.hud.lastPresented == .ready(mode: "plain"))
+            #expect(cues == 0)
+            controller.handleStart()
+            #expect(cues == 1)
+        }
+        let result = try #require(await runner.run(.init(id: "dry", wav: clip.path, mode: "plain", caller: getpid(), issued: Date(), dryRun: true)))
+        await duringTake.value
+        #expect(result.ok)
+        #expect(await waitFor { hud.states == [.ready(mode: "plain"), .hidden] })
+        #expect(cues == 1)
+    }
+
+    @Test(arguments: [Eviction.fastest, .balanced])
+    func scriptedTakeEngineOverrideLastsOnlyOneTake(tier: Eviction) async throws {
         let supportDir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         let modesDir = supportDir.appendingPathComponent("modes")
         try FileManager.default.createDirectory(at: modesDir, withIntermediateDirectories: true)
@@ -1453,7 +1528,7 @@ struct DictationPipelineWiringTests {
         let clip = supportDir.appendingPathComponent("clip.wav")
         try Data("RIFF".utf8).write(to: clip)
         var settings = Settings.defaults
-        settings.stt = .init(engine: "fixed", eviction: .fastest)
+        settings.stt = .init(engine: "fixed", eviction: tier)
         settings.duringDictation = .init(otherAudio: .unchanged, keepDisplayAwake: false, sounds: false)
         let selected = FixedEngine(text: "selected engine")
         let alternate = FixedEngine(text: "override engine", id: "other")
@@ -1507,6 +1582,16 @@ struct DictationPipelineWiringTests {
         #expect(await waitFor { alternate.evictions == 2 })
         #expect(selected.evictions == 0)
         #expect(await inserted.text == "selected engine")
+
+        if tier == .balanced {
+            var expiring = settings
+            expiring.stt.evictionIdleSeconds = 0
+            controller.modelLoadedForTesting = { controller.updateSettings(expiring) }
+            let overrideAfterSelected = try #require(await runner.run(request))
+            controller.modelLoadedForTesting = nil
+            #expect(overrideAfterSelected.ok)
+            #expect(await waitFor { alternate.evictions == 3 && selected.evictions == 1 })
+        }
 
         request.engine = "unknown"
         let unknown = try #require(await runner.run(request))
