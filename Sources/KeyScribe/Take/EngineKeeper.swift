@@ -115,6 +115,10 @@ final class EngineKeeper {
     }
 
     func evictUnderMemoryPressure(_ engine: any SpeechEngine) {
+        evictNow(engine)
+    }
+
+    private func evictNow(_ engine: any SpeechEngine) {
         invalidateWarm(engine.id)
         Task { await engine.evict() }
     }
@@ -215,16 +219,19 @@ final class EngineKeeper {
 
     // Evicts the engine the dictation actually used (the captured one), not whatever is active now —
     // a mid-dictation switch leaves provider.active pointing at a different, unloaded engine.
-    func applyEvictionAfterDictation(engine: any SpeechEngine) {
+    func applyEvictionAfterDictation(engine: any SpeechEngine, temporary: Bool = false) {
         guard let host else { return }
+        if temporary, engine.id != host.activeProviderEngine.id {
+            evictNow(engine)
+            return
+        }
         lastUsedAt = ProcessInfo.processInfo.systemUptime
         let settings = host.engineSettings
         let idle = settings.stt.evictionIdleSeconds.map(Double.init)
         switch EvictionPolicy.afterDictation(mode: settings.stt.eviction, idleSeconds: idle) {
         case .keepLoaded: break
         case .evictNow:
-            invalidateWarm(engine.id)
-            Task { await engine.evict() }
+            evictNow(engine)
             // Frugal (the only tier that evicts immediately) opens the mic only while dictating, so dispose
             // the warm capture unit the commit path left stopped-but-realized — including when the user
             // switched to Frugal mid-dictation, where reconcileCaptureWarmth deferred to this terminal.

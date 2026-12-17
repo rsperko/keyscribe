@@ -15,6 +15,8 @@ struct DictationPipelineWiringTests {
         private let text: String
         private let lock = NSLock()
         private var _lastBiasTerms: [String] = []
+        private var _evictions = 0
+        var evictions: Int { lock.withLock { _evictions } }
         var lastBiasTerms: [String] { lock.withLock { _lastBiasTerms } }
         init(text: String, supportsRecognitionBias: Bool = false, id: String = "fixed") {
             self.id = id
@@ -26,7 +28,7 @@ struct DictationPipelineWiringTests {
             lock.withLock { _lastBiasTerms = biasTerms }
             return text
         }
-        func evict() async {}
+        func evict() async { lock.withLock { _evictions += 1 } }
     }
 
     private final class FakeAudio: AudioCapturing, @unchecked Sendable {
@@ -1451,9 +1453,12 @@ struct DictationPipelineWiringTests {
         let clip = supportDir.appendingPathComponent("clip.wav")
         try Data("RIFF".utf8).write(to: clip)
         var settings = Settings.defaults
+        settings.stt = .init(engine: "fixed", eviction: .fastest)
         settings.duringDictation = .init(otherAudio: .unchanged, keepDisplayAwake: false, sounds: false)
+        let selected = FixedEngine(text: "selected engine")
+        let alternate = FixedEngine(text: "override engine", id: "other")
         let provider = try SpeechEngineProvider(engines: [
-            FixedEngine(text: "selected engine"), FixedEngine(text: "override engine", id: "other"),
+            selected, alternate,
             FixedEngine(text: "uninstalled", id: "missing"),
         ], activeId: "fixed")
         let inserted = InsertSpy()
@@ -1473,6 +1478,8 @@ struct DictationPipelineWiringTests {
         #expect(overridden.engine == "other")
         #expect(await inserted.text == "override engine")
         #expect(provider.active.id == "fixed")
+        #expect(await waitFor { alternate.evictions == 1 })
+        #expect(selected.evictions == 0)
 
         request.engine = nil
         let next = try #require(await runner.run(request))
@@ -1480,12 +1487,25 @@ struct DictationPipelineWiringTests {
         #expect(next.engine == "fixed")
         #expect(await inserted.text == "selected engine")
 
+        request.engine = "fixed"
+        controller.modelLoadedForTesting = {
+            #expect(controller.pressForScriptedTake(modeId: "plain", dryRun: true) == nil)
+        }
+        let namedSelected = try #require(await runner.run(request))
+        controller.modelLoadedForTesting = nil
+        #expect(namedSelected.ok)
+        #expect(namedSelected.engine == "fixed")
+        #expect(selected.evictions == 0)
+        #expect(alternate.evictions == 1)
+
         request.dryRun = true
         request.engine = "other"
         let preview = try #require(await runner.run(request))
         #expect(preview.ok)
         #expect(preview.engine == "other")
         #expect(preview.text == "override engine")
+        #expect(await waitFor { alternate.evictions == 2 })
+        #expect(selected.evictions == 0)
         #expect(await inserted.text == "selected engine")
 
         request.engine = "unknown"

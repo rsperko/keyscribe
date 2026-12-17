@@ -83,6 +83,7 @@ final class DictationController {
         let usageId = UUID()
         var dryRun = false
         var scriptedModeId: String?
+        var usesTemporaryEngine = false
         var pressed = false
         var voiceCommandStopsAtPress: Int
         var building: DictationRecord
@@ -807,6 +808,7 @@ final class DictationController {
                 return
             }
             session?.capturedEngine = engine
+            session?.usesTemporaryEngine = scriptedModeId != nil && engine.id != provider.active.id
             engines.protect(engine)
             // The mic comes up while the probe and mode resolution below run. Audio never leaves the machine,
             // so nothing here needs the secure-field verdict first: everything content-bearing (preconnect,
@@ -2813,8 +2815,9 @@ final class DictationController {
             if activeMode?.answersAloud == true { answers?.takeEnded() }
         }
         let engineUsed = activeEngine
+        let temporaryEngine = session?.usesTemporaryEngine == true
         releaseCapturedPlan()
-        engines.applyEvictionAfterDictation(engine: engineUsed)
+        engines.applyEvictionAfterDictation(engine: engineUsed, temporary: temporaryEngine)
         if !isDryRun, let completion { onDictationCompleted?(completion) }
     }
 
@@ -3012,8 +3015,10 @@ extension DictationController: ScriptedTakeTarget {
     }
 
     func pressForScriptedTake(modeId: String, dryRun: Bool) -> UUID? {
+        let previous = session?.usageId
         handleStart(scriptedModeId: modeId, dryRun: dryRun)
-        return session?.usageId
+        guard let started = session?.usageId, started != previous else { return nil }
+        return started
     }
 
     func scriptedTakeState(_ id: UUID) -> DictationState? {
