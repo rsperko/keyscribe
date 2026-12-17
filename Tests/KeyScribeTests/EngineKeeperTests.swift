@@ -154,6 +154,20 @@ struct EngineKeeperTests {
         await engine.evicted.wait()
     }
 
+    @Test func aTakeOnASystemManagedEngineLeavesTheIdleSlotToTheModelThatNeedsIt() async {
+        let whisper = Engine(id: "whisper")
+        let apple = Engine(id: "apple")
+        let host = Host(engine: whisper)
+        host.engineSettings.stt.eviction = .balanced
+        host.engineSettings.stt.evictionIdleSeconds = 1
+        let keeper = keeper(host)
+        keeper.applyEvictionAfterDictation(engine: whisper)
+        keeper.applyEvictionAfterDictation(engine: apple)
+        await whisper.evicted.wait()
+        #expect(whisper.evictions == 1)
+        #expect(apple.evictions == 0)
+    }
+
     @Test func aSwitchDuringThePreparationPreparesTheNewModelAfterwards() async {
         let first = Engine(id: "whisper")
         let second = Engine(id: "whisper-small-en")

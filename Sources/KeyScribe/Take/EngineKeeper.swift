@@ -367,7 +367,9 @@ final class EngineKeeper {
             // the warm capture unit the commit path left stopped-but-realized — including when the user
             // switched to Frugal mid-dictation, where reconcileCaptureWarmth deferred to this terminal.
             host.releaseWarmCapture()
-        case .scheduleIdleCheck(let after): scheduleIdleEviction(after: after, engine: engine)
+        case .scheduleIdleCheck(let after):
+            guard SpeechModelCatalog.entry(for: engine.id)?.systemManaged != true else { return }
+            scheduleIdleEviction(after: after, engine: engine)
         }
     }
 
