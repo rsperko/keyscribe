@@ -258,7 +258,7 @@ final class AgentTake {
     private func settlePlaceNames(_ agents: AgentHub) async -> Bool {
         if let reading = agents.placeTracker?.reading {
             _ = try? await runWithDeadline(
-                seconds: DictationController.seconds(placeNamesGrace), waitToExpire: waitsFrom(now)) { await reading.value }
+                duration: placeNamesGrace, waitToExpire: waitsFrom(now)) { await reading.value }
         }
         let ids = (host?.agentSnapshot?.conversations ?? agents.directory.conversations).map(\.id)
         return agents.placeTracker?.reading == nil && !agents.placesUnread(ids)
@@ -773,7 +773,7 @@ final class AgentTake {
             var ended = false
             if until > now {
                 ended = (try? await runWithDeadline(
-                    seconds: DictationController.seconds(now.duration(to: until)), waitToExpire: waitsFrom(now)) { await task.value; return true }) == true
+                    duration: now.duration(to: until), waitToExpire: waitsFrom(now)) { await task.value; return true }) == true
             }
             if Task.isCancelled { return heldFor() }
             if host.agentFrontTask != task { continue }

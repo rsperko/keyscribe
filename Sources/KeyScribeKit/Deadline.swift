@@ -51,13 +51,23 @@ private final class DeadlineContinuation<T: Sendable>: @unchecked Sendable {
 // (see SingleFlightDeadline).
 public func runWithDeadline<T: Sendable>(
     seconds: Double,
-    waitToExpire: (@Sendable (Duration) async throws -> Void)? = nil,
     operation: @escaping @Sendable () async throws -> T,
     onSettled: (@Sendable () -> Void)? = nil
 ) async throws -> T {
+    try await runWithBudget(allowedSeconds: { seconds }, operation: operation, onSettled: onSettled)
+}
+
+public func runWithDeadline<T: Sendable>(
+    duration: Duration,
+    waitToExpire: (@Sendable (Duration) async throws -> Void)?,
+    operation: @escaping @Sendable () async throws -> T,
+    onSettled: (@Sendable () -> Void)? = nil
+) async throws -> T {
+    let parts = duration.components
+    let seconds = Double(parts.seconds) + Double(parts.attoseconds) / 1e18
     let fixedWait: (@Sendable () async throws -> Void)?
     if let waitToExpire {
-        fixedWait = { if seconds > 0 { try await waitToExpire(.seconds(seconds)) } }
+        fixedWait = { if duration > .zero { try await waitToExpire(duration) } }
     } else {
         fixedWait = nil
     }

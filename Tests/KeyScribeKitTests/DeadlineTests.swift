@@ -42,9 +42,10 @@ struct DeadlineTests {
     @Test func injectedWaitUsesTheFixedWindowAndExpiresUnfinishedWork() async {
         let requested = Latch()
         let release = Latch()
+        let window = Duration(secondsComponent: 12, attosecondsComponent: 123)
         let task = Task {
-            try await runWithDeadline(seconds: 12, waitToExpire: { duration in
-                #expect(duration == .seconds(12))
+            try await runWithDeadline(duration: window, waitToExpire: { duration in
+                #expect(duration == window)
                 requested.set()
                 await blockUntil(release, atMost: 60)
             }) {

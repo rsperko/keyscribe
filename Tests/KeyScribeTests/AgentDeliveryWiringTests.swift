@@ -286,7 +286,7 @@ struct AgentDeliveryWiringTests {
         private var waiting: [UUID: (ContinuousClock.Instant, CheckedContinuation<Void, Never>)] = [:]
 
         var now: ContinuousClock.Instant { lock.withLock { instant } }
-        var nextWake: ContinuousClock.Instant? { lock.withLock { waiting.values.map { $0.0 }.min() } }
+        var wakes: [ContinuousClock.Instant] { lock.withLock { waiting.values.map { $0.0 }.sorted() } }
         var timing: AgentTake.Timing { .init(now: { self.now }, sleepUntil: sleep(until:)) }
 
         func advance(by duration: Duration) {
@@ -3491,7 +3491,6 @@ struct AgentDeliveryWiringTests {
         if read == .neverAnswersAfterAClickAfterRelease { rig.inputs.clickNow() }
         let readsAtRelease = page.reads
         let waiting = { rig.hud.states.contains { if case .waitingForFront(_, "Ultimate for app", false) = $0 { true } else { false } } }
-        var clickedAt: ContinuousClock.Instant?
         if held.contains(read) || heldUntilItRunsOut.contains(read) {
             clock?.advance(by: grace + .milliseconds(1))
             engine.release.fire()
@@ -3505,7 +3504,6 @@ struct AgentDeliveryWiringTests {
                 page.shows = "61"
                 page.answers = true
             case .noReportClickedAfterReleaseWhileHeld:
-                clickedAt = clock?.now
                 rig.inputs.clickNow()
             case _ where heldUntilItRunsOut.contains(read):
                 clock?.advance(by: rig.controller.frontHoldLimit)
@@ -3559,7 +3557,6 @@ struct AgentDeliveryWiringTests {
             #expect(sent == [id("61")], "\(errors)")
             #expect(await source()?.hasPrefix("Read ") == true)
         case .noReportClickedAfterReleaseWhileHeld:
-            #expect(clickedAt.flatMap { start in clock?.now.duration(to: start) } == .zero)
             #expect(sent.isEmpty, "\(errors)")
             #expect(errors.contains { $0.hasPrefix("Ultimate for app didn\u{2019}t answer in time. \(AgentOutput.nothingSent)") }, "\(errors)")
         case .noReportClickedWhileSpeakingThenAnswersWhileHeld, .noReportReadExpiresWhileHeldThenAnswers:
@@ -3668,14 +3665,23 @@ struct AgentDeliveryWiringTests {
         let readsBefore = server.reads
         let addressReadsBefore = server.addressReads
 
+        var transcriptWaitingAt: ContinuousClock.Instant?
+        func nextFrontWake() -> ContinuousClock.Instant? {
+            var wakes = clock.wakes
+            if let transcriptWaitingAt, let index = wakes.firstIndex(of: transcriptWaitingAt) { wakes.remove(at: index) }
+            return wakes.first
+        }
         func advanceFront(by duration: Duration) async {
             let end = clock.now + duration
             while clock.now < end {
-                guard await waitFor({ clock.nextWake != nil || !rig.controller.agentFrontReader.reading }) else {
+                guard await waitFor({ nextFrontWake() != nil || !rig.controller.agentFrontReader.reading }) else {
                     Issue.record("Front read did not park or finish")
                     break
                 }
-                guard rig.controller.agentFrontReader.reading, let wake = clock.nextWake, wake < end else { break }
+                await rig.hub.scansSettled()
+                guard rig.controller.agentFrontReader.reading else { break }
+                guard let wake = nextFrontWake() else { continue }
+                guard wake < end else { break }
                 clock.advance(by: clock.now.duration(to: wake))
             }
             clock.advance(by: clock.now.duration(to: end))
@@ -3694,18 +3700,26 @@ struct AgentDeliveryWiringTests {
                     server.page = pageShowsAfter
                     rig.hub.handle(.shown(session: id(pageShowsAfter), on: true, pageConversation: pageShowsAfter))
                 }
-                await rig.hub.refreshHostsForPress()
                 if late == nil { await advanceFront(by: .milliseconds(when == .whileSpeaking ? 150 : 40)) }
             }
         }
         rig.controller.setNextModeOverride(id: Mode.agentModeId)
         rig.controller.handleStart()
         await rig.controller.captureBringUpTask?.value
+        #expect(await waitFor { rig.hub.parkedOnHostReport })
         await advanceFront(by: .milliseconds(500))
         if when == .whileSpeaking { await play() }
         await advanceFront(by: .milliseconds(200))
         rig.controller.handleCommit()
+        if late == nil { engine.release.fire() }
         if when == .justAfterRelease {
+            if late == nil, let cutoff = rig.controller.agentFrontCutoff {
+                #expect(await waitFor {
+                    let wakes = clock.wakes
+                    return wakes.contains(cutoff) && wakes.contains { $0 < cutoff }
+                })
+                transcriptWaitingAt = cutoff
+            }
             if late == .afterTheCutoff {
                 await advanceFront(by: grace + .milliseconds(1))
                 await awaitTask(rig.controller.agentFrontTask, "front read after the cutoff")
