@@ -206,8 +206,10 @@ Check a speech-model or pipeline change in two steps, and run the second only af
    text.
 
 A dry run inserts, sends, runs and speaks nothing, draws no HUD, plays no cue, leaves other audio alone and writes
-no History, so it is safe on a Mac someone is using. Without `--dry-run` the same command pastes into the front
-app or sends to the agent in front: run that only on a machine nobody is using.
+no History, so it is safe on a Mac someone is using. It is refused while the app shows or runs something (a
+take, a card, a choice, a clicked command), and the user's own trigger cannot end it. Without `--dry-run` the
+same command pastes into the front app or sends to the agent in front: run that only on a machine nobody is
+using.
 
 What a dry run does not cover:
 
