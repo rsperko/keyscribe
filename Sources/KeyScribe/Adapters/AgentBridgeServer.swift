@@ -671,7 +671,8 @@ final class AgentBridgeServer: @unchecked Sendable {
         var ids: [String]
     }
 
-    private final class Reply: @unchecked Sendable {
+    private final class Reply {
+        let id = UUID()
         let source: DispatchSourceWrite
         let carried: [Carried]
         let holders: Set<AgentCommandQueue.Holder>
@@ -762,8 +763,9 @@ final class AgentBridgeServer: @unchecked Sendable {
         detach(fd)
         holdLive()
         source.resume()
-        later(.after(replyDeadline)) { [weak self, weak reply] in
-            guard let self, let reply, self.replies[fd] === reply else { return }
+        let replyID = reply.id
+        later(.after(replyDeadline)) { [weak self] in
+            guard let self, self.replies[fd]?.id == replyID else { return }
             self.end(fd, cause: .deadline)
         }
     }

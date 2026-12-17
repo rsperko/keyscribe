@@ -215,7 +215,6 @@ final class AgentHub {
     var sleep: @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
     var handOffSleep: @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
     var scheduleReceiptTimeout: (@escaping @MainActor () async -> Void) -> Void = { action in Task { await action() } }
-    var timerSleep: @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
     private let hostConfirmDelay: Duration
     private let heldLimit: Duration
     private(set) var retryWaiting: Set<String> = []
@@ -2163,8 +2162,8 @@ final class AgentHub {
         let started = now()
         goneSince[session] = started
         let grace = disconnectGrace
-        Task { [weak self, timerSleep] in
-            try? await timerSleep(grace)
+        Task { [weak self] in
+            try? await Task.sleep(for: grace)
             self?.refresh()
         }
         return started
@@ -3454,8 +3453,8 @@ final class AgentHub {
         trace(request) { $0.check = .asked }
         send(.check(id: check, expectedSession: conversation, request: entry.wire, expiresAt: deadline(after: checkWait)), to: conversation)
         let wait = checkWait
-        Task { [weak self, timerSleep] in
-            try? await timerSleep(wait)
+        Task { [weak self] in
+            try? await Task.sleep(for: wait)
             self?.checkUnanswered(request, check: check)
         }
     }
@@ -3471,10 +3470,10 @@ final class AgentHub {
         transport.enqueue(
             .check(id: check, expectedSession: conversation, request: entry.wire, expiresAt: deadline(after: limit)),
             for: conversation, instance: instance, waitsForInstance: true)
-        Task { [weak self, timerSleep] in
-            try? await timerSleep(wait)
+        Task { [weak self] in
+            try? await Task.sleep(for: wait)
             self?.checkUnanswered(request, check: check)
-            try? await timerSleep(limit - wait)
+            try? await Task.sleep(for: limit - wait)
             self?.checkExpired(request, check: check)
         }
         return true
@@ -3934,8 +3933,8 @@ final class AgentHub {
 
     private func releaseAgain(_ conversation: String, after wait: Duration) {
         guard retryWaiting.insert(conversation).inserted else { return }
-        Task { [weak self, timerSleep] in
-            try? await timerSleep(wait)
+        Task { [weak self] in
+            try? await Task.sleep(for: wait)
             guard let self else { return }
             self.retryWaiting.remove(conversation)
             if !self.stopped { self.releaseHeld() }
@@ -3962,8 +3961,8 @@ final class AgentHub {
             guard let self, self.holds(id, since: since) else { return false }
             return !following || self.uncertainHosted[request] != nil
         }
-        Task { [weak self, weak source, timerSleep] in
-            try? await timerSleep(delay)
+        Task { [weak self, weak source] in
+            try? await Task.sleep(for: delay)
             guard let source, self?.stopped == false, stillUncertain(), await source.host.confirm(request: request, at: location) == true,
                   let self, !self.stopped, stillUncertain()
             else { return }

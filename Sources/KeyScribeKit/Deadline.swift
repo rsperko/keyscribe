@@ -51,11 +51,17 @@ private final class DeadlineContinuation<T: Sendable>: @unchecked Sendable {
 // (see SingleFlightDeadline).
 public func runWithDeadline<T: Sendable>(
     seconds: Double,
-    waitToExpire: (@Sendable () async throws -> Void)? = nil,
+    waitToExpire: (@Sendable (Duration) async throws -> Void)? = nil,
     operation: @escaping @Sendable () async throws -> T,
     onSettled: (@Sendable () -> Void)? = nil
 ) async throws -> T {
-    try await runWithBudget(allowedSeconds: { seconds }, waitToExpire: waitToExpire, operation: operation, onSettled: onSettled)
+    let fixedWait: (@Sendable () async throws -> Void)?
+    if let waitToExpire {
+        fixedWait = { if seconds > 0 { try await waitToExpire(.seconds(seconds)) } }
+    } else {
+        fixedWait = nil
+    }
+    return try await runWithBudget(allowedSeconds: { seconds }, fixedWait: fixedWait, operation: operation, onSettled: onSettled)
 }
 
 // runWithDeadline over a window that may be EXTENDED while the operation runs, for work whose acceptable
@@ -63,9 +69,17 @@ public func runWithDeadline<T: Sendable>(
 // one sleep, so a raise always lands. Bounding the extension is the caller's job; this waits as told.
 public func runWithBudget<T: Sendable>(
     allowedSeconds: @escaping @Sendable () -> Double,
-    waitToExpire: (@Sendable () async throws -> Void)? = nil,
     operation: @escaping @Sendable () async throws -> T,
     onSettled: (@Sendable () -> Void)? = nil
+) async throws -> T {
+    try await runWithBudget(allowedSeconds: allowedSeconds, fixedWait: nil, operation: operation, onSettled: onSettled)
+}
+
+private func runWithBudget<T: Sendable>(
+    allowedSeconds: @escaping @Sendable () -> Double,
+    fixedWait: (@Sendable () async throws -> Void)?,
+    operation: @escaping @Sendable () async throws -> T,
+    onSettled: (@Sendable () -> Void)?
 ) async throws -> T {
     let gate = DeadlineContinuation<T>()
     // The operation publishes its own result the instant it settles. Routing it through the observer below
@@ -88,8 +102,8 @@ public func runWithBudget<T: Sendable>(
                 // The window opens when the TIMER arms, not when the caller called: a timer starved by the
                 // operation blocking the cooperative pool must still grant the full window rather than wake to
                 // find it already gone (DeadlineTests.cancelledTimerNeverResumesFailureAfterFastSuccess).
-                if let waitToExpire {
-                    do { try await waitToExpire() } catch { return }
+                if let fixedWait {
+                    do { try await fixedWait() } catch { return }
                 } else {
                     let origin = DispatchTime.now()
                     while true {

@@ -286,6 +286,7 @@ struct AgentDeliveryWiringTests {
         private var waiting: [UUID: (ContinuousClock.Instant, CheckedContinuation<Void, Never>)] = [:]
 
         var now: ContinuousClock.Instant { lock.withLock { instant } }
+        var nextWake: ContinuousClock.Instant? { lock.withLock { waiting.values.map { $0.0 }.min() } }
         var timing: AgentTake.Timing { .init(now: { self.now }, sleepUntil: sleep(until:)) }
 
         func advance(by duration: Duration) {
@@ -314,6 +315,13 @@ struct AgentDeliveryWiringTests {
             }
             try Task.checkCancellation()
         }
+    }
+
+    private func awaitTask(_ task: Task<Void, Never>?, _ name: String) async {
+        guard let task else { return }
+        let completed = await finishes { await task.value; return true }
+        if completed == nil { task.cancel() }
+        #expect(completed == true, "\(name) did not finish")
     }
 
     private func rig(
@@ -3444,7 +3452,7 @@ struct AgentDeliveryWiringTests {
         case .answersAnUnlistedBoxInTheSameWindow:
             page.shows = "99"
             page.answers = true
-            await rig.controller.agentFrontTask?.value
+            await awaitTask(rig.controller.agentFrontTask, "front read")
         case .noReportClickedWhileWaitingForAReport:
             await waitUntilParkedOnHostReport(rig.hub)
             page.shows = "61"
@@ -3464,7 +3472,7 @@ struct AgentDeliveryWiringTests {
             page.letGo = true
             await waitFor { rig.controller.agentFocus?.id == id("61") }
         case .missesItsDeadlineThenAClickReadsAnotherBox:
-            await rig.controller.agentFrontTask?.value
+            await awaitTask(rig.controller.agentFrontTask, "front read")
             page.misses = false
             page.shows = "61"
             page.answers = true
@@ -3483,6 +3491,7 @@ struct AgentDeliveryWiringTests {
         if read == .neverAnswersAfterAClickAfterRelease { rig.inputs.clickNow() }
         let readsAtRelease = page.reads
         let waiting = { rig.hud.states.contains { if case .waitingForFront(_, "Ultimate for app", false) = $0 { true } else { false } } }
+        var clickedAt: ContinuousClock.Instant?
         if held.contains(read) || heldUntilItRunsOut.contains(read) {
             clock?.advance(by: grace + .milliseconds(1))
             engine.release.fire()
@@ -3496,6 +3505,7 @@ struct AgentDeliveryWiringTests {
                 page.shows = "61"
                 page.answers = true
             case .noReportClickedAfterReleaseWhileHeld:
+                clickedAt = clock?.now
                 rig.inputs.clickNow()
             case _ where heldUntilItRunsOut.contains(read):
                 clock?.advance(by: rig.controller.frontHoldLimit)
@@ -3527,14 +3537,10 @@ struct AgentDeliveryWiringTests {
             clock?.advance(by: grace + .milliseconds(1))
             page.shows = "61"
             page.answers = true
-            await rig.controller.agentFrontTask?.value
+            await awaitTask(rig.controller.agentFrontTask, "front read")
         }
         engine.release.fire()
-        if read == .noReportClickedAfterReleaseWhileHeld {
-            #expect(await waitFor { rig.controller.takeIdentity == nil })
-        } else {
-            await rig.controller.dictationTask?.value
-        }
+        await awaitTask(rig.controller.dictationTask, "dictation")
         let sent = rig.sent.compactMap { if case .submit(_, let session, _, _, _, _, _, _) = $0.0 { session } else { nil } }
         let errors = rig.hud.states.compactMap { if case .error(let shown, _, _, _) = $0 { shown } else { nil } }
         let source = { await self.settledEntry(rig)?.facts?.first { $0.label == AgentHistoryFacts.frontReadLabel }?.value }
@@ -3553,6 +3559,7 @@ struct AgentDeliveryWiringTests {
             #expect(sent == [id("61")], "\(errors)")
             #expect(await source()?.hasPrefix("Read ") == true)
         case .noReportClickedAfterReleaseWhileHeld:
+            #expect(clickedAt.flatMap { start in clock?.now.duration(to: start) } == .zero)
             #expect(sent.isEmpty, "\(errors)")
             #expect(errors.contains { $0.hasPrefix("Ultimate for app didn\u{2019}t answer in time. \(AgentOutput.nothingSent)") }, "\(errors)")
         case .noReportClickedWhileSpeakingThenAnswersWhileHeld, .noReportReadExpiresWhileHeldThenAnswers:
@@ -3634,8 +3641,8 @@ struct AgentDeliveryWiringTests {
             },
             activate: { _, _ in false })
         let snapshot = TargetSnapshot(bundleId: browser.bundle, pid: Int32(browser.pid), focusedWindowId: browser.window)
-        let clock = late == nil ? nil : FrontClock()
-        let engine = late == nil ? nil : BlockedEngine()
+        let clock = FrontClock()
+        let engine = BlockedEngine()
         let rig = await rig("Plan the release.", front: FrontWindow(snapshot), engine: engine, frontGrace: grace, clock: clock,
                             hosts: [AgentHostIntegration(kind: UltimateHost.kind, make: { ultimate })])
         defer { rig.cleanUp() }
@@ -3661,6 +3668,19 @@ struct AgentDeliveryWiringTests {
         let readsBefore = server.reads
         let addressReadsBefore = server.addressReads
 
+        func advanceFront(by duration: Duration) async {
+            let end = clock.now + duration
+            while clock.now < end {
+                guard await waitFor({ clock.nextWake != nil || !rig.controller.agentFrontReader.reading }) else {
+                    Issue.record("Front read did not park or finish")
+                    break
+                }
+                guard rig.controller.agentFrontReader.reading, let wake = clock.nextWake, wake < end else { break }
+                clock.advance(by: clock.now.duration(to: wake))
+            }
+            clock.advance(by: clock.now.duration(to: end))
+        }
+
         func play() async {
             for step in steps {
                 switch step {
@@ -3674,30 +3694,29 @@ struct AgentDeliveryWiringTests {
                     server.page = pageShowsAfter
                     rig.hub.handle(.shown(session: id(pageShowsAfter), on: true, pageConversation: pageShowsAfter))
                 }
-                if late == nil { try? await Task.sleep(for: .milliseconds(when == .whileSpeaking ? 150 : 40)) }
-                else { await rig.hub.refreshHostsForPress() }
+                await rig.hub.refreshHostsForPress()
+                if late == nil { await advanceFront(by: .milliseconds(when == .whileSpeaking ? 150 : 40)) }
             }
         }
         rig.controller.setNextModeOverride(id: Mode.agentModeId)
         rig.controller.handleStart()
         await rig.controller.captureBringUpTask?.value
-        if late == nil {
-            await waitFor(within: .milliseconds(500)) { false }
-            if when == .whileSpeaking { await play() }
-            await waitFor(within: .milliseconds(200)) { false }
-        } else {
-            await waitUntilParkedOnHostReport(rig.hub)
-        }
+        await advanceFront(by: .milliseconds(500))
+        if when == .whileSpeaking { await play() }
+        await advanceFront(by: .milliseconds(200))
         rig.controller.handleCommit()
         if when == .justAfterRelease {
             if late == .afterTheCutoff {
-                clock?.advance(by: grace + .milliseconds(1))
-                await rig.controller.agentFrontTask?.value
+                await advanceFront(by: grace + .milliseconds(1))
+                await awaitTask(rig.controller.agentFrontTask, "front read after the cutoff")
             }
             await play()
         }
-        engine?.release.fire()
-        await rig.controller.dictationTask?.value
+        if let cutoff = rig.controller.agentFrontCutoff, cutoff >= clock.now {
+            await advanceFront(by: clock.now.duration(to: cutoff) + .milliseconds(1))
+        }
+        engine.release.fire()
+        await awaitTask(rig.controller.dictationTask, "restart dictation")
         let submitted = rig.sent.compactMap { if case .submit(_, let session, _, _, _, _, _, _) = $0.0 { session } else { nil } }
         return (submitted, rig.hud.states, server.reads - readsBefore, server.addressReads - addressReadsBefore)
     }

@@ -1027,7 +1027,7 @@ final class DictationController {
             return
         }
         session?.recorder.stopLimit()
-        session?.releasedAt = agentTake.dispatchNow()
+        session?.releasedAt = .now()
         session?.agentFrontCutoff = agentTake.now + frontReadingGrace
         onRecordingChanged?(false)
         machine.beginTranscribing()

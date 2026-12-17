@@ -54,7 +54,6 @@ final class CodexHost: AgentHost {
     private let confirmEvery: TimeInterval
     private let confirmFor: TimeInterval
     private let now: () -> Date
-    private let sleep: @Sendable (Duration) async throws -> Void
     private var homes: [String: Home] = [:]
     private var installedSeen: (at: Date, installed: Bool)?
     static let installedRecheck: TimeInterval = 60
@@ -66,8 +65,7 @@ final class CodexHost: AgentHost {
         connect: @escaping Connect = CodexHost.connect, panes: Panes? = nil,
         frontmost: @escaping @MainActor () -> (app: AgentHostApp, title: String)? = HostFront.window,
         confirmEvery: TimeInterval = 0.1, confirmFor: TimeInterval = CodexHost.defaultConfirmFor,
-        now: @escaping () -> Date = Date.init,
-        sleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
+        now: @escaping () -> Date = Date.init
     ) {
         self.enrolled = enrolled
         self.installed = installed
@@ -77,7 +75,6 @@ final class CodexHost: AgentHost {
         self.confirmEvery = confirmEvery
         self.confirmFor = confirmFor
         self.now = now
-        self.sleep = sleep
     }
 
     nonisolated static func connect(
@@ -453,7 +450,7 @@ final class CodexHost: AgentHost {
         var precheck = CodexDelivery.precheck(status: home.threads[id]?.status, lastForeignPrompt: home.foreignPrompt[id], now: now())
         if precheck == .hold(.typedJustNow), let typed = home.foreignPrompt[id] {
             let wait = CodexDelivery.foreignPromptSettle - now().timeIntervalSince(typed)
-            if wait > 0 { try? await sleep(.seconds(wait)) }
+            if wait > 0 { try? await Task.sleep(for: .seconds(wait)) }
             if let fresh = await read(id, with: client), home.client === client { home.threads[id] = fresh }
             precheck = CodexDelivery.precheck(status: home.threads[id]?.status, lastForeignPrompt: home.foreignPrompt[id], now: now())
         }
@@ -585,7 +582,7 @@ final class CodexHost: AgentHost {
                 return .accepted
             }
             guard now() < deadline, !Task.isCancelled else { return .uncertain }
-            try? await sleep(.seconds(confirmEvery))
+            try? await Task.sleep(for: .seconds(confirmEvery))
         }
     }
 

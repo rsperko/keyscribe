@@ -172,21 +172,23 @@ final class AgentTake {
     struct Timing: Sendable {
         let now: @Sendable () -> ContinuousClock.Instant
         let sleepUntil: @Sendable (ContinuousClock.Instant) async throws -> Void
-        var dispatchNow: @Sendable () -> DispatchTime = DispatchTime.now
     }
 
     private let timing: Timing?
-    func dispatchNow() -> DispatchTime { timing?.dispatchNow() ?? DispatchTime.now() }
     var now: ContinuousClock.Instant { timing?.now() ?? ContinuousClock.now }
 
     private func sleep(for duration: Duration) async throws {
+        try await Self.sleep(for: duration, timing: timing)
+    }
+
+    private static func sleep(for duration: Duration, timing: Timing?) async throws {
         if let timing { try await timing.sleepUntil(timing.now() + duration) }
         else { try await Task.sleep(for: duration) }
     }
 
-    private func waitsUntil(_ deadline: ContinuousClock.Instant) -> (@Sendable () async throws -> Void)? {
+    private func waitsFrom(_ start: ContinuousClock.Instant) -> (@Sendable (Duration) async throws -> Void)? {
         guard let timing else { return nil }
-        return { try await timing.sleepUntil(deadline) }
+        return { try await timing.sleepUntil(start + $0) }
     }
 
     static let readingGrace: Duration = .seconds(1)
@@ -256,7 +258,7 @@ final class AgentTake {
     private func settlePlaceNames(_ agents: AgentHub) async -> Bool {
         if let reading = agents.placeTracker?.reading {
             _ = try? await runWithDeadline(
-                seconds: DictationController.seconds(placeNamesGrace), waitToExpire: waitsUntil(now + placeNamesGrace)) { await reading.value }
+                seconds: DictationController.seconds(placeNamesGrace), waitToExpire: waitsFrom(now)) { await reading.value }
         }
         let ids = (host?.agentSnapshot?.conversations ?? agents.directory.conversations).map(\.id)
         return agents.placeTracker?.reading == nil && !agents.placesUnread(ids)
@@ -310,7 +312,7 @@ final class AgentTake {
                 recovery = recovery ?? check.recovery
             }
             @MainActor func readFront(_ agents: AgentHub, fresh: Bool) async -> Bool {
-                let asking = dispatchNow().uptimeNanoseconds
+                let asking = DispatchTime.now().uptimeNanoseconds
                 var reported: (@MainActor (AgentHub.HostFrontCheck) -> Void)?
                 if fresh { host.agentFrontReader.read = .out }
                 if fresh {
@@ -600,7 +602,7 @@ final class AgentTake {
     private func capture(_ shown: FrontSession, starts: Bool, source: CapturedFocus.Source, readAt: UInt64? = nil, trace: Int? = nil) {
         guard let host else { return }
         host.agentFrontReader.capturedTrace = trace
-        let captured = CapturedFocus(id: shown.id, readAt: readAt ?? dispatchNow().uptimeNanoseconds, app: shown.app, source: source)
+        let captured = CapturedFocus(id: shown.id, readAt: readAt ?? DispatchTime.now().uptimeNanoseconds, app: shown.app, source: source)
         host.agentFocus = starts ? nil : captured
         host.agentNewConversation = starts ? captured : nil
         host.agentHostCopyNotReady = nil
@@ -629,9 +631,9 @@ final class AgentTake {
         host.agentFrontTask?.cancel()
         host.agentFrontTask = Task { @MainActor [weak self, weak host, weak agents] in
             defer { self?.readingEnded(identity, snapshot: snapshot) }
-            if !afterInput, let self { try? await self.sleep(for: self.hostRereadInterval) }
+            if !afterInput, let pause = self?.hostRereadInterval { try? await Self.sleep(for: pause, timing: self?.timing) }
             guard let self, let agents, !Task.isCancelled else { return }
-            let asking = dispatchNow().uptimeNanoseconds
+            let asking = DispatchTime.now().uptimeNanoseconds
             let check = await agents.checkHostFront(fresh: true, answerWithin: frontAnswerLimit) { [weak self] early in
                 self?.takeReport(early, identity: identity, snapshot: snapshot)
             }
@@ -771,7 +773,7 @@ final class AgentTake {
             var ended = false
             if until > now {
                 ended = (try? await runWithDeadline(
-                    seconds: DictationController.seconds(now.duration(to: until)), waitToExpire: waitsUntil(until)) { await task.value; return true }) == true
+                    seconds: DictationController.seconds(now.duration(to: until)), waitToExpire: waitsFrom(now)) { await task.value; return true }) == true
             }
             if Task.isCancelled { return heldFor() }
             if host.agentFrontTask != task { continue }

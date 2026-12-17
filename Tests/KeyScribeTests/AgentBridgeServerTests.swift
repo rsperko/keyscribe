@@ -1039,11 +1039,15 @@ struct AgentBridgeServerTests {
         try hello(dir, session: "s2", instance: "i2")
         try await parkThenHangUp(server, dir)
         try #require(await waitFor { server.parkedPolls == 0 && server.pendingHangUps == 1 })
+        clock.advance(by: 0.0625)
         try await parkThenHangUp(server, dir, instance: "i2", session: "s2")
         try #require(await waitFor { server.parkedPolls == 0 && server.pendingHangUps == 2 })
-        clock.advance(by: 0.625)
-        #expect(server.pendingHangUps == 0)
+        clock.advance(by: 0.5625)
+        #expect(server.pendingHangUps == 1)
         #expect(callbacks.sync { seen.calls } == [["claude"]])
+        clock.advance(by: 0.0625)
+        #expect(server.pendingHangUps == 0)
+        #expect(callbacks.sync { seen.calls } == [["claude"], ["claude"]])
     }
 
     @Test func aHangUpJustBeforeAnEarlierOnesCheckIsStillReportedWhenItsOwnWindowEnds() async throws {
