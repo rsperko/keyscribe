@@ -261,7 +261,7 @@ text only for emptiness.) Reproduce with the `--raw` benchmark over generated si
 for d in 1 2 3 5; do ffmpeg -f lavfi -i anullsrc=r=16000:cl=mono -t $d -c:a pcm_s16le sil_${d}s.wav; done
 ffmpeg -f lavfi -i "anoisesrc=r=16000:a=0.02:d=3:seed=33" -c:a pcm_s16le hiss.wav
 # manifest.json: { "schemaVersion": 1, "clips": [{ "id": "<wav-basename>", "file": "<wav>", "text": "" }, …] }
-./KeyScribeDev.app/Contents/MacOS/KeyScribe --benchmark <dir> --engines <new-id> --raw   # RAW\t<engine>\t<clip>\t<literal output>
+./KeyScribeDev.app/Contents/MacOS/KeyScribe --benchmark <dir> --engines <new-id> --raw
 # And exercise the gate itself over the same clips (verdict + max probability + latency per clip):
 ./KeyScribeDev.app/Contents/MacOS/KeyScribe --vad-probe <dir>   # silences/hiss → suppressed; real speech → 100% speech
 # --chunks adds the per-clip probability vector + how many chunks clear the threshold (the admission axis).
@@ -272,6 +272,9 @@ ffmpeg -f lavfi -i "anoisesrc=r=16000:a=0.02:d=3:seed=33" -c:a pcm_s16le hiss.wa
 ./KeyScribeDev.app/Contents/MacOS/KeyScribe --vad-probe corpus/blips           # the admission-rule gate
 ./KeyScribeDev.app/Contents/MacOS/KeyScribe --vad-probe corpus/commands        # the false-negative floor
 ```
+
+`--raw` prints `RAW\t<engine>\t<clip>\t<hypothesis>`. A pair that could not be decoded gets
+`<error: …>` in place of the hypothesis, and the run exits non-zero.
 
 **Two gates, and a change to `minSpeechChunks` must clear both.** `corpus/blips` is the
 suppression side (empty presses that must not be admitted) and carries the whole margin — its

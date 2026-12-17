@@ -72,9 +72,10 @@ Then score every installed engine over the clips you recorded and get a ranked r
 
 `compare.sh` runs the benchmark, then prints engines sorted by biased WER with a bias-term recall,
 speed (RTF), and install-size column, plus three picks: **best accuracy**, **lightest that stays
-close** to the best, and **fastest**. Engines whose models you haven't installed are skipped —
-install the ones you want from Settings → Speech Models first, or limit the set to avoid downloading
-all of them:
+close** to the best, and **fastest**. By default, only installed engines run. If an id requested with
+`--engines` is not installed, it is recorded as failed and the run exits non-zero without ranking.
+Install the models you want from Settings → Speech Models first. With `--raw`, any engine/clip pair
+that could not be decoded gets an `<error: …>` line and the run exits non-zero.
 
     bash corpus/compare.sh --engines qwen3-asr-0.6b,parakeet,whisper-small-en
     bash corpus/compare.sh --fuzzy      # also apply the post-STT fuzzy corrector before scoring

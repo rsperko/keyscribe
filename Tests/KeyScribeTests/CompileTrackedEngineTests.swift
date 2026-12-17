@@ -49,10 +49,43 @@ struct CompileTrackedEngineTests {
         try #require(await waitFor { fixture.isReconciled() })
     }
 
+    @Test func benchmarkArmKeepsItsSharedCompiledBundle() async throws {
+        let fixture = try CoreMLCompileCacheTests.Fixture()
+        defer { fixture.clean() }
+        let catalog = try #require(SpeechModelCatalog.entry(for: "cohere-transcribe-2"))
+        let base = Engine(fixture: fixture, id: "cohere-transcribe-2@en")
+        try fixture.makeModel(base.install)
+        let engine = SerializedEngine(CompileTrackedEngine(
+            base: base, installDirs: [base.install], route: catalog.computeRoute,
+            cacheKey: catalog.id, cache: fixture.cache))
+
+        try await engine.loadIfNeeded()
+        #expect(engine.id == base.id)
+        let ledger = try fixture.ledger()
+        let entry = try #require(ledger.entries.first)
+        #expect(entry.key == catalog.id)
+        #expect(entry.route == catalog.computeRoute)
+        #expect(entry.paths == [CoreMLCompileCacheTests.Fixture.bundlePath("A")])
+
+        await fixture.cache.reconcile()
+        #expect(try fixture.hashes() == [CoreMLCompileCacheTests.Fixture.hash("A")])
+        #expect(try fixture.ledger().entries == ledger.entries)
+    }
+
+    @Test func registryBuildsOnlyRequestedArmsWithInstalledBases() throws {
+        let fixture = try CoreMLCompileCacheTests.Fixture()
+        defer { fixture.clean() }
+        let arms = EngineRegistry.benchmarkArms(
+            modelsDir: fixture.root,
+            requested: ["cohere-transcribe-2@en", "cohere-transcribe-2-nano@en", "whisper", "whisper@unknown"],
+            installed: ["cohere-transcribe-2", "whisper"])
+        #expect(arms.map(\.id) == ["cohere-transcribe-2@en"])
+    }
+
     private final class Engine: SpeechEngine {
         let fixture: CoreMLCompileCacheTests.Fixture
         let events = Mutex<[String]>([])
-        let id = "test-engine"
+        let id: String
         let displayName = "Test engine"
         let captureSampleRate = 24000
         let supportsRecognitionBias = true
@@ -61,7 +94,10 @@ struct CompileTrackedEngineTests {
         let installDirNames = ["engine-install"]
         var install: URL { fixture.model(installDirNames[0]) }
 
-        init(fixture: CoreMLCompileCacheTests.Fixture) { self.fixture = fixture }
+        init(fixture: CoreMLCompileCacheTests.Fixture, id: String = "test-engine") {
+            self.fixture = fixture
+            self.id = id
+        }
 
         func verifyInstalled(in modelsDir: URL) -> Bool? { modelsDir == fixture.root }
         func prepareForDictation() async { events.withLock { $0.append("prepare") } }

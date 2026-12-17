@@ -2,11 +2,6 @@ import AVFoundation
 import Foundation
 import KeyScribeKit
 
-// Drives every shipping SpeechEngine adapter over recorded clips and reports WER (biased vs unbiased),
-// bias term recall, and RTF per engine — so accuracy and speed are measured on the exact code paths that
-// ship (recognition bias is Qwen3 native context and Whisper prompt tokens; other engines ignore terms),
-// not a re-implementation. Headless: reads wavs, never touches mic/insertion/TCC. Engines whose models
-// aren't installed are skipped, so you control cost by installing only what you want to compare.
 enum BenchmarkRunner {
     struct EngineResult {
         var status = "ok"
@@ -77,7 +72,11 @@ enum BenchmarkRunner {
             // Warm up so RTF excludes one-time JIT/compile cost.
             if r.status == "ok",
                let warmup = EngineKeeper.bundledWarmupClip ?? manifest.entries.first.map({ dir.appendingPathComponent($0.file) }) {
-                _ = try? await engine.transcribe(wavURL: warmup, biasTerms: [])
+                do {
+                    _ = try await engine.transcribe(wavURL: warmup, biasTerms: [])
+                } catch {
+                    FileHandle.standardError.write(Data("· \(engine.id): warm-up failed\n".utf8))
+                }
             }
             for entry in manifest.entries {
                 guard r.status == "ok" else {
@@ -185,6 +184,9 @@ enum BenchmarkRunner {
             }
         }
         for id in unbuilt {
+            results[id] = EngineResult()
+            clipRows[id] = [:]
+            transcripts[id] = [:]
             failures[id] = Dictionary(manifest.entries.map { ($0.id, "not installed or unknown engine") }) { a, _ in a }
             print("Audit \(id): requested=\(manifest.entries.count) scored=0 failed=\(manifest.entries.count) (not installed or unknown engine)")
         }
@@ -199,7 +201,7 @@ enum BenchmarkRunner {
             print("error: could not write \(url.path): \(error.localizedDescription)")
             return false
         }
-        return failures.values.allSatisfy(\.isEmpty)
+        return unbuilt.isEmpty && failures.values.allSatisfy(\.isEmpty)
     }
 
     private static func runRaw(
@@ -236,7 +238,7 @@ enum BenchmarkRunner {
                 // reproduce the plain sweep unchanged.
                 guard let hyp = try? await engine.transcribe(wavURL: wav, biasTerms: entry.biasTerms) else {
                     ok = false
-                    emit(engine.id, entry.id, "<error>")
+                    emit(engine.id, entry.id, "<error: decode failed>")
                     continue
                 }
                 emit(engine.id, entry.id, hyp)

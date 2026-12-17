@@ -12,8 +12,8 @@
 #
 # Engine ids: parakeet · parakeet-tdt-ctc-110m · whisper · whisper-small-en · apple ·
 #             qwen3-asr-0.6b · qwen3-asr-1.7b · cohere-transcribe-2-nano · cohere-transcribe-2
-# Engines whose models you have not installed are skipped — install the ones you want to compare from
-# Settings → Speech Models first, or limit the set with --engines to avoid downloading all of them.
+# By default, only installed engines run. An id requested with --engines that is not installed
+# is recorded as failed; the run exits non-zero without ranking. Install models in Settings → Speech Models.
 set -euo pipefail
 SELF="$(basename "$0")"
 cd "$(dirname "$0")"
@@ -57,7 +57,8 @@ else
   "$BIN" --benchmark "$BENCH_DIR"
 fi
 
-# --raw dumps transcripts and writes no results.json — there is nothing to rank.
+# --raw writes no results.json. It prints <error: …> in place of each transcript it could not
+# produce and exits non-zero if any pair fails.
 [ "$RAW" -eq 1 ] && exit 0
 [ -f "$BENCH_DIR/results.json" ] || { echo "no results.json produced — no installed engines matched?" >&2; exit 1; }
 

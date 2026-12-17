@@ -37,7 +37,7 @@ for line in open(raw_path):
     if not line.startswith("RAW\t"):
         continue
     _, engine, cid, hyp = line.rstrip("\n").split("\t", 3)
-    if cid not in meta:
+    if cid not in meta or hyp.startswith("<error"):
         continue
     bucket = cmd if meta[cid]["checks"]["command"]["kind"] == "command" else lit
     bucket[engine][classify(hyp)] += 1
