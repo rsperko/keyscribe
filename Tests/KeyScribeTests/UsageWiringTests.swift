@@ -65,8 +65,8 @@ struct UsageWiringTests {
         func drained(through channel: UsageChannel?) async -> [UsageEvent] {
             let marker = UsageEvent.commandResult(take: UUID(), .done)
             channel?.send(marker)
-            await waitFor { events.withLock { $0.last == marker } }
-            return events.withLock { Array($0.dropLast()) }
+            await waitFor { events.withLock { $0.contains(marker) } }
+            return events.withLock { $0.filter { $0 != marker } }
         }
         var takes: [UsageTake] {
             events.withLock { $0 }.compactMap { if case .take(let take) = $0 { take } else { nil } }
