@@ -23,6 +23,7 @@ flat and are organized by **semantic id prefix**, not subfolders. A clip needed 
 | `silence-lead/` | Leading-silence empty-transcript regression (derived clips via `silence-lead/gen.sh` + real repro takes) | `manifest.json` | `KeyScribe --benchmark corpus/silence-lead --raw` |
 | `aliases/` | Held-out real-voice clips for the History phrase finder (dictionary-word mishearings, sound-alike distractors, controls) | `manifest.json` | `KeyScribe --alias-discovery corpus/aliases` |
 | `blips/` | No-speech admission gate: empty trigger presses vs. genuine short utterances, pulled from the app capture archive | `manifest.json` | `KeyScribe --vad-probe corpus/blips [--chunks]` |
+| `accents/` | Engine accuracy per speaker on accented English (public sets fetched locally + voice-kit speakers) | `data/<set>/manifest.json` | `KeyScribe --benchmark <folder>`, then `accents/tournament.py` |
 
 Clips recorded by other people come in through the voice kit (`voice-kit/README.md`) and land under
 `corpus/received/`, which stays out of git.
