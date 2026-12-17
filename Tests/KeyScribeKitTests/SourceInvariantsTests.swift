@@ -47,6 +47,30 @@ struct SourceInvariantsTests {
         }
     }
 
+    @Test func theGPURuleCatchesEverySpellingOfAGPURoute() {
+        let path = "Sources/KeyScribe/Adapters/Engine.swift"
+        let rule = SourceInvariants.noGPU
+        for line in [
+            "let units: MLComputeUnits = .all", "config.computeUnits = .all", "encoderComputeUnits: .all,",
+            "alignmentComputeUnits: .cpuAndGPU", "let units = fast ? .cpuAndGPU: .cpuOnly", "let units = fast ? .cpuAndGPU : .cpuOnly",
+            "computeUnits: .aneTailGpu,", "computeUnits: KokoroAneComputeUnits.default,", "case \"gpu\": .aneTailGpu",
+            "let config = MLModelConfiguration()", "let compute = ModelComputeOptions(",
+            "let compute = ModelComputeOptions(audioEncoderCompute: .cpuAndNeuralEngine)", "melCompute: .all,",
+            "let units = MLComputeUnits.all",
+        ] {
+            #expect(rule.violations(in: [path: line]) == ["\(path):1: \(line)"], "\(line)")
+        }
+        for line in [
+            "case .cpuAndGPU: \"CPU and GPU\"", "case .aneTailGpu: .gpuTail", "case .all: return wipeAll()",
+            "static let computeOptions = ModelComputeOptions(melCompute: .cpuOnly, audioEncoderCompute: .cpuAndNeuralEngine)",
+            "MLModelConfigurationUtils.defaultConfiguration(computeUnits: .cpuOnly)",
+            "computeUnits: KokoroAneComputeUnits.aneTailCpu", "// .cpuAndGPU in a comment", "let all = SpeechModelCatalog.all",
+        ] {
+            #expect(rule.violations(in: [path: line]).isEmpty, "\(line)")
+        }
+        #expect(rule.violations(in: ["Tests/KeyScribeTests/X.swift": "let units: MLComputeUnits = .all"]).isEmpty)
+    }
+
     @Test func theControlStateRuleCatchesAReadOrACallIntoDictation() {
         let path = SourceInvariants.controlStateServerPath
         let rule = SourceInvariants.controlStateOnlyPublishes

@@ -85,15 +85,15 @@ final class WhisperEngine: SpeechEngine, @unchecked Sendable {
         folder: URL, progress: (@Sendable (ModelLoadProgress) -> Void)?, downloadShare: Double
     ) async throws -> WhisperKit {
         progress?(.init(phase: "Compiling speech model…", fraction: downloadShare))
-        let compute = ModelComputeOptions(
-            melCompute: .cpuOnly, audioEncoderCompute: .cpuAndNeuralEngine, textDecoderCompute: .cpuAndNeuralEngine)
         // Pin the tokenizer under installBase — the Hub default writes it to ~/Documents/huggingface,
         // triggering a Documents TCC prompt.
         let config = WhisperKitConfig(
-            modelFolder: folder.path, tokenizerFolder: installBase, computeOptions: compute,
+            modelFolder: folder.path, tokenizerFolder: installBase, computeOptions: Self.computeOptions,
             verbose: false, prewarm: false, load: true, download: false)
         return try await WhisperKit(config)
     }
+
+    nonisolated static let computeOptions = ModelComputeOptions(melCompute: .cpuOnly, audioEncoderCompute: .cpuAndNeuralEngine, textDecoderCompute: .cpuAndNeuralEngine)
 
     private var installBase: URL {
         modelsDir.appendingPathComponent(installDir, isDirectory: true)

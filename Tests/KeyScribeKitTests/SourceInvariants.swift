@@ -22,13 +22,15 @@ struct SourceRule: Sendable {
 }
 
 enum SourceInvariants {
+    static let noGPU = SourceRule(
+        pattern: #"^(?!\s*case\s+\.\w+\s*:).*(?:\.cpuAndGPU\b|\.cpuAndGpu\b|\baneTailGpu\b|\bKokoroAneComputeUnits\.default\b|\bMLComputeUnits\.all\b|\bMLComputeUnits\s*=\s*\.all\b|(?:ComputeUnits|computeUnits|Compute)\s*[:=]\s*\.all\b|\bMLModelConfiguration\(\)|\bModelComputeOptions\((?![^)]*\bmelCompute:))"#,
+        allowed: ["Sources/KeyScribe/VoiceSweep.swift": 1],
+        reason: "Core ML must not run predictions on the GPU: an MPSGraph assertion can end the app. Name the compute "
+            + "units at every Core ML load; a library default can include the GPU (docs/development/areas/stt-engines.md).",
+        exempt: { !$0.hasPrefix("Sources/KeyScribe/") })
+
     static let rules = [
-        SourceRule(
-            pattern: #"\.cpuAndGPU\b(?!:)|\bMLComputeUnits\.all\b|\b(?:computeUnits|\w+Compute)(?:\s*[:=]|\s*:\s*MLComputeUnits\s*=)\s*\.all\b"#,
-            allowed: [:],
-            reason: "Core ML must not run predictions on the GPU: an MPSGraph assertion can end the app "
-                + "(docs/development/areas/stt-engines.md).",
-            exempt: { !$0.hasPrefix("Sources/KeyScribe/") }),
+        noGPU,
         SourceRule(
             pattern: #"\bTask\.detached\b"#,
             allowed: [:],
