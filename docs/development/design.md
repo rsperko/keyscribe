@@ -41,7 +41,7 @@ the request and are restored after when they are found.
 - **STT is always on-device. There is no cloud STT, ever.**
 - **Exactly one STT engine is active at a time** — chosen globally in settings and used
   everywhere. (Multiple named *LLMs* are allowed; STT is singular.) While the selected engine gets ready, a
-  take may borrow another installed one, and the HUD says so.
+  take may go to Apple Speech instead, and the HUD says so.
 - **The only thing that may leave the machine is an explicit, user-keyed (BYOK) LLM call** — a mode's
   rewrite, or Spoken replies' summary of an agent reply or description of a prompt it waits on — each only after redaction has
   tokenized sensitive spans out of the payload, and each only to a connection the user chose for it.
@@ -132,7 +132,7 @@ The same app serves both via progressive disclosure.
 
 ### 4.1 STT abstraction (always local, one active engine)
 **One STT engine is active globally.** The user picks it in settings; the whole app uses it. While it gets
-ready after an install or a macOS update, a take may borrow another installed engine, and the HUD says so
+ready after an install or a macOS update, a take may go to Apple Speech instead, and the HUD says so
 (`docs/development/areas/stt-engines.md` Preparation and stand-in takes).
 The engine is resolved through a **single provider** (one source of truth, DRY) that returns the
 global selection — leaving room to make resolution **mode-aware later** without touching call

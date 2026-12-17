@@ -407,8 +407,8 @@ or **Discard Dictation** button. There is no new timer, polling, animation, or d
 | Recording | Mode name + a red level circle (halo + dot; Reduce Motion: intensity-only dot) | “Listening”, or “Listening — tap [trigger] again to stop” for a latched tap-to-toggle recording | Stop if tap-to-toggle |
 | Recording (Agent mode, experimental) | The conversation in front's name (“[name], disconnected” when it is a disconnected conversation in front), or “No conversation focused”, + the level circle; VoiceOver reads “Recording to [name]”. After release the title stays that conversation until a name said in the take resolves to another, which then takes the title before anything is sent (“docs” over “Sending…”), and the receipt keeps it (“docs” over “Sent”) | “Listening” as above, then the open sessions as numbered rows (a small agent or host mark before its name only when the list mixes them, over the project, live state at the trailing edge, the conversation in front highlighted), then one short addressing example when another conversation can be named | As Recording; rows are not clickable while recording |
 | Recording, near the limit | Same, plus an orange ring around the level circle that drains to empty | “Stops in 0:SS”, counting down | As Recording |
-| Transcribing | Mode name (the conversation in the Agent mode) | “Transcribing”; “Using [model] while [selected model] gets ready” when another model transcribes the take because the selected one is still being prepared (§5 Speech models getting ready) | Cancel when safe |
-| Loading the speech model (a load takes more than a second) | Mode name | “Loading speech model…”; “Using [model] while [selected model] gets ready” while a borrowed model loads; “Getting [model] ready…” while the take waits for the selected model's preparation | Cancel, as Transcribing |
+| Transcribing | Mode name (the conversation in the Agent mode) | “Transcribing”; “Using Apple Speech while [selected model] gets ready” when Apple Speech transcribes the take because the selected model is still being prepared (§5 Speech models getting ready) | Cancel when safe |
+| Loading the speech model (a load takes more than a second) | Mode name | “Loading speech model…”; “Using Apple Speech while [selected model] gets ready” while Apple Speech loads; “Getting [model] ready…” while the take waits for the selected model's preparation | Cancel, as Transcribing |
 | Waiting for Check Audio (a dictation committed while a check the user started in History holds the speech model) | Mode name | “Waiting for Check Audio to finish…” with the **Esc to discard** hint. After 10 seconds it turns to the error triangle and says Check Audio is taking longer than expected, the recording is held until the check ends, and quitting the app discards it (quitting cancels the take) | **Discard Dictation**; Escape does the same from any app (claimed without taking key focus, so typing elsewhere is not swallowed). Transcription resumes on its own when the check ends |
 | Waiting for a slow agent page (Agent mode: a moment after release the page in front has not said which conversation it shows, while its host is connected and nothing else named the front) | Mode name | “Waiting for [host] to show its conversation…” with the **Esc to cancel** hint, for at most a few seconds; when the page has said it is not focused, “Click in [host]’s message box to send…” instead | Cancel, as Transcribing (Escape, or click the HUD and press Esc); the words are kept for Paste last dictation. While the line asks for a click, a click or key asks the page again instead of ending the wait; otherwise a click or key ends it. The take goes on to the conversation the page then names, or fails as below |
 | Voice command opening an app | Mode name | “Opening [app]…” only while “open” starts an app, then “Looking in [app]…” while its tabs or sidebar fill; “switch to” never starts one, so never shows it | None; shown only once the command is acting, so it is not cancellable and does not take key focus away from the app being opened |
@@ -429,7 +429,7 @@ or **Discard Dictation** button. There is no new timer, polling, animation, or d
 | Voice command matched nothing (Voice Commands mode) | What found nothing: “No script or shortcut is called “sorb legs”.”, “No matching app, place, or window found for “kiwi”.”, or “No open tab matches …” | The heard excerpt, under the same rules as above | None; dismiss automatically |
 | No speech (real audio, none spoken) | “No speech detected” | Mode name | None; dismiss automatically |
 | Nothing heard (mic muted/dead) | “Nothing heard — check your microphone” | — | Microphone Settings… |
-| Error | Plain-language failure | Single next action | Retry, open permissions, Speech Models… when the selected model is not installed, or dismiss as applicable |
+| Error | Plain-language failure | Single next action | Retry, open permissions, Speech Models… when the selected model is not installed or not ready yet, or dismiss as applicable |
 | Config problem (after an external edit, or a Settings change that couldn't be saved) | “Couldn’t read [file] — [parser message] — previous version still in use” (or “— ignored until fixed”), or “[file] — “[key]” (did you mean “[key]”?) has no effect”, or “Couldn’t save settings.toml — [reason]” | — | None; dismisses automatically. During a dictation it waits until the dictation's result has shown, and is shown only if the problem still stands |
 | Settings replaced (after an edit to `settings.toml` that sets something else, while app-wide changes made in Settings were not saved) | “settings.toml was changed outside [app], so its contents replaced Settings changes that hadn’t been saved. Check Settings and make them again.” | — | None; dismisses after eight seconds. Shown in place of that reload's config-problem notice, which Settings still lists. During a dictation it waits until the dictation's result has shown, or until a cancelled dictation ends; a dictation that ends on a question shows it as the question's note |
 
@@ -1157,19 +1157,21 @@ when it is selected, and after a macOS update, whatever **Keep speech recognitio
 that setting decides whether it stays loaded. When an app update moved the model to new files, the preparation
 downloads them first. The menu's status line reads `Getting <model> ready…` meanwhile (§6).
 
-A take pressed before the model is ready is not held for it: when the press starts, another installed model
-that is ready, can read the recording, covers the selected model's languages and fits this Mac's memory takes
-the dictation. One already loaded comes first, then the most accurate, with Apple Speech last. From its load
-to the end of the take the HUD's status line says “Using [model] while [selected model] gets ready”, and the
-completed take's notice repeats it. History records the model that transcribed it, and its recording limit
-and dictionary matching apply. If its load fails, the take goes to the selected model instead, and the
-recording is kept. With no model to borrow, the take waits for the selected model, and while that model is
-being prepared the status line says “Getting [model] ready…” instead of “Loading speech model…”.
+A take pressed before the model is ready is not held for it when Apple Speech can take it: Apple Speech
+transcribes the dictation if it is available on this Mac and its language files are already installed (a take
+never starts a download). From its load to the end of the take the HUD's status line says “Using Apple Speech
+while [selected model] gets ready”, and the completed take's notice repeats it. History records Apple Speech,
+and Apple Speech's recording limit and dictionary matching apply. If Apple Speech cannot load, the take goes to
+the selected model instead. Otherwise the take waits for the selected model; while that model is being prepared
+the status line says “Getting [model] ready…” instead of “Loading speech model…”. If the preparation fails while
+a take waits, the take uses Apple Speech when it can, and otherwise ends at once with “[model] isn’t ready yet”
+and **Speech Models…**.
 
-A preparation that fails, or shows no progress for eight minutes, ends the menu line and runs the model's
-test (§7 Speech Models), which quarantines a model that cannot transcribe; takes keep borrowing meanwhile. A
-preparation that finishes later still counts. A download that fails leaves the model where it was, and the
-next launch tries again while the older install is still on disk.
+A preparation that fails, or shows no progress for eight minutes, ends the menu line. When the model's files
+were complete, it runs the model's test (§7 Speech Models), which quarantines a model that cannot transcribe.
+When the files were still being downloaded, nothing is tested or quarantined: the model stays selected and the
+next launch tries again. Testing such a model in Settings downloads it first. A preparation that finishes later
+still counts.
 
 ### The speaking panel
 

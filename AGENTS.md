@@ -16,8 +16,8 @@ before you edit code in its area.
 - **STT is always on-device. There is no cloud STT, ever.**
 - **Exactly one STT engine is active globally** (user-selected). Multiple named *LLMs* are
   allowed; the STT engine is singular. Resolve it through one provider (seam for per-mode later,
-  not built — YAGNI). One exception: while the selected engine gets ready, a take may borrow another
-  installed one, and the HUD says so (`docs/development/areas/stt-engines.md`).
+  not built — YAGNI). One exception: while the selected engine gets ready, a take may go to Apple Speech
+  instead, and the HUD says so (`docs/development/areas/stt-engines.md`).
 - **The only outbound network calls that carry content are explicit BYOK LLM calls**, each over a redacted
   payload and each to a connection the user chose for that purpose: a mode's rewrite of the transcript (or of
   the selected text by spoken instruction), a mode's answer to a spoken request about the selected text, and,
