@@ -72,8 +72,9 @@ Then score every installed engine over the clips you recorded and get a ranked r
 
 `compare.sh` runs the benchmark, then prints engines sorted by biased WER with a bias-term recall,
 speed (RTF), and install-size column, plus three picks: **best accuracy**, **lightest that stays
-close** to the best, and **fastest**. By default, only installed engines run. If an id requested with
-`--engines` is not installed, it is recorded as failed and the run exits non-zero without ranking.
+close** to the best, and **fastest**. By default, only installed engines run. Any engine/clip pair
+that fails (a clip that cannot be decoded, a model that fails to load, or an id requested with
+`--engines` that is not installed) is recorded as failed, and the run exits non-zero without ranking.
 Install the models you want from Settings → Speech Models first. With `--raw`, any engine/clip pair
 that could not be decoded gets an `<error: …>` line and the run exits non-zero.
 

@@ -12,8 +12,9 @@
 #
 # Engine ids: parakeet · parakeet-tdt-ctc-110m · whisper · whisper-small-en · apple ·
 #             qwen3-asr-0.6b · qwen3-asr-1.7b · cohere-transcribe-2-nano · cohere-transcribe-2
-# By default, only installed engines run. An id requested with --engines that is not installed
-# is recorded as failed; the run exits non-zero without ranking. Install models in Settings → Speech Models.
+# By default, only installed engines run. Any failed engine/clip pair, including an id requested with
+# --engines that is not installed, is recorded as failed; the run exits non-zero without ranking.
+# Install models in Settings → Speech Models.
 set -euo pipefail
 SELF="$(basename "$0")"
 cd "$(dirname "$0")"

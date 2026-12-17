@@ -55,9 +55,7 @@ struct CompileTrackedEngineTests {
         let catalog = try #require(SpeechModelCatalog.entry(for: "cohere-transcribe-2"))
         let base = Engine(fixture: fixture, id: "cohere-transcribe-2@en")
         try fixture.makeModel(base.install)
-        let engine = SerializedEngine(CompileTrackedEngine(
-            base: base, installDirs: [base.install], route: catalog.computeRoute,
-            cacheKey: catalog.id, cache: fixture.cache))
+        let engine = EngineRegistry.wrapped(base, modelsDir: fixture.root, entry: catalog, cache: fixture.cache)
 
         try await engine.loadIfNeeded()
         #expect(engine.id == base.id)
