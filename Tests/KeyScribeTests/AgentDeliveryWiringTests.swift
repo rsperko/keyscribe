@@ -1,6 +1,5 @@
 import AppKit
 import Foundation
-import Synchronization
 import Testing
 @testable import KeyScribeApp
 @testable import KeyScribeKit
@@ -437,29 +436,17 @@ struct AgentDeliveryWiringTests {
         #expect((await settledEntry(rig))?.summary == "Sent to keyscribe")
     }
 
-    private final class UsageTakes: UsageSink {
-        let takes = Mutex<[UsageTake]>([])
-        let deliveries = Mutex<[(take: UUID, UsageAgentDelivery)]>([])
-        func record(_ event: UsageEvent) async {
-            switch event {
-            case .take(let take): takes.withLock { $0.append(take) }
-            case .agentDelivery(let take, let delivery): deliveries.withLock { $0.append((take, delivery)) }
-            default: break
-            }
-        }
-    }
-
     @Test func anAgentTakeReportsTheShippedKindOfAgentItWentTo() async throws {
         let rig = await rig("run the tests", focused: "claude:s1")
         defer { rig.cleanUp() }
-        let sink = UsageTakes()
+        let sink = UsageWiringTests.Collected()
         rig.controller.attach(usage: UsageChannel(sink: sink))
         await take(rig)
         guard case .submit(let request, _, _, _, _, _, _, _) = rig.sent.last?.0 else { Issue.record("nothing handed off"); return }
         rig.hub.handle(.submitted(request: request, turn: ""))
         await rig.controller.dictationTask?.value
-        await waitFor { !sink.takes.withLock { $0 }.isEmpty }
-        let reported = try #require(sink.takes.withLock { $0 }.first)
+        await waitFor { !sink.takes.isEmpty }
+        let reported = try #require(sink.takes.first)
         #expect(reported.agent == .builtIn("claude"))
         #expect(reported.mode == .builtIn(Mode.agentModeId))
         #expect(rig.hub.registeredKinds.contains(.claude))
@@ -4858,16 +4845,16 @@ struct AgentDeliveryWiringTests {
     @Test func aQueuedMessageSentLaterReachesTheUsageChannelTheControllerWasGiven() async throws {
         let rig = await rig("Run the tests.", focused: "claude:s1", firstStatus: "busy")
         defer { rig.cleanUp() }
-        let sink = UsageTakes()
-        rig.controller.attach(usage: UsageChannel(sink: sink))
+        let sink = UsageWiringTests.Collected()
+        let usage = UsageChannel(sink: sink)
+        rig.controller.attach(usage: usage)
         await take(rig)
         rig.registry.firstStatus = "idle"
         rig.hub.handle(.turnComplete(session: "claude:s1", reason: "answer", answer: ""))
-        await waitFor { !sink.takes.withLock { $0 }.isEmpty && !sink.deliveries.withLock { $0 }.isEmpty }
-        let take = try #require(sink.takes.withLock { $0 }.first)
+        await waitFor { sink.events.withLock { $0.count } >= 2 }
+        let take = try #require(sink.takes.first)
         #expect(take.agentDelivery == .queued)
-        #expect(sink.deliveries.withLock { $0 }.map(\.take) == [take.id])
-        #expect(sink.deliveries.withLock { $0 }.map(\.1) == [.sent])
+        #expect(await sink.drained(through: usage) == [.take(take), .agentDelivery(take: take.id, .sent)])
     }
 
     @Test func aDeliveryLeftWaitingThatLaterSettlesKeepsTheEarlierStep() async {

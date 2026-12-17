@@ -361,19 +361,6 @@ struct SpokenReplyDiagnosticsTests {
         #expect(unheld.keptOriginal(entry)?.lastPathComponent == "reply.wav")
     }
 
-    final class Followed: UsageSink, @unchecked Sendable {
-        private let lock = NSLock()
-        private var events: [UsageEvent] = []
-        func record(_ event: UsageEvent) async { lock.withLock { events.append(event) } }
-
-        func drained(through channel: UsageChannel) async -> [UsageEvent] {
-            let marker = UsageEvent.dropped(-1)
-            channel.send(marker)
-            await waitFor { lock.withLock { events.last == marker } }
-            return lock.withLock { Array(events.dropLast()) }
-        }
-    }
-
     @Test func soundedWrongAndRenderAgainFollowTheReplyTheirEntryHeard() async throws {
         let store = try store()
         let entry = try entry(in: store)
@@ -381,7 +368,7 @@ struct SpokenReplyDiagnosticsTests {
         let attempts = SpokenAttempts()
         _ = spoken(attempts, entry: "e1", sentences: ["Build passed.", "Ship it."])
         let diagnostics = make(store, attempts: attempts, heard: [])
-        let sink = Followed()
+        let sink = UsageWiringTests.Collected()
         let channel = UsageChannel(sink: sink)
         diagnostics.attach(usage: channel)
         let reply = UUID()

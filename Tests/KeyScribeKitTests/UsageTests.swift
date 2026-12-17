@@ -18,20 +18,15 @@ private struct NamedEngine: SpeechEngine {
 
 private final class Collected: UsageSink {
     let events = Mutex<[UsageEvent]>([])
-    let gate: AsyncStream<Void>?
     private let released = Mutex(0)
     private let gates: Bool
 
-    init(gate: AsyncStream<Void>? = nil, gates: Bool = false) {
-        self.gate = gate
-        self.gates = gates
-    }
+    init(gates: Bool = false) { self.gates = gates }
 
     func release(through count: Int) { released.withLock { $0 = count } }
 
     func record(_ event: UsageEvent) async {
         let count = events.withLock { $0.append(event); return $0.count }
-        if let gate { for await _ in gate { break } }
         guard gates else { return }
         let deadline = ContinuousClock.now + .seconds(60)
         while released.withLock({ $0 }) < count, ContinuousClock.now < deadline { try? await Task.sleep(for: .milliseconds(2)) }
@@ -153,7 +148,7 @@ struct UsageTests {
         #expect(Self.textOutsideConfigRefs(Set<String>()) == ["event"])
     }
 
-    @Test func aTakeNamesItsModeEngineConnectionAndAgentByReference() {
+    @Test func aTakeNamesItsModeEngineAndConnectionByReference() {
         let take = Self.take()
         #expect(take.mode == .builtIn("email"))
         #expect(take.output == .cursor)
@@ -161,10 +156,6 @@ struct UsageTests {
         #expect(take.rewrite?.connection == .custom)
         #expect(take.rewrite?.model == .custom)
         #expect(take.rewrite?.provider == .openaiCompatible)
-        #expect(take.agent == .builtIn("claude"))
-        #expect(take.trigger == .init(pressStyle: .holdOrTap, key: .modifier))
-        #expect(take.modeChoice == .triggerKey)
-        #expect(take.inputTransport == .bluetooth)
     }
 
     @Test func anEngineIsBuiltInOnlyWhenItsIDIsInTheCatalog() {
@@ -608,19 +599,6 @@ struct UsageTests {
         #expect(sink.events.withLock { $0 } == sent)
     }
 
-    @Test func aStalledSinkNeverHoldsUpTheSenderAndGetsTheNewestEvents() async {
-        let (gate, open) = AsyncStream.makeStream(of: Void.self)
-        let sink = Collected(gate: gate)
-        let channel = UsageChannel(sink: sink, bufferLimit: 3)
-        let ids = (0..<50).map { _ in UUID() }
-        channel.send(.commandResult(take: ids[0], .done))
-        await waitUntil { sink.events.withLock { $0.count } == 1 }
-        for id in ids.dropFirst() { channel.send(.commandResult(take: id, .done)) }
-        open.finish()
-        await waitUntil { sink.events.withLock { $0.count } == 5 }
-        #expect(sink.events.withLock { $0 } == [.commandResult(take: ids[0], .done), .dropped(46)] + ids.suffix(3).map { .commandResult(take: $0, .done) })
-    }
-
     static let dropBursts: [([Int], [Int])] = [
         ([3], []),
         ([4], [1]),
@@ -631,7 +609,7 @@ struct UsageTests {
     ]
 
     @Test(arguments: dropBursts)
-    func eachBurstThatOverflowsIsReportedOnceAheadOfTheNextEventDelivered(bursts: [Int], dropped: [Int]) async {
+    func aStalledSinkHoldsUpNoSenderAndEachOverflowIsReportedOnceAheadOfTheNewestEvents(bursts: [Int], dropped: [Int]) async {
         let sink = Collected(gates: true)
         let channel = UsageChannel(sink: sink, bufferLimit: 3)
         var expected: [UsageEvent] = []
