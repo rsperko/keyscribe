@@ -6,6 +6,7 @@ struct CompileTrackedEngine: SpeechEngine {
     let installDirs: [URL]
     let route: Int
     var cache: CoreMLCompileCache = .shared
+    var preparation: ModelPreparationStore?
 
     var id: String { base.id }
     var displayName: String { base.displayName }
@@ -20,12 +21,14 @@ struct CompileTrackedEngine: SpeechEngine {
         try await cache.window(key: base.id, installDirs: installDirs, route: route) { [base] in
             try await base.loadIfNeeded()
         }
+        preparation?.recordLoad(base.id, route: route)
     }
 
     func load(progress: (@Sendable (ModelLoadProgress) -> Void)?) async throws {
         try await cache.window(key: base.id, installDirs: installDirs, route: route) { [base] in
             try await base.load(progress: progress)
         }
+        preparation?.recordLoad(base.id, route: route)
     }
 
     func transcribe(wavURL: URL, biasTerms: [String]) async throws -> String {

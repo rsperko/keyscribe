@@ -4585,7 +4585,7 @@ struct AgentDeliveryWiringTests {
         await rig.controller.dictationTask?.value
         await waitFor { focus.asked }
         #expect(focus.asked)
-        #expect(!rig.hud.states.contains { if case .transcribing(_, let status?) = $0 { status.hasPrefix("Allow access") } else { false } })
+        #expect(!rig.hud.states.contains { if case .transcribing(_, let status?, _) = $0 { status.hasPrefix("Allow access") } else { false } })
     }
 
     @Test func whileATerminalIsBeingFoundTheHUDSaysWhichConversationIsOpening() async {

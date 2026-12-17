@@ -407,7 +407,7 @@ or **Discard Dictation** button. There is no new timer, polling, animation, or d
 | Recording | Mode name + a red level circle (halo + dot; Reduce Motion: intensity-only dot) | “Listening”, or “Listening — tap [trigger] again to stop” for a latched tap-to-toggle recording | Stop if tap-to-toggle |
 | Recording (Agent mode, experimental) | The conversation in front's name (“[name], disconnected” when it is a disconnected conversation in front), or “No conversation focused”, + the level circle; VoiceOver reads “Recording to [name]”. After release the title stays that conversation until a name said in the take resolves to another, which then takes the title before anything is sent (“docs” over “Sending…”), and the receipt keeps it (“docs” over “Sent”) | “Listening” as above, then the open sessions as numbered rows (a small agent or host mark before its name only when the list mixes them, over the project, live state at the trailing edge, the conversation in front highlighted), then one short addressing example when another conversation can be named | As Recording; rows are not clickable while recording |
 | Recording, near the limit | Same, plus an orange ring around the level circle that drains to empty | “Stops in 0:SS”, counting down | As Recording |
-| Transcribing | Mode name (the conversation in the Agent mode) | “Transcribing” | Cancel when safe |
+| Transcribing | Mode name (the conversation in the Agent mode) | “Transcribing”; “Using [model] while [selected model] gets ready” when another model transcribes the take because the selected one is still being prepared (§5 Speech models getting ready) | Cancel when safe |
 | Waiting for Check Audio (a dictation committed while a check the user started in History holds the speech model) | Mode name | “Waiting for Check Audio to finish…” with the **Esc to discard** hint. After 10 seconds it turns to the error triangle and says Check Audio is taking longer than expected, the recording is held until the check ends, and quitting the app discards it (quitting cancels the take) | **Discard Dictation**; Escape does the same from any app (claimed without taking key focus, so typing elsewhere is not swallowed). Transcription resumes on its own when the check ends |
 | Waiting for a slow agent page (Agent mode: a moment after release the page in front has not said which conversation it shows, while its host is connected and nothing else named the front) | Mode name | “Waiting for [host] to show its conversation…” with the **Esc to cancel** hint, for at most a few seconds; when the page has said it is not focused, “Click in [host]’s message box to send…” instead | Cancel, as Transcribing (Escape, or click the HUD and press Esc); the words are kept for Paste last dictation. While the line asks for a click, a click or key asks the page again instead of ending the wait; otherwise a click or key ends it. The take goes on to the conversation the page then names, or fails as below |
 | Voice command opening an app | Mode name | “Opening [app]…” only while “open” starts an app, then “Looking in [app]…” while its tabs or sidebar fill; “switch to” never starts one, so never shows it | None; shown only once the command is acting, so it is not cancellable and does not take key focus away from the app being opened |
@@ -1148,6 +1148,22 @@ always treated as a cloud data boundary — it names the connection and shows th
 `Cloud rewrite` badge even for a local endpoint — so the boundary-badge behavior below always
 governs it (KeyScribe does not currently distinguish a "polishing on this Mac" sub-state).
 
+### Speech models getting ready
+
+Some speech models (Whisper) take minutes to load the first time on each macOS version, while later loads take
+about a second. KeyScribe prepares such a model in the background, never in the middle of a take: at launch,
+when it is selected, and after a macOS update, whatever **Keep speech recognition ready** is set to; afterwards
+that setting decides whether it stays loaded. When an app update moved the model to new files, the preparation
+downloads them first. The menu's status line reads `Getting <model> ready…` meanwhile (§6).
+
+A take committed before the model is ready is not held for it: another installed model that can read the
+recording transcribes it, the most accurate first, else Apple Speech, and the HUD's Transcribing line says
+“Using [model] while [selected model] gets ready”. History records the model that transcribed it. Only with no
+other model to use does the take wait for the selected one, as any slow load does (“Loading speech model…”).
+A preparation that fails runs the model's test (§7 Speech Models), which quarantines a model that cannot
+transcribe; takes then wait for the selected model instead of borrowing another. A download that fails leaves
+the model not installed, as any interrupted download does.
+
 ### The speaking panel
 
 A spoken reply (§7 Agent) has its own small panel, separate from the dictation HUD and drawn with the
@@ -1386,7 +1402,9 @@ is set, otherwise the mode that Automatic resolves to (never the literal word "A
 is the active STT engine. When something needs attention it is **replaced** by a short, clickable
 summary that opens the Settings pane where it is fixed — `Settings file needs attention…` /
 `A config file needs attention…` / `N config files need attention…` (Advanced), a missing permission,
-or `Relaunch to finish setup…` (Permissions), in that precedence. It stays the menu's normal width and
+or `Relaunch to finish setup…` (Permissions), in that precedence. While the selected model is being prepared
+in the background (§5 Speech models getting ready) and nothing needs attention, it reads
+**`Getting <model> ready…`** instead, not clickable. It stays the menu's normal width and
 color; the detail lives in the pane, and the red badge marks it. A config advisory never appears here. There is no
 separate "Next dictation" row — selecting a one-shot mode is reflected here, in the `Next Dictation`
 checkmark, and in the HUD acknowledgement.

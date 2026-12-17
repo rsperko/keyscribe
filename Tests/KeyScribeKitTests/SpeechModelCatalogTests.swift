@@ -191,4 +191,8 @@ struct SpeechModelCatalogTests {
             #expect(e.supportsRecognitionBias == biasCapable.contains(e.id))
         }
     }
+
+    @Test func onlyWhisperIsSlowOnItsFirstLoadOnANewOSBuild() {
+        #expect(Set(SpeechModelCatalog.all.filter(\.slowFirstLoadPerOSBuild).map(\.id)) == ["whisper", "whisper-small-en"])
+    }
 }

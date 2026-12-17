@@ -28,7 +28,8 @@ enum EngineRegistry {
         availableCatalog.map { entry in
             let engine = construct(entry.id, modelsDir)
             let dirs = engine.installDirNames.map { modelsDir.appendingPathComponent($0, isDirectory: true) }
-            return SerializedEngine(CompileTrackedEngine(base: engine, installDirs: dirs, route: entry.computeRoute))
+            return SerializedEngine(CompileTrackedEngine(
+                base: engine, installDirs: dirs, route: entry.computeRoute, preparation: .shared))
         }
     }
 
