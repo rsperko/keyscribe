@@ -11,6 +11,18 @@ struct BenchmarkManifestTests {
         return try BenchmarkManifest.load(from: url)
     }
 
+    @Test func spokenReferenceDoesNotReplaceScriptText() throws {
+        let m = try load("""
+        {"schemaVersion":1,"clips":[
+          {"id":"a","text":"Keep going","spoken":"Please keep going"},
+          {"id":"b","text":"Keep going","spoken":""},
+          {"id":"c","text":"Keep going"}
+        ]}
+        """)
+        #expect(m.entries.map(\.text) == ["Keep going", "Keep going", "Keep going"])
+        #expect(m.entries.map(\.spoken) == ["Please keep going", "", nil])
+    }
+
     @Test func decodesVadPresenceExpectation() throws {
         let m = try load("""
         {"schemaVersion":1,"clips":[

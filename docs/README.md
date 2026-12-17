@@ -28,6 +28,8 @@ Start with the shortest path that matches what you are trying to do.
 - [STT Benchmarks](reference/stt_benchmarks.md) — reference model numbers and how to read them.
 - [Dictionary Findings](reference/dictionary_findings.md) — what has been measured about
   dictionary recovery and term hints, and the rules the measurements support.
+- [Accented English Findings](reference/accent_findings.md) — which speech model understands
+  accented English best, and why KeyScribe does not pick a model per speaker.
 - [Speech Corpus](../corpus/README.md) — reproducible recording manifests and harnesses.
 - [STT Corpus Guide](../corpus/stt/README.md) — record your own clips and rank models against your
   voice.

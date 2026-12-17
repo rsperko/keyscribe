@@ -2,11 +2,6 @@ import AVFoundation
 import Foundation
 import KeyScribeKit
 
-// Drives every shipping SpeechEngine adapter over recorded clips and reports WER (biased vs unbiased),
-// bias term recall, and RTF per engine — so accuracy and speed are measured on the exact code paths that
-// ship (recognition bias is Qwen3 native context and Whisper prompt tokens; other engines ignore terms),
-// not a re-implementation. Headless: reads wavs, never touches mic/insertion/TCC. Engines whose models
-// aren't installed are skipped, so you control cost by installing only what you want to compare.
 enum BenchmarkRunner {
     struct EngineResult {
         var status = "ok"
@@ -33,64 +28,86 @@ enum BenchmarkRunner {
         FileHandle.standardError.write("· apple: \(await AppleEngine.statusText())\n".data(using: .utf8)!)
     }
 
-    static func run(dir: URL, only: Set<String>? = nil, raw: Bool = false, fuzzy: Bool = false) async {
+    static func run(dir: URL, only: Set<String>? = nil, raw: Bool = false, fuzzy: Bool = false) async -> Bool {
         let verbose = ProcessInfo.processInfo.environment["KEYSCRIBE_BENCH_VERBOSE"] != nil
         let manifestURL = dir.appendingPathComponent("manifest.json")
         guard let manifest = try? BenchmarkManifest.load(from: manifestURL) else {
             print("error: could not read \(manifestURL.path)")
-            return
+            return false
         }
-        let installed = InstalledEngineFilter.filter(makeEngines(), failedIds: [])
-        for id in (only ?? []).subtracting(installed.map(\.id)).sorted() {
+        let installed = makeEngines(only: only)
+        let unbuilt = (only ?? []).subtracting(installed.map(\.id)).sorted()
+        for id in unbuilt {
             FileHandle.standardError.write(Data("Skipping \(id): not installed.\n".utf8))
         }
         let failedIds = ModelHealthStore.failedIds()
         let engines = installed.filter { engine in
             guard only?.contains(engine.id) ?? true else { return false }
-            guard failedIds.contains(engine.id) else { return true }
+            guard failedIds.contains(String(engine.id.prefix { $0 != "@" })) else { return true }
             let action = only == nil ? "Skipping" : "Running"
             FileHandle.standardError.write(Data("\(action) \(engine.id): model is quarantined.\n".utf8))
             return only != nil
         }
         await announceAppleModel(engines)
         if raw {
-            await runRaw(dir: dir, manifest: manifest, engines: engines)
-            return
+            let rawOK = await runRaw(dir: dir, manifest: manifest, engines: engines, unbuilt: unbuilt)
+            return rawOK && unbuilt.isEmpty
         }
         print("Benchmark: \(manifest.entries.count) clips × \(engines.count) engines\n")
 
         var results: [String: EngineResult] = [:]
         var clipRows: [String: [String: [String: Double]]] = [:]
         var transcripts: [String: [String: [String: String]]] = [:]
+        var failures: [String: [String: String]] = [:]
         for engine in engines {
+            var engineFailures: [String: String] = [:]
             var r = EngineResult()
             var rows: [String: [String: Double]] = [:]
             var engineTranscripts: [String: [String: String]] = [:]
             do {
                 try await engine.loadIfNeeded()
             } catch {
-                r.status = "not installed / load failed"
-                results[engine.id] = r
-                print("· \(engine.id): \(r.status)")
-                continue
+                r.status = "load failed"
             }
             // Warm up so RTF excludes one-time JIT/compile cost.
-            if let first = manifest.entries.first {
-                _ = try? await engine.transcribe(
-                    wavURL: dir.appendingPathComponent(first.file), biasTerms: [])
+            if r.status == "ok",
+               let warmup = EngineKeeper.bundledWarmupClip ?? manifest.entries.first.map({ dir.appendingPathComponent($0.file) }) {
+                do {
+                    _ = try await engine.transcribe(wavURL: warmup, biasTerms: [])
+                } catch {
+                    FileHandle.standardError.write(Data("· \(engine.id): warm-up failed\n".utf8))
+                }
             }
             for entry in manifest.entries {
+                guard r.status == "ok" else {
+                    engineFailures[entry.id] = r.status
+                    continue
+                }
                 let wav = dir.appendingPathComponent(entry.file)
                 guard FileManager.default.fileExists(atPath: wav.path) else {
-                    print("  missing \(wav.lastPathComponent), skipping")
+                    engineFailures[entry.id] = "missing wav"
                     continue
                 }
                 let dur = audioDuration(wav)
+                guard dur > 0 else {
+                    engineFailures[entry.id] = "invalid or empty wav"
+                    continue
+                }
                 let start = Date()
-                guard let biased = try? await engine.transcribe(wavURL: wav, biasTerms: entry.biasTerms)
-                else { continue }
+                guard let biased = try? await engine.transcribe(wavURL: wav, biasTerms: entry.biasTerms) else {
+                    engineFailures[entry.id] = entry.biasTerms.isEmpty ? "decode failed" : "biased decode failed"
+                    continue
+                }
                 let elapsed = Date().timeIntervalSince(start)
-                let unbiasedRaw = (try? await engine.transcribe(wavURL: wav, biasTerms: [])) ?? biased
+                let unbiasedRaw: String
+                if entry.biasTerms.isEmpty {
+                    unbiasedRaw = biased
+                } else if let unbiased = try? await engine.transcribe(wavURL: wav, biasTerms: []) {
+                    unbiasedRaw = unbiased
+                } else {
+                    engineFailures[entry.id] = "unbiased decode failed"
+                    continue
+                }
 
                 // Optionally apply the real post-STT fuzzy stage (dictionary = this clip's bias terms)
                 // so we can measure how much it recovers on top of the engine — the lever for bias-less
@@ -103,11 +120,13 @@ enum BenchmarkRunner {
                     unbiasedH = FuzzyCorrector.apply(unbiasedRaw, prepared: prepared)
                 }
 
+                let reference = entry.spoken ?? entry.text
                 r.clips += 1
-                let clipWerB = BenchmarkScoring.wer(reference: entry.text, hypothesis: biasedH)
-                let clipWerU = BenchmarkScoring.wer(reference: entry.text, hypothesis: unbiasedH)
-                let clipNormB = BenchmarkScoring.normalizedWer(reference: entry.text, hypothesis: biasedH)
-                let clipNormU = BenchmarkScoring.normalizedWer(reference: entry.text, hypothesis: unbiasedH)
+                let clipWerB = BenchmarkScoring.wer(reference: reference, hypothesis: biasedH)
+                let clipWerU = BenchmarkScoring.wer(reference: reference, hypothesis: unbiasedH)
+                let clipNormB = BenchmarkScoring.normalizedWer(reference: reference, hypothesis: biasedH)
+                let counts = BenchmarkScoring.normalizedErrorCounts(reference: reference, hypothesis: unbiasedH)
+                let clipNormU = counts.wer
                 r.werBiased += clipWerB
                 r.werUnbiased += clipWerU
                 r.werNormalizedBiased += clipNormB
@@ -116,12 +135,16 @@ enum BenchmarkRunner {
                 var row = [
                     "werBiased": clipWerB, "werUnbiased": clipWerU,
                     "werNormalizedBiased": clipNormB, "werNormalizedUnbiased": clipNormU,
+                    "refWordsNormalized": Double(counts.referenceWords),
+                    "subNormalizedUnbiased": Double(counts.substitutions),
+                    "delNormalizedUnbiased": Double(counts.deletions),
+                    "insNormalizedUnbiased": Double(counts.insertions),
                 ]
-                if dur > 0 { r.rtfSum += elapsed / dur }
+                r.rtfSum += elapsed / dur
                 if !entry.biasTerms.isEmpty {
                     r.termClips += 1
-                    let recB = BenchmarkScoring.termRecall(terms: entry.biasTerms, in: biasedH)
-                    let recU = BenchmarkScoring.termRecall(terms: entry.biasTerms, in: unbiasedH)
+                    let recB = BenchmarkScoring.termRecall(terms: entry.biasTerms, reference: reference, in: biasedH)
+                    let recU = BenchmarkScoring.termRecall(terms: entry.biasTerms, reference: reference, in: unbiasedH)
                     row["recallBiased"] = recB
                     row["recallUnbiased"] = recU
                     r.recallBiased += recB
@@ -129,9 +152,9 @@ enum BenchmarkRunner {
                     // The breakdown's two classes sum to the total false fires, so derive ff from it
                     // rather than scoring termFalseFires a second time.
                     let breakdownB = BenchmarkScoring.termFalseFireBreakdown(
-                        terms: entry.biasTerms, reference: entry.text, hypothesis: biasedH)
+                        terms: entry.biasTerms, reference: reference, hypothesis: biasedH)
                     let breakdownU = BenchmarkScoring.termFalseFireBreakdown(
-                        terms: entry.biasTerms, reference: entry.text, hypothesis: unbiasedH)
+                        terms: entry.biasTerms, reference: reference, hypothesis: unbiasedH)
                     r.orthoFiresBiased += Double(breakdownB.orthographic)
                     r.substFiresBiased += Double(breakdownB.substitution)
                     r.orthoFiresUnbiased += Double(breakdownU.orthographic)
@@ -139,9 +162,11 @@ enum BenchmarkRunner {
                     r.falseFiresBiased += Double(breakdownB.orthographic + breakdownB.substitution)
                     r.falseFiresUnbiased += Double(breakdownU.orthographic + breakdownU.substitution)
                     if verbose, recB < 1 {
-                        let missed = entry.biasTerms.filter { biasedH.range(of: $0, options: .caseInsensitive) == nil }
+                        let missed = entry.biasTerms.filter {
+                            BenchmarkScoring.termRecall(terms: [$0], reference: reference, in: biasedH) < 1
+                        }
                         print("  [\(engine.id) \(entry.id)] MISS \(missed)")
-                        print("    want : \(entry.text)")
+                        print("    want : \(reference)")
                         print("    bias : \(biasedH)")
                         print("    plain: \(unbiasedH)")
                     }
@@ -152,41 +177,83 @@ enum BenchmarkRunner {
             results[engine.id] = r
             clipRows[engine.id] = rows
             transcripts[engine.id] = engineTranscripts
+            failures[engine.id] = engineFailures
+            print("Audit \(engine.id): requested=\(manifest.entries.count) scored=\(r.clips) failed=\(engineFailures.count)")
+            for (id, reason) in engineFailures.sorted(by: { $0.key < $1.key }) {
+                print("  \(id): \(reason)")
+            }
+        }
+        for id in unbuilt {
+            results[id] = EngineResult()
+            clipRows[id] = [:]
+            transcripts[id] = [:]
+            failures[id] = Dictionary(manifest.entries.map { ($0.id, "not installed or unknown engine") }) { a, _ in a }
+            print("Audit \(id): requested=\(manifest.entries.count) scored=0 failed=\(manifest.entries.count) (not installed or unknown engine)")
         }
         printTable(results, engineOrder: engines.map(\.id))
         let jsonName = fuzzy ? "results-fuzzy.json" : "results.json"
-        writeJSON(
-            results, clips: clipRows, transcripts: transcripts, to: dir.appendingPathComponent(jsonName),
-            fuzzy: fuzzy, replace: only == nil)
+        let url = dir.appendingPathComponent(jsonName)
+        do {
+            try writeJSON(results, clips: clipRows, transcripts: transcripts, failures: failures, to: url,
+                          fuzzy: fuzzy, replace: only == nil)
+            print("\nwrote \(url.path)")
+        } catch {
+            print("error: could not write \(url.path): \(error.localizedDescription)")
+            return false
+        }
+        return unbuilt.isEmpty && failures.values.allSatisfy(\.isEmpty)
     }
 
-    private static func runRaw(dir: URL, manifest: BenchmarkManifest, engines: [any SpeechEngine]) async {
+    private static func runRaw(
+        dir: URL, manifest: BenchmarkManifest, engines: [any SpeechEngine], unbuilt: [String]
+    ) async -> Bool {
         FileHandle.standardError.write("raw dump: \(manifest.entries.count) clips × \(engines.count) engines\n".data(using: .utf8)!)
+        var ok = true
+        func emit(_ engine: String, _ clip: String, _ text: String) {
+            let line = text.replacingOccurrences(of: "\n", with: " ").replacingOccurrences(of: "\t", with: " ")
+            print("RAW\t\(engine)\t\(clip)\t\(line)")
+            fflush(stdout)
+        }
+        for id in unbuilt {
+            ok = false
+            for entry in manifest.entries { emit(id, entry.id, "<error: not installed or unknown engine>") }
+        }
         for engine in engines {
             do {
                 try await engine.loadIfNeeded()
             } catch {
-                FileHandle.standardError.write("· \(engine.id): not installed / load failed\n".data(using: .utf8)!)
+                ok = false
+                for entry in manifest.entries { emit(engine.id, entry.id, "<error: load failed>") }
                 continue
             }
             for entry in manifest.entries {
                 let wav = dir.appendingPathComponent(entry.file)
-                guard FileManager.default.fileExists(atPath: wav.path) else { continue }
+                guard FileManager.default.fileExists(atPath: wav.path) else {
+                    ok = false
+                    emit(engine.id, entry.id, "<error: missing wav>")
+                    continue
+                }
                 // Honor the manifest's bias terms so a silence/noise sweep can be run with the dictionary
                 // active (the silence-with-bias probe). Empty biasTerms (the no-speech table's manifests)
                 // reproduce the plain sweep unchanged.
-                let hyp = (try? await engine.transcribe(wavURL: wav, biasTerms: entry.biasTerms)) ?? "<error>"
-                let line = hyp.replacingOccurrences(of: "\n", with: " ").replacingOccurrences(of: "\t", with: " ")
-                print("RAW\t\(engine.id)\t\(entry.id)\t\(line)")
-                fflush(stdout)
+                guard let hyp = try? await engine.transcribe(wavURL: wav, biasTerms: entry.biasTerms) else {
+                    ok = false
+                    emit(engine.id, entry.id, "<error: decode failed>")
+                    continue
+                }
+                emit(engine.id, entry.id, hyp)
             }
             await engine.evict()
             FileHandle.standardError.write("· \(engine.id): done\n".data(using: .utf8)!)
         }
+        return ok
     }
 
-    private static func makeEngines() -> [any SpeechEngine] {
-        EngineRegistry.makeAll(modelsDir: KeyScribePaths.modelsDir)
+    private static func makeEngines(only: Set<String>?) -> [any SpeechEngine] {
+        let modelsDir = KeyScribePaths.modelsDir
+        let installed = InstalledEngineFilter.filter(EngineRegistry.makeAll(modelsDir: modelsDir), failedIds: [])
+        guard let only else { return installed }
+        return installed + EngineRegistry.benchmarkArms(modelsDir: modelsDir, requested: only, installed: Set(installed.map(\.id)))
     }
 
     private static func audioDuration(_ url: URL) -> Double {
@@ -227,10 +294,15 @@ enum BenchmarkRunner {
 
     private static func writeJSON(
         _ results: [String: EngineResult], clips: [String: [String: [String: Double]]],
-        transcripts: [String: [String: [String: String]]], to url: URL, fuzzy: Bool, replace: Bool
-    ) {
+        transcripts: [String: [String: [String: String]]], failures: [String: [String: String]],
+        to url: URL, fuzzy: Bool, replace: Bool
+    ) throws {
         var fresh: [String: [String: Double]] = [:]
-        for (id, r) in results where r.clips > 0 {
+        for (id, r) in results {
+            guard r.clips > 0 else {
+                fresh[id] = [:]
+                continue
+            }
             let n = Double(r.clips)
             let tn = max(Double(r.termClips), 1)
             fresh[id] = [
@@ -254,33 +326,33 @@ enum BenchmarkRunner {
         let existing = readResults(from: url)
         let engineObj = BenchmarkResultsMerge.merged(
             existing: existing.engines, fresh: fresh, replace: replace)
-        let freshClips = clips.filter { !$0.value.isEmpty }
-        let clipsObj = BenchmarkResultsMerge.merged(
-            existing: existing.clips, fresh: freshClips, replace: replace)
-        let freshTranscripts = transcripts.filter { !$0.value.isEmpty }
-        let transcriptsObj = BenchmarkResultsMerge.merged(
-            existing: existing.transcripts, fresh: freshTranscripts, replace: replace)
+        let clipsObj = BenchmarkResultsMerge.merged(existing: existing.clips, fresh: clips, replace: replace)
+        let transcriptsObj = BenchmarkResultsMerge.merged(existing: existing.transcripts, fresh: transcripts, replace: replace)
+        let failuresObj = BenchmarkResultsMerge.merged(existing: existing.failures, fresh: failures, replace: replace)
         let obj: [String: Any] = [
-            "fuzzy": fuzzy, "engines": engineObj, "clips": clipsObj, "transcripts": transcriptsObj,
+            "fuzzy": fuzzy,
+            "engines": engineObj.filter { !$0.value.isEmpty },
+            "clips": clipsObj.filter { !$0.value.isEmpty },
+            "transcripts": transcriptsObj.filter { !$0.value.isEmpty },
+            "failures": failuresObj.filter { !$0.value.isEmpty },
         ]
-        if let data = try? JSONSerialization.data(withJSONObject: obj, options: [.prettyPrinted, .sortedKeys]) {
-            try? data.write(to: url)
-            print("\nwrote \(url.path)")
-        }
+        let data = try JSONSerialization.data(withJSONObject: obj, options: [.prettyPrinted, .sortedKeys])
+        try data.write(to: url, options: .atomic)
     }
 
     private static func readResults(
         from url: URL
     ) -> (
         engines: [String: [String: Double]], clips: [String: [String: [String: Double]]],
-        transcripts: [String: [String: [String: String]]]
+        transcripts: [String: [String: [String: String]]], failures: [String: [String: String]]
     ) {
         guard let data = try? Data(contentsOf: url),
-              let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return ([:], [:], [:]) }
+              let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return ([:], [:], [:], [:]) }
         return (
             obj["engines"] as? [String: [String: Double]] ?? [:],
             obj["clips"] as? [String: [String: [String: Double]]] ?? [:],
-            obj["transcripts"] as? [String: [String: [String: String]]] ?? [:]
+            obj["transcripts"] as? [String: [String: [String: String]]] ?? [:],
+            obj["failures"] as? [String: [String: String]] ?? [:]
         )
     }
 }

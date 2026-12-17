@@ -34,16 +34,18 @@ final class WhisperEngine: SpeechEngine, @unchecked Sendable {
     private let installDir: String
     private let tokenizerRepo: String
     private let modelsDir: URL
+    private let temperatureFallbackCount: Int?
     nonisolated(unsafe) private var pipe: WhisperKit?
 
-    init(profile: WhisperModelProfile, modelsDir: URL) {
-        self.id = profile.id
+    init(profile: WhisperModelProfile, modelsDir: URL, id: String? = nil, temperatureFallbackCount: Int? = nil) {
+        self.id = id ?? profile.id
         self.displayName = profile.displayName
         self.variant = profile.variant
         self.installDir = profile.installDir
         self.tokenizerRepo = profile.tokenizerRepo
         self.installDirNames = [profile.installDir]
         self.modelsDir = modelsDir
+        self.temperatureFallbackCount = temperatureFallbackCount
     }
 
     func loadIfNeeded() async throws {
@@ -184,7 +186,9 @@ final class WhisperEngine: SpeechEngine, @unchecked Sendable {
     // being force-fed could complete the segment, aborting to an empty transcript whenever
     // `promptTokens` were set (argmax-oss-swift #372).
     private func decodeOptions(biasTerms: [String], pipe: WhisperKit) -> DecodingOptions {
-        Self.batchDecodingOptions(promptTokens: promptTokens(biasTerms: biasTerms, pipe: pipe))
+        var options = Self.batchDecodingOptions(promptTokens: promptTokens(biasTerms: biasTerms, pipe: pipe))
+        if let temperatureFallbackCount { options.temperatureFallbackCount = temperatureFallbackCount }
+        return options
     }
 
     private func promptTokens(biasTerms: [String], pipe: WhisperKit) -> [Int]? {

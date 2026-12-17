@@ -33,10 +33,14 @@ def classify(hyp: str) -> str:
 
 cmd = defaultdict(lambda: defaultdict(int))
 lit = defaultdict(lambda: defaultdict(int))
+errors = 0
 for line in open(raw_path):
     if not line.startswith("RAW\t"):
         continue
     _, engine, cid, hyp = line.rstrip("\n").split("\t", 3)
+    if hyp.startswith("<error"):
+        errors += 1
+        continue
     if cid not in meta:
         continue
     bucket = cmd if meta[cid]["checks"]["command"]["kind"] == "command" else lit
@@ -57,3 +61,5 @@ print("COMMAND clips — TERM/COMMA/END = command fires; CONT = missed (treated 
 table("COMMAND", cmd)
 print("\nLITERAL clips — CONT = correctly left as text; TERM/COMMA/END = false boundary (would misfire)")
 table("LITERAL", lit)
+if errors:
+    print(f"\nSkipped {errors} engine/clip pairs with no transcript (<error …> lines: a missing wav, a failed load or a failed decode).")
