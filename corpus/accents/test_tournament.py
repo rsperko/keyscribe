@@ -117,6 +117,17 @@ class TournamentTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn(f"Excluded {folders[0].name} from the arms", result.stdout)
 
+    def test_core_audit_counts_an_engine_missing_from_one_folder(self):
+        folders = self.fixture()
+        path = folders[0] / "results.json"
+        results = json.loads(path.read_text(encoding="utf-8"))
+        del results["engines"][ORACLE]
+        del results["clips"][ORACLE]
+        path.write_text(json.dumps(results), encoding="utf-8")
+        result = self.run_report(folders)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn(f"Unaccounted: {ORACLE}: {folders[0]}/{CLIPS[0]}", result.stdout)
+
 
 if __name__ == "__main__":
     unittest.main()

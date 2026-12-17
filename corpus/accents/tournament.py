@@ -56,13 +56,19 @@ def available_mean(values):
 
 def load(folders):
     speakers, scores, audit = {}, defaultdict(dict), {}
-    for folder in dict.fromkeys(path.resolve() for path in folders):
-        manifest = json.loads((folder / "manifest.json").read_text(encoding="utf-8"))
-        results = json.loads((folder / "results.json").read_text(encoding="utf-8"), parse_float=Fraction)
+    loaded = [
+        (folder, json.loads((folder / "manifest.json").read_text(encoding="utf-8")),
+         json.loads((folder / "results.json").read_text(encoding="utf-8"), parse_float=Fraction))
+        for folder in dict.fromkeys(path.resolve() for path in folders)
+    ]
+    engines = sorted(set().union(*(
+        results.get("engines", {}).keys() | results.get("clips", {}).keys() | results.get("failures", {}).keys()
+        for _, _, results in loaded
+    )))
+    for engine in engines:
+        audit[engine] = {"scored": 0, "failed": [], "unaccounted": []}
+    for folder, manifest, results in loaded:
         clips, failures = results.get("clips", {}), results.get("failures", {})
-        engines = sorted(results.get("engines", {}).keys() | clips.keys() | failures.keys())
-        for engine in engines:
-            audit.setdefault(engine, {"scored": 0, "failed": [], "unaccounted": []})
         for clip in manifest["clips"]:
             clip_id = clip["id"]
             if "speaker" in clip:
@@ -103,11 +109,13 @@ def split_rates(rows):
 
 def engine_rankings(speakers, scores, engines):
     groups = sorted({entry["group"] for entry in speakers.values()})
+    main = [engine for engine in engines if "@" not in engine]
+    common = set.intersection(*(set(scores[engine]) for engine in main)) if main else set()
     table = []
     for engine in engines:
         values, rows = {}, []
         for speaker, entry in sorted(speakers.items()):
-            available = [scores[engine][key] for key in sorted(entry["clips"]) if key in scores[engine]]
+            available = [scores[engine][key] for key in sorted(entry["clips"] & common) if key in scores[engine]]
             values[speaker] = wer(available)
             rows.extend(available)
         split, insertions = split_rates(rows)
@@ -264,7 +272,9 @@ def show_report(report):
     print(f"\n**{result['decision']}** — accuracy item only ({requirement}); other bar items are checked elsewhere.")
 
     print("\n## 3. Engines over all speakers’ clips\n")
-    print("Available scores only. S/D/I are shares of pooled errors; count-based columns need count fields.\n")
+    print("Only clips every main-arm engine scored, so a failed clip cannot flatter the engine that failed it. "
+          "Extra arms are scored on the same clips where they have scores. "
+          "S/D/I are shares of pooled errors; count-based columns need count fields.\n")
     groups = sorted({row["group"] for row in report["speakers"]})
     table(["Engine", "Speaker-mean WER", *groups, "Speakers", "Clips", "S / D / I", "Insertions / 100 ref words"], [
         [row["engine"], pct(row["wer"]), *(pct(row["groups"][group]) for group in groups),

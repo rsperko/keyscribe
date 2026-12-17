@@ -33,7 +33,7 @@ SOURCES = {
     "globe": ("CC0 1.0", GLOBE, "Common Voice fallback; enhanced/resampled public parquet", "No copyright restrictions under CC0"),
     "vctk": ("CC BY 4.0", "https://datashare.ed.ac.uk/handle/10283/3443", "Upstream ZIP, HTTP ranges; mic1", "Use and adaptation with attribution when shared"),
     "sdqa": ("Apache 2.0", SD, "Upstream speaker metadata and individual test WAVs", "Use and adaptation; retain applicable notices on redistribution"),
-    "l2arctic": ("CC BY-NC 4.0", L2, "Same-license v5.0 mirror, per-speaker ZIP ranges", "Noncommercial use; credit when shared"),
+    "l2arctic": ("CC BY-NC 4.0", L2, "Same-license v5.0 mirror, per-speaker ZIP ranges; not through the publisher's request form, no upstream checksum to verify against", "Noncommercial use; credit when shared"),
     "afrispeech": ("CC BY-NC-SA 4.0", AFRI, "Gated; approval required", "Noncommercial use; credit and share alike on adapted redistribution"),
 }
 
