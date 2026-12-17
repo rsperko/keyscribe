@@ -381,27 +381,40 @@ enum TextInserter {
     private static let restoreGraceMs = 100
     private static let consumptionPollMs = 10
 
+    struct RestoreTiming: Sendable {
+        let now: @MainActor @Sendable () -> ContinuousClock.Instant
+        let sleep: @MainActor @Sendable (Duration) async -> Void
+    }
+
+    @TaskLocal static var restoreTiming = RestoreTiming(
+        now: { ContinuousClock.now }, sleep: { try? await Task.sleep(for: $0) })
+
     // The clipboard restore runs off the user-felt path; awaitSettle only holds a short window inline so a
     // following submit Return lands after the target consumed ⌘V.
+    @discardableResult
     static func settleScratch(
         _ scratch: ScratchPaste, awaitSettle: Bool,
         restoreMs: Int = Settings.Insertion.defaultClipboardRestoreMs, pastedAt: ContinuousClock.Instant = .now
-    ) async {
-        detachRestore(scratch, restoreMs: restoreMs, pastedAt: pastedAt)
+    ) async -> Task<Void, Never> {
+        let restore = detachRestore(scratch, restoreMs: restoreMs, pastedAt: pastedAt)
         if awaitSettle {
             try? await Task.sleep(for: .milliseconds(submitSettleMs))
         }
+        return restore
     }
 
     private enum RestoreTrigger: String { case read, backstop, drain }
 
     // Restores at the earliest of: the first read after the ⌘V (lazy scratch only), `restoreMs`, or the next
     // clipboard interaction (drainPendingRestore).
-    private static func detachRestore(_ scratch: ScratchPaste, restoreMs: Int, pastedAt: ContinuousClock.Instant) {
+    @discardableResult
+    private static func detachRestore(
+        _ scratch: ScratchPaste, restoreMs: Int, pastedAt: ContinuousClock.Instant
+    ) -> Task<Void, Never> {
         pendingRestoreGeneration &+= 1
         let generation = pendingRestoreGeneration
         pendingRestore = scratch
-        pendingRestoreBackstop = Task {
+        let restore = Task {
             let trigger = await awaitConsumption(scratch, restoreMs: restoreMs, pastedAt: pastedAt)
             guard !Task.isCancelled, pendingRestoreGeneration == generation else { return }
             let restored = restoreIfScratchIntact(scratch)
@@ -409,22 +422,24 @@ enum TextInserter {
             pendingRestoreBackstop = nil
             logRestore(trigger, restored: restored, since: pastedAt)
         }
+        pendingRestoreBackstop = restore
+        return restore
     }
 
     private static func awaitConsumption(
         _ scratch: ScratchPaste, restoreMs: Int, pastedAt: ContinuousClock.Instant
     ) async -> RestoreTrigger {
         guard let provider = scratch.provider else {
-            try? await Task.sleep(for: .milliseconds(restoreMs))
+            await restoreTiming.sleep(.milliseconds(restoreMs))
             return .backstop
         }
-        let deadline = ContinuousClock.now.advanced(by: .milliseconds(restoreMs))
-        while ContinuousClock.now < deadline {
+        let deadline = restoreTiming.now().advanced(by: .milliseconds(restoreMs))
+        while restoreTiming.now() < deadline {
             if let readAt = provider.firstReadAt, readAt >= pastedAt {
-                try? await Task.sleep(for: .milliseconds(restoreGraceMs))
+                await restoreTiming.sleep(.milliseconds(restoreGraceMs))
                 return .read
             }
-            try? await Task.sleep(for: .milliseconds(consumptionPollMs))
+            await restoreTiming.sleep(.milliseconds(consumptionPollMs))
             if Task.isCancelled { return .drain }
         }
         return .backstop

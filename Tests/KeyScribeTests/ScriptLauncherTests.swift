@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 import Testing
 @testable import KeyScribeApp
@@ -79,13 +80,21 @@ struct ScriptLauncherTests {
         #expect(try String(contentsOf: dir.appendingPathComponent("env"), encoding: .utf8) == "unset")
     }
 
-    @Test func aBackgroundChildHoldingStandardOutputDoesNotHoldTheResult() async throws {
-        let (dir, file) = try script("echo '::done::Started'\nsleep 8 &\nexit 0")
+    private func runWhileChildHoldsPipe(_ body: String, redirect: String) async throws -> ScriptRun {
+        let (dir, file) = try script("sleep 600 \(redirect) &\nprintf '%s\\n' \"$!\" > \"$1\"\n\(body)")
         defer { try? FileManager.default.removeItem(at: dir) }
-        let started = Date()
-        #expect(await ScriptLauncher.run(program: file.path, arguments: [], reportWithin: 20)
+        let childFile = dir.appendingPathComponent("child.pid")
+        let result = await ScriptLauncher.run(program: file.path, arguments: [childFile.path], reportWithin: 60)
+        let recorded = try String(contentsOf: childFile, encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines)
+        let pid = try #require(pid_t(recorded).flatMap { $0 > 0 ? $0 : nil })
+        defer { _ = kill(pid, SIGKILL) }
+        #expect(kill(pid, 0) == 0)
+        return result
+    }
+
+    @Test func aBackgroundChildHoldingStandardOutputDoesNotHoldTheResult() async throws {
+        #expect(try await runWhileChildHoldsPipe("echo '::done::Started'\nexit 0", redirect: "2>/dev/null")
             == .finished(status: 0, lastError: nil, report: ScriptReport(message: .init(level: .done, text: "Started"))))
-        #expect(Date().timeIntervalSince(started) < 5)
     }
 
     @Test func aLongRunningScriptIsLeftRunning() async throws {
@@ -155,12 +164,8 @@ struct ScriptLauncherTests {
     }
 
     @Test func aScriptThatExitsWhileAChildHoldsItsErrorOutputStillReportsItsStatus() async throws {
-        let (dir, file) = try script("sleep 10 &\nexit 4")
-        defer { try? FileManager.default.removeItem(at: dir) }
-        let start = Date()
-        #expect(await ScriptLauncher.run(program: file.path, arguments: [], reportWithin: 20)
+        #expect(try await runWhileChildHoldsPipe("exit 4", redirect: ">/dev/null")
             == .finished(status: 4, lastError: nil))
-        #expect(Date().timeIntervalSince(start) < 7)
     }
 
     @Test func aMissingOrNonExecutableFileIsNotRun() async throws {
