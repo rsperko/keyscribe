@@ -4,6 +4,13 @@ import Testing
 
 @MainActor
 struct HUDHintTests {
+    private func becomeKey(_ window: NSWindow) async -> Bool {
+        await waitFor {
+            if !window.isKeyWindow { window.makeKeyAndOrderFront(nil) }
+            return window.isKeyWindow
+        }
+    }
+
     @Test func theCornerHintTakesNoWidthFromTheTitle() {
         let title = "No conversation focused in the front window"
         let width: CGFloat = 220
@@ -24,19 +31,21 @@ struct HUDHintTests {
         #expect(hud.hint == nil)
     }
 
-    @Test func aRefusedShortcutShowsRecoveryAfterFocusLeavesAndAShortcutAfterItReturns() throws {
+    @Test func aRefusedShortcutShowsRecoveryAfterFocusLeavesAndAShortcutAfterItReturns() async throws {
         let registrar = FakeChordRegistrar()
         registrar.refuses = true
         let hud = HUDController(escape: registrar)
         defer { hud.render(.hidden) }
         hud.canCancel = { true }
         hud.render(.transcribing(mode: "Plain Dictation"), hint: .corner("Mode guidance"))
-        #expect(hud.hint == .corner("Esc to cancel"))
         let window = try #require(hud.panelContentView?.window)
+        #expect(await becomeKey(window))
+        #expect(hud.hint == .corner("Esc to cancel"))
         window.orderOut(nil)
         window.orderFrontRegardless()
+        #expect(await waitFor { !window.isKeyWindow })
         #expect(hud.hint == .detail("Click the HUD, then press Esc to cancel."))
-        window.makeKeyAndOrderFront(nil)
+        #expect(await becomeKey(window))
         #expect(hud.hint == .corner("Esc to cancel"))
     }
 
@@ -89,7 +98,7 @@ struct HUDHintTests {
         #expect(hud.hint == nil)
     }
 
-    @Test func aRefusedClaimIsNotRetriedOnEveryFocusChange() throws {
+    @Test func aRefusedClaimIsNotRetriedOnEveryFocusChange() async throws {
         let registrar = FakeChordRegistrar()
         registrar.refuses = true
         var attempts = 0
@@ -100,16 +109,19 @@ struct HUDHintTests {
         hud.render(.transcribing(mode: "Plain Dictation"))
         let afterRender = attempts
         let window = try #require(hud.panelContentView?.window)
+        #expect(await becomeKey(window))
         window.orderOut(nil)
         window.orderFrontRegardless()
-        window.makeKeyAndOrderFront(nil)
+        #expect(await waitFor { !window.isKeyWindow })
+        #expect(await becomeKey(window))
         window.orderOut(nil)
         window.orderFrontRegardless()
+        #expect(await waitFor { !window.isKeyWindow })
         #expect(attempts == afterRender)
         #expect(afterRender == 1)
     }
 
-    @Test func recoveryTextDoesNotChangeTheHUDHeightWhenFocusMoves() throws {
+    @Test func recoveryTextDoesNotChangeTheHUDHeightWhenFocusMoves() async throws {
         let registrar = FakeChordRegistrar()
         registrar.refuses = true
         let hud = HUDController(escape: registrar)
@@ -117,9 +129,11 @@ struct HUDHintTests {
         hud.canCancel = { true }
         hud.render(.transcribing(mode: "Plain Dictation"))
         let window = try #require(hud.panelContentView?.window)
+        #expect(await becomeKey(window))
         let focused = window.frame
         window.orderOut(nil)
         window.orderFrontRegardless()
+        #expect(await waitFor { !window.isKeyWindow })
         #expect(hud.hint == .detail("Click the HUD, then press Esc to cancel."))
         #expect(window.frame == focused)
     }
