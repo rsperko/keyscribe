@@ -22,7 +22,7 @@ else
         *) swift=true ;;
       esac
       case "$path" in
-        Sources/KeyScribe/Resources/UltimateConnector/*|Tests/UltimateConnector/*|Tests/AgentConformance/*|scripts/test-ultimate-connector.sh)
+        Sources/KeyScribe/Resources/UltimateConnector/*|Tests/UltimateConnector/*|Tests/AgentConformance/*|scripts/test-ultimate-connector.sh|scripts/lander-check.sh|Makefile)
           connector=true
           ;;
       esac

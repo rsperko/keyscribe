@@ -14,6 +14,7 @@ from pathlib import Path
 
 
 SILENCE_SECONDS = 10
+LOOKUP_SECONDS = 5
 SAMPLE_DIR = Path('.build/test-stalls')
 
 
@@ -37,11 +38,15 @@ def test_helper(root):
 
 def watch_stalls(command, last_output):
     sampled = None
+    looked = 0
     while command.poll() is None:
         time.sleep(0.2)
         silence = last_output()
         if silence == sampled or time.monotonic() - silence <= SILENCE_SECONDS:
             continue
+        if time.monotonic() - looked < LOOKUP_SECONDS:
+            continue
+        looked = time.monotonic()
         try:
             pid = test_helper(command.pid)
             if not pid or silence != last_output() or command.poll() is not None:
@@ -61,16 +66,18 @@ def watch_stalls(command, last_output):
 def main():
     if len(sys.argv) < 2:
         sys.exit('usage: catch-test-stalls.py <command> [arguments...]')
-    command = subprocess.Popen(sys.argv[1:], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                               start_new_session=True)
+    if sys.stdout.isatty():
+        os.execvp(sys.argv[1], sys.argv[1:])
+    command = subprocess.Popen(sys.argv[1:], stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
 
     def forward(signum, _frame):
         try:
-            os.killpg(command.pid, signum)
+            command.send_signal(signum)
         except ProcessLookupError:
             pass
 
-    for signum in (signal.SIGINT, signal.SIGTERM):
+    signal.signal(signal.SIGINT, signal.SIG_IGN)
+    for signum in (signal.SIGTERM, signal.SIGHUP, signal.SIGQUIT):
         signal.signal(signum, forward)
 
     last_output = time.monotonic()
