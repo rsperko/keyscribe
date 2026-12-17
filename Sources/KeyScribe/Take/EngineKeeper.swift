@@ -369,7 +369,7 @@ final class EngineKeeper {
         let used = temporary && engine.id != selected.id ? selected : engine
         if used.id != engine.id {
             evictNow(engine)
-        } else if SpeechModelCatalog.entry(for: engine.id)?.systemManaged != true {
+        } else {
             lastUse = (engine.id, ProcessInfo.processInfo.systemUptime)
         }
         let settings = host.engineSettings
@@ -383,6 +383,7 @@ final class EngineKeeper {
             // switched to Frugal mid-dictation, where reconcileCaptureWarmth deferred to this terminal.
             host.releaseWarmCapture()
         case .scheduleIdleCheck(let after):
+            guard SpeechModelCatalog.entry(for: used.id)?.systemManaged != true else { return }
             if lastUse?.engineId == used.id { scheduleIdleEviction(after: used.id == engine.id ? after : 0, engine: used) }
         }
     }
