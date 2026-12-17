@@ -1167,11 +1167,13 @@ the status line says “Getting [model] ready…” instead of “Loading speech
 a take waits, the take uses Apple Speech when it can, and otherwise ends at once with “[model] isn’t ready yet”
 and **Speech Models…**.
 
-A preparation that fails, or shows no progress for eight minutes, ends the menu line. When the model's files
-were complete, it runs the model's test (§7 Speech Models), which quarantines a model that cannot transcribe.
-When the files were still being downloaded, nothing is tested or quarantined: the model stays selected and the
-next launch tries again. Testing such a model in Settings downloads it first. A preparation that finishes later
-still counts.
+A preparation that fails, or shows no progress for eight minutes, ends the menu line. Until the next launch,
+later takes go straight to Apple Speech when they can, and the status line says “Using Apple Speech: [model]
+isn’t ready”; otherwise they end at once with “[model] isn’t ready yet”. When the load fails on complete model
+files, it runs the model's test (§7 Speech Models), which quarantines a model that cannot transcribe. A stall
+runs no test. When the files were still being downloaded, nothing is tested or quarantined: the model stays
+selected and the next launch tries again. Testing such a model in Settings downloads it first. A preparation
+that finishes later still counts.
 
 ### The speaking panel
 

@@ -18,8 +18,11 @@ Every Core ML load in the app names its compute units, because a library default
 (WhisperKit's mel, the spoken voice's tail before macOS 27, Cohere's alignment heads). Three source rules hold
 this, each with lines it must flag and lines it must pass in `SourceInvariantsTests`: the GPU unit names
 (`.cpuAndGPU`, `.aneTailGpu`, `KokoroAneComputeUnits.default`) appear nowhere in the app but the dev voice-route
-sweep; `.all` appears in no statement about compute units, however it is wrapped; and every call of a Core ML
-construction API the app uses passes its compute argument (`SourceInvariants.explicitComputeCalls` lists them).
+sweep; `.all` appears in no statement that names compute units, however it is wrapped, and nowhere in the body
+of a declaration typed `MLComputeUnits`; and every call of a Core ML construction API the app uses, WhisperKit's
+included, passes its compute argument across the whole call (a `WhisperKit` call may pass a configuration
+instead, which is checked in turn; `SourceInvariants.explicitComputeCalls` lists the calls). The rules read the
+source text, so a value built elsewhere and passed in is caught only by the tests below.
 `NoGPUComputeUnitsTests` reads the units each engine passes, so a value that reaches the GPU fails a test.
 
 Measured 2026-12-17 on an M5 Pro (macOS 27.0.1) and an M1 Pro with 16 GB (macOS 26.5.2), in that
@@ -76,8 +79,9 @@ eviction tier: one preparation at a time, started only while no take runs, then 
 that is incomplete is loaded through `load(progress:)`, which downloads it. A preparation that reports no
 progress for `EngineKeeper.preparationStallSeconds` (480 s, over twice the slowest measured preparation, 215 s
 for Whisper Large on an M1 Pro, 2026-12-17) counts as failed; a load that finishes later still makes the model
-ready. A failed preparation is not retried until the next launch. It runs the model's self-test only when the
-install was complete: a failed download or reinstall is not a health failure.
+ready. A failed preparation is not retried until the next launch. The model's self-test runs only when the load
+itself fails on a complete install: a failed download or reinstall is not a health failure, and a stall runs no
+test while its load still runs; if that load fails later, its failure decides as any other.
 
 The stand-in is Apple Speech, and nothing else: after a macOS update every other Core ML model needs its own
 compile too. A take uses it when the selected model is flagged and not ready at press, Apple Speech is usable,
@@ -87,8 +91,10 @@ Its recording limit and recognition-bias choice apply, and it follows the evicti
 load fails, the take hands back to the selected model and makes the bias choice again. A take on a selected model
 that is being prepared waits for the preparation to end instead of the general load deadline; when the
 preparation fails it uses Apple Speech if it can and otherwise ends at once, never starting a second load of the
-same model (`ModelPreparation.commitLoad`, `ModelPreparation.afterPreparation`). The orderings are the grid in
-`ModelPreparationTests`.
+same model (`ModelPreparation.commitLoad`, `ModelPreparation.afterPreparation`). Later takes that session, while
+the model is neither loaded nor compiled, take the same route without waiting, and a press does not warm it. A
+system-managed engine has nothing to evict, so a take on it leaves the idle-eviction slot to the model that
+needs it. The orderings are the grid in `ModelPreparationTests`.
 
 An entry's `supersededInstallDirs` names the folders an older build of it used. While one of them is on disk, the
 selected model whose own install is incomplete stays installed (`ModelMaintenance.awaitingReinstall`), so
