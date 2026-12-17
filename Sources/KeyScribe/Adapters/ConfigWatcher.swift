@@ -19,7 +19,7 @@ final class ConfigWatcher {
     private var stream: FSEventStreamRef?
     private let box: Box
 
-    init?(path: String, onChange: @escaping @Sendable () -> Void) {
+    init?(path: String, queue: DispatchQueue = .global(qos: .utility), onChange: @escaping @Sendable () -> Void) {
         box = Box(supportDir: path, onChange: onChange)
         // kFSEventStreamCreateFlagUseCFTypes makes `eventPaths` a readable CFArray of CFString; without it
         // they arrive as a raw C string array we can't filter.
@@ -31,10 +31,7 @@ final class ConfigWatcher {
             else { return }
             box.onChange()
         }
-        var context = FSEventStreamContext(
-            version: 0,
-            info: Unmanaged.passUnretained(box).toOpaque(),
-            retain: nil, release: nil, copyDescription: nil)
+        var context = FSEventStreamContext.retaining(box)
 
         guard let stream = FSEventStreamCreate(
             nil, callback, &context, [path] as CFArray,
@@ -44,7 +41,7 @@ final class ConfigWatcher {
         else { return nil }
 
         self.stream = stream
-        FSEventStreamSetDispatchQueue(stream, DispatchQueue.global(qos: .utility))
+        FSEventStreamSetDispatchQueue(stream, queue)
         FSEventStreamStart(stream)
     }
 

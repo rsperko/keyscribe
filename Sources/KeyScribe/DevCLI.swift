@@ -37,10 +37,13 @@ public enum DevCLI {
                                       exactly <text>), print what the take did, and exit non-zero if refused.
               --agent-take-wav <file> The same with a recorded clip, which the take's speech model hears.
                 --mode <name>           Use this mode instead of the first Agent mode (any mode only in the
-                                        dev build; elsewhere, a mode that sends to agents).
+                                        dev build or with --dry-run; elsewhere, a mode that sends to agents).
+                --dry-run               Report the resolved mode, engine, destination and text without delivering it.
+                --engine <id>           Use this installed speech model for this take only.
                 --timeout <seconds>     How long to wait for the take (default 120).
                 --json                  Print the result as one JSON object: outcome, receipt and its kind, the
                                         conversation, agent and request it was for, what the HUD said, and any problem.
+                                        With --dry-run, include the destination and final text.
                 --wait-reply <seconds>  After a delivered take, wait this long for the reply to it and report the reply's
                                         kind, length and SHA-256 (or how the turn ended), never its text.
               --benchmark <dir>       Run the STT benchmark over recordings in <dir> and exit.
@@ -356,10 +359,16 @@ public enum DevCLI {
             let argument = { (flag: String) -> String? in
                 CommandLine.arguments.firstIndex(of: flag).flatMap { $0 + 1 < CommandLine.arguments.count ? CommandLine.arguments[$0 + 1] : nil }
             }
+            let engine = argument("--engine")
+            if CommandLine.arguments.contains("--engine"), engine == nil || engine?.hasPrefix("--") == true {
+                print("agent-take: --engine requires a speech model id.")
+                exit(2)
+            }
             exit(ScriptedTakeCLI.run(
                 text: takeText, wav: takeClip, mode: argument("--mode"), timeout: argument("--timeout").flatMap(Double.init) ?? 120,
                 supportDir: KeyScribePaths.supportDir, allowed: KeyScribePaths.allowsDevelopmentTools,
-                json: CommandLine.arguments.contains("--json"), waitReply: argument("--wait-reply").flatMap(Double.init)))
+                json: CommandLine.arguments.contains("--json"), waitReply: argument("--wait-reply").flatMap(Double.init),
+                dryRun: CommandLine.arguments.contains("--dry-run"), engine: engine))
         }
 
         if let i = CommandLine.arguments.firstIndex(of: "--voice-command"), i + 1 < CommandLine.arguments.count {

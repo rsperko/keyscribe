@@ -28,6 +28,7 @@ struct VoiceCommandRunnerTests {
         private(set) var scriptRuns: [(program: String, arguments: [String])] = []
         private(set) var scriptChoices: [String?] = []
         var whileRunningScript: () -> Void = {}
+        var suspendScript: (() async -> Void)?
         private(set) var shortcutRuns: [(target: String, input: String?)] = []
         private(set) var finishLate: (@MainActor (ScriptRun) -> Void)?
         private(set) var scriptCaptures: [ScriptOutputCapture?] = []
@@ -115,6 +116,7 @@ struct VoiceCommandRunnerTests {
             }
             finishLate = onLateFinish
             whileRunningScript()
+            await suspendScript?()
             return scriptResult
         }
     }

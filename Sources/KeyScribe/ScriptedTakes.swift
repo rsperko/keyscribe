@@ -87,16 +87,22 @@ struct ScriptedEngine: SpeechEngine {
 
 final class ScriptedEngines: @unchecked Sendable {
     private let lock = NSLock()
-    private var armed: String?
+    private var armed: (transcript: String?, engine: String?)?
 
-    func arm(_ transcript: String?) { lock.withLock { armed = transcript } }
+    func arm(_ transcript: String?, engine: String? = nil) {
+        lock.withLock { armed = (transcript, engine) }
+    }
 
-    func engine(for active: any SpeechEngine) -> any SpeechEngine {
-        guard let transcript = lock.withLock({ () -> String? in
+    func disarm() { lock.withLock { armed = nil } }
+
+    func engine(for provider: SpeechEngineProvider) -> any SpeechEngine {
+        let override = lock.withLock {
             defer { armed = nil }
             return armed
-        }) else { return active }
-        return ScriptedEngine(base: active, transcript: transcript)
+        }
+        let base = override?.engine.flatMap(provider.engine) ?? provider.active
+        guard let transcript = override?.transcript else { return base }
+        return ScriptedEngine(base: base, transcript: transcript)
     }
 }
 
@@ -108,6 +114,8 @@ struct ScriptedTakeRequest: Codable, Equatable, Sendable {
     var caller: Int32
     var issued: Date
     var waitReply: Double?
+    var dryRun: Bool?
+    var engine: String?
 }
 
 struct ScriptedTakeMode: Equatable {
@@ -130,6 +138,10 @@ struct ScriptedTakeResult: Codable, Equatable, Sendable {
     var problem: String?
     var observesInput: Bool?
     var history: String?
+    var mode: String?
+    var engine: String?
+    var destination: String?
+    var text: String?
 }
 
 struct ScriptedTakeRecipient: Equatable, Sendable {
@@ -237,17 +249,20 @@ struct ScriptedTakeMarks {
     var actedOn: ScriptedTakeRecipient?
     var observesInput = false
     var historyEntry: String?
+    var engine: String?
+    var dryRunOutput: (destination: String, text: String)?
 }
 
 @MainActor
 protocol ScriptedTakeTarget: AnyObject {
     func scriptedTakeMode(_ named: String?) -> ScriptedTakeMode?
-    func setNextModeOverride(id: String?)
-    func pressForScriptedTake()
-    func releaseForScriptedTake()
-    var isRecordingForScriptedTake: Bool { get }
+    func scriptedEngineProblem(_ id: String) -> String?
+    func pressForScriptedTake(modeId: String, dryRun: Bool) -> UUID?
+    func releaseForScriptedTake(_ id: UUID)
+    func scriptedTakeState(_ id: UUID) -> DictationState?
     var isIdleForScriptedTake: Bool { get }
-    func finishScriptedTake() async
+    var isQuiescentForScriptedDryRun: Bool { get }
+    func finishScriptedTake(_ id: UUID) async
     var scriptedTakeMarks: ScriptedTakeMarks { get }
 }
 
@@ -284,34 +299,47 @@ final class ScriptedTakeRunner {
         func refused(_ problem: String) -> ScriptedTakeResult {
             ScriptedTakeResult(id: request.id, ok: false, problem: problem, observesInput: target.scriptedTakeMarks.observesInput)
         }
-        guard target.isIdleForScriptedTake else { return refused("A dictation is already running.") }
+        let dryRun = request.dryRun == true
+        if dryRun {
+            guard target.isQuiescentForScriptedDryRun else {
+                return refused("\(Branding.appName) is showing or running something. Try again when it is idle.")
+            }
+        } else {
+            guard target.isIdleForScriptedTake else { return refused("A dictation is already running.") }
+        }
         guard FileManager.default.isReadableFile(atPath: request.wav) else { return refused("The clip \(request.wav) can\u{2019}t be read.") }
         guard let mode = target.scriptedTakeMode(request.mode) else {
             return refused(request.mode.map { "No enabled mode is named \u{201C}\($0)\u{201D}." } ?? "No enabled mode sends to agents.")
         }
-        guard mode.sendsToAgents || !agentModesOnly else {
+        guard mode.sendsToAgents || !agentModesOnly || dryRun else {
             return refused("This build makes scripted takes only in a mode that sends to agents, and \u{201C}\(request.mode ?? mode.id)\u{201D} doesn\u{2019}t.")
         }
+        if let id = request.engine, let problem = target.scriptedEngineProblem(id) { return refused(problem) }
         let before = target.scriptedTakeMarks
         capture.arm(URL(fileURLWithPath: request.wav))
-        engines.arm(request.transcript)
+        engines.arm(request.transcript, engine: request.engine)
         defer {
             capture.disarm()
-            engines.arm(nil)
+            engines.disarm()
         }
-        target.setNextModeOverride(id: mode.id)
-        target.pressForScriptedTake()
-        let clock = ContinuousClock()
-        let deadline = clock.now + recordingWithin
-        while !target.isRecordingForScriptedTake, !target.isIdleForScriptedTake, clock.now < deadline {
-            try? await Task.sleep(for: pause)
-        }
-        guard target.isRecordingForScriptedTake else {
-            target.releaseForScriptedTake()
+        guard let id = target.pressForScriptedTake(modeId: mode.id, dryRun: dryRun) else {
             return report(request, mode: mode, before: before, problem: "The take never started recording.")
         }
-        target.releaseForScriptedTake()
-        await target.finishScriptedTake()
+        let clock = ContinuousClock()
+        let deadline = clock.now + recordingWithin
+        var state = target.scriptedTakeState(id)
+        while state == .arming, clock.now < deadline {
+            try? await Task.sleep(for: pause)
+            state = target.scriptedTakeState(id)
+        }
+        guard state != nil else {
+            return report(request, mode: mode, before: before, problem: "The take was cancelled.")
+        }
+        target.releaseForScriptedTake(id)
+        await target.finishScriptedTake(id)
+        guard state == .recording || state == .transcribing else {
+            return report(request, mode: mode, before: before, problem: "The take never started recording.")
+        }
         var result = report(request, mode: mode, before: before, problem: nil)
         if let wait = request.waitReply, result.ok, let sent = result.request {
             result.reply = await reply(to: sent, within: wait)
@@ -337,18 +365,28 @@ final class ScriptedTakeRunner {
     private func report(_ request: ScriptedTakeRequest, mode: ScriptedTakeMode, before: ScriptedTakeMarks, problem: String?) -> ScriptedTakeResult {
         let after = target.scriptedTakeMarks
         let record = after.records > before.records ? after.record : nil
-        let receipt = after.receipts > before.receipts ? after.receipt : nil
-        let recipient = receipt == nil ? (after.acted > before.acted ? after.actedOn : nil) : after.recipient
+        if request.dryRun == true {
+            let output = record == nil || problem != nil ? nil : after.dryRunOutput
+            let ok = problem == nil && output != nil
+            return ScriptedTakeResult(
+                id: request.id, ok: ok, outcome: record?.outcome?.rawValue,
+                problem: ok ? nil : (record?.error ?? problem ?? "The take finished without text."),
+                observesInput: after.observesInput, mode: record?.modeName, engine: record == nil ? nil : after.engine,
+                destination: output?.destination, text: output?.text)
+        }
+        let receipt = problem == nil && after.receipts > before.receipts ? after.receipt : nil
+        let recipient = receipt == nil ? (problem == nil && after.acted > before.acted ? after.actedOn : nil) : after.recipient
         let succeeded = record?.outcome.map(Self.succeeded) ?? false
         let sent = receipt.map(Self.sent) ?? (!mode.sendsToAgents || record?.outcome == .command)
         let ok = problem == nil && succeeded && sent
-        let why = problem ?? (record == nil ? "The take finished without a result." : ok ? nil : "The take did not deliver.")
+        let why = problem.map { record?.error ?? $0 } ?? (record == nil ? "The take finished without a result." : ok ? nil : "The take did not deliver.")
         return ScriptedTakeResult(
             id: request.id, ok: ok, outcome: record?.outcome?.rawValue, receipt: receipt.map { String(describing: $0) },
             receiptKind: receipt.map(Self.kind), conversation: recipient?.conversation, agent: recipient?.agent, request: recipient?.request,
             hud: after.hud,
             problem: why, observesInput: after.observesInput,
-            history: after.historyEntry != before.historyEntry ? after.historyEntry : nil)
+            history: after.historyEntry != before.historyEntry ? after.historyEntry : nil,
+            mode: record?.modeName, engine: record == nil ? nil : after.engine)
     }
 
     nonisolated static func kind(of receipt: AgentReceipt) -> String {
@@ -473,12 +511,16 @@ enum ScriptedTakeCLI {
             encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
             return (try? encoder.encode(result)).flatMap { String(data: $0, encoding: .utf8) } ?? "{}"
         }
+        if let text = result.text, let destination = result.destination, let mode = result.mode, let engine = result.engine {
+            return "agent-take: dry run — \(mode) — \(engine) — \(destination): \(text)"
+        }
         let said = [result.outcome, result.receipt, result.hud].compactMap { $0 }.joined(separator: " \u{2014} ")
         return result.ok ? "agent-take: \(said)" : "agent-take: not delivered \u{2014} \(result.problem ?? "")\(said.isEmpty ? "" : " \u{2014} " + said)"
     }
 
     static func run(
-        text: String?, wav: String?, mode: String?, timeout: TimeInterval, supportDir: URL, allowed: Bool, json: Bool = false, waitReply: Double? = nil
+        text: String?, wav: String?, mode: String?, timeout: TimeInterval, supportDir: URL, allowed: Bool, json: Bool = false, waitReply: Double? = nil,
+        dryRun: Bool = false, engine: String? = nil
     ) -> Int32 {
         guard allowed else {
             print("agent-take: this build doesn\u{2019}t take scripted takes. Use a development build: KeyScribeDev, or a build whose target sets KEYSCRIBE_DEVELOPMENT_TOOLS to YES.")
@@ -506,7 +548,8 @@ enum ScriptedTakeCLI {
         guard let clip else { return 2 }
         let timeout = min(timeout + (waitReply ?? 0), ScriptedTakeInbox.longestWait)
         let request = ScriptedTakeRequest(
-            id: id, wav: clip, transcript: wav == nil ? text : nil, mode: mode, caller: getpid(), issued: Date(), waitReply: waitReply)
+            id: id, wav: clip, transcript: wav == nil ? text : nil, mode: mode, caller: getpid(), issued: Date(),
+            waitReply: waitReply, dryRun: dryRun ? true : nil, engine: engine)
         do {
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             let pending = folder.appendingPathComponent("\(id).pending")

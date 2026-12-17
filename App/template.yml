@@ -17,7 +17,7 @@
 #
 # A distribution's local development target sets KEYSCRIBE_DEVELOPMENT_TOOLS: YES to take the development tools
 # (scripted takes with --agent-take, the HUD previews). Such a build makes scripted takes only in a mode that
-# sends to agents; upstream's dev build takes any mode. Leave it NO, and check it is NO, on any build that is
+# sends to agents, or a --dry-run take in any mode; upstream's dev build takes any mode. Leave it NO, and check it is NO, on any build that is
 # handed out: any process of the user's can ask for a scripted take, and nothing ties the request to a person.
 # A bundle identifier ending in .dev is read as upstream's dev build itself (its tools, support folder and
 # keychain service, whatever this setting says), so a distribution's dev target uses another suffix.

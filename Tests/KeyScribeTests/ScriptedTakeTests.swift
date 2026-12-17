@@ -110,21 +110,24 @@ struct ScriptedTakeTests {
         let engines = ScriptedEngines()
         let base = Engine()
         engines.arm("tell docs run the tests")
-        let scripted = engines.engine(for: base)
+        let provider = try SpeechEngineProvider(engines: [base], activeId: base.id)
+        let scripted = engines.engine(for: provider)
         #expect(scripted.id == base.id)
         #expect(scripted.captureSampleRate == base.captureSampleRate)
         #expect(!scripted.supportsSampleInput)
         #expect(try await scripted.transcribe(wavURL: URL(fileURLWithPath: "/x.wav"), biasTerms: []) == "tell docs run the tests")
-        let next = engines.engine(for: base)
+        let next = engines.engine(for: provider)
         #expect(try await next.transcribe(samples: [], sampleRate: 24000, biasTerms: []) == "heard from samples")
     }
 
     @MainActor class Target: ScriptedTakeTarget {
         var steps: [String] = []
+        var takeID = UUID()
         var recording = false
         var idle = true
         var published = 0
         var outcome: DictationRecord.Outcome? = .inserted
+        var recordError: String?
         var receipts = 0
         var receipt: AgentReceipt? = .sent("docs")
         var recipient: ScriptedTakeRecipient? = ScriptedTakeRecipient(conversation: "claude:abc-123", agent: "claude", request: "req-1")
@@ -138,19 +141,24 @@ struct ScriptedTakeTests {
         var duringFinish: (() -> Void)?
         var modes = ["agent-mode": ScriptedTakeMode(id: "agent-mode", sendsToAgents: true), "": ScriptedTakeMode(id: "agent-mode", sendsToAgents: true)]
         func scriptedTakeMode(_ named: String?) -> ScriptedTakeMode? { modes[named ?? ""] }
-        func setNextModeOverride(id: String?) { steps.append("mode \(id ?? "-")") }
-        func pressForScriptedTake() {
-            steps.append("press")
+        func scriptedEngineProblem(_ id: String) -> String? { nil }
+        func pressForScriptedTake(modeId: String, dryRun: Bool) -> UUID? {
+            steps += ["mode \(modeId)", "press"]
             idle = false
             recording = true
+            return takeID
         }
-        func releaseForScriptedTake() {
+        func releaseForScriptedTake(_ id: UUID) {
             steps.append("release")
             recording = false
         }
-        var isRecordingForScriptedTake: Bool { recording }
+        func scriptedTakeState(_ id: UUID) -> DictationState? {
+            guard id == takeID, !idle else { return nil }
+            return recording ? .recording : .arming
+        }
         var isIdleForScriptedTake: Bool { idle }
-        func finishScriptedTake() async {
+        var isQuiescentForScriptedDryRun: Bool { idle }
+        func finishScriptedTake(_ id: UUID) async {
             steps.append("finish")
             duringFinish?()
             idle = true
@@ -165,6 +173,7 @@ struct ScriptedTakeTests {
         var scriptedTakeMarks: ScriptedTakeMarks {
             var record = DictationRecord(modeName: "Agent")
             record.outcome = outcome
+            record.error = recordError
             return ScriptedTakeMarks(
                 records: published, record: record, receipts: receipts, receipt: receipt, recipient: recipient, hud: hudSays,
                 acted: acted, actedOn: actedOn, observesInput: observesInput, historyEntry: historyEntry)
@@ -256,8 +265,8 @@ struct ScriptedTakeTests {
     @Test func aTakeThatWaitsForItsReplyReportsTheReplyToItsOwnRequestOnly() async throws {
         final class Replying: Target {
             var replies: ScriptedReplies?
-            override func finishScriptedTake() async {
-                await super.finishScriptedTake()
+            override func finishScriptedTake(_ id: UUID) async {
+                await super.finishScriptedTake(id)
                 replies?.noteAnswer(origin: "someone-else", answer: "not this one")
                 replies?.noteAnswer(origin: "req-1", answer: "All four tests pass.")
             }
@@ -435,7 +444,11 @@ struct ScriptedTakeTests {
 
     @Test func aTakeThatNeverStartsRecordingIsReleasedAndReported() async throws {
         final class Stuck: Target {
-            override func pressForScriptedTake() { steps.append("press") }
+            override func pressForScriptedTake(modeId: String, dryRun: Bool) -> UUID? {
+                steps += ["mode \(modeId)", "press"]
+                idle = false
+                return takeID
+            }
         }
         let stuck = Stuck()
         let runner = ScriptedTakeRunner(
@@ -443,7 +456,45 @@ struct ScriptedTakeTests {
         let result = try await take(runner, ScriptedTakeRequest(id: "r4", wav: try wav().path, transcript: nil, mode: nil, caller: getpid(), issued: Date()))
         #expect(!result.ok)
         #expect(result.problem == "The take never started recording.")
-        #expect(stuck.steps == ["mode agent-mode", "press", "release"])
+        #expect(stuck.steps == ["mode agent-mode", "press", "release", "finish"])
+    }
+
+    @Test func aCancelledScriptedTakeNeverReleasesItsSuccessor() async throws {
+        final class Replaced: Target {
+            override func pressForScriptedTake(modeId: String, dryRun: Bool) -> UUID? {
+                let pressed = super.pressForScriptedTake(modeId: modeId, dryRun: dryRun)
+                takeID = UUID()
+                return pressed
+            }
+        }
+        let target = Replaced()
+        let runner = ScriptedTakeRunner(target: target, capture: ScriptedCapture(Microphone()), engines: ScriptedEngines())
+        let result = try await take(runner, ScriptedTakeRequest(id: "replaced", wav: try wav().path, caller: getpid(), issued: Date(), dryRun: true))
+        #expect(!result.ok)
+        #expect(result.problem == "The take was cancelled.")
+        #expect(target.recording)
+        #expect(target.steps == ["mode agent-mode", "press"])
+    }
+
+    @Test(arguments: [false, true], [false, true])
+    func scriptedTakeReportsItsOwnEarlyRecordError(dryRun: Bool, sessionStarted: Bool) async throws {
+        final class Failed: Target {
+            var sessionStarted = false
+            override func pressForScriptedTake(modeId: String, dryRun: Bool) -> UUID? {
+                published += 1
+                return sessionStarted ? takeID : nil
+            }
+        }
+        let target = Failed()
+        target.sessionStarted = sessionStarted
+        target.outcome = .failed
+        target.recordError = "Could not start the microphone"
+        let runner = ScriptedTakeRunner(target: target, capture: ScriptedCapture(Microphone()), engines: ScriptedEngines())
+        let result = try await take(runner, .init(id: "failed", wav: try wav().path, caller: getpid(), issued: Date(), dryRun: dryRun))
+        #expect(!result.ok)
+        #expect(result.problem == target.recordError)
+        #expect(result.outcome == "failed")
+        #expect(target.steps.isEmpty)
     }
 
     @Test func aTakeWhoseAgentDidNotGetItIsNotOk() async throws {
@@ -526,7 +577,7 @@ struct ScriptedTakeTests {
 
     @Test func aTakeThatPublishedNoRecordIsNotOkAndAnOlderRecordIsNotReported() async throws {
         final class Silent: Target {
-            override func finishScriptedTake() async {
+            override func finishScriptedTake(_ id: UUID) async {
                 steps.append("finish")
                 idle = true
             }
@@ -542,9 +593,10 @@ struct ScriptedTakeTests {
 
     @Test func aPressThatFailsEarlyStopsWaitingAtOnceAndLeavesNothingArmed() async throws {
         final class Refusing: Target {
-            override func pressForScriptedTake() {
-                steps.append("press")
+            override func pressForScriptedTake(modeId: String, dryRun: Bool) -> UUID? {
+                steps += ["mode \(modeId)", "press"]
                 published += 1
+                return nil
             }
         }
         let target = Refusing()
@@ -557,7 +609,9 @@ struct ScriptedTakeTests {
         #expect(ContinuousClock.now - started < .seconds(5))
         #expect(!result.ok)
         #expect(result.outcome == "failed")
-        #expect(try await engines.engine(for: Engine()).transcribe(wavURL: URL(fileURLWithPath: "/x.wav"), biasTerms: []) == "heard by the engine")
+        let base = Engine()
+        let provider = try SpeechEngineProvider(engines: [base], activeId: base.id)
+        #expect(try await engines.engine(for: provider).transcribe(wavURL: URL(fileURLWithPath: "/x.wav"), biasTerms: []) == "heard by the engine")
         #expect(try await capture.start(sampleRate: 16000, wantsSamples: false).lastPathComponent.hasPrefix("ks-mic-"))
     }
 

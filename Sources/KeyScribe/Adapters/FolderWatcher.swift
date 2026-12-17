@@ -11,7 +11,10 @@ final class FolderWatcher {
     private var stream: FSEventStreamRef?
     private let box: Box
 
-    init?(folders: [URL], latency: TimeInterval = 0.5, onChange: @escaping @Sendable () -> Void) {
+    init?(
+        folders: [URL], latency: TimeInterval = 0.5, queue: DispatchQueue = .global(qos: .utility),
+        onChange: @escaping @Sendable () -> Void
+    ) {
         guard !folders.isEmpty else { return nil }
         self.folders = folders
         box = Box(onChange)
@@ -19,15 +22,14 @@ final class FolderWatcher {
             guard let info else { return }
             Unmanaged<Box>.fromOpaque(info).takeUnretainedValue().onChange()
         }
-        var context = FSEventStreamContext(
-            version: 0, info: Unmanaged.passUnretained(box).toOpaque(), retain: nil, release: nil, copyDescription: nil)
+        var context = FSEventStreamContext.retaining(box)
         guard let stream = FSEventStreamCreate(
             nil, callback, &context, folders.map(\.path) as CFArray,
             FSEventStreamEventId(kFSEventStreamEventIdSinceNow), latency,
             FSEventStreamCreateFlags(kFSEventStreamCreateFlagNoDefer))
         else { return nil }
         self.stream = stream
-        FSEventStreamSetDispatchQueue(stream, DispatchQueue.global(qos: .utility))
+        FSEventStreamSetDispatchQueue(stream, queue)
         FSEventStreamStart(stream)
     }
 

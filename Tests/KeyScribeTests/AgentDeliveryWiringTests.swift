@@ -412,7 +412,9 @@ struct AgentDeliveryWiringTests {
         inputs.onInput = { [weak controller] in controller?.noteUserInput(at: $0) }
         hub.onNotice = { [weak controller] in controller?.showAgentNotice($0, request: $1, conversation: $2) }
         hub.onForget = { [weak controller] in controller?.forgetAgentReceipt(request: $0) }
-        hub.onLeftInPromptBox = { [weak controller] in controller?.sendLeftInPromptBox(request: $0, conversation: $1, handle: $2) }
+        hub.onLeftInPromptBox = { [weak controller] request, conversation, handle in
+            Task { await controller?.sendLeftInPromptBox(request: request, conversation: conversation, handle: handle) }
+        }
         hub.onDelivery = { [weak controller] in controller?.recordAgentDelivery($1, request: $0) }
         controller.agentNoticeDelayOverride = .milliseconds(10)
         return Rig(
@@ -5143,6 +5145,35 @@ struct AgentDeliveryWiringTests {
         let entry = await settled(rig) { $0?.summary != "Sent to keyscribe" }
         #expect(rig.returns.pressed.isEmpty)
         #expect(entry?.summary?.contains("Press Return there to send it") == true)
+    }
+
+    @Test func aSteerInThePromptBoxWaitsForAScriptedTakeDryRunToEnd() async throws {
+        let (rig, request) = try #require(await steeredTake(features: ["readiness", "steer", "fill"]))
+        defer { rig.cleanUp() }
+        rig.controller.clearPassiveHUD()
+        try #require(rig.controller.isQuiescentForScriptedDryRun)
+        let dryRun = try #require(rig.controller.pressForScriptedTake(modeId: Mode.agentModeId, dryRun: true))
+        try #require(await waitFor { rig.controller.scriptedTakeState(dryRun) == .recording })
+        rig.returns.typedBy = "claude:s1"
+        var dispatch: Task<Void, Never>?
+        rig.hub.onLeftInPromptBox = { request, conversation, handle in
+            dispatch = Task { await rig.controller.sendLeftInPromptBox(request: request, conversation: conversation, handle: handle) }
+        }
+        defer { rig.hub.onLeftInPromptBox = nil }
+        rig.hub.handle(.turnComplete(session: "claude:s1", reason: "aborted", answer: ""))
+        rig.hub.handle(.refused(request: request, reason: "filled"))
+        let callback = try #require(dispatch)
+        await callback.value
+        #expect(rig.hub.isLeftInPromptBox(request, in: "claude:s1"))
+        #expect(rig.returns.pressed.isEmpty)
+
+        rig.controller.releaseForScriptedTake(dryRun)
+        await rig.controller.finishScriptedTake(dryRun)
+        #expect(await waitFor { !rig.hub.isLeftInPromptBox(request, in: "claude:s1") })
+        #expect(rig.returns.pressed == [.return])
+        rig.controller.waitForHistoryWrites()
+        #expect(rig.history.entries().first?.summary == "Sent to keyscribe")
+        #expect(rig.history.entries().first?.steps == nil)
     }
 
     @Test func aSteeredTakeLeftInThePromptBoxAfterEscIsNeverSentWithReturnWhileARecordingIsOpen() async {

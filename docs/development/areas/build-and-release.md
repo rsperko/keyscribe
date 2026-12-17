@@ -82,7 +82,9 @@ build takes it only in a mode that sends to agents, the dev build in any mode): 
 runs on it (corpus clips, or accents made with `say -v` or the voices corpus). Only the microphone, and for text the
 speech model, are replaced; the press, delivery, receipts, History and the reply are the real path. It exits zero
 only when the take published a successful result and, in an Agent mode, its agent was sent the message; a held
-or queued message is not delivered yet. A request whose command has stopped waiting, or that was left over when
+or queued message is not delivered yet. `--dry-run` stops the take before its output and prints the mode, engine,
+destination and text instead, in any mode, and `--engine <id>` picks the speech model for one take; that is the
+live check for speech-model and pipeline changes (`stt-engines.md`, *Checking a change live*). A request whose command has stopped waiting, or that was left over when
 the app started, is dropped, never taken. Full from-source build, prerequisites, and signing live
 in **`BUILD.md`**.
 
