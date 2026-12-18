@@ -97,13 +97,17 @@ def cost(model, seconds, response=None):
     if provider == "openai":
         incoming = (usage.get("input_token_details") or {}).get("audio_tokens", usage.get("input_tokens"))
         outgoing = usage.get("output_tokens")
+    elif name == "gemini-transcribe-1":
+        usage = (response or {}).get("usage") or {}
+        incoming = usage.get("total_input_tokens")
+        outgoing = usage.get("total_output_tokens", 0) + usage.get("total_thought_tokens", 0) if incoming is not None else None
     else:
         incoming = usage.get("promptTokenCount")
         outgoing = usage.get("candidatesTokenCount", 0) + usage.get("thoughtsTokenCount", 0) if incoming is not None else None
     estimated = incoming is None or outgoing is None
     if estimated:
         incoming = seconds * (15 if provider == "openai" else 32) if incoming is None else incoming
-        outgoing = (300 if provider == "gemini" and name != "gemini-transcribe-1" else 50) if outgoing is None else outgoing
+        outgoing = (100 if provider == "gemini" and name != "gemini-transcribe-1" else 50) if outgoing is None else outgoing
     a, b = PRICES[model]
     return (a * incoming + b * outgoing) / 1e6, estimated
 
