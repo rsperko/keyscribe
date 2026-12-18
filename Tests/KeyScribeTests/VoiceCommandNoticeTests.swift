@@ -5,10 +5,8 @@ import Testing
 
 @MainActor
 struct VoiceCommandNoticeTests {
-    @Test func acknowledgmentsPersistIndependentlyForEachConfiguration() throws {
-        let suite = "keyscribe-notices-\(UUID().uuidString)"
-        let defaults = try #require(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
+    @Test func acknowledgmentsPersistIndependentlyForEachConfiguration() {
+        let defaults = ScratchDefaults.make()
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         let notices = VoiceCommandNotices(supportDir: dir, defaults: defaults)
         #expect(notices.needsAcknowledgment(.apps))
@@ -23,10 +21,8 @@ struct VoiceCommandNoticeTests {
         #expect(other.needsAcknowledgment(.apps))
     }
 
-    @Test func enablingCommandsWaitsForAcknowledgmentAndCancelKeepsThemOff() throws {
-        let suite = "keyscribe-notices-\(UUID().uuidString)"
-        let defaults = try #require(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
+    @Test func enablingCommandsWaitsForAcknowledgmentAndCancelKeepsThemOff() {
+        let defaults = ScratchDefaults.make()
         let notices = VoiceCommandNotices(supportDir: URL(fileURLWithPath: "/test"), defaults: defaults)
         var saved: [Settings] = []
         let model = SettingsModel(
@@ -70,10 +66,8 @@ struct VoiceCommandNoticeTests {
         #expect(!last.features.isEnabled(.findInApps))
     }
 
-    @Test func resettingConfigurationRestoresBothNotices() throws {
-        let suite = "keyscribe-notices-\(UUID().uuidString)"
-        let defaults = try #require(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
+    @Test func resettingConfigurationRestoresBothNotices() {
+        let defaults = ScratchDefaults.make()
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         let notices = VoiceCommandNotices(supportDir: dir, defaults: defaults)
         notices.acknowledge(.apps)

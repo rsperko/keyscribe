@@ -31,7 +31,7 @@ struct ResetToolTests {
     }
 
     private func ephemeralDefaults() -> UserDefaults {
-        let d = UserDefaults(suiteName: "reset-test-\(UUID().uuidString)")!
+        let d = ScratchDefaults.make()
         d.set(true, forKey: ResetTool.firstRunKey)
         return d
     }

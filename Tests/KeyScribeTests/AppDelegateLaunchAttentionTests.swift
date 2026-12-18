@@ -34,7 +34,7 @@ struct AppDelegateLaunchAttentionTests {
     }
 
     @Test func routingPersistsTheVerdictAcrossLaunchesAndPresentsOnlyOnLoss() {
-        let defaults = UserDefaults(suiteName: "launch-attention-\(UUID().uuidString)")!
+        let defaults = ScratchDefaults.make()
         var presented: [SettingsDestination] = []
         func launch(accessibilityGranted: Bool) {
             AppDelegate.routeLaunchAttention(
@@ -54,7 +54,7 @@ struct AppDelegateLaunchAttentionTests {
     }
 
     @Test func routingRecordsTheVerdictEvenWhenOnboardingOwnsTheLaunch() {
-        let defaults = UserDefaults(suiteName: "launch-attention-\(UUID().uuidString)")!
+        let defaults = ScratchDefaults.make()
         var presented: [SettingsDestination] = []
         AppDelegate.routeLaunchAttention(
             firstRunCompleted: false, accessibilityGranted: true, defaults: defaults

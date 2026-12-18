@@ -6,7 +6,7 @@ import Testing
 @MainActor
 struct SpeakingHUDTests {
     private func scratchDefaults() -> UserDefaults {
-        UserDefaults(suiteName: "speaking-hud-\(UUID().uuidString)")!
+        ScratchDefaults.make()
     }
 
     @Test func aReleasedSpeakingHUDTakesItsPanelOffTheScreen() {

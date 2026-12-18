@@ -7,7 +7,7 @@ import Testing
 struct SpeakingSourceTests {
     private func panel() -> SpeakingHUDController {
         SpeakingHUDController(
-            escape: FakeChordRegistrar(), defaults: UserDefaults(suiteName: "speaking-source-\(UUID().uuidString)")!, displays: .unfocused)
+            escape: FakeChordRegistrar(), defaults: ScratchDefaults.make(), displays: .unfocused)
     }
 
     @MainActor private final class Opener {

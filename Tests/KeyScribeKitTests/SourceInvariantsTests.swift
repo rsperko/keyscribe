@@ -188,6 +188,20 @@ struct SourceInvariantsTests {
         #expect(found("Sources/KeyScribe/Take/AgentTake.swift", "ConfigRef(AgentKind.init(id: name, displayName: name, connectorName: \"\"), among: kinds)").count == 1)
     }
 
+    @Test func testsTakeThrowawayDefaultsOnlyFromScratchDefaults() throws {
+        let sources = try SourceInvariants.swiftFiles(under: Self.repoRoot, in: "Tests")
+        #expect(sources["Tests/KeyScribeTests/ScratchDefaults.swift"] != nil)
+        let rule = SourceRule(
+            pattern: #"\bUserDefaults(\s*\.init)?\s*\(\s*suiteName\s*:"#,
+            allowed: ["Tests/KeyScribeTests/ScratchDefaults.swift": 1],
+            reason: "A test's own suite leaves its plist in ~/Library/Preferences even after removePersistentDomain; "
+                + "ScratchDefaults.make() keeps it in a temporary folder the test process removes when it exits.")
+        #expect(rule.violations(in: sources).isEmpty, "\(rule.reason)\n\(rule.violations(in: sources).joined(separator: "\n"))")
+        for line in ["let d = UserDefaults" + "(suiteName: name)!", "let d = UserDefaults" + ".init(suiteName: name)!"] {
+            #expect(rule.violations(in: ["Tests/KeyScribeTests/X.swift": line]).count == 1, "\(line)")
+        }
+    }
+
     @Test func aMatchInAFileOffTheAllowlistIsAViolation() {
         let rule = SourceRule(pattern: #"\bforbidden\("#, allowed: ["Sources/A.swift": 1], reason: "r")
         let found = rule.violations(in: ["Sources/A.swift": "forbidden()", "Sources/B.swift": "x = forbidden()"])

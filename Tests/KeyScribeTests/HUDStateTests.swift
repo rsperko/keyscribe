@@ -723,7 +723,7 @@ struct HUDStateTests {
 
     @Test func eachTakeAppearsOnTheFocusedWindowsDisplayAndStaysThereUntilItEnds() throws {
         let screens = FakeDisplays([1: CGRect(x: 0, y: 0, width: 800, height: 600), 2: CGRect(x: 900, y: 0, width: 800, height: 900)])
-        let defaults = UserDefaults(suiteName: "hud-\(UUID().uuidString)")!
+        let defaults = ScratchDefaults.make()
         HUDAnchorStore.save(.bottomCenter, defaults)
         let hud = HUDController(defaults: defaults, escape: FakeChordRegistrar(), displays: screens.displays)
         defer { hud.render(.hidden) }
@@ -754,7 +754,7 @@ struct HUDStateTests {
         let roster = AgentRoster(frozen: conversations, live: conversations, focused: nil)
         let screens = FakeDisplays([1: CGRect(x: 0, y: 0, width: 800, height: 400), 2: CGRect(x: 900, y: 0, width: 800, height: 1400)])
         let hud = HUDController(
-            defaults: UserDefaults(suiteName: "hud-\(UUID().uuidString)")!, escape: FakeChordRegistrar(), displays: screens.displays)
+            defaults: ScratchDefaults.make(), escape: FakeChordRegistrar(), displays: screens.displays)
         defer { hud.render(.hidden) }
 
         screens.focused = 1
@@ -768,7 +768,7 @@ struct HUDStateTests {
         #expect(tall.height > short.height)
 
         let fresh = HUDController(
-            defaults: UserDefaults(suiteName: "hud-\(UUID().uuidString)")!, escape: FakeChordRegistrar(), displays: screens.displays)
+            defaults: ScratchDefaults.make(), escape: FakeChordRegistrar(), displays: screens.displays)
         defer { fresh.render(.hidden) }
         fresh.render(.recording(mode: "Agent", level: 0, latchedTrigger: nil, agents: roster))
         #expect(try #require(fresh.panelFrame).height == tall.height)
@@ -776,7 +776,7 @@ struct HUDStateTests {
 
     @Test func aDisplayThatChangesWhileTheHUDIsUpMovesItAndOneThatGoesAwayIsNotUsedAgain() throws {
         let screens = FakeDisplays([1: CGRect(x: 0, y: 0, width: 800, height: 600), 2: CGRect(x: 900, y: 0, width: 800, height: 600)])
-        let defaults = UserDefaults(suiteName: "hud-\(UUID().uuidString)")!
+        let defaults = ScratchDefaults.make()
         HUDAnchorStore.save(.bottomCenter, defaults)
         let hud = HUDController(defaults: defaults, escape: FakeChordRegistrar(), displays: screens.displays)
         defer { hud.render(.hidden) }
@@ -799,7 +799,7 @@ struct HUDStateTests {
 
     @Test func aDoubleTapTakeLeavesKeyFocusWithTheAppAndClaimsEscapeInstead() {
         let escape = FakeChordRegistrar()
-        let hud = HUDController(defaults: UserDefaults(suiteName: "hud-\(UUID().uuidString)")!, escape: escape)
+        let hud = HUDController(defaults: ScratchDefaults.make(), escape: escape)
         defer { hud.render(.hidden) }
         var cancels = 0
         hud.canCancel = { true }
@@ -822,7 +822,7 @@ struct HUDStateTests {
     @Test func aRefusedEscapeClaimFallsBackToKeyFocusSoEscapeStillCancels() {
         let escape = FakeChordRegistrar()
         escape.refuses = true
-        let hud = HUDController(defaults: UserDefaults(suiteName: "hud-\(UUID().uuidString)")!, escape: escape)
+        let hud = HUDController(defaults: ScratchDefaults.make(), escape: escape)
         defer { hud.render(.hidden) }
         var cancels = 0
         hud.canCancel = { true }
@@ -839,7 +839,7 @@ struct HUDStateTests {
 
     @Test func otherTakesKeepKeyFocusAndAlsoClaimEscape() {
         let escape = FakeChordRegistrar()
-        let hud = HUDController(defaults: UserDefaults(suiteName: "hud-\(UUID().uuidString)")!, escape: escape)
+        let hud = HUDController(defaults: ScratchDefaults.make(), escape: escape)
         defer { hud.render(.hidden) }
         hud.canCancel = { true }
         hud.setKeyFocusFree(true)
@@ -851,7 +851,7 @@ struct HUDStateTests {
 
     @Test func aClaimedEscapeWithNothingToCancelDoesNothing() throws {
         let escape = FakeChordRegistrar()
-        let hud = HUDController(defaults: UserDefaults(suiteName: "hud-\(UUID().uuidString)")!, escape: escape)
+        let hud = HUDController(defaults: ScratchDefaults.make(), escape: escape)
         defer { hud.render(.hidden) }
         var cancels = 0
         var cancellable = true
@@ -867,7 +867,7 @@ struct HUDStateTests {
 
     @Test func escapeDoesWhatEachDrawersWayOutDoes() throws {
         let escape = FakeChordRegistrar()
-        let hud = HUDController(defaults: UserDefaults(suiteName: "hud-\(UUID().uuidString)")!, escape: escape)
+        let hud = HUDController(defaults: ScratchDefaults.make(), escape: escape)
         defer { hud.render(.hidden) }
         var dismissed: [Int] = []
         var cancels = 0
@@ -964,7 +964,7 @@ struct HUDStateTests {
         #expect(waiting.escapeRecovery == "Click the HUD, then press Esc to cancel.")
         #expect(!waiting.isPassive)
         let escape = FakeChordRegistrar()
-        let hud = HUDController(defaults: UserDefaults(suiteName: "hud-\(UUID().uuidString)")!, escape: escape)
+        let hud = HUDController(defaults: ScratchDefaults.make(), escape: escape)
         defer { hud.render(.hidden) }
         var cancels = 0
         hud.canCancel = { true }
@@ -976,7 +976,7 @@ struct HUDStateTests {
 
     @Test func waitingForCheckAudioClaimsEscapeFromAnyAppWithoutTakingKeyFocus() throws {
         let escape = FakeChordRegistrar()
-        let hud = HUDController(defaults: UserDefaults(suiteName: "hud-\(UUID().uuidString)")!, escape: escape)
+        let hud = HUDController(defaults: ScratchDefaults.make(), escape: escape)
         defer { hud.render(.hidden) }
         var cancels = 0
         hud.canCancel = { true }
@@ -995,7 +995,7 @@ struct HUDStateTests {
     }
 
     @Test func clickingDiscardDictationDiscardsItWithoutTakingKeyFocus() throws {
-        let hud = HUDController(defaults: UserDefaults(suiteName: "hud-\(UUID().uuidString)")!, escape: FakeChordRegistrar())
+        let hud = HUDController(defaults: ScratchDefaults.make(), escape: FakeChordRegistrar())
         var discards = 0
         hud.canCancel = { true }
         hud.onEscapeCancel = { discards += 1 }

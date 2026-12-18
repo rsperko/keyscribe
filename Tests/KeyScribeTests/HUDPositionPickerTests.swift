@@ -24,7 +24,7 @@ struct HUDPositionPickerTests {
         private(set) var picker: HUDPositionPickerController!
 
         init() {
-            let defaults = UserDefaults(suiteName: "hud-position-\(UUID().uuidString)")!
+            let defaults = ScratchDefaults.make()
             self.defaults = defaults
             let hud = HUDController(defaults: defaults)
             self.hud = hud
