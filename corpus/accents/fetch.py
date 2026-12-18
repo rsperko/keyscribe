@@ -28,6 +28,7 @@ SD = "https://github.com/ffaisal93/SD-QA"
 SD_RAW = "https://raw.githubusercontent.com/ffaisal93/SD-QA/c49e9ebb5adb6a0afc560d31e2248fbcc7984a9d/"
 GLOBE = HF + "MushanW/GLOBE"
 AFRI = HF + "intronhealth/afrispeech-200"
+CLOUD = {"globe", "vctk", "sdqa"}
 AFRI_STEP = f"Sign in to Hugging Face, open {AFRI}, submit the access request and accept the terms. Wait for Intron Health's approval."
 SOURCES = {
     "globe": ("CC0 1.0", GLOBE, "Common Voice fallback; enhanced/resampled public parquet", "No copyright restrictions under CC0"),
@@ -356,7 +357,7 @@ def ledger():
             for clip in manifest["clips"]:
                 with wave.open(str(folder / clip["file"]), "rb") as wav:
                     seconds += wav.getnframes() / wav.getframerate()
-        print(f"| {name} | {license_} | {url} | {method} | {speakers} | {clips} | {seconds / 60:.2f} | {allows}. Local evaluation only; never committed or shipped. |")
+        print(f"| {name} | {license_} | {url} | {method} | {speakers} | {clips} | {seconds / 60:.2f} | {allows}. {'Local evaluation and the cloud models in cloud.py' if name in CLOUD else 'Local evaluation only'}; never committed or shipped. |")
 
 
 def main():
