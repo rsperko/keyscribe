@@ -739,10 +739,9 @@ roster in code). Three settings carry architecture rather than presentation:
 Optional, **on-device only** (a **`history/` directory with one JSONL file per day**, append-only),
 never synced. A **simple retention policy** bounds it (delete day-files older than N days). Per-mode "exclude from
 history." Dictations in password fields or fields KeyScribe cannot check are never written to history,
-regardless of the global or per-mode setting. A password field focused during recording can go unseen
-until insertion: some apps (observed in VS Code and Claude desktop) report no focused field while the
-recording HUD holds key focus, so the commit-time check passes and the transcript can reach the rewrite;
-the insertion-time check, after the HUD gives up key focus, still keeps the take out of history.
+regardless of the global or per-mode setting. A password field focused during recording can go unseen:
+some apps (observed in VS Code and Claude desktop) report no focused field while the recording HUD holds
+key focus, so the commit-time check passes and the transcript can reach the rewrite.
 
 **Stored per entry:** raw transcription, the mode used, the **exact prompt sent to the LLM**, and the
 **final text pasted/inserted**. History can be searched, summarized, and exported as Markdown, plain
