@@ -1127,6 +1127,7 @@ final class DictationController {
         // invisible; finishDraining keeps the engine running just long enough to capture the final word.
         hud.present(.transcribing(mode: hudTitle))
         let drainStart = DispatchTime.now()
+        let identity = session?.identity
         dictationTask = Task { @MainActor [weak self] in
             guard let self else { return }
             guard let url = await self.audio.finishDraining() else {
@@ -1181,7 +1182,8 @@ final class DictationController {
                 }
                 return
             }
-            await self.transcribeAndInsert(url: url, audioSeconds: audioSeconds, samples: samples, reading: reading)
+            if Task.isCancelled { return }
+            await self.transcribeAndInsert(identity: identity, url: url, audioSeconds: audioSeconds, samples: samples, reading: reading)
         }
     }
 
@@ -1646,8 +1648,10 @@ final class DictationController {
         set { transcriber.recoveryObserver = newValue }
     }
 
-    private func transcribeAndInsert(url: URL, audioSeconds: Double?, samples: [Float]? = nil, reading: SpeechPresenceReading? = nil) async {
-        let identity = session?.identity
+    private func transcribeAndInsert(
+        identity: DictationIdentity?, url: URL, audioSeconds: Double?, samples: [Float]? = nil,
+        reading: SpeechPresenceReading? = nil
+    ) async {
         var transcribesWithoutTheMode = session?.capturedRecognitionBias == false
         if !transcribesWithoutTheMode { await settleModeAndTarget() }
         let commitSecurityProbe = Task { @MainActor [weak self, snapshotAsync, hud] in

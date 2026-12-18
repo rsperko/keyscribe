@@ -166,6 +166,7 @@ struct FocusHidingAppTests {
         #expect(result.llmCalls == 0)
         #expect(result.historyEntries.isEmpty)
         #expect(result.keptLocalForField == true)
+        #expect(result.decision == .insert)
     }
 
     @Test func aNormalFieldInAnAppThatHidesFocusIsStillRewrittenAndRecorded() async {
@@ -217,6 +218,63 @@ struct FocusHidingAppTests {
         await waitFor { app.readsAfterLettingGo > ContextProbe.focusSettleRereads }
         #expect(app.releases == releasesBefore)
         controller.cancel()
+    }
+
+    @Test func aTakeCancelledWhileItsSpeechIsCheckedNeverLetsGoOfTheNextTakesHUD() async throws {
+        let supportDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("keyscribe-stale-presence-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(
+            at: supportDir.appendingPathComponent("modes", isDirectory: true), withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: supportDir) }
+        var settings = Settings.defaults
+        settings.stt = .init(engine: "fixed", eviction: .frugal)
+        settings.duringDictation = .init(otherAudio: .unchanged, keepDisplayAwake: false, sounds: false)
+        let app = HeldRead()
+        let presence = HeldPresence()
+        let controller = DictationController(
+            settings: settings, provider: try SpeechEngineProvider(engines: [FixedEngine()], activeId: "fixed"),
+            config: ConfigCache(supportDir: supportDir), history: nil, hud: app, permits: { _ in true },
+            audio: FakeAudio(url: supportDir.appendingPathComponent("capture.wav")), presenceDetector: presence,
+            insert: { _, _, _, _, _ in true },
+            snapshot: { TargetSnapshot(bundleId: "test.bundle", pid: 100, fieldSecurity: .normal) },
+            snapshotAsync: { await app.read() }, micStatus: { .granted }, accessibilityGranted: { true })
+
+        controller.handleStart()
+        await controller.captureBringUpTask?.value
+        await controller.snapshotAdoptionTask?.value
+        controller.handleCommit()
+        let stale = controller.dictationTask
+        await waitFor { presence.isHolding }
+        controller.cancel()
+        controller.handleStart()
+        await controller.captureBringUpTask?.value
+        await controller.snapshotAdoptionTask?.value
+        let releasesBefore = app.releases
+        presence.letGo()
+        await stale?.value
+        #expect(app.releases == releasesBefore)
+        controller.cancel()
+    }
+
+    private final class HeldPresence: SpeechPresenceDetecting, @unchecked Sendable {
+        private let lock = NSLock()
+        private var held: CheckedContinuation<Void, Never>?
+        private var holding = false
+        var isHolding: Bool { lock.withLock { holding } }
+
+        func read(samples: [Float]?, url: URL, sampleRate: Int) async -> SpeechPresenceReading {
+            await withCheckedContinuation { continuation in
+                lock.withLock {
+                    held = continuation
+                    holding = true
+                }
+            }
+            return SpeechPresenceReading(presence: .speech, peak: 0.5, latencyMs: 1, modelUsed: true, speechStart: nil)
+        }
+
+        func letGo() {
+            lock.withLock { held }?.resume()
+        }
     }
 
     @MainActor private final class HeldRead: HUDPresenting {
