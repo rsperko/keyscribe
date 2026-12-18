@@ -20,7 +20,11 @@ enum ContextProbe {
     }
 
     nonisolated static func fieldSecurity(focused: AXError, subrole: AXError, value: String?) -> FieldSecurity {
-        guard focused == .success else { return .unknown }
+        switch focused {
+        case .success: break
+        case .noValue: return .normal
+        default: return .unknown
+        }
         switch subrole {
         case .success: return value == (kAXSecureTextFieldSubrole as String) ? .secure : .normal
         case .noValue, .attributeUnsupported: return .normal
@@ -118,7 +122,7 @@ enum ContextProbe {
     }
 
     nonisolated private static func fieldSecurity(of focused: (error: AXError, element: AXUIElement?)) -> FieldSecurity {
-        guard let element = focused.element else { return .unknown }
+        guard let element = focused.element else { return fieldSecurity(focused: focused.error, subrole: .failure, value: nil) }
         var ref: CFTypeRef?
         let subrole = AXUIElementCopyAttributeValue(element, kAXSubroleAttribute as CFString, &ref)
         return fieldSecurity(focused: focused.error, subrole: subrole, value: ref as? String)
@@ -131,7 +135,8 @@ enum ContextProbe {
     nonisolated private static func readChild(_ element: AXUIElement, attribute: String) -> (error: AXError, element: AXUIElement?) {
         var ref: CFTypeRef?
         let error = AXUIElementCopyAttributeValue(element, attribute as CFString, &ref)
-        guard error == .success, let ref, CFGetTypeID(ref) == AXUIElementGetTypeID() else { return (error, nil) }
+        guard error == .success else { return (error, nil) }
+        guard let ref, CFGetTypeID(ref) == AXUIElementGetTypeID() else { return (.failure, nil) }
         let child = ref as! AXUIElement
         AXUIElementSetMessagingTimeout(child, 0.1)
         return (error, child)

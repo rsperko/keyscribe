@@ -6,7 +6,8 @@ import Testing
 struct ContextProbeTests {
     @Test(arguments: [
         (AXError.cannotComplete, AXError.success, "AXSecureTextField" as String?, FieldSecurity.unknown),
-        (.noValue, .success, "AXSecureTextField", .unknown),
+        (.noValue, .failure, nil, .normal),
+        (.attributeUnsupported, .failure, nil, .unknown),
         (.apiDisabled, .success, "AXSecureTextField", .unknown),
         (.failure, .success, "AXSecureTextField", .unknown),
         (.success, .success, "AXSecureTextField", .secure),
