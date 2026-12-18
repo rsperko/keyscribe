@@ -1008,7 +1008,7 @@ final class DictationController {
                     self.finishCanceledBringUp(stopAudio: false)
                     return
                 }
-                self.log.error("bring-up failed: \(String(describing: error), privacy: .public)")
+                self.log.error("bring-up failed: \(LoggedError.kind(error), privacy: .public) \(String(describing: error), privacy: .private)")
                 self.session?.inputTransport = self.audio.currentInputTransport
                 if case AudioCaptureError.preferredInputFailed = error {
                     let name = self.settings.audio.inputDeviceName ?? "selected microphone"
@@ -1682,7 +1682,7 @@ final class DictationController {
             } catch {
                 if Task.isCancelled || error is DeadlineExceeded { throw error }
                 engines.invalidateWarm(engine.id)
-                log.notice("model load failed, retrying once (\(engine.id, privacy: .public)): \(error, privacy: .public)")
+                log.notice("model load failed, retrying once (\(engine.id, privacy: .public)): \(LoggedError.kind(error), privacy: .public) \(error, privacy: .private)")
                 try await loadOnce(engine)
             }
         }
@@ -1731,7 +1731,7 @@ final class DictationController {
             engines.invalidateWarm(engine.id)
             let timedOut = error is DeadlineExceeded
             recordModelLoadFailure(engine.id, timedOut, String(describing: error))
-            log.error("model load \(timedOut ? "timed out" : "failed", privacy: .public) (\(engine.id, privacy: .public)): \(error, privacy: .public)")
+            log.error("model load \(timedOut ? "timed out" : "failed", privacy: .public) (\(engine.id, privacy: .public)): \(LoggedError.kind(error), privacy: .public) \(error, privacy: .private)")
             guard await settledBeforeFailing() else { return }
             finishError(timedOut ? "Loading the speech model timed out" : "Could not load the speech model", failure: .speechModel)
         }
@@ -1746,7 +1746,7 @@ final class DictationController {
                     try await loadWithRetry(engine)
                 } catch where !Task.isCancelled {
                     recordModelLoadFailure(engine.id, error is DeadlineExceeded, String(describing: error))
-                    log.error("stand-in load failed (\(engine.id, privacy: .public)), waiting for the selected model: \(error, privacy: .public)")
+                    log.error("stand-in load failed (\(engine.id, privacy: .public)), waiting for the selected model: \(LoggedError.kind(error), privacy: .public) \(error, privacy: .private)")
                     engines.invalidateWarm(engine.id)
                     await useForTake(captureEngine, standIn: false)
                     try Task.checkCancellation()
@@ -1819,7 +1819,7 @@ final class DictationController {
         } catch {
             try? FileManager.default.removeItem(at: url)
             if Task.isCancelled { return }
-            log.error("transcribe failed (\(engine.id, privacy: .public)): \(error, privacy: .public)")
+            log.error("transcribe failed (\(engine.id, privacy: .public)): \(LoggedError.kind(error), privacy: .public) \(error, privacy: .private)")
             guard await settledBeforeFailing() else { return }
             finishError("Transcription failed", failure: .transcription)
             return

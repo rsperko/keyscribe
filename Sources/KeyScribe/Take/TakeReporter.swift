@@ -59,7 +59,7 @@ final class TakeReporter {
                 if let sweepRetention { history.applyRetention(today: today, retentionDays: sweepRetention).logFailures() }
                 return true
             } catch {
-                log.error("history append failed: \(error.localizedDescription, privacy: .public)")
+                log.error("history append failed: \(LoggedError.kind(error), privacy: .public) \(error.localizedDescription, privacy: .private)")
                 return false
             }
         }

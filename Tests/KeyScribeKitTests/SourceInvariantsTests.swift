@@ -67,6 +67,21 @@ struct SourceInvariantsTests {
         #expect(rule.violations(in: ["Sources/KeyScribe/VoiceSweep.swift": "case \"gpu\": .aneTailGpu"]).isEmpty)
     }
 
+    @Test func aTakeErrorLoggedPubliclyIsCaughtInEveryForm() {
+        let rule = SourceInvariants.takeErrorsLogPrivately
+        let path = "Sources/KeyScribe/Take/Transcriber.swift"
+        for line in [
+            #"log.error("failed: \(error, privacy: .public)")"#,
+            #"log.error("failed: \(error.localizedDescription, privacy: .public)")"#,
+            #"log.error("failed: \(String(describing: error), privacy: .public)")"#,
+        ] {
+            #expect(rule.violations(in: [path: line]) == ["\(path):1: \(line)"], "\(line)")
+        }
+        let kept = #"log.error("failed: \(LoggedError.kind(error), privacy: .public) \(error, privacy: .private)")"#
+        #expect(rule.violations(in: [path: kept]).isEmpty)
+        #expect(rule.violations(in: ["Sources/KeyScribe/Adapters/ModelInstallStore.swift": #"log.error("\(error, privacy: .public)")"#]).isEmpty)
+    }
+
     @Test func allUnitsAreCaughtInAnyStatementAboutComputeUnits() {
         let rule = SourceInvariants.allUnitsInComputeStatements
         for text in [

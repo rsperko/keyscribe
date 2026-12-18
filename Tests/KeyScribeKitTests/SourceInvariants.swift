@@ -53,8 +53,16 @@ enum SourceInvariants {
         takesConfiguration: ["WhisperKit("],
         reason: gpuReason)
 
+    static let takeErrorsLogPrivately = SourceRule(
+        pattern: #"\\\((String\(describing: *)?(error|err)\b[^,()]*\)?, *privacy: *\.public\)"#,
+        allowed: [:],
+        reason: "A take's error can carry what was said or what a service answered, and a public log line outlives the "
+            + "take. Log LoggedError.kind(error) publicly and the error itself privately (AGENTS.md).",
+        exempt: { !($0 == "Sources/KeyScribe/DictationController.swift" || $0.hasPrefix("Sources/KeyScribe/Take/")) })
+
     static let rules = [
         gpuUnitNames,
+        takeErrorsLogPrivately,
         SourceRule(
             pattern: #"\bTask\.detached\b"#,
             allowed: [:],
