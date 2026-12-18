@@ -22,6 +22,7 @@ actor AppleEngine: SpeechEngine {
     private static let loadFallback = Mutex<AppleSpeechModelChoice?>(nil)
     private let assetsInstalled = Mutex(false)
     private var assetsReady = false
+    private var installing: Task<Void, Error>?
     // One-shot: preheated at press, consumed by the next transcribe, else rebuilt.
     private var prepared: (analyzer: SpeechAnalyzer, transcriber: AppleTranscriber)?
 
@@ -68,6 +69,14 @@ actor AppleEngine: SpeechEngine {
 
     func loadIfNeeded() async throws {
         guard !assetsReady else { return }
+        if let installing { return try await installing.value }
+        let task = Task { try await install() }
+        installing = task
+        defer { installing = nil }
+        try await task.value
+    }
+
+    private func install() async throws {
         let resolved = try await resolveOnce()
         do {
             try await Self.installAssets(resolved.model, locale: resolved.locale)
@@ -103,7 +112,7 @@ actor AppleEngine: SpeechEngine {
         guard let resolved = try? await resolveOnce() else { return assetsInstalled.withLock { $0 = false } }
         let module = AppleTranscriber(resolved.model, locale: resolved.locale).module
         let installed = await AssetInventory.status(forModules: [module]) == .installed
-        assetsInstalled.withLock { $0 = installed }
+        assetsInstalled.withLock { $0 = installed || assetsReady }
     }
 
     private static func installAssets(_ model: AppleSpeechModel, locale: Locale) async throws {

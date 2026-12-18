@@ -196,7 +196,7 @@ struct ModelPreparationWiringTests {
         try #require(await waitFor { apple.downloads == 1 })
         rig.controller.preloadActiveEngineIfNeeded()
         try #require(await waitFor { apple.checks == 2 })
-        #expect(apple.downloads == 1)
+        #expect(await !waitFor(within: .milliseconds(300)) { apple.downloads > 1 })
 
         if installs {
             await dictate(rig)
@@ -226,6 +226,25 @@ struct ModelPreparationWiringTests {
             #expect(await waitFor { apple.checks == 1 && rig.controller.preparingEngineId == nil })
         }
         #expect(apple.downloads == 0)
+    }
+
+    @Test func aRequestParkedDuringATakeIsDroppedWhenTheSelectionMovesAway() async throws {
+        let prepared = Prepared()
+        let whisper = Engine("whisper", "Whisper", prepared: prepared)
+        let parakeet = Engine("parakeet-ultra", "Parakeet", prepared: prepared)
+        let apple = apple(prepared)
+        apple.loadsWithoutDownload = false
+        let rig = rig([whisper, parakeet, apple], prepared: prepared)
+        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+
+        rig.controller.handleStart()
+        await rig.controller.captureBringUpTask?.value
+        rig.controller.preloadActiveEngineIfNeeded()
+        #expect(await waitFor { apple.checks == 1 })
+        try rig.provider.setActive("parakeet-ultra")
+        rig.controller.cancel()
+        #expect(await waitFor { !rig.controller.isBusy })
+        #expect(await !waitFor(within: .milliseconds(300)) { apple.downloads > 0 })
     }
 
     @Test func standInDownloadWaitsForTheTakeInProgress() async {

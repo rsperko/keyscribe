@@ -100,8 +100,10 @@ needs it. A scripted take never uses the stand-in: it waits for its model, or en
 orderings are the grid in `ModelPreparationTests`; the scripted takes' grid is in `ModelPreparationWiringTests`.
 
 While a slow-first-load model is selected, if Apple Speech is usable but its language files are not ready, the
-app asks macOS to install them in the background. The request starts only between takes, at most once per
-launch; a failed request can be retried on the next launch. macOS fetches the files from Apple without sending
+app asks macOS to install them in the background. The request is decided only between takes, at most once per
+launch, for the model selected at that moment; the download may finish during a take, and a failed request is
+retried on the next launch. `AppleEngine` runs one install at a time, so the request and a load of Apple Speech
+share it. macOS fetches the files from Apple without sending
 any user audio or text.
 
 Measured on macOS 27.0.1, 2026-12-17: for `en_US`, `AssetInventory.status(forModules:)` reported `.supported`

@@ -91,7 +91,7 @@ When it runs:
   transcript or reply (the redaction wedge, below). A rewrite restores them locally in the response; a
   spoken summary never reads them aloud and says "a hidden value" instead.
 - Turn both off and KeyScribe itself makes no network calls after the initial one-time model
-  downloads, apart from the update check below.
+  downloads, apart from the update check and the Apple Speech language files below.
 
 ## Network use, in full
 
