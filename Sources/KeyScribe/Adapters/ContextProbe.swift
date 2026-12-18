@@ -47,7 +47,22 @@ enum ContextProbe {
         return TargetSnapshot(
             bundleId: front?.bundleIdentifier, pid: pid,
             focusedWindowId: state.windowId, focusedWindowIsForeign: state.windowIsForeign, fieldSecurity: state.security,
-            takesNoText: state.takesNoText)
+            takesNoText: state.takesNoText, nothingFocused: state.nothingFocused)
+    }
+
+    static let focusSettleRereads = 20
+    static let focusSettleInterval: Duration = .milliseconds(5)
+
+    static func settledSnapshot(
+        reading read: @MainActor () async -> TargetSnapshot, releasing release: @MainActor () -> Void = {}
+    ) async -> TargetSnapshot {
+        var snapshot = await read()
+        for _ in 0..<focusSettleRereads where snapshot.nothingFocused {
+            release()
+            guard (try? await Task.sleep(for: focusSettleInterval)) != nil else { break }
+            snapshot = await read()
+        }
+        return snapshot
     }
 
     // Off-main variant of `snapshot`: the frontmost-app identity is read on the main actor, then the AX
@@ -61,7 +76,7 @@ enum ContextProbe {
         let snapshot = await AXApplication.read(pid) {
             let state = focusedState(pid: pid, excluding: excluded, readsText: true)
             return TargetSnapshot(bundleId: bundleId, pid: pid, focusedWindowId: state.windowId, focusedWindowIsForeign: state.windowIsForeign,
-                                  fieldSecurity: state.security, takesNoText: state.takesNoText)
+                                  fieldSecurity: state.security, takesNoText: state.takesNoText, nothingFocused: state.nothingFocused)
         }
         // Focus can move during the (potentially stalling) detached AX walk. If the frontmost process is no
         // longer the one we walked, the window/secure fields describe a stale target — report the CURRENT
@@ -75,18 +90,18 @@ enum ContextProbe {
 
     nonisolated static func focusedState(
         pid: pid_t, excluding excluded: CGWindowID? = nil, readsText: Bool = false
-    ) -> (windowId: String?, windowIsForeign: Bool, security: FieldSecurity, takesNoText: Bool) {
-        guard let app = AXApplication.element(pid) else { return (nil, false, .unknown, false) }
+    ) -> (windowId: String?, windowIsForeign: Bool, security: FieldSecurity, takesNoText: Bool, nothingFocused: Bool) {
+        guard let app = AXApplication.element(pid) else { return (nil, false, .unknown, false, false) }
         AXUIElementSetMessagingTimeout(app, 0.1)
         let focused = readChild(app, attribute: kAXFocusedUIElementAttribute)
         let security = fieldSecurity(of: focused)
         guard let element = focused.element else {
             let window = windowId(of: appFocusedWindow(app: app, excluding: excluded), pid: pid, excluding: excluded)
-            return (window.id, window.foreign, security, false)
+            return (window.id, window.foreign, security, false, focused.error == .noValue)
         }
         let noText = readsText && plainlyTakesNoText(element)
         let window = windowId(of: window(ofElement: element, app: app, excluding: excluded), pid: pid, excluding: excluded)
-        return (window.id, window.foreign, security, noText)
+        return (window.id, window.foreign, security, noText, false)
     }
 
     nonisolated private static func plainlyTakesNoText(_ element: AXUIElement) -> Bool {

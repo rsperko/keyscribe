@@ -22,10 +22,11 @@ public struct TargetSnapshot: Equatable, Sendable {
     public var focusedWindowIsForeign: Bool
     public var fieldSecurity: FieldSecurity
     public var takesNoText: Bool
+    public var nothingFocused: Bool
 
     public init(
         bundleId: String?, pid: Int32? = nil, focusedWindowId: String? = nil, focusedWindowIsForeign: Bool = false,
-        fieldSecurity: FieldSecurity = .unknown, takesNoText: Bool = false
+        fieldSecurity: FieldSecurity = .unknown, takesNoText: Bool = false, nothingFocused: Bool = false
     ) {
         self.bundleId = bundleId
         self.pid = pid
@@ -33,6 +34,7 @@ public struct TargetSnapshot: Equatable, Sendable {
         self.focusedWindowIsForeign = focusedWindowIsForeign
         self.fieldSecurity = fieldSecurity
         self.takesNoText = takesNoText
+        self.nothingFocused = nothingFocused
     }
 }
 

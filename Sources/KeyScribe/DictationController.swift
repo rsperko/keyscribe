@@ -1649,7 +1649,12 @@ final class DictationController {
     private func transcribeAndInsert(url: URL, audioSeconds: Double?, samples: [Float]? = nil, reading: SpeechPresenceReading? = nil) async {
         var transcribesWithoutTheMode = session?.capturedRecognitionBias == false
         if !transcribesWithoutTheMode { await settleModeAndTarget() }
-        let commitSecurityProbe = Task { @MainActor [snapshotAsync] in await snapshotAsync().fieldSecurity }
+        let commitLease = lease()
+        let commitSecurityProbe = Task { @MainActor [snapshotAsync, hud] in
+            await ContextProbe.settledSnapshot(reading: snapshotAsync) {
+                if commitLease.stillWanted() { hud.relinquishKeyFocus() }
+            }.fieldSecurity
+        }
         var engine = activeEngine
         if session?.standIn != nil { hud.present(transcribingHUD) }
         building.audioSeconds = audioSeconds
