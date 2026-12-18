@@ -62,9 +62,14 @@ No cloud model clears the bar.
 | `gemini-transcribe-1` | 0.68 points (95% interval −0.64 to 2.05) | 0.63 / 0.73 s | nothing invented | Fail: accuracy |
 | `gemini-3.8-flash` | 0.90 points (−0.16 to 1.90) | 1.75 / 2.14 s | invented text on all 9 | Fail: accuracy, silence |
 | `gemini-4-carbon` | 2.12 points (0.59 to 3.80) | 2.69 / 3.97 s | invented text on 5 of 9 | Fail: speed, silence |
+| `gpt-transcribe` | −1.21 points (−2.95 to 0.18) | 0.61 / 0.78 s | nothing invented | Fail: accuracy |
+| `gpt-4o-transcribe` | −5.56 points (−11.01 to −1.71) | 0.64 / 1.37 s | invented text on all 9 | Fail: accuracy, silence |
+| `gpt-4o-mini-transcribe` | −0.97 points (−2.86 to 0.68) | 0.46 / 0.69 s | nothing invented | Fail: accuracy |
 
 Against Parakeet Ultra, the default, every Gemini model is clearly better on second-language speakers:
-3.35, 3.57 and 4.80 points, each with an interval above zero.
+3.35, 3.57 and 4.80 points, each with an interval above zero. The OpenAI models are not: `gpt-transcribe`
+1.47 points and `gpt-4o-mini-transcribe` 1.71, both with intervals that reach below zero, and
+`gpt-4o-transcribe` 2.88 points worse.
 
 ### Word error rate per set
 
@@ -75,11 +80,15 @@ Against Parakeet Ultra, the default, every Gemini model is clearly better on sec
 | `gemini-transcribe-1` | 5.95% | 3.75% | 1.49% | 2.14% |
 | `gemini-3.8-flash` | 5.73% | 3.08% | 2.31% | 1.84% |
 | `gemini-4-carbon` | 4.51% | 2.76% | 6.09% | 2.91% |
+| `gpt-transcribe` | 7.83% | 4.37% | 1.47% | 1.67% |
+| `gpt-4o-transcribe` | 12.18% | 3.52% | 1.54% | 2.43% |
+| `gpt-4o-mini-transcribe` | 7.59% | 3.67% | 1.58% | 1.88% |
 
 Wall time per SD-QA clip (mean 4.6 s of audio, four requests at a time), p50 / p90: `gemini-transcribe-1` 0.49 / 0.61 s,
-`gemini-3.8-flash` 1.65 / 2.09 s, `gemini-4-carbon` 2.56 / 3.75 s.
+`gemini-3.8-flash` 1.65 / 2.09 s, `gemini-4-carbon` 2.56 / 3.75 s, `gpt-transcribe` 0.47 / 0.65 s,
+`gpt-4o-transcribe` 0.59 / 1.27 s, `gpt-4o-mini-transcribe` 0.35 / 0.54 s.
 
-On the native-English controls every Gemini model is worse than Cohere Transcribe 2. `gemini-4-carbon` is the
+On the native-English controls every cloud model is worse than Cohere Transcribe 2. `gemini-4-carbon` is the
 worst there because it rewrites what it hears into a likelier sentence ("Hartley should know." became "Heartly
 Shaw", "I learned that only yesterday." became "I learnt that on the internet.").
 
@@ -94,19 +103,26 @@ reply with nothing when there is no speech, made text up:
 - `gemini-4-carbon`: "Can you show me which ones are ready to go in the dryer?" (1 s of silence), "A", two
   sentences in Hindi, and "We must work closely with the people of those countries, not because they are
   perfect, they never are." (7 s of silence).
+- `gpt-4o-transcribe`: one or two words on every clip, mostly in other languages ("Perdido.", "Přeji si mluvit.",
+  Arabic and Japanese).
+
+`gpt-transcribe` and `gpt-4o-mini-transcribe` returned nothing on all nine.
+
+Without a language hint, `gpt-4o-transcribe` also wrote accented English speech out in another language or
+script: "Where did Archduke Ferdinand get assassinated" came back in Irish, and "When was Major League Baseball
+founded" in Urdu script. That is most of its second-language error; an English language hint would likely
+remove it, but the bar gives no model a hint.
 
 ### Cost
 
-The Gemini run cost $1.57: `gemini-transcribe-1` $0.23, `gemini-3.8-flash` $0.16, `gemini-4-carbon` $1.18.
-
-### OpenAI
-
-Not measured: both OpenAI requests were refused with HTTP 401 (the saved key was not accepted).
+$2.57 in all: `gemini-transcribe-1` $0.23, `gemini-3.8-flash` $0.16, `gemini-4-carbon` $1.18,
+`gpt-transcribe` $0.39, `gpt-4o-transcribe` $0.41, `gpt-4o-mini-transcribe` $0.21.
 
 ### What this supports
 
 - Gemini's speech model is fast enough and invents nothing, but it is not clearly better than Cohere
   Transcribe 2 on second-language speakers, and it is worse on native English.
+- OpenAI's speech models are fast but no better than Cohere Transcribe 2 on second-language speakers.
 - A general model asked to transcribe is better on accented speech but makes text up from silence, which a
   dictation app cannot ship.
 - For a user with an accent, the measured gain from the cloud over the default is mostly the gain Cohere
