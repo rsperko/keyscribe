@@ -4,8 +4,8 @@ Compares the speech engines on English spoken with an accent, per speaker, and c
 each speaker pick an engine from a few of their own clips beats one fixed engine. The findings and the
 bar a change has to clear are in `docs/reference/accent_findings.md`.
 
-Nothing here ships. The audio and transcripts stay on this Mac: `data/` and `corpus/received/` are
-gitignored, and the public sets are licensed for this kind of local evaluation only (the ledger below).
+Nothing here ships. The local tournament keeps audio and transcripts on this Mac. `data/` and `corpus/received/` are
+gitignored. See the licence ledger below and the separate opt-in cloud measurement.
 
 ## Data
 
@@ -44,3 +44,18 @@ python3 -B corpus/accents/rewrite.py <folders> --engine parakeet-ultra --out <ca
   on the local oMLX connection, and refuses a connection that is not on this Mac.
 
 Tests: `python3 -B corpus/accents/test_tournament.py`.
+
+## Cloud models
+
+`cloud.py` can send public SD-QA, VCTK or GLOBE audio to the selected providers, plus 10-second
+SD-QA excerpts and generated silence/noise. It won't send voice-kit recordings or other datasets.
+Check the licence ledger and provider terms before sharing. Neither references nor local results are uploaded.
+
+```sh
+python3 -B corpus/accents/cloud.py run corpus/accents/data/sdqa --models openai:gpt-transcribe,gemini:gemini-3.8-flash
+python3 -B corpus/accents/cloud.py report corpus/accents/data/sdqa
+```
+
+The first command estimates cost only. Add `--yes` to send within `--budget` (default $10) using
+only the selected providers' Keychain entries. Results resume by default; `--retry-failed` resends
+failed clips. The report compares them with the local benchmark and checks latency and invented text.
