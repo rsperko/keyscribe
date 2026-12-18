@@ -1440,6 +1440,7 @@ struct DictationPipelineWiringTests {
             #expect(result.engine == "fixed")
             #expect(result.destination == destination)
             #expect(result.text == text)
+            #expect(result.outcome == "dryRun")
             #expect(ScriptedTakeCLI.line(for: result, json: false) == "agent-take: dry run — \(selectedMode.name) — fixed — \(destination): \(text)")
         }
         let json = ScriptedTakeCLI.line(for: result, json: true)

@@ -288,8 +288,9 @@ Check a speech-model or pipeline change in two steps, and run the second only af
 
    It prints `agent-take: dry run — <mode> — <engine> — <destination>: <text>`; `--json` carries `mode`,
    `engine`, `destination`, `text`, `outcome` and `problem`. The destination is where the text would have gone:
-   `insert`, `speak`, `agent`, `command` or `selection`. The command exits non-zero when the take ends without
-   text.
+   `insert`, `speak`, `agent`, `command` or `selection`. The outcome is `dryRun` when the take produced its text,
+   and otherwise the take's own outcome: `noSpeech`, `failed`, or `localFallback` when the rewrite fell back to
+   the local text. The command exits non-zero when the take ends without text.
 
 A dry run inserts, sends, runs and speaks nothing, draws no HUD, plays no cue, leaves other audio alone and writes
 no History, so it is safe on a Mac someone is using. It is refused while the app shows or runs something (a

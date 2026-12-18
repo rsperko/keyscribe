@@ -372,8 +372,9 @@ final class ScriptedTakeRunner {
         if request.dryRun == true {
             let output = record == nil || problem != nil ? nil : after.dryRunOutput
             let ok = problem == nil && output != nil
+            let delivered = record?.outcome.map(Self.succeeded) ?? false
             return ScriptedTakeResult(
-                id: request.id, ok: ok, outcome: record?.outcome?.rawValue,
+                id: request.id, ok: ok, outcome: ok && delivered ? "dryRun" : record?.outcome?.rawValue,
                 problem: ok ? nil : (record?.error ?? problem ?? "The take finished without text."),
                 observesInput: after.observesInput, mode: record?.modeName, engine: record == nil ? nil : after.engine,
                 destination: output?.destination, text: output?.text)
