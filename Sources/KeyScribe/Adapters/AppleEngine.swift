@@ -109,7 +109,7 @@ actor AppleEngine: SpeechEngine {
 
     func checkLoadsWithoutDownload() async {
         guard !assetsReady else { return assetsInstalled.withLock { $0 = true } }
-        guard let resolved = try? await resolveOnce() else { return assetsInstalled.withLock { $0 = false } }
+        guard let resolved = try? await resolveOnce() else { return assetsInstalled.withLock { $0 = assetsReady } }
         let module = AppleTranscriber(resolved.model, locale: resolved.locale).module
         let installed = await AssetInventory.status(forModules: [module]) == .installed
         assetsInstalled.withLock { $0 = installed || assetsReady }
