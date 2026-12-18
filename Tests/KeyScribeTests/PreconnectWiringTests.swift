@@ -144,4 +144,35 @@ struct PreconnectWiringTests {
         #expect(llm.preconnectedIds.isEmpty)
         controller.cancel()
     }
+
+    @Test func aTargetThatMovesDuringTheFieldReadPreconnectsLikeANormalField() async {
+        let llm = PreconnectSpyLLM()
+        let controller = makeController(
+            mode: rewriteMode(), connection: conn, llm: llm,
+            pressSnapshot: { TargetSnapshot(bundleId: "app", pid: 1) },
+            fullSnapshot: { TargetSnapshot(bundleId: "other", pid: 2) })
+
+        controller.setNextModeOverride(id: "m")
+        controller.handleStart()
+        await controller.snapshotAdoptionTask?.value
+
+        #expect(await poll { llm.preconnectedIds == ["c1"] })
+        controller.cancel()
+    }
+
+    @Test func aPasswordFieldAtPressSuppressesPreconnectWhenTheTargetMovesDuringTheFieldRead() async {
+        let llm = PreconnectSpyLLM()
+        let controller = makeController(
+            mode: rewriteMode(), connection: conn, llm: llm,
+            pressSnapshot: { TargetSnapshot(bundleId: "app", pid: 1, isSecureField: true) },
+            fullSnapshot: { TargetSnapshot(bundleId: "other", pid: 2) })
+
+        controller.setNextModeOverride(id: "m")
+        controller.handleStart()
+        await controller.snapshotAdoptionTask?.value
+        try? await Task.sleep(for: .milliseconds(80))
+
+        #expect(llm.preconnectedIds.isEmpty)
+        controller.cancel()
+    }
 }

@@ -310,8 +310,7 @@ or `go`. These alternatives work in **Preview a command**, too, and leave the or
 When KeyScribe does not recognize a command, finds nothing by the name you said, or does not understand
 an answer to “Which one?”, it briefly shows what it heard, such as **Heard “stitch to Mail”**. That is what
 your speech model wrote, before any of your replacements, and a long phrase is shortened. Other
-problems, such as an app that would not open, say what went wrong instead. The heard phrase is omitted when you were in a password field or KeyScribe could
-not confirm which field you were in. When the command is saved to History, its entry has the complete
+problems, such as an app that would not open, say what went wrong instead. The heard phrase is omitted when you were in a password field. When the command is saved to History, its entry has the complete
 phrase.
 
 With the experimental voice commands, open **Settings ▸ Vocabulary ▸ Voice Commands**. Words and

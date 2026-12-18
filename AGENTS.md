@@ -29,7 +29,7 @@ before you edit code in its area.
   connection** — and only after the secure-aware snapshot has found no password field (a field of unknown type counts as
   a normal field) — a **bodyless, auth-less HEAD preconnect** to that connection's host may fire during recording
   to warm the TLS connection (`HTTPLLMClient.preconnect`, gated by `DictationController.maybePreconnect`
-  on the resolved mode AND the adopted snapshot). It carries no user content and touches only the host
+  on the resolved mode AND the settled field read). It carries no user content and touches only the host
   that mode's connection points at. Under the same gate, a `token_command` connection also runs its command
   to fill the in-memory token cache. The rewrite may not ultimately fire (cancel, no speech, a
   whole-utterance replacement, or a Phase-B route to a local mode); the preconnect stays content-free

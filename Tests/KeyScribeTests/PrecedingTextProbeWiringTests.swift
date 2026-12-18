@@ -181,6 +181,7 @@ struct PrecedingTextProbeWiringTests {
 
         #expect(await llm.callCount == 1)
         #expect(probe.pids == [1])
+        #expect(probe.windowIds == [nil])
     }
 
     @Test func aPasswordFieldAtPressStaysLocalWhenTheTargetMovesDuringTheFieldRead() async {

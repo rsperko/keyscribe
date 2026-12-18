@@ -1544,8 +1544,8 @@ final class DictationController {
         maybeStartPrecedingProbe()
     }
 
-    // Fires only once the mode is resolved AND the secure-aware snapshot has confirmed the field isn't a
-    // password field (a secure field neuters the mode first, so it has no connection → no preconnect).
+    // Fires only once the mode is resolved AND the field read has settled without finding a password field
+    // (a secure field neuters the mode first, so it has no connection → no preconnect).
     // llmClient.preconnect is a bodyless, auth-less HEAD plus a token-command cache fill — content-free
     // regardless of whether a rewrite ultimately runs.
     private func maybePreconnect() {
