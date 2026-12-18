@@ -15,13 +15,12 @@ enum WarmupProbeRunner {
         }
         let engines = installed.filter { only?.contains($0.id) ?? true }
         guard !engines.isEmpty else { return }
-        let idWidth = max("engine".count, engines.map { $0.id.count }.max() ?? 0)
-        func padID(_ id: String) -> String { id.padding(toLength: idWidth, withPad: " ", startingAt: 0) }
-        print("\(padID("engine"))  warmup-clip     load    first   second    third  self-test  errors")
+        let column = TextColumn(["engine"] + engines.map(\.id))
+        print("\(column.pad("engine"))  warmup-clip     load    first   second    third  self-test  errors")
         for engine in engines {
             await engine.evict()
             let warmup = engine.benefitsFromWarmupClip ? "yes" : "no "
-            let prefix = "\(padID(engine.id))  \(warmup)        "
+            let prefix = "\(column.pad(engine.id))  \(warmup)        "
             let loadStart = ProcessInfo.processInfo.systemUptime
             do { try await engine.loadIfNeeded() } catch {
                 print("\(prefix)        —        —        —        —  FAIL       load: \(detail(error))")

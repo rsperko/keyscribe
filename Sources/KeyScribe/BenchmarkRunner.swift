@@ -190,7 +190,7 @@ enum BenchmarkRunner {
             failures[id] = Dictionary(manifest.entries.map { ($0.id, "not installed or unknown engine") }) { a, _ in a }
             print("Audit \(id): requested=\(manifest.entries.count) scored=0 failed=\(manifest.entries.count) (not installed or unknown engine)")
         }
-        printTable(results, engineOrder: engines.map(\.id))
+        print(tableLines(results, engineOrder: engines.map(\.id)).joined(separator: "\n"))
         let jsonName = fuzzy ? "results-fuzzy.json" : "results.json"
         let url = dir.appendingPathComponent(jsonName)
         do {
@@ -262,14 +262,17 @@ enum BenchmarkRunner {
         return sr > 0 ? Double(f.length) / sr : 0
     }
 
-    private static func printTable(_ results: [String: EngineResult], engineOrder: [String]) {
+    static func tableLines(_ results: [String: EngineResult], engineOrder: [String]) -> [String] {
         func pct(_ v: Double) -> String { String(format: "%5.1f%%", v * 100) }
-        print("\nengine                  clips  WER(unbias)  WER(bias)  WERn(bias)  recall(unbias)  recall(bias)  ff(unbias)  ff(bias)  sub(bias)   RTF")
-        print(String(repeating: "─", count: 139))
+        let column = TextColumn(engineOrder, minWidth: 22)
+        var lines = [
+            "\n\(column.pad("engine"))  clips  WER(unbias)  WER(bias)  WERn(bias)  recall(unbias)  recall(bias)  ff(unbias)  ff(bias)  sub(bias)   RTF",
+            String(repeating: "─", count: column.width + 117),
+        ]
         for id in engineOrder {
             guard let r = results[id] else { continue }
             guard r.status == "ok", r.clips > 0 else {
-                print("\(id.padding(toLength: 22, withPad: " ", startingAt: 0))  \(r.status)")
+                lines.append("\(column.pad(id))  \(r.status)")
                 continue
             }
             let n = Double(r.clips)
@@ -279,17 +282,19 @@ enum BenchmarkRunner {
             let ffU = r.termClips > 0 ? String(format: "%6d", Int(r.falseFiresUnbiased)) : "   n/a"
             let ffB = r.termClips > 0 ? String(format: "%6d", Int(r.falseFiresBiased)) : "   n/a"
             let subB = r.termClips > 0 ? String(format: "%6d", Int(r.substFiresBiased)) : "   n/a"
-            print(
-                "\(id.padding(toLength: 22, withPad: " ", startingAt: 0))  "
+            lines.append(
+                "\(column.pad(id))  "
                 + "\(String(format: "%4d", r.clips))   "
                 + "\(pct(r.werUnbiased / n))       \(pct(r.werBiased / n))       \(pct(r.werNormalizedBiased / n))      "
                 + "\(recallU)         \(recallB)     \(ffU)    \(ffB)    \(subB)   \(String(format: "%.3f", r.rtfSum / n))")
         }
-        print("\n(WERn = WER after normalizing formatting only: digits vs spelled numbers, times, %, $, hyphens, UK/US spellings.")
-        print(" RTF < 1.0 = faster than real time. recall = fraction of bias terms recovered.")
-        print(" ff = total false fires (bias terms in the hypothesis, absent from the reference).")
-        print(" sub(bias) = the substitution subset: fires whose words are NOT in the reference — different")
-        print(" words the dictionary put in; the disqualifying class. ff − sub = orthographic snaps, tolerated.)")
+        return lines + [
+            "\n(WERn = WER after normalizing formatting only: digits vs spelled numbers, times, %, $, hyphens, UK/US spellings.",
+            " RTF < 1.0 = faster than real time. recall = fraction of bias terms recovered.",
+            " ff = total false fires (bias terms in the hypothesis, absent from the reference).",
+            " sub(bias) = the substitution subset: fires whose words are NOT in the reference — different",
+            " words the dictionary put in; the disqualifying class. ff − sub = orthographic snaps, tolerated.)",
+        ]
     }
 
     private static func writeJSON(

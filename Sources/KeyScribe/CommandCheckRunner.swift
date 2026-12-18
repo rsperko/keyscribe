@@ -77,7 +77,7 @@ enum CommandCheckRunner {
             summary.append((engine.id, clean, total, "ok"))
             print("")
         }
-        printSummary(summary)
+        print(summaryLines(summary).joined(separator: "\n"))
         return CommandCheckReport(engines: summary.map {
             .init(id: $0.id, clean: $0.clean, total: $0.total, loaded: $0.status == "ok")
         })
@@ -99,13 +99,13 @@ enum CommandCheckRunner {
         s.replacingOccurrences(of: "\n", with: "⏎").replacingOccurrences(of: "\t", with: "⇥")
     }
 
-    private static func printSummary(_ rows: [(id: String, clean: Int, total: Int, status: String)]) {
-        print("summary            clean / total")
-        print(String(repeating: "─", count: 40))
-        for r in rows {
-            let name = r.id.padding(toLength: 18, withPad: " ", startingAt: 0)
-            print(r.status == "ok" ? "\(name) \(r.clean) / \(r.total)" : "\(name) \(r.status)")
-        }
-        print("\n✓ = every declared assertion held on the real transcript.")
+    static func summaryLines(_ rows: [(id: String, clean: Int, total: Int, status: String)]) -> [String] {
+        let column = TextColumn(rows.map(\.id), minWidth: 18)
+        return ["\(column.pad("summary")) clean / total", String(repeating: "─", count: column.width + 22)]
+            + rows.map { r in
+                let name = column.pad(r.id)
+                return r.status == "ok" ? "\(name) \(r.clean) / \(r.total)" : "\(name) \(r.status)"
+            }
+            + ["\n✓ = every declared assertion held on the real transcript."]
     }
 }
