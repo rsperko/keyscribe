@@ -977,7 +977,7 @@ struct DictationPipelineWiringTests {
         let out = await run(
             transcript: "my password is hunter2 as pig latin",
             modes: [plain, pig], defaultModeId: plain.id, connection: conn, llm: spy,
-            snapshotProvider: { TargetSnapshot(bundleId: "test.bundle", isSecureField: true) })
+            snapshotProvider: { TargetSnapshot(bundleId: "test.bundle", fieldSecurity: .secure) })
         #expect(await spy.called == false)
         #expect(out.lastResult == "my password is hunter2")
     }

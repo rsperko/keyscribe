@@ -119,7 +119,7 @@ struct PreconnectWiringTests {
         let controller = makeController(
             mode: rewriteMode(), connection: conn, llm: llm,
             pressSnapshot: { TargetSnapshot(bundleId: "app") },
-            fullSnapshot: { TargetSnapshot(bundleId: "app", isSecureField: false) })
+            fullSnapshot: { TargetSnapshot(bundleId: "app", fieldSecurity: .normal) })
 
         controller.setNextModeOverride(id: "m")
         controller.handleStart()
@@ -134,7 +134,7 @@ struct PreconnectWiringTests {
         let controller = makeController(
             mode: rewriteMode(), connection: conn, llm: llm,
             pressSnapshot: { TargetSnapshot(bundleId: "app") },
-            fullSnapshot: { TargetSnapshot(bundleId: "app", isSecureField: true) })
+            fullSnapshot: { TargetSnapshot(bundleId: "app", fieldSecurity: .secure) })
 
         controller.setNextModeOverride(id: "m")
         controller.handleStart()

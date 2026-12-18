@@ -738,8 +738,8 @@ roster in code). Three settings carry architecture rather than presentation:
 ### 4.7 Local history
 Optional, **on-device only** (a **`history/` directory with one JSONL file per day**, append-only),
 never synced. A **simple retention policy** bounds it (delete day-files older than N days). Per-mode "exclude from
-history." Password-field dictations are never written to history, regardless of the global or
-per-mode setting.
+history." Dictations in password fields or fields KeyScribe cannot check are never written to history,
+regardless of the global or per-mode setting.
 
 **Stored per entry:** raw transcription, the mode used, the **exact prompt sent to the LLM**, and the
 **final text pasted/inserted**. History can be searched, summarized, and exported as Markdown, plain

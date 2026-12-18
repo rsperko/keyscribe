@@ -32,6 +32,6 @@ struct AXApplicationTests {
         let windows = await Task.detached { AppWindows.read(pid: getpid()) { true } }.value
         let state = await Task.detached { ContextProbe.focusedState(pid: getpid()) }.value
         #expect(windows == .noResponse)
-        #expect(state.windowId == nil && !state.isSecure)
+        #expect(state.windowId == nil && state.security == .unknown)
     }
 }

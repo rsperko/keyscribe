@@ -63,17 +63,17 @@ struct InsertionDecisionTests {
     }
 
     @Test func currentSecureFieldFallsBack() {
-        let secure = TargetSnapshot(bundleId: "com.apple.mail", isSecureField: true)
+        let secure = TargetSnapshot(bundleId: "com.apple.mail", fieldSecurity: .secure)
         #expect(decideInsertion(captured: mail, current: secure) == .clipboardFallback(reason: .secureField))
     }
 
     @Test func capturedSecureFieldFallsBack() {
-        let secure = TargetSnapshot(bundleId: "com.apple.mail", isSecureField: true)
+        let secure = TargetSnapshot(bundleId: "com.apple.mail", fieldSecurity: .secure)
         #expect(decideInsertion(captured: secure, current: mail) == .clipboardFallback(reason: .secureField))
     }
 
     @Test func secureFieldBeatsMatchingAppAndWindow() {
-        let a = TargetSnapshot(bundleId: "com.apple.mail", focusedWindowId: "window-1", isSecureField: true)
+        let a = TargetSnapshot(bundleId: "com.apple.mail", focusedWindowId: "window-1", fieldSecurity: .secure)
         #expect(decideInsertion(captured: a, current: a) == .clipboardFallback(reason: .secureField))
     }
 

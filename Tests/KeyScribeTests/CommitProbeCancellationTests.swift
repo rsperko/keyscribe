@@ -41,7 +41,7 @@ struct CommitProbeCancellationTests {
             reached?.resume()
             reached = nil
             await withCheckedContinuation { held = $0 }
-            return TargetSnapshot(bundleId: "test.bundle", pid: 100, isSecureField: true)
+            return TargetSnapshot(bundleId: "test.bundle", pid: 100, fieldSecurity: .secure)
         }
 
         func waitUntilHeld() async {

@@ -79,7 +79,7 @@ struct ReturnSuffixInsertionTests {
             // and pre-insert decision both see the original target, the post-insert Return check sees a move.
             snapshot: {
                 TargetSnapshot(bundleId: captured.focusMoved ? "other.bundle" : "test.bundle",
-                               isSecureField: secureField)
+                               fieldSecurity: secureField ? .secure : .normal)
             },
             micStatus: { .granted },
             accessibilityGranted: { accessibilityGranted })

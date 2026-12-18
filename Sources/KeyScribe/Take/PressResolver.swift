@@ -52,10 +52,10 @@ enum PressResolver {
     // it moved, the field cannot be confirmed safe (a dictation begun in a password field must not leak because
     // focus shifted during the probe), so nil: the take goes fully local (KS-01). Secure is sticky: a later
     // non-secure read of the same process never clears it.
-    static func adoption(of full: TargetSnapshot, capturedBundle: String?, capturedPid: Int32?, capturedSecure: Bool) -> TargetSnapshot? {
+    static func adoption(of full: TargetSnapshot, capturedBundle: String?, capturedPid: Int32?, captured: FieldSecurity) -> TargetSnapshot? {
         guard full.bundleId == capturedBundle, full.pid == capturedPid else { return nil }
         var adopted = full
-        adopted.isSecureField = adopted.isSecureField || capturedSecure
+        adopted.fieldSecurity = full.fieldSecurity.joined(with: captured)
         return adopted
     }
 

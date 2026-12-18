@@ -45,10 +45,17 @@ struct PressResolverTests {
         #expect(choice.triggerDisplay != nil)
     }
 
-    @Test func aSnapshotOfTheSameProcessIsAdoptedAndKeepsAnEarlierPasswordField() throws {
-        let full = TargetSnapshot(bundleId: "app", pid: 7, focusedWindowId: "w1", isSecureField: false)
-        let adopted = try #require(PressResolver.adoption(of: full, capturedBundle: "app", capturedPid: 7, capturedSecure: true))
-        #expect(adopted.isSecureField)
+    @Test(arguments: [
+        (FieldSecurity.normal, FieldSecurity.normal, FieldSecurity.normal),
+        (.unknown, .normal, .unknown), (.normal, .unknown, .unknown),
+        (.secure, .normal, .secure), (.normal, .secure, .secure),
+    ])
+    func aSnapshotOfTheSameProcessIsAdoptedWithJoinedSecurity(
+        captured: FieldSecurity, fullSecurity: FieldSecurity, expected: FieldSecurity
+    ) throws {
+        let full = TargetSnapshot(bundleId: "app", pid: 7, focusedWindowId: "w1", fieldSecurity: fullSecurity)
+        let adopted = try #require(PressResolver.adoption(of: full, capturedBundle: "app", capturedPid: 7, captured: captured))
+        #expect(adopted.fieldSecurity == expected)
         #expect(adopted.focusedWindowId == "w1")
     }
 
@@ -57,7 +64,7 @@ struct PressResolverTests {
         TargetSnapshot(bundleId: "app", pid: 8),
     ])
     func aSnapshotOfAnotherTargetIsNotAdopted(full: TargetSnapshot) {
-        #expect(PressResolver.adoption(of: full, capturedBundle: "app", capturedPid: 7, capturedSecure: false) == nil)
+        #expect(PressResolver.adoption(of: full, capturedBundle: "app", capturedPid: 7, captured: .normal) == nil)
     }
 
     @Test @MainActor func noModeUsingTheURLOrTitleMeansNoProbe() async {

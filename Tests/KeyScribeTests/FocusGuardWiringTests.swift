@@ -58,7 +58,7 @@ struct FocusGuardWiringTests {
                 return TargetSnapshot(
                     bundleId: "test.bundle", pid: n == 0 ? capturedPid : currentPid,
                     focusedWindowId: n == 0 ? capturedWindow : currentWindow,
-                    isSecureField: secure)
+                    fieldSecurity: secure ? .secure : .normal)
             },
             micStatus: { .granted },
             accessibilityGranted: { true })

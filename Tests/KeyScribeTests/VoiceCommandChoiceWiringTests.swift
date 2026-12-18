@@ -1161,7 +1161,7 @@ struct VoiceCommandChoiceWiringTests {
         + "an app or place, \u{201C}switch to\u{201D} one that\u{2019}s already open, \u{201C}run\u{201D} a script or shortcut, "
         + "or \u{201C}go back\u{201D}."
     private static let retryNote = "Choose 1\u{2013}2, say \u{201C}cancel\u{201D}, or give a new command."
-    nonisolated private static let secureTarget = TargetSnapshot(bundleId: "com.apple.TextEdit", pid: 1, isSecureField: true)
+    nonisolated private static let secureTarget = TargetSnapshot(bundleId: "com.apple.TextEdit", pid: 1, fieldSecurity: .secure)
     nonisolated private static let movedTarget = TargetSnapshot(bundleId: "com.example.Other", pid: 2)
 
     @Test func aSoundAlikePrefixAsksWhichPlaceAndKeepsTheOriginalHeardText() async throws {
@@ -1219,7 +1219,7 @@ struct VoiceCommandChoiceWiringTests {
     @Test func aPasswordFieldFocusedDuringRecordingHidesTheExcerptAndSkipsHistory() async throws {
         let reads = SnapshotCounter()
         let h = try Harness(places: [personal, work], snapshot: {
-            TargetSnapshot(bundleId: "com.apple.TextEdit", pid: 1, isSecureField: reads.next() >= 1)
+            TargetSnapshot(bundleId: "com.apple.TextEdit", pid: 1, fieldSecurity: reads.next() >= 1 ? .secure : .normal)
         })
         await h.dictate("stitch to Mail")
         #expect(h.hud.last == .error(message: "Command not recognized", action: nil))

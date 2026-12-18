@@ -134,7 +134,7 @@ struct PrecedingTextProbeWiringTests {
         let controller = makeController(
             mode: contextMode(), probe: probe, llm: EchoLLM(),
             pressSnapshot: { TargetSnapshot(bundleId: "app", pid: 77) },
-            fullSnapshot: { TargetSnapshot(bundleId: "app", pid: 77, isSecureField: true) })
+            fullSnapshot: { TargetSnapshot(bundleId: "app", pid: 77, fieldSecurity: .secure) })
 
         controller.setNextModeOverride(id: "m")
         controller.handleStart()
@@ -150,8 +150,8 @@ struct PrecedingTextProbeWiringTests {
         let llm = CountingLLM()
         let controller = makeController(
             mode: contextMode(), probe: probe, llm: llm,
-            pressSnapshot: { TargetSnapshot(bundleId: "app", pid: 5, isSecureField: true) },
-            fullSnapshot: { TargetSnapshot(bundleId: "app", pid: 5, isSecureField: false) })
+            pressSnapshot: { TargetSnapshot(bundleId: "app", pid: 5, fieldSecurity: .secure) },
+            fullSnapshot: { TargetSnapshot(bundleId: "app", pid: 5, fieldSecurity: .normal) })
 
         controller.setNextModeOverride(id: "m")
         controller.handleStart()

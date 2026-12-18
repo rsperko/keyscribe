@@ -110,7 +110,7 @@ KeyScribe only reaches the network for these things, and never to send your audi
    you configured and nowhere else. While you are recording a mode that uses it, KeyScribe may also
    open the connection ahead of time so the cleanup comes back faster, and run the connection's token
    command if it has one; neither carries content, and both are skipped entirely when you are typing in
-   a password field.
+   a password field or a field KeyScribe cannot check.
 3. **Checking for app updates** — KeyScribe periodically fetches a small update feed to see whether a
    newer version is available, and downloads it only if you choose to install one. It asks before the
    first automatic check and you can turn it off. It carries no speech, transcript, or usage data —

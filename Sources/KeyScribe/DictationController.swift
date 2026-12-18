@@ -945,7 +945,7 @@ final class DictationController {
                   self.capturedSnapshot?.pid == capturedPid else { return }
             guard let adopted = PressResolver.adoption(
                 of: full, capturedBundle: capturedBundle, capturedPid: capturedPid,
-                capturedSecure: self.capturedSnapshot?.isSecureField ?? false)
+                captured: self.capturedSnapshot?.fieldSecurity ?? .unknown)
             else {
                 self.session?.targetUnconfirmed = true
                 self.activeMode = self.securePolicyApplied(self.activeMode)
@@ -1574,12 +1574,6 @@ final class DictationController {
         self.session?.precedingTextTask = Task { await probe(pid, windowId) }
     }
 
-    // A focused secure (password) field forces whatever mode resolves fully local: no cloud rewrite, no
-    // context, never recorded (design.md §4.7). Applied at every site that sets activeMode so a Phase-B
-    // voice re-route to a cloud mode is neutered too. Best-effort — depends on the field exposing the
-    // AXSecureTextField subrole (captured in TargetSnapshot.isSecureField). An unconfirmed target (the
-    // secure-aware snapshot could not prove the field is safe because focus moved during the probe) is
-    // treated identically — forced fully local (KS-01).
     private func securePolicyApplied(_ mode: Mode?) -> Mode? {
         guard targetMayHoldSecureText else { return mode }
         return mode?.localOnlyForSecureField()
@@ -1659,7 +1653,7 @@ final class DictationController {
         // clicking a login form mid-recording). The press/adoption snapshots cannot see that, so re-probe at
         // commit and fold the result in before the rewrite and history read it (X-1). Started here so the AX
         // walk overlaps transcription; awaited just before Phase-B, so it costs no user-visible latency.
-        let commitSecureProbe = Task { @MainActor [snapshotAsync] in await snapshotAsync().isSecureField }
+        let commitSecurityProbe = Task { @MainActor [snapshotAsync] in await snapshotAsync().fieldSecurity }
         var engine = activeEngine
         if session?.standIn != nil { hud.present(transcribingHUD) }
         building.audioSeconds = audioSeconds
@@ -1856,10 +1850,10 @@ final class DictationController {
         // Fold the commit-time probe in before anything reads the flag. Secure is sticky and only the flag is
         // adopted: bundleId/pid must stay the PRESS-time target, since decideInsertion compares captured
         // against current to detect focus moves.
-        let secureAtCommit = await commitSecureProbe.value
+        let securityAtCommit = await commitSecurityProbe.value
         if Task.isCancelled { return }
-        if secureAtCommit, capturedSnapshot != nil {
-            capturedSnapshot?.isSecureField = true
+        if let security = capturedSnapshot?.fieldSecurity {
+            capturedSnapshot?.fieldSecurity = security.joined(with: securityAtCommit)
         }
 
         if dryRun {
@@ -2253,7 +2247,7 @@ final class DictationController {
     func waitForHistoryWrites() { reporter.waitForWrites() }
 
     private var targetMayHoldSecureText: Bool {
-        capturedSnapshot?.isSecureField == true || session?.targetUnconfirmed == true
+        capturedSnapshot?.fieldSecurity.keepsTakeLocal == true || session?.targetUnconfirmed == true
     }
 
     @discardableResult
