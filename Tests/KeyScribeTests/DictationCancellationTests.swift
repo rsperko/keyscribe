@@ -227,7 +227,7 @@ struct DictationCancellationTests {
             history: history, hud: hud, permits: { _ in true },
             audio: FakeAudio(url: supportDir.appendingPathComponent("capture.wav")),
             insert: { _, _, _, _, _ in await insertSpy.record(); return true },
-            snapshot: { TargetSnapshot(bundleId: "test.bundle", fieldSecurity: .normal) },
+            snapshot: { TargetSnapshot(bundleId: "test.bundle") },
             micStatus: micStatus,
             accessibilityGranted: accessibilityGranted)
 
@@ -261,7 +261,7 @@ struct DictationCancellationTests {
             settings: settings, provider: provider, config: ConfigCache(supportDir: supportDir),
             history: HistoryStore(supportDir: supportDir), hud: hud, permits: { _ in true }, audio: audio,
             insert: { _, _, _, _, _ in return true },
-            snapshot: { TargetSnapshot(bundleId: "test.bundle", fieldSecurity: .normal) },
+            snapshot: { TargetSnapshot(bundleId: "test.bundle") },
             micStatus: { .granted }, accessibilityGranted: { true },
             activeEngineUsable: { _ in false })
 
@@ -292,7 +292,7 @@ struct DictationCancellationTests {
             settings: settings, provider: provider, config: ConfigCache(supportDir: supportDir),
             history: HistoryStore(supportDir: supportDir), hud: HUDSpy(), permits: { _ in true }, audio: audio,
             insert: { _, _, _, _, _ in await insertSpy.record(); return true },
-            snapshot: { TargetSnapshot(bundleId: "test.bundle", fieldSecurity: .normal) },
+            snapshot: { TargetSnapshot(bundleId: "test.bundle") },
             micStatus: { .granted }, accessibilityGranted: { true })
 
         controller.handleStart()
@@ -328,7 +328,7 @@ struct DictationCancellationTests {
             settings: settings, provider: provider, config: ConfigCache(supportDir: supportDir),
             history: HistoryStore(supportDir: supportDir), hud: hud, permits: { _ in true }, audio: audio,
             insert: { _, _, _, _, _ in return true },
-            snapshot: { TargetSnapshot(bundleId: "test.bundle", fieldSecurity: .normal) },
+            snapshot: { TargetSnapshot(bundleId: "test.bundle") },
             micStatus: { .granted }, accessibilityGranted: { true })
         var idleCount = 0
         controller.onBecameIdle = { idleCount += 1 }
@@ -364,7 +364,7 @@ struct DictationCancellationTests {
             settings: settings, provider: provider, config: ConfigCache(supportDir: supportDir),
             history: HistoryStore(supportDir: supportDir), hud: hud, permits: { _ in true }, audio: audio,
             insert: { _, _, _, _, _ in return true },
-            snapshot: { TargetSnapshot(bundleId: "test.bundle", fieldSecurity: .normal) },
+            snapshot: { TargetSnapshot(bundleId: "test.bundle") },
             micStatus: { .granted }, accessibilityGranted: { true })
         var idleCount = 0
         controller.onBecameIdle = { idleCount += 1 }
@@ -405,7 +405,7 @@ struct DictationCancellationTests {
             settings: settings, provider: provider, config: ConfigCache(supportDir: supportDir),
             history: history, hud: hud, permits: { _ in true }, audio: audio,
             insert: { _, _, _, _, _ in await insertSpy.record(); return true },
-            snapshot: { TargetSnapshot(bundleId: "test.bundle", fieldSecurity: .normal) },
+            snapshot: { TargetSnapshot(bundleId: "test.bundle") },
             micStatus: { .granted }, accessibilityGranted: { true })
 
         controller.handleStart()
@@ -508,7 +508,7 @@ struct DictationCancellationTests {
             history: history, hud: hud, permits: { _ in true },
             audio: FakeAudio(url: supportDir.appendingPathComponent("capture.wav")),
             insert: { _, _, _, _, _ in await insertSpy.record(); return true },
-            snapshot: { TargetSnapshot(bundleId: "test.bundle", fieldSecurity: .normal) },
+            snapshot: { TargetSnapshot(bundleId: "test.bundle") },
             micStatus: { .granted }, accessibilityGranted: { true })
 
         controller.handleStart()
@@ -544,7 +544,7 @@ struct DictationCancellationTests {
             history: HistoryStore(supportDir: supportDir), hud: HUDSpy(), permits: { _ in true },
             audio: FakeAudio(url: supportDir.appendingPathComponent("capture.wav")),
             insert: { _, _, _, _, _ in return true },
-            snapshot: { TargetSnapshot(bundleId: "test.bundle", fieldSecurity: .normal) },
+            snapshot: { TargetSnapshot(bundleId: "test.bundle") },
             micStatus: { .granted }, accessibilityGranted: { true })
 
         controller.handleStart()
@@ -582,7 +582,7 @@ struct DictationCancellationTests {
             history: HistoryStore(supportDir: supportDir), hud: HUDSpy(), permits: { _ in true },
             audio: FakeAudio(url: supportDir.appendingPathComponent("capture.wav")),
             insert: { _, _, _, _, _ in return true },
-            snapshot: { TargetSnapshot(bundleId: "test.bundle", fieldSecurity: .normal) },
+            snapshot: { TargetSnapshot(bundleId: "test.bundle") },
             micStatus: { .granted }, accessibilityGranted: { true })
 
         controller.handleStart()
@@ -627,7 +627,7 @@ struct DictationCancellationTests {
             history: HistoryStore(supportDir: supportDir), hud: HUDSpy(), permits: { _ in true },
             audio: FakeAudio(url: supportDir.appendingPathComponent("capture.wav")),
             insert: { _, _, _, _, _ in await insertSpy.record(); return true },
-            snapshot: { TargetSnapshot(bundleId: "test.bundle", fieldSecurity: .normal) },
+            snapshot: { TargetSnapshot(bundleId: "test.bundle") },
             micStatus: { .granted }, accessibilityGranted: { true })
 
         controller.handleStart()
@@ -680,7 +680,7 @@ struct DictationCancellationTests {
             audio: FakeAudio(url: supportDir.appendingPathComponent("capture.wav")),
             insert: { _, _, _, text, _ in await insertSpy.record(text); return true },
             clipboard: { "⟦SN:CLIP:1⟧" },
-            snapshot: { TargetSnapshot(bundleId: "test.bundle", fieldSecurity: .normal) },
+            snapshot: { TargetSnapshot(bundleId: "test.bundle") },
             micStatus: { .granted }, accessibilityGranted: { true })
 
         controller.handleStart()
@@ -904,7 +904,7 @@ struct DictationCaptureStartTests {
             settings: settings, provider: provider, config: ConfigCache(supportDir: supportDir),
             history: HistoryStore(supportDir: supportDir), hud: hud, permits: { _ in true }, audio: audio, effects: effects,
             insert: { _, _, _, _, _ in await insertSpy.record(); return true },
-            snapshot: { TargetSnapshot(bundleId: "test.bundle", fieldSecurity: .normal) },
+            snapshot: { TargetSnapshot(bundleId: "test.bundle") },
             micStatus: { .granted }, accessibilityGranted: { true })
     }
 

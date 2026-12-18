@@ -83,7 +83,7 @@ struct PrecedingTextProbeWiringTests {
             insert: { _, _, _, _, _ in true },
             submitKey: { _ in },
             pressSnapshot: pressSnapshot,
-            snapshot: { TargetSnapshot(bundleId: "test.bundle", pid: 4242, focusedWindowId: "cg:99", fieldSecurity: .normal) },
+            snapshot: { TargetSnapshot(bundleId: "test.bundle", pid: 4242, focusedWindowId: "cg:99") },
             snapshotAsync: fullSnapshot,
             micStatus: { .granted },
             accessibilityGranted: { true },
@@ -133,8 +133,8 @@ struct PrecedingTextProbeWiringTests {
         let probe = ProbeSpy()
         let controller = makeController(
             mode: contextMode(), probe: probe, llm: EchoLLM(),
-            pressSnapshot: { TargetSnapshot(bundleId: "app", pid: 77, fieldSecurity: .normal) },
-            fullSnapshot: { TargetSnapshot(bundleId: "app", pid: 77, fieldSecurity: .secure) })
+            pressSnapshot: { TargetSnapshot(bundleId: "app", pid: 77) },
+            fullSnapshot: { TargetSnapshot(bundleId: "app", pid: 77, isSecureField: true) })
 
         controller.setNextModeOverride(id: "m")
         controller.handleStart()
@@ -150,8 +150,8 @@ struct PrecedingTextProbeWiringTests {
         let llm = CountingLLM()
         let controller = makeController(
             mode: contextMode(), probe: probe, llm: llm,
-            pressSnapshot: { TargetSnapshot(bundleId: "app", pid: 5, fieldSecurity: .secure) },
-            fullSnapshot: { TargetSnapshot(bundleId: "app", pid: 5, fieldSecurity: .normal) })
+            pressSnapshot: { TargetSnapshot(bundleId: "app", pid: 5, isSecureField: true) },
+            fullSnapshot: { TargetSnapshot(bundleId: "app", pid: 5, isSecureField: false) })
 
         controller.setNextModeOverride(id: "m")
         controller.handleStart()
@@ -169,8 +169,8 @@ struct PrecedingTextProbeWiringTests {
         let llm = CountingLLM()
         let controller = makeController(
             mode: contextMode(), probe: probe, llm: llm,
-            pressSnapshot: { TargetSnapshot(bundleId: "app", pid: 1, fieldSecurity: .normal) },
-            fullSnapshot: { TargetSnapshot(bundleId: "other", pid: 2, fieldSecurity: .normal) })
+            pressSnapshot: { TargetSnapshot(bundleId: "app", pid: 1) },
+            fullSnapshot: { TargetSnapshot(bundleId: "other", pid: 2) })
 
         controller.setNextModeOverride(id: "m")
         controller.handleStart()

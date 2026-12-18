@@ -91,13 +91,6 @@ struct DictationRecordTests {
         #expect(summary.contains("fast"))
     }
 
-    @Test func humanSummaryMarksAFieldThatBlocksHistory() {
-        var record = DictationRecord(modeName: "Test")
-        #expect(!record.humanSummary().contains("field-secure-or-unchecked"))
-        record.keptLocalForField = true
-        #expect(record.humanSummary().components(separatedBy: " · ").contains("field-secure-or-unchecked"))
-    }
-
     @Test func humanSummaryMarksATakeStoppedByTheRecordingLimit() {
         var r = DictationRecord(modeName: "M")
         r.outcome = .inserted

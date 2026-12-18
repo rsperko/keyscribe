@@ -474,7 +474,7 @@ the rewrite.
 ## 11. Use history as an audit trail and correction surface
 
 History is local JSONL under `~/Library/Application Support/KeyScribe/history/`. Audio is never saved.
-Dictations into password fields or fields KeyScribe can't check are never saved.
+Password-field dictations are never saved.
 
 Open menu bar > History to:
 

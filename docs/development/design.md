@@ -738,16 +738,8 @@ roster in code). Three settings carry architecture rather than presentation:
 ### 4.7 Local history
 Optional, **on-device only** (a **`history/` directory with one JSONL file per day**, append-only),
 never synced. A **simple retention policy** bounds it (delete day-files older than N days). Per-mode "exclude from
-history." Dictations in password fields or fields KeyScribe cannot check are never written to history,
-regardless of the global or per-mode setting. A password field focused during recording counts too, wherever
-a check sees it: at release, at insertion, or in the recheck just before the paste. Some apps (observed in
-VS Code and Claude desktop) report no focused field while the recording HUD holds key focus. When a check
-finds nothing focused, it reads again every 5 ms until the app answers, at most 20 times
-(`ContextProbe.settledSnapshot`); the release-time check first lets go of the HUD's key focus, and the
-insertion check runs after the take has let go of it. A field still reported as nothing focused after the
-rereads counts as one KeyScribe cannot check. Both apps answered within 24 ms of the HUD letting go
-(MacBook Pro M5 Pro, macOS 27.0.1, 2026-12-18). An app that really has nothing focused pays the whole
-wait, about 100 ms, at release (alongside transcription) and again at insertion.
+history." Password-field dictations are never written to history, regardless of the global or
+per-mode setting. A field whose type KeyScribe cannot tell is treated as a normal field.
 
 **Stored per entry:** raw transcription, the mode used, the **exact prompt sent to the LLM**, and the
 **final text pasted/inserted**. History can be searched, summarized, and exported as Markdown, plain

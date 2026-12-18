@@ -85,20 +85,6 @@ struct SourceInvariantsTests {
         #expect(rule.violations(in: ["Sources/KeyScribe/Adapters/ModelInstallStore.swift": #"log.error("\(error, privacy: .public)")"#]).isEmpty)
     }
 
-    @Test func aTakeComparingAgainstSecureInsteadOfKeepingLocalIsCaught() {
-        let rule = SourceInvariants.confirmedSecureOnlyForInsertionAndClassifier
-        let path = "Sources/KeyScribe/DictationController.swift"
-        for line in [
-            "capturedSnapshot?.fieldSecurity == .secure",
-            "securityAtCommit == .secure",
-            "if case .secure = snapshot.fieldSecurity",
-            "case .secure:",
-        ] {
-            #expect(rule.violations(in: [path: line]) == ["\(path):1: \(line)"])
-        }
-        #expect(rule.violations(in: [path: "capturedSnapshot?.fieldSecurity.keepsTakeLocal == true"]).isEmpty)
-    }
-
     @Test func allUnitsAreCaughtInAnyStatementAboutComputeUnits() {
         let rule = SourceInvariants.allUnitsInComputeStatements
         for text in [

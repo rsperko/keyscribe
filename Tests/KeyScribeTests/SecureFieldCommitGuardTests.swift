@@ -28,39 +28,32 @@ struct SecureFieldCommitGuardTests {
     private final class SpyLLM: LLMClient, @unchecked Sendable {
         private let lock = NSLock()
         private var _calls = 0
-        private var _preconnects = 0
         var calls: Int { lock.withLock { _calls } }
-        var preconnects: Int { lock.withLock { _preconnects } }
         func complete(system: String, user: String, connection: Connection) async throws -> String {
             lock.withLock { _calls += 1 }
             return "rewritten"
         }
-        func preconnect(connection: Connection) async { lock.withLock { _preconnects += 1 } }
     }
 
-    private final class SecurityReadings: @unchecked Sendable {
+    // The snapshot seam fires three times per dictation: press, the commit-time probe, then the insert-time
+    // read. `secureFrom` picks which of those first sees the password field, so a test can land the focus
+    // steal in a chosen window.
+    private final class SecureFrom: @unchecked Sendable {
         private let lock = NSLock()
-        private var readings: [FieldSecurity]
-        init(_ readings: [FieldSecurity]) { self.readings = readings }
-        func next() -> FieldSecurity {
-            lock.withLock { readings.count > 1 ? readings.removeFirst() : readings[0] }
-        }
+        private var count = 0
+        private let threshold: Int
+        init(_ threshold: Int) { self.threshold = threshold }
+        func next() -> Bool { lock.withLock { let c = count; count += 1; return c >= threshold } }
     }
 
     private struct Result {
         let record: DictationRecord?
         let decision: InsertionDecision?
-        let insertedText: String?
         let llmCalls: Int
-        let preconnects: Int
         let historyEntries: [HistoryEntry]
     }
 
     private func run(secureFrom: Int) async -> Result {
-        await run(readings: (0...2).map { $0 >= secureFrom ? .secure : .normal })
-    }
-
-    private func run(readings: [FieldSecurity], press: FieldSecurity? = nil) async -> Result {
         let supportDir = FileManager.default.temporaryDirectory
             .appendingPathComponent("keyscribe-secure-\(UUID().uuidString)", isDirectory: true)
         let modesDir = supportDir.appendingPathComponent("modes", isDirectory: true)
@@ -68,7 +61,6 @@ struct SecureFieldCommitGuardTests {
         defer { try? FileManager.default.removeItem(at: supportDir) }
 
         var mode = Mode(id: "cloud", name: "Cloud")
-        mode.trailing = .none
         mode.aiRewrite = Mode.AIRewrite(connection: "c", prompt: "Clean this up.")
         try? ModeStore.write(mode, to: modesDir)
         try? ConnectionStore.write(
@@ -82,26 +74,18 @@ struct SecureFieldCommitGuardTests {
 
         let history = HistoryStore(supportDir: supportDir)
         let llm = SpyLLM()
-        let security = SecurityReadings(readings)
-        let pressSnapshot: (@MainActor () -> TargetSnapshot)? = if let press {
-            { TargetSnapshot(bundleId: "test.bundle", pid: 100, fieldSecurity: press) }
-        } else { nil }
+        let secure = SecureFrom(secureFrom)
         let captured = Captured()
         let provider = try! SpeechEngineProvider(engines: [FixedEngine()], activeId: "fixed")
         let controller = DictationController(
             settings: settings, provider: provider, config: ConfigCache(supportDir: supportDir),
             history: history, hud: nil, permits: { _ in true },
             audio: FakeAudio(url: supportDir.appendingPathComponent("capture.wav")),
-            insert: { decision, _, _, text, _ in
-                captured.decision = decision
-                captured.text = text
-                return true
-            },
-            pressSnapshot: pressSnapshot,
+            insert: { decision, _, _, _, _ in captured.decision = decision; return true },
             snapshot: {
                 TargetSnapshot(
                     bundleId: "test.bundle", pid: 100, focusedWindowId: "cg:1",
-                    fieldSecurity: security.next())
+                    isSecureField: secure.next())
             },
             micStatus: { .granted },
             accessibilityGranted: { true },
@@ -110,62 +94,18 @@ struct SecureFieldCommitGuardTests {
         controller.setNextModeOverride(id: mode.id)
         controller.handleStart()
         await controller.captureBringUpTask?.value
-        await controller.snapshotAdoptionTask?.value
         controller.handleCommit()
         await controller.dictationTask?.value
-        controller.waitForHistoryWrites()
+        // History appends on a background queue; give a would-be write time to land so the negative
+        // assertion fails loudly rather than racing the flush into a false pass.
+        try? await Task.sleep(for: .milliseconds(50))
         return Result(
-            record: controller.lastRecord, decision: captured.decision, insertedText: captured.text,
-            llmCalls: llm.calls, preconnects: llm.preconnects, historyEntries: history.entries())
+            record: controller.lastRecord, decision: captured.decision,
+            llmCalls: llm.calls, historyEntries: history.entries())
     }
 
     private final class Captured: @unchecked Sendable {
         var decision: InsertionDecision?
-        var text: String?
-    }
-
-    @Test func anUnknownAdoptedFieldStaysLocalWithoutDivertingInsertion() async {
-        let result = await run(readings: [.unknown, .normal, .normal], press: .normal)
-        #expect(result.llmCalls == 0)
-        #expect(result.preconnects == 0)
-        #expect(result.historyEntries.isEmpty)
-        #expect(result.decision == .insert)
-        #expect(result.insertedText == "hunter2 correct horse")
-    }
-
-    @Test func anUnknownPressStaysLocalEvenWhenLaterReadsAreNormal() async {
-        let result = await run(readings: [.normal, .normal, .normal], press: .unknown)
-        #expect(result.llmCalls == 0)
-        #expect(result.preconnects == 0)
-        #expect(result.historyEntries.isEmpty)
-        #expect(result.record?.keptLocalForField == true)
-        #expect(result.decision == .insert)
-        #expect(result.insertedText == "hunter2 correct horse")
-    }
-
-    @Test func aFieldSeenAsUnknownOnlyAtInsertTimeStillVetoesHistory() async {
-        let result = await run(readings: [.normal, .normal, .unknown], press: .normal)
-        #expect(result.llmCalls == 1)
-        #expect(result.historyEntries.isEmpty)
-        #expect(result.record?.keptLocalForField == true)
-        #expect(result.decision == .insert)
-        #expect(result.insertedText == "rewritten")
-    }
-
-    @Test func aFieldThatBecomesUnknownAtCommitIsNotRewrittenOrRecorded() async {
-        let result = await run(readings: [.normal, .unknown, .normal], press: .normal)
-        #expect(result.llmCalls == 0)
-        #expect(result.historyEntries.isEmpty)
-        #expect(result.decision == .insert)
-    }
-
-    @Test func aFieldConfirmedNormalThroughoutIsRewrittenAndRecorded() async {
-        let result = await run(readings: [.normal, .normal, .normal], press: .normal)
-        #expect(result.llmCalls == 1)
-        #expect(result.preconnects == 1)
-        #expect(result.historyEntries.map(\.result) == ["rewritten"])
-        #expect(result.decision == .insert)
-        #expect(result.insertedText == "rewritten")
     }
 
     @Test func aSecureFieldFocusedAfterPressStillBlocksTheCloudRewrite() async {
@@ -185,9 +125,7 @@ struct SecureFieldCommitGuardTests {
     }
 
     @Test func aSecureFieldSeenOnlyAtInsertTimeStillVetoesHistory() async {
-        let result = await run(readings: [.normal, .normal, .secure], press: .normal)
-        #expect(result.llmCalls == 1)
-        #expect(result.record?.keptLocalForField == true)
+        let result = await run(secureFrom: 2)
         #expect(result.decision == .clipboardFallback(reason: .secureField))
         #expect(result.historyEntries.isEmpty)
     }

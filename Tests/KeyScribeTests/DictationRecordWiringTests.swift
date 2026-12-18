@@ -78,7 +78,7 @@ struct DictationRecordWiringTests {
             history: historyEnabled ? HistoryStore(supportDir: supportDir) : nil, hud: nil, permits: { _ in true },
             audio: FakeAudio(url: supportDir.appendingPathComponent("capture.wav")),
             insert: { _, _, _, _, _ in true },
-            snapshot: { TargetSnapshot(bundleId: "test.bundle", fieldSecurity: .normal) },
+            snapshot: { TargetSnapshot(bundleId: "test.bundle") },
             snapshotAsync: snapshotAsync,
             micStatus: { .granted },
             accessibilityGranted: { true },
@@ -118,7 +118,7 @@ struct DictationRecordWiringTests {
         let history = HistoryStore(supportDir: supportDir)
         @MainActor final class Inserted { var count = 0 }
         let inserted = Inserted()
-        let page = TargetSnapshot(bundleId: "test.bundle", fieldSecurity: .normal, takesNoText: true)
+        let page = TargetSnapshot(bundleId: "test.bundle", takesNoText: true)
         let controller = DictationController(
             settings: settings, provider: try SpeechEngineProvider(engines: [FixedEngine(text: "hello world")], activeId: "fixed"),
             config: ConfigCache(supportDir: supportDir), history: history, hud: nil, permits: { _ in true },
@@ -156,7 +156,7 @@ struct DictationRecordWiringTests {
         settings.history = .init(enabled: true, retentionDays: 7)
         let history = HistoryStore(supportDir: supportDir)
         let hud = HUDSpy()
-        let target = TargetSnapshot(bundleId: "test.bundle", fieldSecurity: .normal, takesNoText: ending == .held)
+        let target = TargetSnapshot(bundleId: "test.bundle", takesNoText: ending == .held)
         let controller = DictationController(
             settings: settings, provider: try SpeechEngineProvider(engines: [FixedEngine(text: "hello world")], activeId: "fixed"),
             config: ConfigCache(supportDir: supportDir), history: history, hud: hud, permits: { _ in true },
@@ -204,7 +204,7 @@ struct DictationRecordWiringTests {
             transcript: "hello world", mode: mode(id: "plain"), historyEnabled: false,
             snapshotAsync: {
                 try? await Task.sleep(for: .milliseconds(60))
-                return TargetSnapshot(bundleId: "test.bundle", fieldSecurity: .normal)
+                return TargetSnapshot(bundleId: "test.bundle")
             })
         #expect((record?.stageMillis[.targetCheck] ?? 0) >= 50)
         #expect((record?.stageMillis[.insert] ?? .infinity) < 50)
@@ -267,7 +267,7 @@ struct DictationRecordWiringTests {
             history: nil, hud: nil, permits: { _ in true },
             audio: FakeAudio(url: supportDir.appendingPathComponent("capture.wav")),
             insert: { _, _, _, _, _ in true },
-            snapshot: { TargetSnapshot(bundleId: "test.bundle", fieldSecurity: .normal) },
+            snapshot: { TargetSnapshot(bundleId: "test.bundle") },
             micStatus: { .granted }, accessibilityGranted: { true })
 
         var fired = false
@@ -301,7 +301,7 @@ struct DictationRecordWiringTests {
             history: nil, hud: nil, permits: { _ in true },
             audio: FakeAudio(url: supportDir.appendingPathComponent("capture.wav")),
             insert: { _, _, _, _, _ in true },
-            snapshot: { TargetSnapshot(bundleId: "test.bundle", fieldSecurity: .normal) },
+            snapshot: { TargetSnapshot(bundleId: "test.bundle") },
             micStatus: { .granted }, accessibilityGranted: { true })
 
         controller.setNextModeOverride(id: "plain")

@@ -868,7 +868,7 @@ struct HistoryPaneView: View {
                     ]),
                     .init(heading: "Never saved", paragraphs: [
                         "Recordings of your voice from the microphone.",
-                        "Dictations into password fields or fields \(Branding.appName) can't check.",
+                        "Dictations into password fields.",
                     ]),
                     .init(heading: "Sensitive work", paragraphs: [
                         "Choose a shorter period under Keep for, or turn on Do not save this mode in history in a mode\u{2019}s Result handling.",
@@ -1033,7 +1033,7 @@ struct HistoryPaneView: View {
     }
 
     private var storageTruth: some View {
-        Text("History stays on this Mac. Recordings of your voice, and dictations into password fields or fields \(Branding.appName) can't check, are never saved; a spoken reply kept for diagnosis keeps its generated audio. Stored transcripts and final text can still contain sensitive information.")
+        Text("History stays on this Mac. Recordings of your voice and password-field dictations are never saved; a spoken reply kept for diagnosis keeps its generated audio. Stored transcripts and final text can still contain sensitive information.")
             .font(.caption)
             .foregroundStyle(.secondary)
             .padding(10)

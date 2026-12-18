@@ -96,7 +96,7 @@ struct VoiceCommandChoiceWiringTests {
 
         init(
             places: [VoiceCommandPlace], scripts: [VoiceCommandScript] = [], historyEnabled: Bool = true,
-            titleScopedMode: Bool = false, target: TargetSnapshot = TargetSnapshot(bundleId: "com.apple.TextEdit", pid: 1, fieldSecurity: .normal),
+            titleScopedMode: Bool = false, target: TargetSnapshot = TargetSnapshot(bundleId: "com.apple.TextEdit", pid: 1),
             replacements: [ReplacementsSet.Rule] = [], snapshot: (@Sendable () -> TargetSnapshot)? = nil,
             findsInApps: Bool = false
         ) throws {
@@ -145,7 +145,7 @@ struct VoiceCommandChoiceWiringTests {
                 insert: { _, _, _, text, _ in captured.inserted.append(text); return true },
                 submitKey: { _ in },
                 clipboard: { captured.clipboardReads += 1; return nil },
-                pressSnapshot: { TargetSnapshot(bundleId: "com.apple.TextEdit", pid: 1, fieldSecurity: .normal) },
+                pressSnapshot: { TargetSnapshot(bundleId: "com.apple.TextEdit", pid: 1) },
                 snapshot: snapshot ?? { target },
                 micStatus: { captured.micDenied ? .denied : .granted },
                 accessibilityGranted: { true },
@@ -1161,8 +1161,8 @@ struct VoiceCommandChoiceWiringTests {
         + "an app or place, \u{201C}switch to\u{201D} one that\u{2019}s already open, \u{201C}run\u{201D} a script or shortcut, "
         + "or \u{201C}go back\u{201D}."
     private static let retryNote = "Choose 1\u{2013}2, say \u{201C}cancel\u{201D}, or give a new command."
-    nonisolated private static let secureTarget = TargetSnapshot(bundleId: "com.apple.TextEdit", pid: 1, fieldSecurity: .secure)
-    nonisolated private static let movedTarget = TargetSnapshot(bundleId: "com.example.Other", pid: 2, fieldSecurity: .normal)
+    nonisolated private static let secureTarget = TargetSnapshot(bundleId: "com.apple.TextEdit", pid: 1, isSecureField: true)
+    nonisolated private static let movedTarget = TargetSnapshot(bundleId: "com.example.Other", pid: 2)
 
     @Test func aSoundAlikePrefixAsksWhichPlaceAndKeepsTheOriginalHeardText() async throws {
         let h = try Harness(places: [personal, work])
@@ -1219,7 +1219,7 @@ struct VoiceCommandChoiceWiringTests {
     @Test func aPasswordFieldFocusedDuringRecordingHidesTheExcerptAndSkipsHistory() async throws {
         let reads = SnapshotCounter()
         let h = try Harness(places: [personal, work], snapshot: {
-            TargetSnapshot(bundleId: "com.apple.TextEdit", pid: 1, fieldSecurity: reads.next() >= 1 ? .secure : .normal)
+            TargetSnapshot(bundleId: "com.apple.TextEdit", pid: 1, isSecureField: reads.next() >= 1)
         })
         await h.dictate("stitch to Mail")
         #expect(h.hud.last == .error(message: "Command not recognized", action: nil))

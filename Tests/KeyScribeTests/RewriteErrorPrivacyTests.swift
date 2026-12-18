@@ -65,7 +65,7 @@ struct RewriteErrorPrivacyTests {
             history: history, hud: nil, permits: { _ in true },
             audio: FakeAudio(url: supportDir.appendingPathComponent("capture.wav")),
             insert: { _, _, _, _, _ in true },
-            snapshot: { TargetSnapshot(bundleId: "test.bundle", fieldSecurity: .normal) },
+            snapshot: { TargetSnapshot(bundleId: "test.bundle") },
             micStatus: { .granted },
             accessibilityGranted: { true },
             llmClient: ThrowingLLM(error: error))

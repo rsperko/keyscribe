@@ -63,7 +63,6 @@ public struct DictationRecord: Codable, Equatable, Sendable {
     public var stageMillis: [Stage: Double]
     public var fingerprints: [Boundary: TextFingerprint]
     public var audioSeconds: Double?
-    public var keptLocalForField = false
     public var cloudInvolved: Bool
     public var redaction: Bool
     public var issuedTokenCount: Int
@@ -129,7 +128,6 @@ public struct DictationRecord: Codable, Equatable, Sendable {
             parts.append("local")
         }
 
-        if keptLocalForField { parts.append("field-secure-or-unchecked") }
         if let targetBundleId { parts.append("target=\(targetBundleId)") }
         if let fallbackReason { parts.append("fallback=\(fallbackReason)") }
         if stoppedAtLimit { parts.append("stopped-at-limit") }

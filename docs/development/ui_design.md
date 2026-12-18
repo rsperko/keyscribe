@@ -3244,8 +3244,8 @@ affordance. The storage-truth statement stays pinned regardless.
 
 ### Storage truth
 
-The History pane and its empty state must state: `History stays on this Mac. Recordings of your voice,
-and dictations into password fields or fields KeyScribe can't check, are never saved; a spoken reply kept for diagnosis keeps its generated audio.
+The History pane and its empty state must state: `History stays on this Mac. Recordings of your voice
+and password-field dictations are never saved; a spoken reply kept for diagnosis keeps its generated audio.
 Stored transcripts and final text can still contain sensitive information.` Retention and per-mode exclusion are reachable from the pane's inline
 controls and each mode's Result handling.
 

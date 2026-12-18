@@ -26,11 +26,7 @@ Read before changing text insertion, pasteboard capture or restore, selection ca
   HUD (`HUDPanel`) must relinquish key focus before any selection-capture ⌘C or paste ⌘V —
   `HUDController.relinquishKeyFocus()` runs when a take begins acting (an insert's `TakeLease.beginActing`,
   an agent delivery, a voice command's first act), in `runOnSelection`, in `pasteLast`, and on every
-  non-recording `render`. The release-time password-field check also lets go when the app reports nothing
-  focused, because some apps (VS Code, Claude desktop) hide their focused field while another window is key
-  (`ContextProbe.settledSnapshot`, `design.md` §4.7); a later render may take key focus back. When the
-  global Escape claim was refused, Escape reaches the HUD again only after a click, and the hint says so. Take code
-  reaches the HUD only through `HUDChannel`, never `HUDPresenting` directly.
+  non-recording `render`. Take code reaches the HUD only through `HUDChannel`, never `HUDPresenting` directly.
   **Arming is deliberately outside this**: it shows no HUD (`ui_design.md` §5's timing contract — a
   panel before the mic is live invites speech it cannot record), so the panel is NOT key while the mic
   comes up and ESC does not reach us there. That is not a gap: `handleCommit`'s `.arming` case means

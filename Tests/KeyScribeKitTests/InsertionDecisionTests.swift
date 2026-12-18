@@ -5,7 +5,6 @@ struct InsertionDecisionTests {
     let mail = TargetSnapshot(bundleId: "com.apple.mail")
 
     @Test func sameAppNoFieldInfoInserts() {
-        #expect(mail.fieldSecurity == .unknown)
         #expect(decideInsertion(captured: mail, current: mail) == .insert)
     }
 
@@ -64,17 +63,17 @@ struct InsertionDecisionTests {
     }
 
     @Test func currentSecureFieldFallsBack() {
-        let secure = TargetSnapshot(bundleId: "com.apple.mail", fieldSecurity: .secure)
+        let secure = TargetSnapshot(bundleId: "com.apple.mail", isSecureField: true)
         #expect(decideInsertion(captured: mail, current: secure) == .clipboardFallback(reason: .secureField))
     }
 
     @Test func capturedSecureFieldFallsBack() {
-        let secure = TargetSnapshot(bundleId: "com.apple.mail", fieldSecurity: .secure)
+        let secure = TargetSnapshot(bundleId: "com.apple.mail", isSecureField: true)
         #expect(decideInsertion(captured: secure, current: mail) == .clipboardFallback(reason: .secureField))
     }
 
     @Test func secureFieldBeatsMatchingAppAndWindow() {
-        let a = TargetSnapshot(bundleId: "com.apple.mail", focusedWindowId: "window-1", fieldSecurity: .secure)
+        let a = TargetSnapshot(bundleId: "com.apple.mail", focusedWindowId: "window-1", isSecureField: true)
         #expect(decideInsertion(captured: a, current: a) == .clipboardFallback(reason: .secureField))
     }
 

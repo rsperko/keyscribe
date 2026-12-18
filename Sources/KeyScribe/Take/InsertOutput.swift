@@ -25,7 +25,6 @@ final class InsertOutput {
     }
 
     struct Report {
-        var fieldSecurity: FieldSecurity?
         var targetCheckMs: Double?
         var insertMs: Double?
         var targetBundleId: String?
@@ -35,10 +34,6 @@ final class InsertOutput {
     }
 
     private let log = Logger(subsystem: "com.keyscribe.app", category: "dictation")
-
-    @MainActor private final class Rechecked {
-        var security: FieldSecurity?
-    }
     private let snapshotAsync: @MainActor () async -> TargetSnapshot
     private let accessibilityGranted: @MainActor () -> Bool
     private let insert: (InsertionDecision, Mode.Insertion, ClipboardPaste, String, Bool) async -> Bool
@@ -64,8 +59,7 @@ final class InsertOutput {
         guard lease.beginActing() else { return (.preempted, report) }
         let captured = request.captured ?? TargetSnapshot(bundleId: nil)
         let targetCheckStart = DispatchTime.now()
-        let current = await ContextProbe.settledSnapshot(reading: snapshotAsync)
-        report.fieldSecurity = current.fieldSecurity
+        let current = await snapshotAsync()
         report.targetCheckMs = Self.elapsedMs(since: targetCheckStart)
         let targetDecision = decideInsertion(captured: captured, current: current)
         let decision = accessibilityGranted() ? targetDecision : .clipboardFallback(reason: .accessibilityDenied)
@@ -105,13 +99,10 @@ final class InsertOutput {
             // Actuation suspends inside (the clipboard settle, every typed character). Task-local, so the
             // abort reaches this insertion's call tree and nothing else, such as Paste Last.
             var recheck: (@MainActor @Sendable () async -> Bool)?
-            let rechecked = Rechecked()
             if decision == .insert {
                 recheck = { @MainActor @Sendable [weak self] in
                     guard let self else { return false }
-                    let now = await self.snapshotAsync()
-                    rechecked.security = now.fieldSecurity
-                    return decideInsertion(captured: captured, current: now) == .insert
+                    return decideInsertion(captured: captured, current: await self.snapshotAsync()) == .insert
                 }
             }
             let actuated = await TextInserter.$targetStillFocused.withValue(recheck) {
@@ -119,7 +110,6 @@ final class InsertOutput {
                     await insert(decision, method, request.paste, request.text + request.trailing, submitFollows)
                 }
             }
-            if let security = rechecked.security { report.fieldSecurity = current.fieldSecurity.joined(with: security) }
             report.insertMs = Self.elapsedMs(since: insertStart)
             guard lease.stillWanted() else { return (.abandoned, report) }
             guard actuated else { return (.done(.failed), report) }

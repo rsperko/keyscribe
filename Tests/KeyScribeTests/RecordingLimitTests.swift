@@ -111,7 +111,7 @@ struct RecordingLimitTests {
             insert: { _, _, _, text, _ in await inserts.record(text); return true },
             submitKey: { await submits.record($0) },
             captureSelection: { _ in selection },
-            snapshot: { TargetSnapshot(bundleId: "test.bundle", fieldSecurity: .normal) },
+            snapshot: { TargetSnapshot(bundleId: "test.bundle") },
             micStatus: { .granted }, accessibilityGranted: { true },
             llmClient: llm,
             maxRecordingSeconds: maxRecordingSeconds,

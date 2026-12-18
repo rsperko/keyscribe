@@ -1,17 +1,3 @@
-public enum FieldSecurity: Equatable, Sendable {
-    case normal, secure, unknown
-
-    public func joined(with other: FieldSecurity) -> FieldSecurity {
-        switch (self, other) {
-        case (.secure, _), (_, .secure): return .secure
-        case (.unknown, _), (_, .unknown): return .unknown
-        case (.normal, .normal): return .normal
-        }
-    }
-
-    public var keepsTakeLocal: Bool { self != .normal }
-}
-
 public struct TargetSnapshot: Equatable, Sendable {
     public var bundleId: String?
     // The exact process that owned focus when the snapshot was taken. Two apps can share a bundle id, so
@@ -20,21 +6,20 @@ public struct TargetSnapshot: Equatable, Sendable {
     public var pid: Int32?
     public var focusedWindowId: String?
     public var focusedWindowIsForeign: Bool
-    public var fieldSecurity: FieldSecurity
+    // Best-effort secure-field signal; secure dictation is diverted to concealed clipboard delivery.
+    public var isSecureField: Bool
     public var takesNoText: Bool
-    public var nothingFocused: Bool
 
     public init(
         bundleId: String?, pid: Int32? = nil, focusedWindowId: String? = nil, focusedWindowIsForeign: Bool = false,
-        fieldSecurity: FieldSecurity = .unknown, takesNoText: Bool = false, nothingFocused: Bool = false
+        isSecureField: Bool = false, takesNoText: Bool = false
     ) {
         self.bundleId = bundleId
         self.pid = pid
         self.focusedWindowId = focusedWindowId
         self.focusedWindowIsForeign = focusedWindowIsForeign
-        self.fieldSecurity = fieldSecurity
+        self.isSecureField = isSecureField
         self.takesNoText = takesNoText
-        self.nothingFocused = nothingFocused
     }
 }
 
@@ -65,8 +50,7 @@ public enum InsertionDecision: Equatable, Sendable {
 
 public func decideInsertion(captured: TargetSnapshot, current: TargetSnapshot) -> InsertionDecision {
     // Secure fields always divert to concealed clipboard delivery.
-    if captured.fieldSecurity == .secure
-        || current.fieldSecurity == .secure {
+    if captured.isSecureField || current.isSecureField {
         return .clipboardFallback(reason: .secureField)
     }
     guard let capturedBundle = captured.bundleId else {

@@ -7,31 +7,23 @@ enum ContextProbe {
     static func initialSnapshot() -> TargetSnapshot {
         let front = NSWorkspace.shared.frontmostApplication
         guard let pid = front?.processIdentifier else {
-            return TargetSnapshot(bundleId: front?.bundleIdentifier, pid: nil, fieldSecurity: .unknown)
+            return TargetSnapshot(bundleId: front?.bundleIdentifier, pid: nil)
         }
-        return TargetSnapshot(bundleId: front?.bundleIdentifier, pid: pid, fieldSecurity: focusedSecurity(pid: pid))
+        // Capture the secure-field flag synchronously at press so a dictation begun in a password field is
+        // protected immediately — before, and independent of, the async full snapshot, which could otherwise
+        // read a non-secure field if focus moved within the same process before it ran (secure is sticky:
+        // adoption OR-s this with the full read, KS-01). Bounded by the AX messaging timeout; the window id
+        // is left to the async snapshot, which carries the HUD exclusion this hot path doesn't.
+        return TargetSnapshot(bundleId: front?.bundleIdentifier, pid: pid, isSecureField: focusedIsSecure(pid: pid))
     }
 
-    nonisolated static func focusedSecurity(pid: pid_t) -> FieldSecurity {
-        guard let app = AXApplication.element(pid) else { return .unknown }
+    // Pid-scoped secure-field check (focused element's subrole), no window walk — for the synchronous press
+    // path where only the secure flag is needed and latency matters.
+    nonisolated static func focusedIsSecure(pid: pid_t) -> Bool {
+        guard let app = AXApplication.element(pid) else { return false }
         AXUIElementSetMessagingTimeout(app, 0.1)
-        let focused = readChild(app, attribute: kAXFocusedUIElementAttribute)
-        return fieldSecurity(of: focused)
-    }
-
-    nonisolated static func fieldSecurity(focused: AXError, subrole: AXError, value: String?) -> FieldSecurity {
-        switch focused {
-        case .success: break
-        case .noValue: return .normal
-        default: return .unknown
-        }
-        switch subrole {
-        case .success:
-            guard let value else { return .unknown }
-            return value == (kAXSecureTextFieldSubrole as String) ? .secure : .normal
-        case .noValue, .attributeUnsupported: return .normal
-        default: return .unknown
-        }
+        guard let focused = axChild(app, attribute: kAXFocusedUIElementAttribute) else { return false }
+        return subrole(of: focused) == (kAXSecureTextFieldSubrole as String)
     }
 
     // Exclude our HUD when dictating into KeyScribe itself, where the HUD can become the key window.
@@ -41,29 +33,13 @@ enum ContextProbe {
         // and not whichever process happens to own system-wide focus at read time.
         let front = NSWorkspace.shared.frontmostApplication
         guard let pid = front?.processIdentifier else {
-            return TargetSnapshot(bundleId: front?.bundleIdentifier, pid: nil, fieldSecurity: .unknown)
+            return TargetSnapshot(bundleId: front?.bundleIdentifier, pid: nil)
         }
         let state = focusedState(pid: pid, excluding: excluded, readsText: true)
         return TargetSnapshot(
             bundleId: front?.bundleIdentifier, pid: pid,
-            focusedWindowId: state.windowId, focusedWindowIsForeign: state.windowIsForeign, fieldSecurity: state.security,
-            takesNoText: state.takesNoText, nothingFocused: state.nothingFocused)
-    }
-
-    static let focusSettleRereads = 20
-    static let focusSettleInterval: Duration = .milliseconds(5)
-
-    static func settledSnapshot(
-        reading read: @MainActor () async -> TargetSnapshot, releasing release: @MainActor () -> Void = {}
-    ) async -> TargetSnapshot {
-        var snapshot = await read()
-        for _ in 0..<focusSettleRereads where snapshot.nothingFocused {
-            release()
-            guard (try? await Task.sleep(for: focusSettleInterval)) != nil else { break }
-            snapshot = await read()
-        }
-        if snapshot.nothingFocused { snapshot.fieldSecurity = .unknown }
-        return snapshot
+            focusedWindowId: state.windowId, focusedWindowIsForeign: state.windowIsForeign, isSecureField: state.isSecure,
+            takesNoText: state.takesNoText)
     }
 
     // Off-main variant of `snapshot`: the frontmost-app identity is read on the main actor, then the AX
@@ -73,36 +49,39 @@ enum ContextProbe {
         let front = NSWorkspace.shared.frontmostApplication
         let bundleId = front?.bundleIdentifier
         let pid = front?.processIdentifier
-        guard let pid else { return TargetSnapshot(bundleId: bundleId, pid: nil, fieldSecurity: .unknown) }
+        guard let pid else { return TargetSnapshot(bundleId: bundleId, pid: nil) }
         let snapshot = await AXApplication.read(pid) {
             let state = focusedState(pid: pid, excluding: excluded, readsText: true)
             return TargetSnapshot(bundleId: bundleId, pid: pid, focusedWindowId: state.windowId, focusedWindowIsForeign: state.windowIsForeign,
-                                  fieldSecurity: state.security, takesNoText: state.takesNoText, nothingFocused: state.nothingFocused)
+                                  isSecureField: state.isSecure, takesNoText: state.takesNoText)
         }
         // Focus can move during the (potentially stalling) detached AX walk. If the frontmost process is no
         // longer the one we walked, the window/secure fields describe a stale target — report the CURRENT
         // identity instead, so snapshot adoption bails conservatively and insertion diverts (KS-01).
         let now = NSWorkspace.shared.frontmostApplication
         if now?.processIdentifier != pid {
-            return TargetSnapshot(bundleId: now?.bundleIdentifier, pid: now?.processIdentifier, fieldSecurity: .unknown)
+            return TargetSnapshot(bundleId: now?.bundleIdentifier, pid: now?.processIdentifier)
         }
         return snapshot
     }
 
+    // One AX walk from the captured pid's focused element, so the window id and secure-field flag describe
+    // the SAME focused element — a field/window switch between two independent reads can't pair one window
+    // with another field's secure status (KS-01). AX failures degrade to a best-effort window id and
+    // non-secure; a nil window never blocks insertion.
     nonisolated static func focusedState(
         pid: pid_t, excluding excluded: CGWindowID? = nil, readsText: Bool = false
-    ) -> (windowId: String?, windowIsForeign: Bool, security: FieldSecurity, takesNoText: Bool, nothingFocused: Bool) {
-        guard let app = AXApplication.element(pid) else { return (nil, false, .unknown, false, false) }
+    ) -> (windowId: String?, windowIsForeign: Bool, isSecure: Bool, takesNoText: Bool) {
+        guard let app = AXApplication.element(pid) else { return (nil, false, false, false) }
         AXUIElementSetMessagingTimeout(app, 0.1)
-        let focused = readChild(app, attribute: kAXFocusedUIElementAttribute)
-        let security = fieldSecurity(of: focused)
-        guard let element = focused.element else {
+        guard let focused = axChild(app, attribute: kAXFocusedUIElementAttribute) else {
             let window = windowId(of: appFocusedWindow(app: app, excluding: excluded), pid: pid, excluding: excluded)
-            return (window.id, window.foreign, security, false, focused.error == .noValue)
+            return (window.id, window.foreign, false, false)
         }
-        let noText = readsText && plainlyTakesNoText(element)
-        let window = windowId(of: window(ofElement: element, app: app, excluding: excluded), pid: pid, excluding: excluded)
-        return (window.id, window.foreign, security, noText, false)
+        let isSecure = subrole(of: focused) == (kAXSecureTextFieldSubrole as String)
+        let noText = readsText && plainlyTakesNoText(focused)
+        let window = windowId(of: window(ofElement: focused, app: app, excluding: excluded), pid: pid, excluding: excluded)
+        return (window.id, window.foreign, isSecure, noText)
     }
 
     nonisolated private static func plainlyTakesNoText(_ element: AXUIElement) -> Bool {
@@ -139,25 +118,22 @@ enum ContextProbe {
         return focused
     }
 
-    nonisolated private static func fieldSecurity(of focused: (error: AXError, element: AXUIElement?)) -> FieldSecurity {
-        guard let element = focused.element else { return fieldSecurity(focused: focused.error, subrole: .failure, value: nil) }
+    nonisolated private static func subrole(of element: AXUIElement) -> String? {
         var ref: CFTypeRef?
-        let subrole = AXUIElementCopyAttributeValue(element, kAXSubroleAttribute as CFString, &ref)
-        return fieldSecurity(focused: focused.error, subrole: subrole, value: ref as? String)
+        guard AXUIElementCopyAttributeValue(element, kAXSubroleAttribute as CFString, &ref) == .success,
+              let subrole = ref as? String else { return nil }
+        return subrole
     }
 
+    // Generic AX child-element fetch with a bounded messaging timeout; nil when the attribute is absent or
+    // isn't an element.
     nonisolated private static func axChild(_ element: AXUIElement, attribute: String) -> AXUIElement? {
-        readChild(element, attribute: attribute).element
-    }
-
-    nonisolated private static func readChild(_ element: AXUIElement, attribute: String) -> (error: AXError, element: AXUIElement?) {
         var ref: CFTypeRef?
-        let error = AXUIElementCopyAttributeValue(element, attribute as CFString, &ref)
-        guard error == .success else { return (error, nil) }
-        guard let ref, CFGetTypeID(ref) == AXUIElementGetTypeID() else { return (.failure, nil) }
+        guard AXUIElementCopyAttributeValue(element, attribute as CFString, &ref) == .success,
+              let ref, CFGetTypeID(ref) == AXUIElementGetTypeID() else { return nil }
         let child = ref as! AXUIElement
         AXUIElementSetMessagingTimeout(child, 0.1)
-        return (error, child)
+        return child
     }
 
     nonisolated private static func windowId(of window: AXUIElement?, pid: pid_t, excluding excluded: CGWindowID?) -> (id: String?, foreign: Bool) {

@@ -69,7 +69,7 @@ struct RewriteCancelRenderTests {
             history: nil, hud: hud, permits: { _ in true },
             audio: FakeAudio(url: supportDir.appendingPathComponent("capture.wav")),
             insert: { _, _, _, _, _ in true },
-            snapshot: { TargetSnapshot(bundleId: "test.bundle", pid: 100, focusedWindowId: "cg:1", fieldSecurity: .normal) },
+            snapshot: { TargetSnapshot(bundleId: "test.bundle", pid: 100, focusedWindowId: "cg:1") },
             micStatus: { .granted },
             accessibilityGranted: { true },
             precedingTextProbe: { _, _ in

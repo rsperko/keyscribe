@@ -117,13 +117,12 @@ the `insertion` alternatives described under `inserted` above.
 
 ### No row at all
 
-If nothing was said, or the microphone heard nothing, the dictation stops before any text exists —
-nothing is transcribed, inserted, or written to history, and the HUD tells you so at the time. If the
-focused field was a password field, delivery is diverted to the clipboard and nothing is written to
-history by design. If KeyScribe couldn't check the field (for example, Accessibility is off or the app
-didn't answer in time), the dictation isn't saved. If the field couldn't be checked before processing,
-the dictation also stayed on this Mac without AI rewrite. Otherwise, check whether history is switched
-off, or whether the mode has `exclude_from_history` set — the `--diagnose` output says which.
+Three cases produce a dictation with no history record. If nothing was said, or the microphone heard
+nothing, the dictation stops before any text exists — nothing is transcribed, inserted, or written to
+history, and the HUD tells you so at the time. If the focused field was a password field, delivery is
+diverted to the clipboard and nothing is written to history by design. Otherwise, check whether
+history is switched off, or whether the mode has `exclude_from_history` set — the `--diagnose` output
+says which.
 
 ## Nothing happens when I press the trigger
 

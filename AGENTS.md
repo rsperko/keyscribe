@@ -26,8 +26,8 @@ before you edit code in its area.
   inside the agent to hear read aloud, and the description of a prompt
   that turn waits on, from the prompt's title, the tool call it seems to
   be about, and the agent's last words (`SpokenResultOutput`). One content-free exception: when the **Phase-A resolved mode is wired to a BYOK
-  connection** — and only after the secure-aware snapshot has confirmed the field is not a password
-  field — a **bodyless, auth-less HEAD preconnect** to that connection's host may fire during recording
+  connection** — and only after the secure-aware snapshot has found no password field (a field of unknown type counts as
+  a normal field) — a **bodyless, auth-less HEAD preconnect** to that connection's host may fire during recording
   to warm the TLS connection (`HTTPLLMClient.preconnect`, gated by `DictationController.maybePreconnect`
   on the resolved mode AND the adopted snapshot). It carries no user content and touches only the host
   that mode's connection points at. Under the same gate, a `token_command` connection also runs its command

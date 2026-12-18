@@ -338,7 +338,7 @@ struct AgentDeliveryWiringTests {
     ) async -> Rig {
         let board = Self.pasteboard(clipboard, pasteboard)
         let glance = glance ?? focused.map { Front($0) }
-        let front = front ?? FrontWindow(glance == nil ? TargetSnapshot(bundleId: "test.bundle", fieldSecurity: .normal) : Self.terminal)
+        let front = front ?? FrontWindow(glance == nil ? TargetSnapshot(bundleId: "test.bundle") : Self.terminal)
         let supportDir = FileManager.default.temporaryDirectory
             .appendingPathComponent("keyscribe-agent-\(UUID().uuidString)", isDirectory: true)
         let modesDir = supportDir.appendingPathComponent("modes", isDirectory: true)
@@ -1952,7 +1952,7 @@ struct AgentDeliveryWiringTests {
 
     @Test(arguments: ["Run the tests.", "Rename this conversation to docs", "Check on this conversation."])
     func aTakeStartedInOurOwnWindowNamesItAndActsOnNothingBehindIt(_ transcript: String) async {
-        let rig = await inFront(transcript, press: TargetSnapshot(bundleId: "dev.example.own", pid: getpid(), focusedWindowId: "cg:5", fieldSecurity: .normal),
+        let rig = await inFront(transcript, press: TargetSnapshot(bundleId: "dev.example.own", pid: getpid(), focusedWindowId: "cg:5"),
                                 glance: Front("claude:s1"))
         defer { rig.cleanUp() }
         let name = rig.hub.directory.conversation(id: "claude:s1")?.handle
@@ -2012,8 +2012,8 @@ struct AgentDeliveryWiringTests {
     }
 
     @Test(arguments: [
-        TargetSnapshot(bundleId: "com.apple.Safari", pid: 4, focusedWindowId: "cg:3", fieldSecurity: .normal),
-        TargetSnapshot(bundleId: "com.mitchellh.ghostty", pid: 9, focusedWindowId: "cg:5", fieldSecurity: .normal),
+        TargetSnapshot(bundleId: "com.apple.Safari", pid: 4, focusedWindowId: "cg:3"),
+        TargetSnapshot(bundleId: "com.mitchellh.ghostty", pid: 9, focusedWindowId: "cg:5"),
     ])
     func aFrontReadingFromAnotherAppOrWindowThanThePressSendsNothing(press: TargetSnapshot) async {
         let rig = await inFront(press: press)
@@ -2457,10 +2457,10 @@ struct AgentDeliveryWiringTests {
         #expect(rig.history.entries().isEmpty)
     }
 
-    nonisolated private static let textEdit = TargetSnapshot(bundleId: "com.apple.TextEdit", pid: 42, focusedWindowId: "cg:7", fieldSecurity: .normal)
-    nonisolated private static let terminal = TargetSnapshot(bundleId: "com.mitchellh.ghostty", pid: 9, focusedWindowId: "cg:3", fieldSecurity: .normal)
+    nonisolated private static let textEdit = TargetSnapshot(bundleId: "com.apple.TextEdit", pid: 42, focusedWindowId: "cg:7")
+    nonisolated private static let terminal = TargetSnapshot(bundleId: "com.mitchellh.ghostty", pid: 9, focusedWindowId: "cg:3")
 
-    nonisolated private static let hostApp = TargetSnapshot(bundleId: "dev.example.app", pid: 50, focusedWindowId: "cg:7", fieldSecurity: .normal)
+    nonisolated private static let hostApp = TargetSnapshot(bundleId: "dev.example.app", pid: 50, focusedWindowId: "cg:7")
 
     @Test func aConversationCreatedInThePageBeforePressTakesDictationOnItsFirstDiscovery() async throws {
         let host = AgentHostTests.FakeHost()
@@ -2736,7 +2736,7 @@ struct AgentDeliveryWiringTests {
                 }
             },
             activate: { _, _ in false })
-        let snapshot = TargetSnapshot(bundleId: browser.bundle, pid: Int32(browser.pid), focusedWindowId: browser.window, fieldSecurity: .normal)
+        let snapshot = TargetSnapshot(bundleId: browser.bundle, pid: Int32(browser.pid), focusedWindowId: browser.window)
         let rig = await rig("Plan the release.", front: FrontWindow(snapshot), frontGrace: timing == "never" ? .milliseconds(250) : waitForLimit,
                             hosts: [AgentHostIntegration(kind: UltimateHost.kind, make: { ultimate })])
         defer { rig.cleanUp() }
@@ -2818,7 +2818,7 @@ struct AgentDeliveryWiringTests {
             },
             show: { _, _ in .unanswered }, retitle: { _, _, _ in false }, frontApp: { page.front },
             documentURL: { app in app.bundle == browser.bundle ? URL(string: "http://ultimate.localhost:4747/") : nil }, activate: { _, _ in false })
-        let snapshot = TargetSnapshot(bundleId: browser.bundle, pid: Int32(browser.pid), focusedWindowId: browser.window, fieldSecurity: .normal)
+        let snapshot = TargetSnapshot(bundleId: browser.bundle, pid: Int32(browser.pid), focusedWindowId: browser.window)
         let rig = await rig("Ping.", front: FrontWindow(snapshot), frontGrace: .seconds(1),
                             hosts: [AgentHostIntegration(kind: UltimateHost.kind, make: { ultimate })])
         defer { rig.cleanUp() }
@@ -2987,13 +2987,13 @@ struct AgentDeliveryWiringTests {
             },
             activate: { _, _ in false })
         let snapshot = switch origin {
-        case .sameWindow, .addressNamesAnotherConversation, .addressRecheckOutlastsTheWait, .sameWindowThenAClickAndSeveralBoxes, .recheckFindsNoPage: TargetSnapshot(bundleId: browser.bundle, pid: Int32(browser.pid), focusedWindowId: "cg:1", fieldSecurity: .normal)
+        case .sameWindow, .addressNamesAnotherConversation, .addressRecheckOutlastsTheWait, .sameWindowThenAClickAndSeveralBoxes, .recheckFindsNoPage: TargetSnapshot(bundleId: browser.bundle, pid: Int32(browser.pid), focusedWindowId: "cg:1")
         case .anotherWindow, .anotherWindowThenAClickAndAnUnansweredRead, .anotherWindowThenAClickAndSeveralBoxes:
-            TargetSnapshot(bundleId: browser.bundle, pid: Int32(browser.pid), focusedWindowId: "cg:2", fieldSecurity: .normal)
-        case .anotherPid: TargetSnapshot(bundleId: browser.bundle, pid: 41, focusedWindowId: "cg:1", fieldSecurity: .normal)
-        case .foreignWindow: TargetSnapshot(bundleId: browser.bundle, pid: Int32(browser.pid), focusedWindowId: "cg:3", focusedWindowIsForeign: true, fieldSecurity: .normal)
-        case .foreignWindowAnotherPid: TargetSnapshot(bundleId: browser.bundle, pid: 41, focusedWindowId: "cg:3", focusedWindowIsForeign: true, fieldSecurity: .normal)
-        case .none: TargetSnapshot(bundleId: nil, fieldSecurity: .normal)
+            TargetSnapshot(bundleId: browser.bundle, pid: Int32(browser.pid), focusedWindowId: "cg:2")
+        case .anotherPid: TargetSnapshot(bundleId: browser.bundle, pid: 41, focusedWindowId: "cg:1")
+        case .foreignWindow: TargetSnapshot(bundleId: browser.bundle, pid: Int32(browser.pid), focusedWindowId: "cg:3", focusedWindowIsForeign: true)
+        case .foreignWindowAnotherPid: TargetSnapshot(bundleId: browser.bundle, pid: 41, focusedWindowId: "cg:3", focusedWindowIsForeign: true)
+        case .none: TargetSnapshot(bundleId: nil)
         }
         let rig = await rig("Ping.", front: FrontWindow(snapshot), frontGrace: .seconds(1),
                             hosts: [AgentHostIntegration(kind: UltimateHost.kind, make: { ultimate })])
@@ -3118,7 +3118,7 @@ struct AgentDeliveryWiringTests {
                 }
                 return URL(string: rechecks ? "http://ultimate.localhost:4747/?conversation=61" : "http://ultimate.localhost:4747/")
             }, activate: { _, _ in false })
-        let snapshot = TargetSnapshot(bundleId: browser.bundle, pid: Int32(browser.pid), focusedWindowId: browser.window, fieldSecurity: .normal)
+        let snapshot = TargetSnapshot(bundleId: browser.bundle, pid: Int32(browser.pid), focusedWindowId: browser.window)
         let engine = BlockedEngine()
         let named = drop == .namedTakeWindowChangedAfterTheRead
         let builder = AgentSessionID.make(agent: "ultimate", native: AgentHostLocation(host: "ultimate", instance: home, native: "62").conversationKey)
@@ -3249,7 +3249,7 @@ struct AgentDeliveryWiringTests {
             show: { _, _ in .unanswered }, retitle: { _, _, _ in false },
             frontApp: { page.front },
             documentURL: { app in app.bundle == browser.bundle ? URL(string: "http://ultimate.localhost:4747/") : nil }, activate: { _, _ in false })
-        let snapshot = TargetSnapshot(bundleId: browser.bundle, pid: Int32(browser.pid), focusedWindowId: browser.window, fieldSecurity: .normal)
+        let snapshot = TargetSnapshot(bundleId: browser.bundle, pid: Int32(browser.pid), focusedWindowId: browser.window)
         let engine = BlockedEngine()
         let rig = await rig("Ping.", front: FrontWindow(snapshot), engine: engine, frontGrace: .milliseconds(300),
                             hosts: [AgentHostIntegration(kind: UltimateHost.kind, make: { ultimate })])
@@ -3390,7 +3390,7 @@ struct AgentDeliveryWiringTests {
             show: { _, _ in .unanswered }, retitle: { _, _, _ in false },
             frontApp: { AgentHostApp(bundle: browser.bundle, pid: browser.pid, name: browser.name, window: page.window) },
             documentURL: { app in app.bundle == browser.bundle ? URL(string: "http://ultimate.localhost:4747/") : nil }, activate: { _, _ in false })
-        let snapshot = TargetSnapshot(bundleId: browser.bundle, pid: Int32(browser.pid), focusedWindowId: browser.window, fieldSecurity: .normal)
+        let snapshot = TargetSnapshot(bundleId: browser.bundle, pid: Int32(browser.pid), focusedWindowId: browser.window)
         let engine = BlockedEngine()
         let grace: Duration = switch read {
         case .noReportClickedWhileWaitingForAReport: waitForLimit * 10
@@ -3637,7 +3637,7 @@ struct AgentDeliveryWiringTests {
                 }
             },
             activate: { _, _ in false })
-        let snapshot = TargetSnapshot(bundleId: browser.bundle, pid: Int32(browser.pid), focusedWindowId: browser.window, fieldSecurity: .normal)
+        let snapshot = TargetSnapshot(bundleId: browser.bundle, pid: Int32(browser.pid), focusedWindowId: browser.window)
         let clock = FrontClock()
         let engine = BlockedEngine()
         let rig = await rig("Plan the release.", front: FrontWindow(snapshot), engine: engine, frontGrace: grace, clock: clock,
@@ -3853,7 +3853,7 @@ struct AgentDeliveryWiringTests {
             frontApp: { browser },
             documentURL: { _ in URL(string: "http://ultimate.localhost:4747/?conversation=61") },
             activate: { _, _ in false })
-        let snapshot = TargetSnapshot(bundleId: browser.bundle, pid: Int32(browser.pid), focusedWindowId: browser.window, fieldSecurity: .normal)
+        let snapshot = TargetSnapshot(bundleId: browser.bundle, pid: Int32(browser.pid), focusedWindowId: browser.window)
         let rig = await rig("Plan the release.", front: FrontWindow(snapshot), frontGrace: waitForLimit,
                             hosts: [AgentHostIntegration(kind: UltimateHost.kind, make: { ultimate })])
         defer { rig.cleanUp() }
@@ -4243,7 +4243,7 @@ struct AgentDeliveryWiringTests {
             frontApp: { browser },
             documentURL: { _ in URL(string: "http://ultimate.localhost:4747/?conversation=\(pageConversation)") },
             activate: { _, _ in false })
-        let snapshot = TargetSnapshot(bundleId: browser.bundle, pid: Int32(browser.pid), focusedWindowId: browser.window, fieldSecurity: .normal)
+        let snapshot = TargetSnapshot(bundleId: browser.bundle, pid: Int32(browser.pid), focusedWindowId: browser.window)
         let rig = await rig(said, front: FrontWindow(snapshot), frontGrace: grace,
                             hosts: [AgentHostIntegration(kind: UltimateHost.kind, make: { ultimate })])
         for id in [id53, id61] {

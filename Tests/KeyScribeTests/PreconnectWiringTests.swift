@@ -58,7 +58,7 @@ struct PreconnectWiringTests {
             insert: { _, _, _, _, _ in true },
             submitKey: { _ in },
             pressSnapshot: pressSnapshot,
-            snapshot: { TargetSnapshot(bundleId: "test.bundle", fieldSecurity: .normal) },
+            snapshot: { TargetSnapshot(bundleId: "test.bundle") },
             snapshotAsync: fullSnapshot,
             micStatus: { .granted },
             accessibilityGranted: { true },
@@ -118,8 +118,8 @@ struct PreconnectWiringTests {
         let llm = PreconnectSpyLLM()
         let controller = makeController(
             mode: rewriteMode(), connection: conn, llm: llm,
-            pressSnapshot: { TargetSnapshot(bundleId: "app", fieldSecurity: .normal) },
-            fullSnapshot: { TargetSnapshot(bundleId: "app", fieldSecurity: .normal) })
+            pressSnapshot: { TargetSnapshot(bundleId: "app") },
+            fullSnapshot: { TargetSnapshot(bundleId: "app", isSecureField: false) })
 
         controller.setNextModeOverride(id: "m")
         controller.handleStart()
@@ -133,8 +133,8 @@ struct PreconnectWiringTests {
         let llm = PreconnectSpyLLM()
         let controller = makeController(
             mode: rewriteMode(), connection: conn, llm: llm,
-            pressSnapshot: { TargetSnapshot(bundleId: "app", fieldSecurity: .normal) },
-            fullSnapshot: { TargetSnapshot(bundleId: "app", fieldSecurity: .secure) })
+            pressSnapshot: { TargetSnapshot(bundleId: "app") },
+            fullSnapshot: { TargetSnapshot(bundleId: "app", isSecureField: true) })
 
         controller.setNextModeOverride(id: "m")
         controller.handleStart()
