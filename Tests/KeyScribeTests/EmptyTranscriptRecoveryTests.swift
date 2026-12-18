@@ -138,14 +138,26 @@ struct EmptyTranscriptRecoveryTests {
 
     private func run(
         engine: ScriptedEngine, detector: SpeechPresenceDetecting, samples: [Float]?,
+        transcribeTimeout: Double? = nil, settleSeconds: Double = 0, decisions: DecisionSpy? = nil,
+        onController: (@MainActor (DictationController) -> Void)? = nil,
+        insert: @escaping @Sendable (String) -> Void = { _ in }
+    ) async -> (DictationRecord?, [HUDState]) {
+        await run(engine: engine, detector: detector, samples: samples, transcribeTimeout: transcribeTimeout,
+                  settleSeconds: settleSeconds, decisions: decisions, onController: onController, insert: insert,
+                  beforeObserving: {})
+    }
+
+    private func run(
+        engine: ScriptedEngine, detector: SpeechPresenceDetecting, samples: [Float]?,
         transcribeTimeout: Double? = nil,
         // Wait past a deadline-abandoned engine call's own return before snapshotting, so a late result has
         // every chance to (wrongly) land.
         settleSeconds: Double = 0,
         decisions: DecisionSpy? = nil,
         onController: (@MainActor (DictationController) -> Void)? = nil,
-        insert: @escaping @Sendable (String) -> Void = { _ in }
-    ) async -> (DictationRecord?, [HUDState]) {
+        insert: @escaping @Sendable (String) -> Void = { _ in },
+        beforeObserving: () async throws -> Void
+    ) async rethrows -> (DictationRecord?, [HUDState]) {
         let supportDir = FileManager.default.temporaryDirectory
             .appendingPathComponent("keyscribe-recovery-\(UUID().uuidString)", isDirectory: true)
         let modesDir = supportDir.appendingPathComponent("modes", isDirectory: true)
@@ -176,6 +188,7 @@ struct EmptyTranscriptRecoveryTests {
         controller.handleCommit()
         await controller.dictationTask?.value
         if settleSeconds > 0 { try? await Task.sleep(nanoseconds: UInt64(settleSeconds * 1e9)) }
+        try await beforeObserving()
         return (controller.lastRecord, hud.states)
     }
 
@@ -247,13 +260,17 @@ struct EmptyTranscriptRecoveryTests {
         #expect(terminalMessage(states) == "Heard speech, but Scripted Model returned no text")
     }
 
-    @Test func aDeadlineDuringTheRetryNamesTheModelAndDiscardsTheLateResult() async {
+    @Test func aDeadlineDuringTheRetryNamesTheModelAndDiscardsTheLateResult() async throws {
         let inserted = InsertSpy()
         let decisions = DecisionSpy()
         let engine = ScriptedEngine(replies: [.text(""), .slow(seconds: 0.3, then: "too late")])
-        let (record, states) = await run(
+        let (record, states) = try await run(
             engine: engine, detector: StubPresence(speechStart: 0.512), samples: markedSamples(),
-            transcribeTimeout: 0.15, settleSeconds: 0.4, decisions: decisions, insert: { inserted.record($0) })
+            transcribeTimeout: 0.15, decisions: decisions, insert: { inserted.record($0) },
+            beforeObserving: {
+                try #require(await waitFor { engine.completedCalls == 2 })
+                await waitFor(within: .milliseconds(200)) { false }
+            })
         #expect(engine.completedCalls == 2)     // the retry really did hand back text, post-deadline
         #expect(inserted.text == nil)           // ...which never reached the target
         #expect(record?.outcome == .noSpeech)

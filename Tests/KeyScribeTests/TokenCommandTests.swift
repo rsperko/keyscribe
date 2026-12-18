@@ -181,12 +181,22 @@ struct TokenCommandRunnerTests {
         }
     }
 
-    @Test func timesOutWhenCommandIgnoresTerminate() async {
-        let start = Date()
-        await #expect(throws: TokenCommandError.self) {
-            _ = try await TokenCommandRunner.run("trap '' TERM; sleep 30", timeout: 0.2)
+    @Test func timesOutWhenCommandIgnoresTerminate() async throws {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("ks-token-\(UUID().uuidString)")
+        defer {
+            if let pid = recordedPID(in: file) { _ = kill(pid, SIGKILL) }
+            try? FileManager.default.removeItem(at: file)
         }
-        #expect(Date().timeIntervalSince(start) < 20)
+        let outcome = await finishes {
+            await #expect(throws: TokenCommandError.self) {
+                _ = try await TokenCommandRunner.run("trap '' TERM; echo $$ > '\(file.path)'; exec sleep 600", timeout: 1)
+            }
+            return true
+        }
+        _ = try #require(outcome, "Token command did not return after ignoring TERM")
+        if let pid = recordedPID(in: file) {
+            #expect(await waitFor { kill(pid, 0) == -1 && errno == ESRCH })
+        }
     }
 }
 

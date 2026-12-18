@@ -1523,7 +1523,7 @@ struct SpokenResultOutputTests {
 
     private var long: String { Array(repeating: "word", count: 60).joined(separator: " ") }
 
-    @Test func aSummaryThatFailsTimesOutOrComesBackEmptySaysItIsUnavailable() async {
+    @Test func aSummaryThatFailsTimesOutOrComesBackEmptySaysItIsUnavailable() async throws {
         let failing = FakeLLM()
         failing.fails = true
         let broken = make(llm: failing)
@@ -1538,9 +1538,8 @@ struct SpokenResultOutputTests {
         slow.holds = true
         let late = make(llm: slow, deadlineSeconds: 0.05)
         late.0.finished(conversation: "pi:s1", handle: "keyscribe blue", answer: long)
-        await settled()
-        try? await Task.sleep(for: .milliseconds(300))
-        await settled()
+        defer { slow.release() }
+        try #require(await waitFor { late.1.spoken.contains { $0.text.contains(SpokenResult.unavailableBody) } })
         slow.release()
         for speech in [broken.1, blank.1, late.1] {
             #expect(speech.spoken.map(\.text) == ["keyscribe blue: No summary of the long reply. Open the conversation for the result."])
@@ -1727,14 +1726,13 @@ struct SpokenResultOutputTests {
         #expect(heard().map(\.failure) == [nil])
     }
 
-    @Test func aMissingSummaryTellsHistoryWhy() async {
-        func failure(_ llm: FakeLLM, settings: SpokenResultSettings? = nil, deadline: Double = 30) async -> String? {
+    @Test func aMissingSummaryTellsHistoryWhy() async throws {
+        func failure(_ llm: FakeLLM, settings: SpokenResultSettings? = nil, deadline: Double = 30) async throws -> String? {
             let (output, speech, _) = settings.map { make(settings: $0, llm: llm) } ?? make(llm: llm, deadlineSeconds: deadline)
             let heard = listening(output)
             output.finished(conversation: "pi:s1", handle: "api", answer: long, origin: "r1")
-            await settled()
-            try? await Task.sleep(for: .milliseconds(deadline < 1 ? 300 : 0))
-            await settled()
+            defer { llm.release() }
+            try #require(await waitFor { speech.spoken.contains { $0.text == "api: \(SpokenResult.unavailableBody)" } })
             llm.release()
             speech.start()
             #expect(speech.spoken.map(\.text) == ["api: \(SpokenResult.unavailableBody)"])
@@ -1746,14 +1744,14 @@ struct SpokenResultOutputTests {
         empty.reply = "  "
         let slow = FakeLLM()
         slow.holds = true
-        #expect(await failure(failing) == URLError(.notConnectedToInternet).localizedDescription)
-        #expect(await failure(empty) == "The AI service returned no text.")
-        #expect(await failure(slow, deadline: 0.05) == "The summary took too long.")
-        #expect(await failure(FakeLLM(), settings: SpokenResultSettings(enabled: true, connection: "gone"))
+        #expect(try await failure(failing) == URLError(.notConnectedToInternet).localizedDescription)
+        #expect(try await failure(empty) == "The AI service returned no text.")
+        #expect(try await failure(slow, deadline: 0.05) == "The summary took too long.")
+        #expect(try await failure(FakeLLM(), settings: SpokenResultSettings(enabled: true, connection: "gone"))
             == "The AI service for summaries can\u{2019}t be used.")
         let leaking = FakeLLM()
         leaking.outcomes = [.failure(EchoingError())]
-        #expect(await failure(leaking) == "The AI service could not be reached.")
+        #expect(try await failure(leaking) == "The AI service could not be reached.")
     }
 
     struct EchoingError: LocalizedError {

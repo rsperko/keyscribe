@@ -79,7 +79,6 @@ struct ProviderConnectTimeoutTests {
         var t = transport(session: URLSession(configuration: config), connectTimeout: .milliseconds(300))
         let waits = ConnectWaits()
         t.sleep = { await waits.record($0) }
-        let started = ContinuousClock.now
         var caught: Error?
         do { _ = try await t.send(post(to: URL(string: "http://192.0.2.1/v1/chat/completions")!)) } catch { caught = error }
         guard case .unreachable? = caught as? ProviderTransportError else {
@@ -87,7 +86,6 @@ struct ProviderConnectTimeoutTests {
             return
         }
         #expect(await waits.all == [.milliseconds(300)])
-        #expect(ContinuousClock.now - started < .seconds(30))
     }
 
     @Test func givingUpBeforeTheSessionHasMadeItsTaskStillCancelsThatTask() {

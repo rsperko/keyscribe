@@ -2486,7 +2486,7 @@ struct AgentDeliveryWiringTests {
         #expect(rosters(rig).compactMap { $0 }.first?.rows.map(\.name) == ["keyscribe", "keyscribe blue"])
     }
 
-    @Test func aPageReportArrivingWithinTheFrontReadingBudgetIsUsed() async {
+    @Test func aPageReportArrivingWithinTheFrontReadingBudgetIsUsed() async throws {
         let host = AgentHostTests.FakeHost()
         let app = AgentHostApp(bundle: "dev.example.app", pid: 50, name: "Example", window: "cg:7", instance: AgentHostTests.instance)
         host.window = app
@@ -2499,14 +2499,11 @@ struct AgentDeliveryWiringTests {
                                    session: AgentHostTests.id("t1"), pid: 0, features: ["shown"])))
         rig.controller.setNextModeOverride(id: Mode.agentModeId)
         rig.controller.handleStart()
-        let report = Task { @MainActor in
-            try? await Task.sleep(for: .milliseconds(50))
-            host.front = .shown(AgentHostTests.location("t1"), in: app)
-            rig.hub.handle(.shown(session: AgentHostTests.id("t1"), on: true))
-        }
         await rig.controller.captureBringUpTask?.value
+        try #require(await waitUntilParkedOnHostReport(rig.hub))
+        host.front = .shown(AgentHostTests.location("t1"), in: app)
+        rig.hub.handle(.shown(session: AgentHostTests.id("t1"), on: true))
         await rig.controller.agentFrontTask?.value
-        await report.value
         rig.controller.handleCommit()
         await rig.controller.dictationTask?.value
         #expect(host.delivered.map(\.0) == ["Plan the release."])
@@ -2581,7 +2578,8 @@ struct AgentDeliveryWiringTests {
         #expect(rig.sent.isEmpty)
     }
 
-    private func waitUntilParkedOnHostReport(_ hub: AgentHub) async {
+    @discardableResult
+    private func waitUntilParkedOnHostReport(_ hub: AgentHub) async -> Bool {
         await waitFor { hub.parkedOnHostReport }
     }
 

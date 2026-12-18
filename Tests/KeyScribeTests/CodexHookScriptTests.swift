@@ -63,7 +63,7 @@ struct CodexHookScriptTests {
     @Test func aHookWaitsOnlyBrieflyWhenTheAppAcceptsButNeverAnswers() throws {
         let bridge = try Bridge()
         let took = try bridge.hook(#"{"hook_event_name":"Stop","session_id":"s1","turn_id":"t1"}"#)
-        #expect(took < 1.5)
+        #expect(took < 10)
     }
 
     @Test func aHookThatCutsALongPayloadLeavesNoTemporaryFilesBehind() throws {

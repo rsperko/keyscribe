@@ -1157,30 +1157,44 @@ struct ClaudeCLITests {
         #expect(output.contains("err"))
     }
 
-    @Test func aCommandThatIgnoresTerminationIsKilled() throws {
+    @Test func aCommandThatIgnoresTerminationIsKilled() async throws {
         let pidFile = FileManager.default.temporaryDirectory.appendingPathComponent("ks-cli-\(UUID().uuidString)")
-        let started = Date()
-        let (status, _) = ClaudeCLI.run(["/bin/sh", "-c", "trap '' TERM; echo $$ > \(pidFile.path); exec sleep 30"], environment: [:], timeout: 0.5)
+        defer {
+            if let pid = recordedPID(in: pidFile) { _ = kill(pid, SIGKILL) }
+            try? FileManager.default.removeItem(at: pidFile)
+        }
+        let outcome = await finishesOffMain {
+            ClaudeCLI.run(["/bin/sh", "-c", "trap '' TERM; echo $$ > '\(pidFile.path)'; exec sleep 600"], environment: [:], timeout: 0.5)
+        }
+        let (status, _) = try #require(outcome, "Claude CLI did not return after the command ignored TERM")
         #expect(status == -1)
-        #expect(Date().timeIntervalSince(started) < 5)
-        let pid = try #require(Int32(String(contentsOf: pidFile, encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines)))
+        let pid = try #require(recordedPID(in: pidFile))
         #expect(kill(pid, 0) == -1)
     }
 
-    @Test func outputIsKeptWhenSomethingItStartedHoldsTheStreamOpen() {
-        let started = Date()
-        let (status, output) = ClaudeCLI.run(["/bin/sh", "-c", "echo done; sleep 20 & exit 0"], environment: [:])
+    @Test func outputIsKeptWhenSomethingItStartedHoldsTheStreamOpen() async throws {
+        let pidFile = FileManager.default.temporaryDirectory.appendingPathComponent("ks-cli-\(UUID().uuidString)")
+        defer {
+            if let pid = recordedPID(in: pidFile) { _ = kill(pid, SIGKILL) }
+            try? FileManager.default.removeItem(at: pidFile)
+        }
+        let outcome = await finishesOffMain {
+            ClaudeCLI.run(["/bin/sh", "-c", "echo done; sleep 600 & echo $! > '\(pidFile.path)'; exit 0"], environment: [:])
+        }
+        let (status, output) = try #require(outcome, "Claude CLI waited for the background child's stream to close")
+        let pid = try #require(recordedPID(in: pidFile))
+        #expect(kill(pid, 0) == 0)
         #expect(status == 0)
         #expect(output.contains("done"))
-        #expect(Date().timeIntervalSince(started) < 4)
     }
 
-    @Test func aCommandThatHangsIsStoppedAtItsTimeout() {
-        let started = Date()
-        let (status, output) = ClaudeCLI.run(["/bin/sleep", "5"], environment: [:], timeout: 0.3)
+    @Test func aCommandThatHangsIsStoppedAtItsTimeout() async throws {
+        let outcome = await finishesOffMain {
+            ClaudeCLI.run(["/bin/sleep", "600"], environment: [:], timeout: 0.3)
+        }
+        let (status, output) = try #require(outcome, "Claude CLI did not return after its deadline")
         #expect(status == -1)
         #expect(output.contains("did not finish"))
-        #expect(Date().timeIntervalSince(started) < 3)
     }
 }
 
