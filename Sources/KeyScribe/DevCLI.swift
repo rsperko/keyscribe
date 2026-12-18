@@ -210,6 +210,9 @@ public enum DevCLI {
                                       use Apple Speech; applies to the app and to --benchmark/--commands-check.
                                       A model this Mac or language cannot run still falls back. Equivalent env
                                       var: KEYSCRIBE_APPLE_MODEL=<model>.
+              --apple-assets [<locale>] [--install]
+                                      Check Apple Speech's language files (default: current locale).
+                                      With --install, ask macOS to install them and check again with a fresh engine.
               --config-dir <path>     Use <path> for config/modes/history instead of Application Support
                                       (downloaded models stay shared). Pair with --first-run to test
                                       onboarding without touching your real configuration.
@@ -255,6 +258,30 @@ public enum DevCLI {
                 exit(2)
             }
             setenv(AppleSpeechModel.overrideEnvironmentKey, model.rawValue, 1)
+        }
+
+        if let i = CommandLine.arguments.firstIndex(of: "--apple-assets") {
+            guard #available(macOS 26, *) else {
+                print("Apple Speech language files require macOS 26 or later.")
+                exit(0)
+            }
+            let args = CommandLine.arguments
+            let locale = i + 1 < args.count && !args[i + 1].hasPrefix("--")
+                ? Locale(identifier: args[i + 1]) : .current
+            Task { @MainActor in
+                let engine = AppleEngine(locale: locale)
+                await engine.checkLoadsWithoutDownload()
+                print("installed: \(engine.loadsWithoutDownload)")
+                if args.contains("--install") {
+                    await engine.downloadIfMissing()
+                    print("installed after request: \(engine.loadsWithoutDownload)")
+                    let fresh = AppleEngine(locale: locale)
+                    await fresh.checkLoadsWithoutDownload()
+                    print("installed in fresh engine: \(fresh.loadsWithoutDownload)")
+                }
+                exit(0)
+            }
+            dispatchMain()
         }
 
         if let i = CommandLine.arguments.firstIndex(of: "--reset") {

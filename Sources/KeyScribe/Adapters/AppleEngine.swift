@@ -89,6 +89,15 @@ actor AppleEngine: SpeechEngine {
 
     nonisolated var loadsWithoutDownload: Bool { assetsInstalled.withLock { $0 } }
 
+    func downloadIfMissing() async {
+        do {
+            try await loadIfNeeded()
+            Log.models.info("apple speech language assets ready")
+        } catch {
+            Log.models.error("apple speech background install failed: \(String(describing: error), privacy: .public)")
+        }
+    }
+
     func checkLoadsWithoutDownload() async {
         guard !assetsReady else { return assetsInstalled.withLock { $0 = true } }
         guard let resolved = try? await resolveOnce() else { return assetsInstalled.withLock { $0 = false } }

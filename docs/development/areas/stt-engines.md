@@ -99,6 +99,17 @@ system-managed engine has nothing to evict, so a take on it leaves the idle-evic
 needs it. A scripted take never uses the stand-in: it waits for its model, or ends with "isn't ready yet". The
 orderings are the grid in `ModelPreparationTests`; the scripted takes' grid is in `ModelPreparationWiringTests`.
 
+While a slow-first-load model is selected, if Apple Speech is usable but its language files are not ready, the
+app asks macOS to install them in the background. The request starts only between takes, at most once per
+launch; a failed request can be retried on the next launch. macOS fetches the files from Apple without sending
+any user audio or text.
+
+Measured on macOS 27.0.1, 2026-12-17: for `en_US`, `AssetInventory.status(forModules:)` reported `.supported`
+even though `SpeechTranscriber.installedLocales` listed the locale. The install request returned `nil` (no
+download), reserved the locale for the app, and changed its status to `.installed`. The reservation survived
+relaunches under the same app identity. Use `--apple-assets [<locale>]` to check availability without installing;
+add `--install` to request installation and see the status in the current and a fresh engine.
+
 An entry's `supersededInstallDirs` names the folders an older build of it used. While one of them is on disk, the
 selected model whose own install is incomplete stays installed (`ModelMaintenance.awaitingReinstall`), so
 preparation downloads it on every launch until it loads; a load of the complete install then removes the older

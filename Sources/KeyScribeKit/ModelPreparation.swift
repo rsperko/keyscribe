@@ -21,6 +21,13 @@ public struct ModelPreparation: Equatable, Sendable {
         catalog.first { $0.id == id }?.slowFirstLoadPerOSBuild ?? false
     }
 
+    public static func downloadsStandIn(
+        selected: String, standInUsable: Bool, standInInstalled: Bool, alreadyAsked: Bool,
+        catalog: [SpeechModelInfo] = SpeechModelCatalog.all
+    ) -> Bool {
+        slowFirstLoad(selected, catalog: catalog) && standInUsable && !standInInstalled && !alreadyAsked
+    }
+
     public static func borrowsStandIn(
         selected: String, ready: Bool?, standInUsable: Bool, catalog: [SpeechModelInfo] = SpeechModelCatalog.all
     ) -> Bool {

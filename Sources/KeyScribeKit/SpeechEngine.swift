@@ -35,6 +35,7 @@ public protocol SpeechEngine: Sendable {
 
     var loadsWithoutDownload: Bool { get }
     func checkLoadsWithoutDownload() async
+    func downloadIfMissing() async
 
     // Subdirectory names under modelsDir the engine downloads into (reconcile/delete); empty for
     // system-managed engines.
@@ -59,6 +60,7 @@ public extension SpeechEngine {
     var isResident: Bool { false }
     var loadsWithoutDownload: Bool { true }
     func checkLoadsWithoutDownload() async {}
+    func downloadIfMissing() async {}
 
     var supportsSampleInput: Bool { false }
     // Never reached: the controller only calls this when supportsSampleInput is true. Present so WAV-only

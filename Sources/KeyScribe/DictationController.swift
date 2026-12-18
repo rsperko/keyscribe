@@ -338,6 +338,7 @@ final class DictationController {
     var hasResult: Bool { lastResult != nil }
 
     private var pendingIdleWork: [() -> Void] = []
+    private var askedForStandInAssets = false
 
     func runWhenIdle(_ work: @escaping () -> Void) {
         guard isBusy else { work(); return }
@@ -638,8 +639,18 @@ final class DictationController {
         let engine = captureEngine
         guard activeEngineUsable(engine) else { return }
         prewarmPresenceDetector()
-        if ModelPreparation.slowFirstLoad(engine.id), let standIn = standInEngine {
-            Task { await standIn.checkLoadsWithoutDownload() }
+        if ModelPreparation.slowFirstLoad(provider.active.id), let standIn = standInEngine {
+            Task { [weak self] in
+                await standIn.checkLoadsWithoutDownload()
+                self?.runWhenIdle { [weak self] in
+                    guard let self, ModelPreparation.downloadsStandIn(
+                        selected: self.provider.active.id, standInUsable: self.activeEngineUsable(standIn),
+                        standInInstalled: standIn.loadsWithoutDownload, alreadyAsked: self.askedForStandInAssets
+                    ) else { return }
+                    self.askedForStandInAssets = true
+                    Task { await standIn.downloadIfMissing() }
+                }
+            }
         }
         engines.preload(engine)
     }
