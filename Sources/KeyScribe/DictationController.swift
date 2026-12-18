@@ -1703,6 +1703,7 @@ final class DictationController {
                 transcribesWithoutTheMode = false
             }
             engine = next
+            if Task.isCancelled { return }
             if case .loadingModel? = hud.lastPresented { hud.present(waitingHUD) } else { hud.present(transcribingHUD) }
         }
         func loadSelected(standInAllowed: Bool) async throws {
