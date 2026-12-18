@@ -183,7 +183,7 @@ struct HistoryReplacementsSheet: View {
                     DisclosureSummaryLabel(
                         title: "Search options",
                         summary: "\(scopeSummary) · \(model.searchedCount) dictations")
-                    DataBoundaryBadge(label: "On this Mac")
+                    DataBoundaryBadge(label: DataBoundary.onThisMacLabel)
                 }
             } content: {
                 Picker("Period", selection: $model.scope.period) {

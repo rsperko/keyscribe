@@ -321,15 +321,9 @@ extension HUDState {
         }
     }
 
-    // Cloud-rewrite data-boundary categories as discrete badges rather than one collapsed line
-    // (ui_components.md). A rewrite is always cloud; redaction forces context off, mirroring
-    // HistoryEntry.dataBoundaryLabels.
     var dataBoundaryBadges: [String] {
         guard case .rewriting(_, _, let redacted, let contextCategories, _, let answering) = self else { return [] }
-        var labels = [answering ? "Cloud answer" : "Cloud rewrite"]
-        if redacted { labels.append("Best-effort redaction") }
-        labels.append(contentsOf: contextCategories.compactMap(HistoryEntry.contextLabel))
-        return labels
+        return DataBoundary(answering: answering, redacted: redacted, contextCategories: contextCategories).badges
     }
 
     var offersDiscard: Bool {

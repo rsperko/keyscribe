@@ -235,13 +235,12 @@ struct ModeEditorView: View {
     }
 
     private var boundarySummary: String {
-        guard let rewrite = mode.aiRewrite else { return "Stays on this Mac" }
+        guard let rewrite = mode.aiRewrite else { return DataBoundary.localEditorLabel }
         guard !rewrite.connection.isEmpty else { return "Needs AI service" }
         guard let name = connections.first(where: { $0.id == rewrite.connection })?.name else {
             return "AI service missing"
         }
-        let redaction = mode.commands.privacy ? ", best-effort redaction on" : ""
-        return "\(mode.answersAloud ? "Cloud answer" : "Cloud rewrite") via \(name)\(redaction)"
+        return DataBoundary(mode: mode).editorServiceLabel(name)
     }
 
     private var modeVocabularyRow: ModeVocabularyRow {

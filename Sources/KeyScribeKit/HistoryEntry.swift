@@ -273,15 +273,7 @@ public struct HistoryEntry: Codable, Equatable, Sendable {
         self = try Self.decoder.decode(HistoryEntry.self, from: Data(jsonLine.utf8))
     }
 
-    public static func contextLabel(for category: String) -> String? {
-        switch category {
-        case "app": "App shared"
-        case "preceding text": "Preceding text shared"
-        default: nil
-        }
-    }
-
-    public var contextLabels: [String] { contextCategories.compactMap(Self.contextLabel) }
+    public var contextLabels: [String] { DataBoundary(history: self).contextLabels }
 
     public var keptLocalText: Bool {
         outcome != .rewrittenLater && (outcome == .localFallback || fallbackReason != nil || rewriteSkippedMs != nil)
@@ -322,17 +314,5 @@ public struct HistoryEntry: Codable, Equatable, Sendable {
         return spokenReply?.text ?? "(no text)"
     }
 
-    public var dataBoundaryLabels: [String] {
-        var labels: [String] = []
-        if cloudInvolved {
-            labels.append(outcome == .answered ? "Cloud answer" : "Cloud rewrite")
-            if redaction { labels.append("Best-effort redaction") }
-            labels.append(contentsOf: contextLabels)
-        }
-        if spokenReply?.connection != nil {
-            labels.append("Reply summary")
-            if !labels.contains("Best-effort redaction") { labels.append("Best-effort redaction") }
-        }
-        return labels.isEmpty ? ["On this Mac"] : labels
-    }
+    public var dataBoundaryLabels: [String] { DataBoundary(history: self).badges }
 }

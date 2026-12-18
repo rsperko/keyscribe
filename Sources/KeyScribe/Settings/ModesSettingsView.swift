@@ -259,7 +259,7 @@ private struct ModeStarterPreview: View {
                     }
                     GridRow {
                         Text("Runs").foregroundStyle(.secondary)
-                        Text(template.aiRewrite == nil ? "On this Mac" : "Needs an AI service")
+                        Text(DataBoundary(mode: template).templateRunsLabel)
                     }
                 }
                 .font(.callout)
@@ -381,8 +381,7 @@ private struct ModeSummaryRow: View {
     }
 
     private var destination: String {
-        if mode.output == .agent { return mode.aiRewrite == nil ? "Sends to agent" : "Cloud rewrite, sends to agent" }
-        return mode.aiRewrite == nil ? "On this Mac" : mode.answersAloud ? "Cloud answer" : "Cloud rewrite"
+        DataBoundary(mode: mode).modeListLabel
     }
 }
 
