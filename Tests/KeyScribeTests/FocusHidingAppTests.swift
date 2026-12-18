@@ -16,9 +16,15 @@ struct FocusHidingAppTests {
 
     private final class FakeAudio: AudioCapturing, @unchecked Sendable {
         private let url: URL
+        private let lock = NSLock()
+        private var handler: (@Sendable () -> Void)?
         init(url: URL) { self.url = url }
         func start(sampleRate: Int) async throws -> URL { url }
         func stop() -> URL? { url }
+        func setCaptureLostHandler(_ handler: @escaping @Sendable () -> Void) {
+            lock.withLock { self.handler = handler }
+        }
+        func loseCapture() { lock.withLock { handler }?() }
     }
 
     private final class SpyLLM: LLMClient, @unchecked Sendable {
@@ -35,6 +41,7 @@ struct FocusHidingAppTests {
 
     private final class FocusHidingApp: HUDPresenting {
         var field: FieldSecurity = .normal
+        var answersAfterRelease = true
         private var hudIsKey = false
         private var readsSinceRelease = 0
         private(set) var releases = 0
@@ -52,7 +59,7 @@ struct FocusHidingAppTests {
 
         func snapshot() -> TargetSnapshot {
             readsSinceRelease += 1
-            let answers = !hudIsKey && readsSinceRelease > 1
+            let answers = answersAfterRelease && !hudIsKey && readsSinceRelease > 1
             return TargetSnapshot(
                 bundleId: "test.bundle", pid: 100, focusedWindowId: "cg:1",
                 fieldSecurity: answers ? field : .normal, nothingFocused: !answers)
@@ -73,7 +80,8 @@ struct FocusHidingAppTests {
 
     private func run(
         insert: @escaping @MainActor (FocusHidingApp) async -> Bool = { _ in true },
-        clickedMidRecording field: FieldSecurity, clickedDuringRewrite: FieldSecurity? = nil
+        clickedMidRecording field: FieldSecurity, clickedDuringRewrite: FieldSecurity? = nil,
+        answersAfterRelease: Bool = true, losesCaptureAtRelease: Bool = false
     ) async -> Result {
         let supportDir = FileManager.default.temporaryDirectory
             .appendingPathComponent("keyscribe-hiding-\(UUID().uuidString)", isDirectory: true)
@@ -95,6 +103,8 @@ struct FocusHidingAppTests {
         settings.history = .init(enabled: true, retentionDays: 7)
 
         let app = FocusHidingApp()
+        app.answersAfterRelease = answersAfterRelease
+        let audio = FakeAudio(url: supportDir.appendingPathComponent("capture.wav"))
         let history = HistoryStore(supportDir: supportDir)
         let llm = SpyLLM()
         if let clickedDuringRewrite { llm.onComplete = { app.field = clickedDuringRewrite } }
@@ -103,7 +113,7 @@ struct FocusHidingAppTests {
         let controller = DictationController(
             settings: settings, provider: provider, config: ConfigCache(supportDir: supportDir),
             history: history, hud: app, permits: { _ in true },
-            audio: FakeAudio(url: supportDir.appendingPathComponent("capture.wav")),
+            audio: audio,
             insert: { decision, _, _, text, _ in
                 captured.decision = decision
                 captured.text = text
@@ -121,6 +131,7 @@ struct FocusHidingAppTests {
         await controller.snapshotAdoptionTask?.value
         app.field = field
         controller.handleCommit()
+        if losesCaptureAtRelease { audio.loseCapture() }
         await controller.dictationTask?.value
         controller.waitForHistoryWrites()
         return Result(
@@ -144,6 +155,19 @@ struct FocusHidingAppTests {
         #expect(result.decision == .clipboardFallback(reason: .secureField))
     }
 
+    @Test func aPasswordFieldIsSeenBeforeTheRewriteWhenTheMicDropsAtRelease() async {
+        let result = await run(clickedMidRecording: .secure, losesCaptureAtRelease: true)
+        #expect(result.llmCalls == 0)
+        #expect(result.historyEntries.isEmpty)
+    }
+
+    @Test func anAppThatStillHidesItsFieldAfterTheHUDLetsGoStaysLocal() async {
+        let result = await run(clickedMidRecording: .secure, answersAfterRelease: false)
+        #expect(result.llmCalls == 0)
+        #expect(result.historyEntries.isEmpty)
+        #expect(result.keptLocalForField == true)
+    }
+
     @Test func aNormalFieldInAnAppThatHidesFocusIsStillRewrittenAndRecorded() async {
         let result = await run(clickedMidRecording: .normal)
         #expect(result.llmCalls == 1)
@@ -159,6 +183,68 @@ struct FocusHidingAppTests {
         #expect(result.llmCalls == 1)
         #expect(result.historyEntries.isEmpty)
         #expect(result.keptLocalForField == true)
+    }
+
+    @Test func aCancelledTakesProbeNeverLetsGoOfTheNextTakesHUD() async throws {
+        let supportDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("keyscribe-stale-probe-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(
+            at: supportDir.appendingPathComponent("modes", isDirectory: true), withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: supportDir) }
+        var settings = Settings.defaults
+        settings.stt = .init(engine: "fixed", eviction: .frugal)
+        settings.duringDictation = .init(otherAudio: .unchanged, keepDisplayAwake: false, sounds: false)
+        let app = HeldRead()
+        let controller = DictationController(
+            settings: settings, provider: try SpeechEngineProvider(engines: [FixedEngine()], activeId: "fixed"),
+            config: ConfigCache(supportDir: supportDir), history: nil, hud: app, permits: { _ in true },
+            audio: FakeAudio(url: supportDir.appendingPathComponent("capture.wav")), insert: { _, _, _, _, _ in true },
+            snapshot: { TargetSnapshot(bundleId: "test.bundle", pid: 100, fieldSecurity: .normal) },
+            snapshotAsync: { await app.read() }, micStatus: { .granted }, accessibilityGranted: { true })
+
+        controller.handleStart()
+        await controller.captureBringUpTask?.value
+        await controller.snapshotAdoptionTask?.value
+        app.holdsNextRead = true
+        controller.handleCommit()
+        await waitFor { app.isHolding }
+        controller.cancel()
+        controller.handleStart()
+        await controller.captureBringUpTask?.value
+        await controller.snapshotAdoptionTask?.value
+        let releasesBefore = app.releases
+        app.letGo()
+        await waitFor { app.readsAfterLettingGo > ContextProbe.focusSettleRereads }
+        #expect(app.releases == releasesBefore)
+        controller.cancel()
+    }
+
+    @MainActor private final class HeldRead: HUDPresenting {
+        var holdsNextRead = false
+        private(set) var isHolding = false
+        private(set) var releases = 0
+        private(set) var readsAfterLettingGo = 0
+        private var held: CheckedContinuation<Void, Never>?
+        private var letGoOnce = false
+
+        func render(_ state: HUDState) {}
+        func relinquishKeyFocus() { releases += 1 }
+
+        func read() async -> TargetSnapshot {
+            if holdsNextRead {
+                holdsNextRead = false
+                isHolding = true
+                await withCheckedContinuation { held = $0 }
+            }
+            if letGoOnce { readsAfterLettingGo += 1 }
+            return TargetSnapshot(bundleId: "test.bundle", pid: 100, fieldSecurity: .normal, nothingFocused: true)
+        }
+
+        func letGo() {
+            letGoOnce = true
+            held?.resume()
+            held = nil
+        }
     }
 
     @Test func aFieldThatAnswersAtOnceIsReadOnceWithoutLettingGo() async {
@@ -179,7 +265,7 @@ struct FocusHidingAppTests {
             return TargetSnapshot(bundleId: "test.bundle", pid: 100, fieldSecurity: .normal, nothingFocused: true)
         }, releasing: { releases += 1 })
         #expect(snapshot.nothingFocused)
-        #expect(snapshot.fieldSecurity == .normal)
+        #expect(snapshot.fieldSecurity == .unknown)
         #expect(reads == ContextProbe.focusSettleRereads + 1)
         #expect(releases == ContextProbe.focusSettleRereads)
     }

@@ -1311,8 +1311,9 @@ already heard is not recorded twice. A spoken reply summary keeps its own panel 
 
 - A cloud request always names the selected connection, not a generic “AI” label.
 - A cloud request with privacy enabled displays **“Best-effort redaction”**. Its expanded help
-  says: “Recognizable sensitive text is replaced before this request. Pattern matching can miss
-  content. App and preceding-text context are off for this mode.”
+  says: “Replaces recognizable sensitive text with tokens before the request and restores it on this
+  Mac. Pattern matching can miss content, so it doesn’t make every secret safe to send. It turns all
+  context off.”
 - A cloud request without privacy enabled displays every enabled category: `App shared`
   and/or `Preceding text shared`.
 - While a rewrite is pending, the HUD shows the processing state and never the pre-rewrite

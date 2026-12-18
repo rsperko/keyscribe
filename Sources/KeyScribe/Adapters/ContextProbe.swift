@@ -62,6 +62,7 @@ enum ContextProbe {
             guard (try? await Task.sleep(for: focusSettleInterval)) != nil else { break }
             snapshot = await read()
         }
+        if snapshot.nothingFocused { snapshot.fieldSecurity = .unknown }
         return snapshot
     }
 

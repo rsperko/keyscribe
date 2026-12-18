@@ -643,7 +643,7 @@ extension HUDState {
     }
 
     // Arming has no HUD or Escape claim; its trigger cancels it. These visible states may hold focus
-    // even with a global Escape claim, so ordinary takes keep their existing keyboard routing.
+    // even with a global Escape claim; a release-time field check may still let go of it.
     var holdsKeyFocus: Bool {
         switch self {
         case .transcribing(_, _?, _): return false
