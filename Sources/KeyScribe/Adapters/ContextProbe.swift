@@ -57,7 +57,7 @@ enum ContextProbe {
         }
         // Focus can move during the (potentially stalling) detached AX walk. If the frontmost process is no
         // longer the one we walked, the window/secure fields describe a stale target — report the CURRENT
-        // identity instead, so snapshot adoption bails conservatively and insertion diverts (KS-01).
+        // identity instead, so snapshot adoption keeps the press snapshot and insertion diverts (KS-01).
         let now = NSWorkspace.shared.frontmostApplication
         if now?.processIdentifier != pid {
             return TargetSnapshot(bundleId: now?.bundleIdentifier, pid: now?.processIdentifier)

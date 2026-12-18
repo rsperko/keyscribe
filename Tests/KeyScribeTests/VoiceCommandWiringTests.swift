@@ -381,11 +381,10 @@ struct VoiceCommandWiringTests {
         #expect(result.history.isEmpty)
     }
 
-    @Test func aCommandWhoseTargetCouldNotBeConfirmedIsNotRecorded() async throws {
+    @Test func aCommandWhoseTargetMovesDuringTheFieldReadIsRecorded() async throws {
         let result = try await run(transcript: "deploy hunter2", focusMoves: true)
         #expect(result.runner.calls.count == 1)
-        #expect(result.history.isEmpty)
-        #expect(try await run(transcript: "deploy hunter2").history.count == 1)
+        #expect(result.history.count == 1)
     }
 
     @Test func aCommandModeExcludedFromHistoryRecordsNothing() async throws {

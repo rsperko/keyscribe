@@ -164,12 +164,31 @@ struct PrecedingTextProbeWiringTests {
         #expect(probe.pids.isEmpty)
     }
 
-    @Test func anUnconfirmedTargetSuppressesTheCloudRewrite() async {
+    @Test func aTargetThatMovesDuringTheFieldReadIsANormalField() async {
         let probe = ProbeSpy()
         let llm = CountingLLM()
         let controller = makeController(
             mode: contextMode(), probe: probe, llm: llm,
             pressSnapshot: { TargetSnapshot(bundleId: "app", pid: 1) },
+            fullSnapshot: { TargetSnapshot(bundleId: "other", pid: 2) })
+
+        controller.setNextModeOverride(id: "m")
+        controller.handleStart()
+        await controller.captureBringUpTask?.value
+        await controller.snapshotAdoptionTask?.value
+        controller.handleCommit()
+        await controller.dictationTask?.value
+
+        #expect(await llm.callCount == 1)
+        #expect(probe.pids == [1])
+    }
+
+    @Test func aPasswordFieldAtPressStaysLocalWhenTheTargetMovesDuringTheFieldRead() async {
+        let probe = ProbeSpy()
+        let llm = CountingLLM()
+        let controller = makeController(
+            mode: contextMode(), probe: probe, llm: llm,
+            pressSnapshot: { TargetSnapshot(bundleId: "app", pid: 1, isSecureField: true) },
             fullSnapshot: { TargetSnapshot(bundleId: "other", pid: 2) })
 
         controller.setNextModeOverride(id: "m")

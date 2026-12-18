@@ -123,8 +123,6 @@ final class DictationController {
         var snapshotReady = false
         var effectsBegan = false
         var preconnectFired = false
-        // An unconfirmed target is treated as secure: no cloud rewrite, context, or history.
-        var targetUnconfirmed = false
         var precedingTextTask: Task<String?, Never>?
         var agentFocus: CapturedFocus?
         var agentNewConversation: CapturedFocus?
@@ -943,16 +941,12 @@ final class DictationController {
             guard !Task.isCancelled,
                   self.capturedSnapshot?.bundleId == capturedBundle,
                   self.capturedSnapshot?.pid == capturedPid else { return }
-            guard let adopted = PressResolver.adoption(
+            if let adopted = PressResolver.adoption(
                 of: full, capturedBundle: capturedBundle, capturedPid: capturedPid,
-                capturedSecure: self.capturedSnapshot?.isSecureField ?? false)
-            else {
-                self.session?.targetUnconfirmed = true
-                self.activeMode = self.securePolicyApplied(self.activeMode)
-                return   // leave the gate closed: no preconnect, no context probe
+                capturedSecure: self.capturedSnapshot?.isSecureField ?? false) {
+                self.capturedSnapshot = adopted
+                self.building.targetBundleId = adopted.bundleId
             }
-            self.capturedSnapshot = adopted
-            self.building.targetBundleId = adopted.bundleId
             self.activeMode = self.securePolicyApplied(self.activeMode)
             self.markSnapshotReady()
         }
@@ -1577,9 +1571,7 @@ final class DictationController {
     // A focused secure (password) field forces whatever mode resolves fully local: no cloud rewrite, no
     // context, never recorded (design.md §4.7). Applied at every site that sets activeMode so a Phase-B
     // voice re-route to a cloud mode is neutered too. Best-effort — depends on the field exposing the
-    // AXSecureTextField subrole (captured in TargetSnapshot.isSecureField). An unconfirmed target (the
-    // secure-aware snapshot could not prove the field is safe because focus moved during the probe) is
-    // treated identically — forced fully local (KS-01).
+    // AXSecureTextField subrole (captured in TargetSnapshot.isSecureField).
     private func securePolicyApplied(_ mode: Mode?) -> Mode? {
         guard targetMayHoldSecureText else { return mode }
         return mode?.localOnlyForSecureField()
@@ -1617,8 +1609,8 @@ final class DictationController {
         }
     }
 
-    // The secure-aware snapshot decides whether the mode is neutered (secure/unconfirmed target). Settle it
-    // before any cloud rewrite reads activeMode, so a target that couldn't be confirmed can't leak (KS-01).
+    // The secure-aware snapshot decides whether the mode is neutered (password field). Settle it before any
+    // cloud rewrite reads activeMode, so a password field found by the full read can't leak (KS-01).
     // Adoption is not cancelled on commit, so this observes the real result.
     private func settleModeAndTarget() async {
         await session?.modeResolveTask?.value
@@ -2254,7 +2246,7 @@ final class DictationController {
     func waitForHistoryWrites() { reporter.waitForWrites() }
 
     private var targetMayHoldSecureText: Bool {
-        capturedSnapshot?.isSecureField == true || session?.targetUnconfirmed == true
+        capturedSnapshot?.isSecureField == true
     }
 
     @discardableResult
@@ -2265,8 +2257,7 @@ final class DictationController {
         summary: String? = nil, facts: [HistoryEntry.Fact]? = nil, onRecorded: ((HistoryEntry) -> Void)? = nil
     ) -> Bool {
         // A secure-field dictation is never persisted, regardless of the history setting or the mode —
-        // the spoken text is a password (design.md §4.7). An unconfirmed target (focus moved before the
-        // secure-aware snapshot could vet the field) is treated the same way (KS-01). The diagnostics record
+        // the spoken text is a password (design.md §4.7). The diagnostics record
         // holds only fingerprints (hashes), never the transcript, so it is safe to keep; this guards the
         // verbatim history store.
         guard settings.history.enabled, !(activeMode?.excludeFromHistory ?? false), !targetMayHoldSecureText else { return false }

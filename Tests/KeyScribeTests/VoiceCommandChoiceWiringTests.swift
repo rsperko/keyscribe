@@ -1208,12 +1208,19 @@ struct VoiceCommandChoiceWiringTests {
             heard: HeardExcerpt(heard: "run sorb legs")))
     }
 
-    @Test(arguments: [secureTarget, movedTarget])
-    func aSecureOrUnconfirmedTargetShowsOnlyTheTitle(_ target: TargetSnapshot) async throws {
-        let h = try Harness(places: [personal, work], target: target)
+    @Test func aSecureTargetShowsOnlyTheTitle() async throws {
+        let h = try Harness(places: [personal, work], target: Self.secureTarget)
         await h.dictate("stitch to Mail")
         #expect(h.hud.last == .error(message: "Command not recognized", action: nil))
         #expect(h.hud.last?.voiceOverAnnouncement == "Command not recognized")
+    }
+
+    @Test func aTargetThatMovesDuringTheFieldReadShowsTheExcerptAndKeepsHistory() async throws {
+        let h = try Harness(places: [personal, work], target: Self.movedTarget)
+        await h.dictate("stitch to Mail")
+        #expect(h.hud.last == .error(message: "Command not recognized", action: nil,
+                                     heard: HeardExcerpt(heard: "stitch to Mail")))
+        #expect(!h.history.entries().isEmpty)
     }
 
     @Test func aPasswordFieldFocusedDuringRecordingHidesTheExcerptAndSkipsHistory() async throws {

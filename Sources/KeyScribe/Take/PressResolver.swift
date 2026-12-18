@@ -49,9 +49,8 @@ enum PressResolver {
     }
 
     // The fuller, secure-aware snapshot is adopted only when the target is unchanged — same bundle AND pid. If
-    // it moved, the field cannot be confirmed safe (a dictation begun in a password field must not leak because
-    // focus shifted during the probe), so nil: the take goes fully local (KS-01). Secure is sticky: a later
-    // non-secure read of the same process never clears it.
+    // it moved, nil: the take keeps its press snapshot, whose own secure check still applies, and is otherwise
+    // a normal field. Secure is sticky: a later non-secure read of the same process never clears it.
     static func adoption(of full: TargetSnapshot, capturedBundle: String?, capturedPid: Int32?, capturedSecure: Bool) -> TargetSnapshot? {
         guard full.bundleId == capturedBundle, full.pid == capturedPid else { return nil }
         var adopted = full
