@@ -18,9 +18,17 @@ struct FocusHidingAppTests {
         private let url: URL
         private let lock = NSLock()
         private var handler: (@Sendable () -> Void)?
+        private var handedOff = false
         init(url: URL) { self.url = url }
-        func start(sampleRate: Int) async throws -> URL { url }
-        func stop() -> URL? { url }
+        func start(sampleRate: Int) async throws -> URL {
+            lock.withLock { handedOff = false }
+            return url
+        }
+        func stop() -> URL? { lock.withLock { handedOff } ? nil : url }
+        func finishDraining() async -> URL? {
+            lock.withLock { handedOff = true }
+            return url
+        }
         func setCaptureLostHandler(_ handler: @escaping @Sendable () -> Void) {
             lock.withLock { self.handler = handler }
         }
@@ -231,10 +239,12 @@ struct FocusHidingAppTests {
         settings.duringDictation = .init(otherAudio: .unchanged, keepDisplayAwake: false, sounds: false)
         let app = HeldRead()
         let presence = HeldPresence()
+        let recording = supportDir.appendingPathComponent("capture.wav")
+        try Data([0]).write(to: recording)
         let controller = DictationController(
             settings: settings, provider: try SpeechEngineProvider(engines: [FixedEngine()], activeId: "fixed"),
             config: ConfigCache(supportDir: supportDir), history: nil, hud: app, permits: { _ in true },
-            audio: FakeAudio(url: supportDir.appendingPathComponent("capture.wav")), presenceDetector: presence,
+            audio: FakeAudio(url: recording), presenceDetector: presence,
             insert: { _, _, _, _, _ in true },
             snapshot: { TargetSnapshot(bundleId: "test.bundle", pid: 100, fieldSecurity: .normal) },
             snapshotAsync: { await app.read() }, micStatus: { .granted }, accessibilityGranted: { true })
@@ -253,6 +263,7 @@ struct FocusHidingAppTests {
         presence.letGo()
         await stale?.value
         #expect(app.releases == releasesBefore)
+        #expect(!FileManager.default.fileExists(atPath: recording.path))
         controller.cancel()
     }
 

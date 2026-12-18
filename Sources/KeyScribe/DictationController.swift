@@ -1182,7 +1182,10 @@ final class DictationController {
                 }
                 return
             }
-            if Task.isCancelled { return }
+            if Task.isCancelled {
+                try? FileManager.default.removeItem(at: url)
+                return
+            }
             await self.transcribeAndInsert(identity: identity, url: url, audioSeconds: audioSeconds, samples: samples, reading: reading)
         }
     }
@@ -1654,6 +1657,10 @@ final class DictationController {
     ) async {
         var transcribesWithoutTheMode = session?.capturedRecognitionBias == false
         if !transcribesWithoutTheMode { await settleModeAndTarget() }
+        if Task.isCancelled {
+            try? FileManager.default.removeItem(at: url)
+            return
+        }
         let commitSecurityProbe = Task { @MainActor [weak self, snapshotAsync, hud] in
             await ContextProbe.settledSnapshot(reading: snapshotAsync) {
                 if let identity, self?.session?.identity === identity { hud.relinquishKeyFocus() }
