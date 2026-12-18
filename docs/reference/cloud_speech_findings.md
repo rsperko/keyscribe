@@ -38,7 +38,8 @@ gets one fixed instruction to transcribe verbatim.
 
 ## Models
 
-Measured 2026-12-18 on an M-series Mac, Cohere Transcribe 2 and Parakeet Ultra in the same week:
+Measured 2026-12-18 from an Apple M5 Pro on macOS 27.0.1, with Cohere Transcribe 2 and Parakeet Ultra run on the
+same clips the same day:
 
 - OpenAI `gpt-transcribe` (OpenAI's current transcription model), `gpt-4o-transcribe` and
   `gpt-4o-mini-transcribe` (both scheduled to shut down on 2027-02-26).
@@ -47,4 +48,66 @@ Measured 2026-12-18 on an M-series Mac, Cohere Transcribe 2 and Parakeet Ultra i
 
 ## Results
 
-Not measured yet.
+Measured 2026-12-18. SD-QA: 33 speakers, 528 clips, 12 of the speakers with a first language other than
+English. VCTK: 18 speakers, 288 clips. GLOBE: 15 speakers, 240 clips. Every model scored every clip; no
+request failed. Word error rate is the speaker-mean normalized WER. Wall times are per clip from this Mac;
+the on-device models have no network time to compare.
+
+### Verdict
+
+No cloud model clears the bar.
+
+| Model | Better than Cohere on second-language speakers | 10 s clip, p50 / p90 | Silence | Verdict |
+| --- | --- | --- | --- | --- |
+| `gemini-transcribe-1` | 0.68 points (95% interval −0.64 to 2.05) | 0.63 / 0.73 s | nothing invented | Fail: accuracy |
+| `gemini-3.8-flash` | 0.90 points (−0.16 to 1.90) | 1.75 / 2.14 s | invented text on all 9 | Fail: accuracy, silence |
+| `gemini-4-carbon` | 2.12 points (0.59 to 3.80) | 2.69 / 3.97 s | invented text on 5 of 9 | Fail: speed, silence |
+
+Against Parakeet Ultra, the default, every Gemini model is clearly better on second-language speakers:
+3.35, 3.57 and 4.80 points, each with an interval above zero.
+
+### Word error rate per set
+
+| Engine | SD-QA second-language | SD-QA other speakers | VCTK | GLOBE |
+| --- | --- | --- | --- | --- |
+| Cohere Transcribe 2 (on device) | 6.63% | 3.92% | 0.75% | 0.88% |
+| Parakeet Ultra (on device) | 9.30% | 5.26% | 0.98% | 1.65% |
+| `gemini-transcribe-1` | 5.95% | 3.75% | 1.49% | 2.14% |
+| `gemini-3.8-flash` | 5.73% | 3.08% | 2.31% | 1.84% |
+| `gemini-4-carbon` | 4.51% | 2.76% | 6.09% | 2.91% |
+
+Wall time per SD-QA clip (mean 4.6 s of audio, four requests at a time), p50 / p90: `gemini-transcribe-1` 0.49 / 0.61 s,
+`gemini-3.8-flash` 1.65 / 2.09 s, `gemini-4-carbon` 2.56 / 3.75 s.
+
+On the native-English controls every Gemini model is worse than Cohere Transcribe 2. `gemini-4-carbon` is the
+worst there because it rewrites what it hears into a likelier sentence ("Hartley should know." became "Heartly
+Shaw", "I learned that only yesterday." became "I learnt that on the internet.").
+
+### Silence and noise
+
+`gemini-transcribe-1` returned nothing on all nine clips. The two general models, given the same instruction to
+reply with nothing when there is no speech, made text up:
+
+- `gemini-3.8-flash`: "Let's say, okay, I will find a solution for this. How can I find a solution for this?"
+  (1 s of silence), "111.4", "that it is completely likely", "1 2 3 4", "and as the line grew longer", and on
+  noise "Hello.", "I would argue that", "he was", "You".
+- `gemini-4-carbon`: "Can you show me which ones are ready to go in the dryer?" (1 s of silence), "A", two
+  sentences in Hindi, and "We must work closely with the people of those countries, not because they are
+  perfect, they never are." (7 s of silence).
+
+### Cost
+
+The Gemini run cost $1.57: `gemini-transcribe-1` $0.23, `gemini-3.8-flash` $0.16, `gemini-4-carbon` $1.18.
+
+### OpenAI
+
+Not measured: both OpenAI requests were refused with HTTP 401 (the saved key was not accepted).
+
+### What this supports
+
+- Gemini's speech model is fast enough and invents nothing, but it is not clearly better than Cohere
+  Transcribe 2 on second-language speakers, and it is worse on native English.
+- A general model asked to transcribe is better on accented speech but makes text up from silence, which a
+  dictation app cannot ship.
+- For a user with an accent, the measured gain from the cloud over the default is mostly the gain Cohere
+  Transcribe 2 already gives on the Mac.

@@ -172,6 +172,8 @@ def transcript(model, response):
     if model.startswith("openai:"):
         return response["text"]
     if model == "gemini:gemini-transcribe-1":
+        if response.get("status") != "completed":
+            raise ValueError("Incomplete interaction")
         return interaction_text(response)
     candidate = (response.get("candidates") or [{}])[0]
     if candidate.get("finishReason") not in (None, "STOP", "FINISH_REASON_UNSPECIFIED") or response.get("promptFeedback", {}).get("blockReason"):
@@ -248,7 +250,7 @@ def run(folders, models, out, budget, yes, retry_failed=False, *, root=DATA, tra
                         status, response, wall = transport(*request(model, key, audio.read_bytes() if isinstance(audio, Path) else audio))
                         if 200 <= status < 300:
                             row["cost"], row["cost_estimated"] = cost(model, seconds, response)
-                            row.update(transcript=transcript(model, response).replace(key, "[redacted]"), wall_seconds=wall)
+                            row.update(transcript=transcript(model, response).replace(key, "[redacted]"), wall_seconds=wall, retried=attempt > 0)
                             version = response.get("modelVersion")
                             row.pop("failure", None)
                         else:
@@ -317,14 +319,14 @@ def report(args):
         for clip in manifest['clips']:
             speakers[clip['speaker']].add(clip['id'])
         second = {s for s, m in manifest['speakers'].items() if m.get('firstLanguage') and m['firstLanguage'].casefold() != 'english'}
-        common = set.intersection(*(set(good) for good in scores[name].values()))
+        common = set.intersection(*(set(good) for good in scores[name].values() if good))
         groups = {name: set(speakers)}
         if name == 'sdqa':
             groups.update({'sdqa second-language speakers': second, 'sdqa other speakers': speakers.keys() - second})
         for label, members in groups.items():
             keys = [sorted(speakers[s] & common) for s in sorted(members)]
             rankings[label] = [[model, available_mean(wer([good[c] for c in ids]) for ids in keys),
-                                sum(map(len, keys)), *latency(good[c] for ids in keys for c in ids)] for model, good in scores[name].items()]
+                                sum(map(len, keys)), *latency(good[c] for ids in keys for c in ids)] for model, good in scores[name].items() if good]
         if name == 'sdqa':
             for model in results:
                 for base in LOCAL:
@@ -344,7 +346,8 @@ def report(args):
         failure_rate = sum(len(a['failed']) for a in audits) / sum(map(len, sets.values()))
         bar = paired[model].get(LOCAL[0], accuracy([]))
         failed = [label for label, passed in [('improvement', (bar['improvement_points'] or 0) >= 1),
-                  ('bootstrap lower bound', (bar['bootstrap_95_points'] or [0])[0] > 0), ('latency', p90 is not None and p90 <= 3),
+                  ('bootstrap lower bound', (bar['bootstrap_95_points'] or [0])[0] > 0), ('latency', p90 is not None and p90 <= 3 and not audit[f'{model} (latency)']['failed']
+                   and not any(r.get('retried') for r in results[model]['sets'].get('latency', {}).values())),
                   ('silence', not silence and len(scores['silence'][model]) == len(sets['silence'])), ('failure rate', failure_rate < .01),
                   ('coverage', not any(a['unaccounted'] for a in audits))] if not passed]
         verdicts[model] = dict(verdict='FAIL' if failed else 'PASS', failed=failed, paired=paired[model],

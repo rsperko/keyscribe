@@ -116,8 +116,9 @@ It does fix some sound-alike mistakes from context ("Danube walls" to "Danube Wa
 Istanbul), but it also reorders sentences and drops clauses the speaker said. Part of the damage is the
 prompt doing its job (it removes "scratch that" self-corrections the reference keeps), so WER overstates
 the harm. But it also answered a dictated question instead of cleaning it up at least once ("Berlin was founded in
-1240."), and the rewrite is no substitute for a better engine on accented speech. A cloud model was not
-measured: the recordings never leave this Mac.
+1240."), and the rewrite is no substitute for a better engine on accented speech. Cloud models were
+measured separately on the public sets only, since these recordings never leave this Mac
+(`cloud_speech_findings.md`).
 
 ## What this supports
 

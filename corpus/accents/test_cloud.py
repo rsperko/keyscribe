@@ -1,9 +1,11 @@
+import argparse
 import contextlib
 import io
 import json
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import cloud
 
@@ -61,6 +63,22 @@ class CloudTests(unittest.TestCase):
             rows = self.measure([folder], responses + [(400, {})] * 9)
             self.assertEqual(rows['vctk']['a']['failure'], reason)
             self.assertEqual(len(self.calls), len(responses) + 9)
+
+    def test_dead_model_keeps_rankings_and_interactions_need_completion(self):
+        folder = self.fixture(self.root / 'vctk')
+        row = dict(werNormalizedUnbiased=0, refWordsNormalized=1, subNormalizedUnbiased=0,
+                   delNormalizedUnbiased=0, insNormalizedUnbiased=0)
+        (folder / 'results.json').write_text(json.dumps(dict(clips={m: {'a': row} for m in cloud.LOCAL})))
+        self.out.parent.mkdir(parents=True)
+        self.out.write_text(json.dumps({'openai:gpt-transcribe': {'sets': {'vctk': {'a': {'failure': 'HTTP 401'}}}}}))
+        args = argparse.Namespace(folders=[folder], out=self.out, json=self.root / 'report.json', allow_missing=True)
+        with mock.patch.object(cloud, 'DATA', self.root), contextlib.redirect_stdout(self.log):
+            cloud.report(args)
+        rankings = json.loads(args.json.read_text())['rankings']['vctk']
+        self.assertEqual({r[0]: r[2] for r in rankings}, {m: 1 for m in cloud.LOCAL})
+        with self.assertRaises(ValueError):
+            cloud.transcript('gemini:gemini-transcribe-1', {'status': 'failed'})
+        self.assertEqual(cloud.transcript('gemini:gemini-transcribe-1', {'status': 'completed'}), '')
 
 
 if __name__ == '__main__':
