@@ -133,8 +133,10 @@ struct CodexDaemonClientTests {
         let client = client(daemon)
         defer { client.close() }
         try await client.connect(timeout: 2)
+        try #require(await waitFor { daemon.received.contains { $0.method == "initialized" } })
         daemon.push(#"{"id":7,"method":"item/commandExecution/requestApproval","params":{"threadId":"t1"}}"#)
-        try await Task.sleep(for: .milliseconds(150))
+        daemon.ping()
+        try #require(await waitFor { daemon.pongs == 1 })
         #expect(daemon.received.map(\.method) == ["initialize", "initialized"])
     }
 

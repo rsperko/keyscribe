@@ -9,6 +9,18 @@ private actor Gate {
         if open { return }
         await withCheckedContinuation { waiters.append($0) }
     }
+    func requireEntry(
+        _ entered: @Sendable () -> Bool, sourceLocation: SourceLocation = #_sourceLocation
+    ) async throws {
+        let deadline = ContinuousClock.now + .seconds(60)
+        while !entered(), ContinuousClock.now < deadline, !Task.isCancelled {
+            try? await Task.sleep(for: .milliseconds(5))
+        }
+        let didEnter = entered()
+        if !didEnter { fire() }
+        try #require(didEnter, sourceLocation: sourceLocation)
+    }
+
     func fire() {
         open = true
         for w in waiters { w.resume() }
@@ -184,7 +196,7 @@ struct SerializedEngineTests {
         let engine = SerializedEngine(spy)
         async let a: Void = try engine.load(progress: nil)
         async let b: Void = try engine.load(progress: nil)
-        try await Task.sleep(for: .milliseconds(30))   // let both reach their await while base.load is gated
+        try await gate.requireEntry { spy.loadBodies > 0 }
         #expect(spy.loadBodies == 1)
         await gate.fire()
         _ = try await (a, b)
@@ -199,7 +211,7 @@ struct SerializedEngineTests {
         let a = ProgressFractions()
         let b = ProgressFractions()
         async let first: Void = try engine.load { a.append($0.fraction) }
-        try await Task.sleep(for: .milliseconds(20))
+        try await gate.requireEntry { spy.loadBodies > 0 }
         async let second: Void = try engine.load { b.append($0.fraction) }
         try await Task.sleep(for: .milliseconds(20))
         await gate.fire()
@@ -214,7 +226,7 @@ struct SerializedEngineTests {
         let spy = SpyEngine(loadGate: gate, failNextLoad: true)
         let engine = SerializedEngine(spy)
         async let first: Void = try engine.load(progress: nil)
-        try await Task.sleep(for: .milliseconds(20))
+        try await gate.requireEntry { spy.loadBodies > 0 }
         async let second: Void = try engine.load(progress: nil)
         try await Task.sleep(for: .milliseconds(20))
         await gate.fire()
@@ -242,7 +254,7 @@ struct SerializedEngineTests {
         let spy = SpyEngine(loadGate: gate)
         let engine = SerializedEngine(spy)
         async let load: Void = try engine.load(progress: nil)
-        try await Task.sleep(for: .milliseconds(20))
+        try await gate.requireEntry { spy.loadBodies > 0 }
         async let evict: Void = engine.evict()
         try await Task.sleep(for: .milliseconds(20))
         #expect(!spy.evicted)         // evict is blocked waiting for the load
@@ -259,7 +271,7 @@ struct SerializedEngineTests {
         let engine = SerializedEngine(spy)
         try await engine.loadIfNeeded()
         async let t: String = try engine.transcribe(wavURL: URL(fileURLWithPath: "/x"), biasTerms: [])
-        try await Task.sleep(for: .milliseconds(20))
+        try await gate.requireEntry { spy.wavTranscribes > 0 }
         async let evict: Void = engine.evict()
         try await Task.sleep(for: .milliseconds(20))
         #expect(!spy.evicted)         // evict blocked on the transcribe lock
@@ -275,7 +287,7 @@ struct SerializedEngineTests {
         let spy = SpyEngine(loadGate: loadGate)   // base.load blocks; base.transcribe is instant
         let engine = SerializedEngine(spy)
         async let t: String = try engine.transcribe(wavURL: URL(fileURLWithPath: "/x"), biasTerms: [])
-        try await Task.sleep(for: .milliseconds(20))   // transcribe now holds the lock, stuck in base.load
+        try await loadGate.requireEntry { spy.runtimeBodies > 0 }
         async let evict: Void = engine.evict()
         try await Task.sleep(for: .milliseconds(20))
         #expect(!spy.evicted)                           // evict cannot acquire while transcribe holds it
@@ -293,7 +305,7 @@ struct SerializedEngineTests {
         let engine = SerializedEngine(spy)
         try await engine.loadIfNeeded()
         async let first: String = try engine.transcribe(wavURL: URL(fileURLWithPath: "/a"), biasTerms: [])
-        try await Task.sleep(for: .milliseconds(20))
+        try await gate.requireEntry { spy.wavTranscribes > 0 }
         async let second: String = try engine.transcribe(wavURL: URL(fileURLWithPath: "/b"), biasTerms: [])
         try await Task.sleep(for: .milliseconds(20))
         await gate.fire()
@@ -366,7 +378,7 @@ struct SerializedEngineTests {
         let engine = SerializedEngine(spy)
         async let a: Void = try engine.loadIfNeeded()
         async let b: Void = try engine.loadIfNeeded()
-        try await Task.sleep(for: .milliseconds(30))
+        try await gate.requireEntry { spy.runtimeBodies > 0 }
         #expect(spy.runtimeBodies == 1)
         await gate.fire()
         _ = try await (a, b)
@@ -380,7 +392,7 @@ struct SerializedEngineTests {
         let spy = SpyEngine(loadGate: gate)
         let engine = SerializedEngine(spy)
         let warm = Task { try await engine.loadIfNeeded() }
-        try await Task.sleep(for: .milliseconds(20))
+        try await gate.requireEntry { spy.runtimeBodies > 0 }
         let queued = Task { try await engine.transcribe(wavURL: URL(fileURLWithPath: "/q"), biasTerms: []) }
         try await Task.sleep(for: .milliseconds(20))
         queued.cancel()
@@ -397,7 +409,7 @@ struct SerializedEngineTests {
         let spy = SpyEngine(loadGate: gate)
         let engine = SerializedEngine(spy)
         let warm = Task { try await engine.loadIfNeeded() }
-        try await Task.sleep(for: .milliseconds(20))
+        try await gate.requireEntry { spy.runtimeBodies > 0 }
         let queued = Task { try await engine.transcribe(samples: [0], sampleRate: 16_000, biasTerms: []) }
         try await Task.sleep(for: .milliseconds(20))
         queued.cancel()
@@ -413,7 +425,7 @@ struct SerializedEngineTests {
         let spy = SpyEngine(loadGate: gate)
         let engine = SerializedEngine(spy)
         let pending = Task { try await engine.transcribe(wavURL: URL(fileURLWithPath: "/l"), biasTerms: []) }
-        try await Task.sleep(for: .milliseconds(20))
+        try await gate.requireEntry { spy.runtimeBodies > 0 }
         pending.cancel()
         await gate.fire()
         await #expect(throws: CancellationError.self) { try await pending.value }

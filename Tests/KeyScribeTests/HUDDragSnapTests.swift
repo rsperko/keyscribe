@@ -19,7 +19,7 @@ struct HUDDragSnapTests {
         let snap = HUDDragSnap(panel: panel) { _ in snaps += 1 }
         panel.setFrameOrigin(NSPoint(x: 300, y: 300))
         panel.setFrameOrigin(NSPoint(x: 320, y: 310))
-        try await settle()
+        try #require(await waitFor { snaps > 0 })
         #expect(snaps == 1)
         _ = snap
     }

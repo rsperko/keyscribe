@@ -190,7 +190,8 @@ struct TranscribeGateRecoveryTests {
         let started = Signal()
         let release = Signal()
         defer { release.fire() }
-        let (controller, insertSpy) = stuckCheck(supportDir, started: started, release: release)
+        let hud = WaitingHUDSpy()
+        let (controller, insertSpy) = stuckCheck(supportDir, started: started, release: release, hud: hud)
 
         let check = Task { await controller.listenToSpokenReply(wav: supportDir.appendingPathComponent("reply.wav")) }
         await started.wait()
@@ -198,7 +199,9 @@ struct TranscribeGateRecoveryTests {
         controller.handleStart()
         await controller.captureBringUpTask?.value
         controller.handleCommit()
-        try await Task.sleep(for: .milliseconds(200))
+        try #require(await waitFor {
+            hud.states.contains { if case .waitingForCheck = $0 { return true }; return false }
+        })
         #expect(controller.isBusy)
         controller.cancel()
         #expect(!controller.isBusy)
