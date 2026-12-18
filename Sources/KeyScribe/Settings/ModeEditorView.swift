@@ -235,7 +235,7 @@ struct ModeEditorView: View {
     }
 
     private var boundarySummary: String {
-        guard let rewrite = mode.aiRewrite else { return DataBoundary.localEditorLabel }
+        guard let rewrite = mode.aiRewrite else { return DataBoundary.onThisMacLabel }
         guard !rewrite.connection.isEmpty else { return "Needs AI service" }
         guard let name = connections.first(where: { $0.id == rewrite.connection })?.name else {
             return "AI service missing"

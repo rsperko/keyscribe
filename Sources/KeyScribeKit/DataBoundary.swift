@@ -85,8 +85,6 @@ public struct DataBoundary: Sendable {
         text == .onThisMac ? text.label : "Needs an AI service"
     }
 
-    public static let localEditorLabel = "Stays on \(localDevice)"
-
     public func editorServiceLabel(_ name: String) -> String {
         let redactionSuffix = redaction ? ", \(Self.redactionLabel.lowercased()) on" : ""
         return "\(text.label) via \(name)\(redactionSuffix)"
