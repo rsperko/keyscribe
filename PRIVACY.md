@@ -91,7 +91,7 @@ When it runs:
   transcript or reply (the redaction wedge, below). A rewrite restores them locally in the response; a
   spoken summary never reads them aloud and says "a hidden value" instead.
 - Turn both off and KeyScribe itself makes no network calls after the initial one-time model
-  downloads, apart from the update check below.
+  downloads, apart from the update check and the Apple Speech language files below.
 
 ## Network use, in full
 
@@ -102,7 +102,9 @@ KeyScribe only reaches the network for these things, and never to send your audi
    offline. A tiny (~1 MB) voice-activity-detection model is fetched the same way, alongside your first
    speech model; it runs entirely on-device to detect whether a recording contains any speech (so a
    silent trigger inserts nothing) and never sends audio anywhere. The spoken replies voice is fetched
-   the same way, from Hugging Face, only when you choose **Download** for it.
+   the same way, from Hugging Face, only when you choose **Download** for it. While a model that takes
+   minutes to get ready after a macOS update is selected, macOS can download Apple Speech's language
+   files from Apple in the background. No audio or text is sent.
 2. **Your own AI service**, if you set one up — the optional LLM cleanup and the summaries
    read aloud under Spoken replies, described above, plus the connection test and model list when you add or edit a connection. All of it goes to the provider
    you configured and nowhere else. While you are recording a mode that uses it, KeyScribe may also

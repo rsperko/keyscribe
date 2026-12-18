@@ -137,6 +137,18 @@ struct ModelPreparationTests {
         #expect(world.take == nil && world.waiting == nil)
     }
 
+    @Test(arguments: ["whisper", "parakeet-ultra"], [false, true])
+    func standInDownloadsOnlyForASlowModelWhenUsableMissingAndNotAsked(selected: String, usable: Bool) {
+        for installed in [false, true] {
+            for asked in [false, true] {
+                #expect(ModelPreparation.downloadsStandIn(
+                    selected: selected, standInUsable: usable, standInInstalled: installed, alreadyAsked: asked
+                ) == (selected == "whisper" && usable && !installed && !asked),
+                "installed=\(installed) asked=\(asked)")
+            }
+        }
+    }
+
     @Test func onlyASlowModelThatIsNotReadyBorrows() {
         #expect(ModelPreparation.borrowsStandIn(selected: "whisper", ready: false, standInUsable: true))
         #expect(ModelPreparation.borrowsStandIn(selected: "whisper", ready: nil, standInUsable: true))

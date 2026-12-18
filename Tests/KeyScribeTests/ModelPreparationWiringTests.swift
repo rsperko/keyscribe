@@ -24,9 +24,15 @@ struct ModelPreparationWiringTests {
         let failedLoads: Int
         let prepared: Prepared
         var installComplete: Bool?
-        var loadsWithoutDownload = true
+        var loadsWithoutDownload: Bool {
+            get { lock.withLock { assetsInstalled } }
+            set { lock.withLock { assetsInstalled = newValue } }
+        }
+        var installsOnDownload = false
+        var onDownload: (@MainActor () -> Void)?
         private let lock = NSLock()
-        private var counts = (loads: 0, transcribes: 0, evictions: 0)
+        private var assetsInstalled = true
+        private var counts = (loads: 0, transcribes: 0, evictions: 0, checks: 0, downloads: 0)
 
         init(
             _ id: String, _ name: String, rate: Int = 16000, prepared: Prepared,
@@ -43,6 +49,19 @@ struct ModelPreparationWiringTests {
         var loads: Int { lock.withLock { counts.loads } }
         var transcribes: Int { lock.withLock { counts.transcribes } }
         var evictions: Int { lock.withLock { counts.evictions } }
+
+        var checks: Int { lock.withLock { counts.checks } }
+        var downloads: Int { lock.withLock { counts.downloads } }
+
+        @MainActor func checkLoadsWithoutDownload() async { lock.withLock { counts.checks += 1 } }
+
+        @MainActor func downloadIfMissing() async {
+            onDownload?()
+            lock.withLock {
+                counts.downloads += 1
+                if installsOnDownload { assetsInstalled = true }
+            }
+        }
 
         func loadIfNeeded() async throws {
             let load = lock.withLock { counts.loads += 1; return counts.loads }
@@ -99,7 +118,7 @@ struct ModelPreparationWiringTests {
         let provider: SpeechEngineProvider
     }
 
-    private func rig(_ engines: [Engine], prepared: Prepared) -> Rig {
+    private func rig(_ engines: [Engine], prepared: Prepared, appleUsable: Bool = true) -> Rig {
         let supportDir = FileManager.default.temporaryDirectory
             .appendingPathComponent("keyscribe-test-\(UUID().uuidString)", isDirectory: true)
         try? FileManager.default.createDirectory(at: supportDir, withIntermediateDirectories: true)
@@ -120,7 +139,7 @@ struct ModelPreparationWiringTests {
             insert: { _, _, _, text, _ in inserted.append(text); return true },
             snapshot: { TargetSnapshot(bundleId: "test.bundle") },
             micStatus: { .granted }, accessibilityGranted: { true },
-            activeEngineUsable: { _ in true },
+            activeEngineUsable: { $0.id != "apple" || appleUsable },
             recordModelLoadFailure: { id, _, _ in failures.loads.append(id) },
             modelReady: { $0.id != "whisper" || prepared.contains($0.id) },
             warmupClip: nil)
@@ -157,6 +176,94 @@ struct ModelPreparationWiringTests {
 
     private func errors(_ hud: HUDSpy) -> [String] {
         hud.states.compactMap { if case .error(let message, _, _, _) = $0 { message } else { nil } }
+    }
+
+    @Test(arguments: [false, true])
+    func asksOncePerLaunchAndALaterTakeCanBorrowAfterInstall(installs: Bool) async throws {
+        let prepared = Prepared()
+        let release = Signal("whisper.firstLoad")
+        let whisper = Engine("whisper", "Whisper", prepared: prepared, releaseFirstLoad: release)
+        let apple = apple(prepared)
+        apple.loadsWithoutDownload = false
+        apple.installsOnDownload = installs
+        let rig = rig([whisper, apple], prepared: prepared)
+        defer {
+            release.fire()
+            try? FileManager.default.removeItem(at: rig.supportDir)
+        }
+
+        rig.controller.preloadActiveEngineIfNeeded()
+        try #require(await waitFor { apple.downloads == 1 })
+        rig.controller.preloadActiveEngineIfNeeded()
+        try #require(await waitFor { apple.checks == 2 })
+        #expect(await !waitFor(within: .milliseconds(300)) { apple.downloads > 1 })
+
+        if installs {
+            await dictate(rig)
+            #expect(apple.transcribes == 1)
+            #expect(notes(rig.hud).contains(Self.note))
+        }
+    }
+
+    enum DownloadExcluded: CaseIterable, Sendable { case installed, notSlow, unusable }
+
+    @Test(arguments: DownloadExcluded.allCases)
+    func skipsDownloadingWhenNotEligible(excluded: DownloadExcluded) async {
+        let prepared = Prepared()
+        let selected = excluded == .notSlow ? "parakeet-ultra" : "whisper"
+        let engine = Engine(selected, "Selected", prepared: prepared)
+        let apple = apple(prepared)
+        apple.loadsWithoutDownload = excluded == .installed
+        let rig = rig([engine, apple], prepared: prepared, appleUsable: excluded != .unusable)
+        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        apple.onDownload = { Issue.record("Stand-in download requested for \(excluded)") }
+
+        rig.controller.preloadActiveEngineIfNeeded()
+        if excluded == .notSlow {
+            await dictate(rig)
+            #expect(apple.checks == 0)
+        } else {
+            #expect(await waitFor { apple.checks == 1 && rig.controller.preparingEngineId == nil })
+        }
+        #expect(apple.downloads == 0)
+    }
+
+    @Test func aRequestParkedDuringATakeIsDroppedWhenTheSelectionMovesAway() async throws {
+        let prepared = Prepared()
+        let whisper = Engine("whisper", "Whisper", prepared: prepared)
+        let parakeet = Engine("parakeet-ultra", "Parakeet", prepared: prepared)
+        let apple = apple(prepared)
+        apple.loadsWithoutDownload = false
+        let rig = rig([whisper, parakeet, apple], prepared: prepared)
+        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+
+        rig.controller.handleStart()
+        await rig.controller.captureBringUpTask?.value
+        rig.controller.preloadActiveEngineIfNeeded()
+        #expect(await waitFor { apple.checks == 1 })
+        try rig.provider.setActive("parakeet-ultra")
+        rig.controller.cancel()
+        #expect(await waitFor { !rig.controller.isBusy })
+        #expect(await !waitFor(within: .milliseconds(300)) { apple.downloads > 0 })
+    }
+
+    @Test func standInDownloadWaitsForTheTakeInProgress() async {
+        let prepared = Prepared()
+        let whisper = Engine("whisper", "Whisper", prepared: prepared)
+        let apple = apple(prepared)
+        apple.loadsWithoutDownload = false
+        let rig = rig([whisper, apple], prepared: prepared)
+        defer { try? FileManager.default.removeItem(at: rig.supportDir) }
+        apple.onDownload = { [weak controller = rig.controller] in #expect(controller?.isBusy == false) }
+
+        rig.controller.handleStart()
+        await rig.controller.captureBringUpTask?.value
+        rig.controller.preloadActiveEngineIfNeeded()
+        #expect(await waitFor { apple.checks == 1 })
+        #expect(rig.controller.isBusy)
+        #expect(apple.downloads == 0)
+        rig.controller.cancel()
+        #expect(await waitFor { apple.downloads == 1 })
     }
 
     @Test func aTakeBeforeTheSelectedModelIsReadyIsTranscribedByAppleSpeech() async {

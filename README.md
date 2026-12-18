@@ -110,7 +110,9 @@ dictate plainly outside those apps.
 
 Speech recognition is always local. KeyScribe touches the network only for:
 
-1. Downloading on-device speech model weights.
+1. Downloading on-device speech model weights. While a model that takes minutes to get ready after a
+   macOS update is selected, macOS can download Apple Speech's language files from Apple in the
+   background. No audio or text is sent.
 2. Optional BYOK rewrite calls for modes you enable.
 
 When rewrite runs, the request goes to the provider or endpoint you configured. Saved API keys live

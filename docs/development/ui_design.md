@@ -1156,6 +1156,8 @@ about a second. KeyScribe prepares such a model in the background, never in the 
 when it is selected, and after a macOS update, whatever **Keep speech recognition ready** is set to; afterwards
 that setting decides whether it stays loaded. When an app update moved the model to new files, the preparation
 downloads them first. The menu's status line reads `Getting <model> ready…` meanwhile (§6).
+While such a model is selected, KeyScribe asks macOS to install Apple Speech's language files in the background,
+without prompting, so later takes can use Apple Speech.
 
 A take pressed before the model is ready is not held for it when Apple Speech can take it: Apple Speech
 transcribes the dictation if it is available on this Mac and its language files are already installed (a take

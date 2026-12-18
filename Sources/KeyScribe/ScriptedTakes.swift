@@ -79,6 +79,7 @@ struct ScriptedEngine: SpeechEngine {
     var isResident: Bool { base.isResident }
     var loadsWithoutDownload: Bool { base.loadsWithoutDownload }
     func checkLoadsWithoutDownload() async { await base.checkLoadsWithoutDownload() }
+    func downloadIfMissing() async { await base.downloadIfMissing() }
     var installDirNames: [String] { base.installDirNames }
     func verifyInstalled(in modelsDir: URL) -> Bool? { base.verifyInstalled(in: modelsDir) }
     func loadIfNeeded() async throws { try await base.loadIfNeeded() }
