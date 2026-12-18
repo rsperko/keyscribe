@@ -267,7 +267,10 @@ struct EmptyTranscriptRecoveryTests {
         let (record, states) = try await run(
             engine: engine, detector: StubPresence(speechStart: 0.512), samples: markedSamples(),
             transcribeTimeout: 0.15, decisions: decisions, insert: { inserted.record($0) },
-            beforeObserving: { try #require(await waitFor { engine.completedCalls == 2 }) })
+            beforeObserving: {
+                try #require(await waitFor { engine.completedCalls == 2 })
+                await waitFor(within: .milliseconds(200)) { false }
+            })
         #expect(engine.completedCalls == 2)     // the retry really did hand back text, post-deadline
         #expect(inserted.text == nil)           // ...which never reached the target
         #expect(record?.outcome == .noSpeech)

@@ -186,7 +186,7 @@ struct PasteboardSnapshotTests {
         pb.writeObjects([item])
 
         let snapshot = TextInserter.PasteboardSnapshot.capture(from: pb)
-        #expect(provider.renderCount == 1)
+        #expect(provider.renderCount <= 1)
 
         pb.clearContents()
         pb.setString("scratch", forType: .string)

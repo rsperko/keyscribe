@@ -198,6 +198,7 @@ struct SerializedEngineTests {
         async let b: Void = try engine.load(progress: nil)
         try await gate.requireEntry { spy.loadBodies > 0 }
         #expect(spy.loadBodies == 1)
+        try await Task.sleep(for: .milliseconds(20))
         await gate.fire()
         _ = try await (a, b)
         #expect(spy.loadBodies == 1)
@@ -380,6 +381,7 @@ struct SerializedEngineTests {
         async let b: Void = try engine.loadIfNeeded()
         try await gate.requireEntry { spy.runtimeBodies > 0 }
         #expect(spy.runtimeBodies == 1)
+        try await Task.sleep(for: .milliseconds(20))
         await gate.fire()
         _ = try await (a, b)
         #expect(spy.runtimeBodies == 1)

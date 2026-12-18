@@ -106,11 +106,20 @@ struct AccessibilityRecoveryTests {
     }
 
     @Test func boundedRunnerTerminatesAProcessThatOutlivesItsBudget() async throws {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("ks-reset-\(UUID().uuidString)")
+        defer {
+            if let pid = recordedPID(in: file) { _ = kill(pid, SIGKILL) }
+            try? FileManager.default.removeItem(at: file)
+        }
         let outcome = await finishes {
-            await ResetTool.runBounded(URL(fileURLWithPath: "/bin/sleep"), ["600"], timeoutSeconds: 0.2)
+            await ResetTool.runBounded(
+                URL(fileURLWithPath: "/bin/sh"), ["-c", "echo $$ > '\(file.path)'; exec sleep 600"], timeoutSeconds: 0.2)
         }
         let result = try #require(outcome, "Reset tool did not return after its deadline")
         #expect(result == .timedOut)
+        if let pid = recordedPID(in: file) {
+            #expect(await waitFor { kill(pid, 0) == -1 && errno == ESRCH })
+        }
     }
 
     @Test func boundedRunnerReportsAnExecutableThatCannotLaunch() async {

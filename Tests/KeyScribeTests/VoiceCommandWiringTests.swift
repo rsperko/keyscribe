@@ -186,7 +186,10 @@ struct VoiceCommandWiringTests {
         if let late {
             runner.lateResult?(late)
             controller.waitForHistoryWrites()
-            if historyEnabled { try #require(await waitFor { historyUpdates > 0 }) }
+            if historyEnabled {
+                try #require(await waitFor { historyUpdates > 0 })
+                await waitFor(within: .milliseconds(100)) { false }
+            }
         }
         return Run(runner: runner, hud: hud, inserted: captured.insertedText, history: history.entries(),
                    record: controller.lastRecord, historyUpdates: historyUpdates,

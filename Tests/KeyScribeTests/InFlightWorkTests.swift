@@ -114,7 +114,7 @@ struct InFlightWorkTests {
         let first = Task { try await work.runAlone { await gate.wait(); return 1 } }
         await gate.parked.wait()
         try #require(gate.parked.hasFired)
-        let second = Task { try await work.runAlone(waitingUpTo: .seconds(5)) { 2 } }
+        let second = Task { try await work.runAlone(waitingUpTo: waitForLimit) { 2 } }
         try await Task.sleep(for: .milliseconds(50))
         gate.release()
         #expect(try await second.value == 2)

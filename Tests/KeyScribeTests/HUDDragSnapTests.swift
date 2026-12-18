@@ -20,6 +20,7 @@ struct HUDDragSnapTests {
         panel.setFrameOrigin(NSPoint(x: 300, y: 300))
         panel.setFrameOrigin(NSPoint(x: 320, y: 310))
         try #require(await waitFor { snaps > 0 })
+        try await settle()
         #expect(snaps == 1)
         _ = snap
     }

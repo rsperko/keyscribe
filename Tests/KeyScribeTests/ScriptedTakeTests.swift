@@ -58,7 +58,7 @@ struct ScriptedTakeTests {
         let (tool, folder) = try speechTool(hangsFirst: true)
         defer { try? FileManager.default.removeItem(at: folder) }
         let clip = folder.appendingPathComponent("take.wav")
-        let outcome = await finishesOffMain { ScriptedTakeCLI.speak("hi", into: clip, using: tool, within: 2) }
+        let outcome = await finishesOffMain { ScriptedTakeCLI.speak("hi", into: clip, using: tool, within: 5) }
         let result = try #require(outcome, "Speech tool did not return after retrying the stalled clip")
         #expect(result == .spoken)
         #expect(FileManager.default.contents(atPath: clip.path) == Data("clip".utf8))

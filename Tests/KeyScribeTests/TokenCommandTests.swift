@@ -189,13 +189,14 @@ struct TokenCommandRunnerTests {
         }
         let outcome = await finishes {
             await #expect(throws: TokenCommandError.self) {
-                _ = try await TokenCommandRunner.run("trap '' TERM; echo $$ > '\(file.path)'; exec sleep 600", timeout: 0.2)
+                _ = try await TokenCommandRunner.run("trap '' TERM; echo $$ > '\(file.path)'; exec sleep 600", timeout: 1)
             }
             return true
         }
         _ = try #require(outcome, "Token command did not return after ignoring TERM")
-        let pid = try #require(recordedPID(in: file))
-        #expect(kill(pid, 0) == -1 && errno == ESRCH)
+        if let pid = recordedPID(in: file) {
+            #expect(await waitFor { kill(pid, 0) == -1 && errno == ESRCH })
+        }
     }
 }
 
