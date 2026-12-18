@@ -188,17 +188,19 @@ struct SourceInvariantsTests {
         #expect(found("Sources/KeyScribe/Take/AgentTake.swift", "ConfigRef(AgentKind.init(id: name, displayName: name, connectorName: \"\"), among: kinds)").count == 1)
     }
 
-    @Test func testsTakeThrowawayDefaultsOnlyFromScratchDefaults() throws {
-        let sources = try SourceInvariants.swiftFiles(under: Self.repoRoot, in: "Tests")
-        #expect(sources["Tests/KeyScribeTests/ScratchDefaults.swift"] != nil)
+    @Test func throwawayDefaultsComeOnlyFromScratchDefaults() throws {
+        let sources = try SourceInvariants.swiftFiles(under: Self.repoRoot, in: "Sources")
+            .merging(SourceInvariants.swiftFiles(under: Self.repoRoot, in: "Tests")) { a, _ in a }
+        #expect(sources["Sources/KeyScribe/ScratchDefaults.swift"] != nil)
         let rule = SourceRule(
             pattern: #"\bUserDefaults(\s*\.init)?\s*\(\s*suiteName\s*:"#,
-            allowed: ["Tests/KeyScribeTests/ScratchDefaults.swift": 1],
-            reason: "A test's own suite leaves its plist in ~/Library/Preferences even after removePersistentDomain; "
-                + "ScratchDefaults.make() keeps it in a temporary folder the test process removes when it exits.")
+            allowed: ["Sources/KeyScribe/ScratchDefaults.swift": 1],
+            reason: "A named suite leaves its plist in ~/Library/Preferences even after removePersistentDomain; "
+                + "ScratchDefaults.make() keeps it in a temporary folder the process removes when it exits.")
         #expect(rule.violations(in: sources).isEmpty, "\(rule.reason)\n\(rule.violations(in: sources).joined(separator: "\n"))")
         for line in ["let d = UserDefaults" + "(suiteName: name)!", "let d = UserDefaults" + ".init(suiteName: name)!"] {
             #expect(rule.violations(in: ["Tests/KeyScribeTests/X.swift": line]).count == 1, "\(line)")
+            #expect(rule.violations(in: ["Sources/KeyScribe/AppDelegate.swift": line]).count == 1, "\(line)")
         }
     }
 

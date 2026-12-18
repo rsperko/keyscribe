@@ -6,7 +6,7 @@ enum ScratchDefaults {
 
     private static let folder: URL = {
         let folder = FileManager.default.temporaryDirectory
-            .appendingPathComponent("keyscribe-test-defaults-\(UUID().uuidString)", isDirectory: true)
+            .appendingPathComponent("keyscribe-scratch-defaults-\(UUID().uuidString)", isDirectory: true)
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         atexit { ScratchDefaults.removeAll() }
         return folder

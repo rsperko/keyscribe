@@ -178,8 +178,8 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
             }
             return
         }
-        if let preview = HUDPreview.speaking(from: CommandLine.arguments),
-           let previewDefaults = UserDefaults(suiteName: "speaking-preview-\(UUID().uuidString)") {
+        if let preview = HUDPreview.speaking(from: CommandLine.arguments) {
+            let previewDefaults = ScratchDefaults.make()
             if let anchor = HUDPreview.anchor(from: CommandLine.arguments) { HUDAnchorStore.save(anchor, previewDefaults) }
             let hud = SpeakingHUDController(
                 defaults: previewDefaults,
