@@ -1934,6 +1934,7 @@ final class DictationController {
     private func finishDryRun(raw: String) async {
         let destination: String
         let text: String
+        var rewrite: RewriteDetails?
         if activeMode?.runsVoiceCommands == true {
             destination = "command"
             text = raw
@@ -1945,8 +1946,9 @@ final class DictationController {
                 text = routed.transcript
             } else {
                 destination = mode?.output == .agent ? "agent" : mode?.answersAloud == true ? "speak" : "insert"
-                let (final, _, _) = await produceFinalText(routed: routed, mode: mode)
+                let (final, details, _) = await produceFinalText(routed: routed, mode: mode)
                 guard !Task.isCancelled else { return }
+                rewrite = details
                 switch final {
                 case .insert(let result, _, _): text = result
                 case .abort(let message, _, let failure):
@@ -1960,7 +1962,8 @@ final class DictationController {
             return
         }
         scriptedDryRunOutput = (destination, text)
-        finish(machine: .finish(.inserted), cue: nil, state: nil, record: .inserted)
+        let keptLocal = rewrite?.fellBack == true || session?.rewriteSkippedAtLimit == true
+        finish(machine: .finish(.inserted), cue: nil, state: nil, record: keptLocal ? .localFallback : .inserted)
     }
 
     private enum Destination {

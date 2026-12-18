@@ -1502,6 +1502,33 @@ struct DictationPipelineWiringTests {
         #expect(controller.scriptedTakeMarks.dryRunOutput?.text == "preview")
     }
 
+    @Test func scriptedTakeDryRunReportsARewriteThatKeptTheLocalText() async throws {
+        let supportDir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let modesDir = supportDir.appendingPathComponent("modes")
+        try FileManager.default.createDirectory(at: modesDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: supportDir) }
+        try ModeStore.write(mode(id: "polish", connectionId: "c"), to: modesDir)
+        try ConnectionStore.write(
+            ConnectionSet(connections: [Connection(id: "c", name: "C", provider: .gemini, model: "m", keyRef: "k")]), to: supportDir)
+        let clip = supportDir.appendingPathComponent("clip.wav")
+        try Data("RIFF".utf8).write(to: clip)
+        let provider = try SpeechEngineProvider(engines: [FixedEngine(text: "hello world")], activeId: "fixed")
+        let capture = ScriptedCapture(FakeAudio(url: clip))
+        let llm = SpyLLM()
+        let controller = DictationController(
+            settings: .defaults, provider: provider, config: ConfigCache(supportDir: supportDir), history: nil,
+            hud: nil, permits: { _ in false }, audio: capture, presenceDetector: ScriptedPresence { .speech },
+            snapshot: { TargetSnapshot(bundleId: "test.bundle") }, micStatus: { .granted }, accessibilityGranted: { true },
+            llmClient: llm)
+        let runner = ScriptedTakeRunner(target: controller, capture: capture, engines: ScriptedEngines(), pause: .milliseconds(5))
+        let request = ScriptedTakeRequest(id: "dry", wav: clip.path, mode: "polish", caller: getpid(), issued: Date(), dryRun: true)
+        let result = try #require(await runner.run(request))
+        #expect(result.ok)
+        #expect(result.outcome == "localFallback")
+        #expect(result.text == "hello world")
+        #expect(await llm.called == false)
+    }
+
     private struct ScriptedCheckEngine: SpeechEngine {
         let id = "checker"
         let displayName = "Checker"
