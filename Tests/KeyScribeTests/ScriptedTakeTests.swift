@@ -44,32 +44,33 @@ struct ScriptedTakeTests {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let marker = folder.appendingPathComponent("hung").path
         let tool = folder.appendingPathComponent("say")
-        let body = always ? "exec sleep 30" : """
+        let body = always ? "exec sleep 600" : """
             if [ -e "\(marker)" ] || [ \(hangsFirst ? 0 : 1) = 1 ]; then printf clip > "$2"; exit 0; fi
             touch "\(marker)"
-            exec sleep 30
+            exec sleep 600
             """
         try Data("#!/bin/sh\n\(body)\n".utf8).write(to: tool)
         try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: tool.path)
         return (tool, folder)
     }
 
-    @Test func aSpeechToolThatStallsOnceIsStoppedAndTheClipIsSpokenAgain() throws {
+    @Test func aSpeechToolThatStallsOnceIsStoppedAndTheClipIsSpokenAgain() async throws {
         let (tool, folder) = try speechTool(hangsFirst: true)
         defer { try? FileManager.default.removeItem(at: folder) }
         let clip = folder.appendingPathComponent("take.wav")
-        let started = ContinuousClock.now
-        #expect(ScriptedTakeCLI.speak("hi", into: clip, using: tool, within: 2) == .spoken)
-        #expect(ContinuousClock.now - started < .seconds(10))
+        let outcome = await finishesOffMain { ScriptedTakeCLI.speak("hi", into: clip, using: tool, within: 2) }
+        let result = try #require(outcome, "Speech tool did not return after retrying the stalled clip")
+        #expect(result == .spoken)
         #expect(FileManager.default.contents(atPath: clip.path) == Data("clip".utf8))
     }
 
-    @Test func aSpeechToolThatKeepsStallingFailsWithinItsBound() throws {
+    @Test func aSpeechToolThatKeepsStallingFailsWithinItsBound() async throws {
         let (tool, folder) = try speechTool(hangsFirst: true, always: true)
         defer { try? FileManager.default.removeItem(at: folder) }
-        let started = ContinuousClock.now
-        #expect(ScriptedTakeCLI.speak("hi", into: folder.appendingPathComponent("take.wav"), using: tool, within: 0.5) == .tooSlow(0.5))
-        #expect(ContinuousClock.now - started < .seconds(5))
+        let clip = folder.appendingPathComponent("take.wav")
+        let outcome = await finishesOffMain { ScriptedTakeCLI.speak("hi", into: clip, using: tool, within: 0.5) }
+        let result = try #require(outcome, "Speech tool did not return after both attempts stalled")
+        #expect(result == .tooSlow(0.5))
     }
 
     @Test func aLongTextGetsLongerToSpeakThanAShortOne() {
@@ -305,11 +306,12 @@ struct ScriptedTakeTests {
         let runner = ScriptedTakeRunner(
             target: target, capture: ScriptedCapture(Microphone()), engines: ScriptedEngines(), pause: .milliseconds(1), replies: ScriptedReplies())
         var request = ScriptedTakeRequest(id: "w3", wav: try wav().path, transcript: "x", mode: nil, caller: getpid(), issued: Date())
-        request.waitReply = 30
-        let started = ContinuousClock.now
-        let result = try await take(runner, request)
-        #expect(ContinuousClock.now - started < .seconds(5))
+        request.waitReply = 600
+        let outcome = await finishes { [request] in await runner.run(request) }
+        let completed = try #require(outcome, "Undelivered take waited for a reply")
+        let result = try #require(completed)
         #expect(result.reply == nil)
+        #expect(result.replyProblem == nil)
     }
 
     @Test func anEndingIsReportedByItsFixedWordingAndAnAnswerOnlyByDigest() {
@@ -603,10 +605,11 @@ struct ScriptedTakeTests {
         target.outcome = .failed
         let engines = ScriptedEngines()
         let capture = ScriptedCapture(Microphone())
-        let runner = ScriptedTakeRunner(target: target, capture: capture, engines: engines, pause: .milliseconds(1), recordingWithin: .seconds(30))
-        let started = ContinuousClock.now
-        let result = try await take(runner, ScriptedTakeRequest(id: "n4", wav: try wav().path, transcript: "armed text", mode: nil, caller: getpid(), issued: Date()))
-        #expect(ContinuousClock.now - started < .seconds(5))
+        let runner = ScriptedTakeRunner(target: target, capture: capture, engines: engines, pause: .milliseconds(1), recordingWithin: .seconds(600))
+        let request = ScriptedTakeRequest(id: "n4", wav: try wav().path, transcript: "armed text", mode: nil, caller: getpid(), issued: Date())
+        let outcome = await finishes { await runner.run(request) }
+        let completed = try #require(outcome, "Refused press waited for recording")
+        let result = try #require(completed)
         #expect(!result.ok)
         #expect(result.outcome == "failed")
         let base = Engine()

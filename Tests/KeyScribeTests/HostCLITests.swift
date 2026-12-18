@@ -14,11 +14,8 @@ struct HostCLITests {
     }
 
     private static func grandchildPid(in file: URL) async -> Int32? {
-        func pid() -> Int32? {
-            (try? String(contentsOf: file, encoding: .utf8)).flatMap { Int32($0.trimmingCharacters(in: .whitespacesAndNewlines)) }
-        }
-        await waitFor { pid() != nil }
-        return pid()
+        await waitFor { recordedPID(in: file) != nil }
+        return recordedPID(in: file)
     }
 
     @Test func standardOutputAndStandardErrorStaySeparate() async throws {
@@ -50,14 +47,20 @@ struct HostCLITests {
 
     @Test func aProgramPastItsDeadlineIsKilledWithEverythingItStarted() async throws {
         let file = Self.scratch().appendingPathComponent("pid")
-        let started = Date()
-        await #expect(throws: HostCLI.Failure.timedOut("wait")) {
-            try await HostCLI.run(
-                ["/bin/sh", "-c", "sleep 30 & echo $! > '\(file.path)'; wait"], subcommand: "wait", timeout: .milliseconds(500),
-                grace: .milliseconds(200))
+        defer {
+            if let pid = recordedPID(in: file) { _ = kill(pid, SIGKILL) }
+            try? FileManager.default.removeItem(at: file.deletingLastPathComponent())
         }
-        #expect(Date().timeIntervalSince(started) < 25)
-        let grandchild = try #require(await Self.grandchildPid(in: file))
+        let outcome = await finishes {
+            await #expect(throws: HostCLI.Failure.timedOut("wait")) {
+                try await HostCLI.run(
+                    ["/bin/sh", "-c", "sleep 600 & echo $! > '\(file.path)'; wait"], subcommand: "wait", timeout: .milliseconds(500),
+                    grace: .milliseconds(200))
+            }
+            return true
+        }
+        _ = try #require(outcome, "HostCLI did not return after the program's deadline")
+        let grandchild = try #require(recordedPID(in: file))
         #expect(await Self.gone(grandchild))
     }
 
@@ -73,12 +76,22 @@ struct HostCLITests {
     }
 
     @Test func aGrandchildHoldingTheOutputOpenDoesNotHoldTheCallPastItsGrace() async throws {
-        let started = Date()
-        let output = try await HostCLI.run(
-            ["/bin/sh", "-c", "echo done; sleep 30 &"], subcommand: "open", timeout: .seconds(60), grace: .milliseconds(300))
-        #expect(Date().timeIntervalSince(started) < 25)
+        let file = Self.scratch().appendingPathComponent("pid")
+        defer {
+            if let pid = recordedPID(in: file) { _ = kill(pid, SIGKILL) }
+            try? FileManager.default.removeItem(at: file.deletingLastPathComponent())
+        }
+        let outcome = await finishes {
+            try? await HostCLI.run(
+                ["/bin/sh", "-c", "echo done; sleep 600 & echo $! > '\(file.path)'; exit 0"],
+                subcommand: "open", timeout: .seconds(600), grace: .milliseconds(300))
+        }
+        let completed = try #require(outcome, "HostCLI waited for the background child's pipes to close")
+        let output = try #require(completed)
         #expect(String(decoding: output.stdout, as: UTF8.self) == "done\n")
         #expect(output.status == 0)
+        let grandchild = try #require(recordedPID(in: file))
+        #expect(await Self.gone(grandchild))
     }
 
     @Test func failuresNameTheSubcommandAndNeverTheArguments() async {

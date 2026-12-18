@@ -24,3 +24,14 @@ func finishes<T>(within limit: Duration = waitForLimit, _ work: @escaping @MainA
     }
     return result
 }
+
+@MainActor
+func finishesOffMain<T: Sendable>(_ work: @escaping @Sendable () -> T) async -> T? {
+    await finishes { await Task.detached(operation: work).value }
+}
+
+func recordedPID(in file: URL) -> pid_t? {
+    guard let contents = try? String(contentsOf: file, encoding: .utf8),
+          let pid = pid_t(contents.trimmingCharacters(in: .whitespacesAndNewlines)), pid > 0 else { return nil }
+    return pid
+}

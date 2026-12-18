@@ -230,15 +230,13 @@ struct PasteboardReaderTests {
     @Test func aSourceSlowerThanTheDeadlineKeepsOnlyItsPlainText() async throws {
         let pb = pasteboard()
         defer { pb.releaseGlobally() }
-        let source = try await SlowPasteboardSource(on: pb, delay: 30)
+        let source = try await SlowPasteboardSource(on: pb, delay: 600)
         defer { source.stop() }
 
-        let started = ContinuousClock.now
-        let snapshot = await read(pb, within: 8)
-        let elapsed = ContinuousClock.now - started
+        let outcome = await finishes { await self.read(pb, within: 8) }
+        let snapshot = try #require(outcome, "Pasteboard read waited for the slow source")
         restored(snapshot, to: pb)
 
-        #expect(elapsed < .seconds(25))
         #expect(snapshot?.loss == .textOnly)
         #expect(pb.string(forType: .string) == "plain fallback")
         #expect(pb.data(forType: SlowPasteboardSource.slowType) == nil)
@@ -247,14 +245,12 @@ struct PasteboardReaderTests {
     @Test func aSlowPlainTextGivesNothingToRestore() async throws {
         let pb = pasteboard()
         defer { pb.releaseGlobally() }
-        let source = try await SlowPasteboardSource(on: pb, delay: 30, slowText: true)
+        let source = try await SlowPasteboardSource(on: pb, delay: 600, slowText: true)
         defer { source.stop() }
 
-        let started = ContinuousClock.now
-        let snapshot = await read(pb, within: 8)
-
+        let outcome = await finishes { await self.read(pb, within: 8) }
+        let snapshot = try #require(outcome, "Pasteboard read waited for the slow text")
         #expect(snapshot == nil)
-        #expect(ContinuousClock.now - started < .seconds(25))
     }
 
     @Test(arguments: [true, false])

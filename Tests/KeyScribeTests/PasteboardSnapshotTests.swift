@@ -10,8 +10,12 @@ import Testing
 // whole suite (a 1s delay starved a timing-sensitive HUD test in another file).
 private final class SlowDataProvider: NSObject, NSPasteboardItemDataProvider, @unchecked Sendable {
     static let delay: TimeInterval = 0.3
+    private let lock = NSLock()
+    private var renders = 0
+    var renderCount: Int { lock.withLock { renders } }
 
     func pasteboard(_ pasteboard: NSPasteboard?, item: NSPasteboardItem, provideDataForType type: NSPasteboard.PasteboardType) {
+        lock.withLock { renders += 1 }
         Thread.sleep(forTimeInterval: Self.delay)
         item.setData(Data(repeating: 9, count: 1024), forType: type)
     }
@@ -176,21 +180,18 @@ struct PasteboardSnapshotTests {
         let slowB = NSPasteboard.PasteboardType("com.keyscribe.test.slowB")
         let item = NSPasteboardItem()
         item.setString("plain fallback", forType: .string)
-        item.setDataProvider(SlowDataProvider(), forTypes: [slowA, slowB])
+        let provider = SlowDataProvider()
+        item.setDataProvider(provider, forTypes: [slowA, slowB])
         pb.clearContents()
         pb.writeObjects([item])
 
-        let started = Date()
         let snapshot = TextInserter.PasteboardSnapshot.capture(from: pb)
-        let elapsed = Date().timeIntervalSince(started)
+        #expect(provider.renderCount == 1)
 
         pb.clearContents()
         pb.setString("scratch", forType: .string)
         snapshot.restore(to: pb)
 
-        // Two slow flavors, so the outcome holds whichever order `types` reports: the first render spends the
-        // budget and every later flavor bails.
-        #expect(elapsed < SlowDataProvider.delay * 2)
         #expect(pb.string(forType: .string) == "plain fallback")
         #expect(pb.data(forType: slowA) == nil)
         #expect(pb.data(forType: slowB) == nil)

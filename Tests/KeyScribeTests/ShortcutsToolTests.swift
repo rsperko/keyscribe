@@ -25,12 +25,14 @@ struct ShortcutsToolTests {
         #expect(LiveVoiceCommandSystem.readOutput(program: file.path, arguments: [], within: 10) == "Add Reminder (ABC-123)\n")
     }
 
-    @Test func aListThatNeverFinishesGivesUpAtTheDeadline() throws {
-        let (dir, file) = try script("sleep 30")
+    @Test func aListThatNeverFinishesGivesUpAtTheDeadline() async throws {
+        let (dir, file) = try script("exec sleep 600")
         defer { try? FileManager.default.removeItem(at: dir) }
-        let start = Date()
-        #expect(LiveVoiceCommandSystem.readOutput(program: file.path, arguments: [], within: 0.5) == nil)
-        #expect(Date().timeIntervalSince(start) < 5)
+        let outcome = await finishesOffMain {
+            LiveVoiceCommandSystem.readOutput(program: file.path, arguments: [], within: 0.5)
+        }
+        let output = try #require(outcome, "Shortcut listing did not return after its deadline")
+        #expect(output == nil)
     }
 
     @Test func aFailingListGivesNothing() throws {

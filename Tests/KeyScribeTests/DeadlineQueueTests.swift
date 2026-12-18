@@ -91,11 +91,11 @@ struct DeadlineQueueTests {
         #expect(steps.count < 20)
     }
 
-    @Test func cancellingTheCallerEndsTheWaitAndStopsTheWork() async {
+    @Test func cancellingTheCallerEndsTheWaitAndStopsTheWork() async throws {
         let queue = DeadlineQueue(label: "test.deadline.cancel")
         let steps = Counter()
         let call = Task {
-            await queue.run(within: 120) { isCurrent in
+            await queue.run(within: 600) { isCurrent in
                 for _ in 0..<6000 {
                     guard isCurrent() else { break }
                     steps.bump()
@@ -104,14 +104,15 @@ struct DeadlineQueueTests {
                 return 0
             }
         }
-        while steps.count == 0 { try? await Task.sleep(for: .milliseconds(5)) }
-        let cancelledAt = Date()
+        defer { call.cancel() }
+        try #require(await waitFor { steps.count > 0 })
         call.cancel()
-        guard case .expired = await call.value else {
+        let outcome = await finishes { await call.value }
+        let result = try #require(outcome, "Deadline queue did not release its cancelled caller")
+        guard case .expired = result else {
             Issue.record("expected the cancelled call to end as expired")
             return
         }
-        #expect(Date().timeIntervalSince(cancelledAt) < 30)
         let atCancel = steps.count
         _ = await queue.run(within: 1) { 0 }
         #expect(steps.count <= atCancel + 1)
