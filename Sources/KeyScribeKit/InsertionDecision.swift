@@ -25,7 +25,7 @@ public struct TargetSnapshot: Equatable, Sendable {
 
     public init(
         bundleId: String?, pid: Int32? = nil, focusedWindowId: String? = nil, focusedWindowIsForeign: Bool = false,
-        fieldSecurity: FieldSecurity = .normal, takesNoText: Bool = false
+        fieldSecurity: FieldSecurity = .unknown, takesNoText: Bool = false
     ) {
         self.bundleId = bundleId
         self.pid = pid

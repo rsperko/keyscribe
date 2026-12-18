@@ -25,6 +25,7 @@ final class InsertOutput {
     }
 
     struct Report {
+        var fieldSecurity: FieldSecurity?
         var targetCheckMs: Double?
         var insertMs: Double?
         var targetBundleId: String?
@@ -60,6 +61,7 @@ final class InsertOutput {
         let captured = request.captured ?? TargetSnapshot(bundleId: nil)
         let targetCheckStart = DispatchTime.now()
         let current = await snapshotAsync()
+        report.fieldSecurity = current.fieldSecurity
         report.targetCheckMs = Self.elapsedMs(since: targetCheckStart)
         let targetDecision = decideInsertion(captured: captured, current: current)
         let decision = accessibilityGranted() ? targetDecision : .clipboardFallback(reason: .accessibilityDenied)

@@ -147,10 +147,10 @@ struct VoiceCommandWiringTests {
             audio: audio,
             insert: { _, _, _, text, _ in captured.insertedText = text; return true },
             submitKey: { _ in },
-            pressSnapshot: { TargetSnapshot(bundleId: "com.apple.TextEdit", pid: 1) },
+            pressSnapshot: { TargetSnapshot(bundleId: "com.apple.TextEdit", pid: 1, fieldSecurity: .normal) },
             snapshot: { TargetSnapshot(bundleId: "com.apple.TextEdit", pid: 1, focusedWindowId: "cg:77", fieldSecurity: secureField ? .secure : .normal) },
             snapshotAsync: {
-                focusMoves ? TargetSnapshot(bundleId: "com.example.other", pid: 2)
+                focusMoves ? TargetSnapshot(bundleId: "com.example.other", pid: 2, fieldSecurity: .normal)
                     : TargetSnapshot(bundleId: "com.apple.TextEdit", pid: 1, focusedWindowId: "cg:77", fieldSecurity: secureField ? .secure : .normal)
             },
             micStatus: { .granted },

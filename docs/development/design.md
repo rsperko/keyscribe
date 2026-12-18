@@ -739,7 +739,9 @@ roster in code). Three settings carry architecture rather than presentation:
 Optional, **on-device only** (a **`history/` directory with one JSONL file per day**, append-only),
 never synced. A **simple retention policy** bounds it (delete day-files older than N days). Per-mode "exclude from
 history." Dictations in password fields or fields KeyScribe cannot check are never written to history,
-regardless of the global or per-mode setting.
+regardless of the global or per-mode setting. The commit probe can miss a newly focused password
+field: some apps (observed in VS Code and Claude desktop) report no focused field while the recording
+HUD holds key focus.
 
 **Stored per entry:** raw transcription, the mode used, the **exact prompt sent to the LLM**, and the
 **final text pasted/inserted**. History can be searched, summarized, and exported as Markdown, plain

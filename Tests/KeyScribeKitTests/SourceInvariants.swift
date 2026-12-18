@@ -54,22 +54,22 @@ enum SourceInvariants {
         reason: gpuReason)
 
     static let takeErrorsLogPrivately = SourceRule(
-        pattern: #"\\\((String\(describing: *)?(error|err)\b[^,()]*\)?, *privacy: *\.public\)"#,
+        pattern: #"\\\(\s*(?:String\(\s*describing:\s*(?:error|err)\b[^,()]*\)|(?:error|err)\b[^,()]*)(?!\s*,\s*privacy:\s*\.private\s*\))(?:,[^()]*)?\)"#,
         allowed: [:],
         reason: "A take's error can carry what was said or what a service answered, and a public log line outlives the "
             + "take. Log LoggedError.kind(error) publicly and the error itself privately (AGENTS.md).",
         exempt: { !($0 == "Sources/KeyScribe/DictationController.swift" || $0.hasPrefix("Sources/KeyScribe/Take/")) })
 
-    static let fieldSecurityComparisonOnlyForInsertion = SourceRule(
-        pattern: #"fieldSecurity\s*[!=]=\s*\."#,
-        allowed: ["Sources/KeyScribeKit/InsertionDecision.swift": 2],
+    static let confirmedSecureOnlyForInsertionAndClassifier = SourceRule(
+        pattern: #"\.secure\b"#,
+        allowed: ["Sources/KeyScribeKit/InsertionDecision.swift": 3, "Sources/KeyScribe/Adapters/ContextProbe.swift": 1],
         reason: "Whether a take stays local reads FieldSecurity.keepsTakeLocal, so a field the probe could not "
-            + "classify stays local like a password field; only insertion compares against a confirmed secure field.")
+            + "classify stays local like a password field; only insertion and the classifier name a confirmed secure field.")
 
     static let rules = [
         gpuUnitNames,
         takeErrorsLogPrivately,
-        fieldSecurityComparisonOnlyForInsertion,
+        confirmedSecureOnlyForInsertionAndClassifier,
         SourceRule(
             pattern: #"\bTask\.detached\b"#,
             allowed: [:],

@@ -12,7 +12,7 @@ struct ContextProbeTests {
         (.failure, .success, "AXSecureTextField", .unknown),
         (.success, .success, "AXSecureTextField", .secure),
         (.success, .success, "AXSearchField", .normal),
-        (.success, .success, nil, .normal),
+        (.success, .success, nil, .unknown),
         (.success, .noValue, nil, .normal),
         (.success, .attributeUnsupported, nil, .normal),
         (.success, .cannotComplete, nil, .unknown),

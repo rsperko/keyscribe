@@ -70,7 +70,7 @@ final class Transcriber {
                 // response the caller already knows how to name.
                 return TranscribeResult(
                     text: "",
-                    decision: RecoveryDecision(attempted: true, outcome: "retry-error: \(error)", trimmedSeconds: removed))
+                    decision: RecoveryDecision(attempted: true, outcome: "retry-error: \(LoggedError.kind(error))", trimmedSeconds: removed))
             }
             return TranscribeResult(
                 text: second,

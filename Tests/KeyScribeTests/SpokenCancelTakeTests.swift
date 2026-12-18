@@ -53,7 +53,7 @@ struct SpokenCancelTakeTests {
             audio: FakeAudio(url: supportDir.appendingPathComponent("capture.wav")),
             insert: { _, _, _, text, _ in inserts.texts.append(text); return true },
             submitKey: { _ in },
-            snapshot: { TargetSnapshot(bundleId: "test.bundle", pid: 4242, focusedWindowId: "cg:99") },
+            snapshot: { TargetSnapshot(bundleId: "test.bundle", pid: 4242, focusedWindowId: "cg:99", fieldSecurity: .normal) },
             micStatus: { .granted }, accessibilityGranted: { true })
         controller.setNextModeOverride(id: "m")
         controller.handleStart()

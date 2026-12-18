@@ -133,6 +133,25 @@ struct SecureFieldCommitGuardTests {
         #expect(result.insertedText == "hunter2 correct horse")
     }
 
+    @Test func anUnknownPressStaysLocalEvenWhenLaterReadsAreNormal() async {
+        let result = await run(readings: [.normal, .normal, .normal], press: .unknown)
+        #expect(result.llmCalls == 0)
+        #expect(result.preconnects == 0)
+        #expect(result.historyEntries.isEmpty)
+        #expect(result.record?.keptLocalForField == true)
+        #expect(result.decision == .insert)
+        #expect(result.insertedText == "hunter2 correct horse")
+    }
+
+    @Test func aFieldSeenAsUnknownOnlyAtInsertTimeStillVetoesHistory() async {
+        let result = await run(readings: [.normal, .normal, .unknown], press: .normal)
+        #expect(result.llmCalls == 1)
+        #expect(result.historyEntries.isEmpty)
+        #expect(result.record?.keptLocalForField == true)
+        #expect(result.decision == .insert)
+        #expect(result.insertedText == "rewritten")
+    }
+
     @Test func aFieldThatBecomesUnknownAtCommitIsNotRewrittenOrRecorded() async {
         let result = await run(readings: [.normal, .unknown, .normal], press: .normal)
         #expect(result.llmCalls == 0)
@@ -166,7 +185,9 @@ struct SecureFieldCommitGuardTests {
     }
 
     @Test func aSecureFieldSeenOnlyAtInsertTimeStillVetoesHistory() async {
-        let result = await run(secureFrom: 2)
+        let result = await run(readings: [.normal, .normal, .secure], press: .normal)
+        #expect(result.llmCalls == 1)
+        #expect(result.record?.keptLocalForField == true)
         #expect(result.decision == .clipboardFallback(reason: .secureField))
         #expect(result.historyEntries.isEmpty)
     }

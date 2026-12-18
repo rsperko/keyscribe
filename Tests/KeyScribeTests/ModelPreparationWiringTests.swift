@@ -137,7 +137,7 @@ struct ModelPreparationWiringTests {
             history: history, hud: hud, permits: { _ in true },
             audio: FakeAudio(url: supportDir.appendingPathComponent("capture.wav")),
             insert: { _, _, _, text, _ in inserted.append(text); return true },
-            snapshot: { TargetSnapshot(bundleId: "test.bundle") },
+            snapshot: { TargetSnapshot(bundleId: "test.bundle", fieldSecurity: .normal) },
             micStatus: { .granted }, accessibilityGranted: { true },
             activeEngineUsable: { $0.id != "apple" || appleUsable },
             recordModelLoadFailure: { id, _, _ in failures.loads.append(id) },

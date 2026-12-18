@@ -5,6 +5,7 @@ struct InsertionDecisionTests {
     let mail = TargetSnapshot(bundleId: "com.apple.mail")
 
     @Test func sameAppNoFieldInfoInserts() {
+        #expect(mail.fieldSecurity == .unknown)
         #expect(decideInsertion(captured: mail, current: mail) == .insert)
     }
 

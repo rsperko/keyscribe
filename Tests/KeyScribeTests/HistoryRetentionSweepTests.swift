@@ -49,7 +49,7 @@ struct HistoryRetentionSweepTests {
             audio: FakeAudio(url: supportDir.appendingPathComponent("capture.wav")),
             insert: { _, _, _, _, _ in true },
             submitKey: { _ in },
-            snapshot: { TargetSnapshot(bundleId: "test.bundle") },
+            snapshot: { TargetSnapshot(bundleId: "test.bundle", fieldSecurity: .normal) },
             micStatus: { .granted },
             accessibilityGranted: { true })
         if let deletable { controller.deletableHistoryDays = deletable }

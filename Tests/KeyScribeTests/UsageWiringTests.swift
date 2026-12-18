@@ -105,7 +105,7 @@ struct UsageWiringTests {
             config: ConfigCache(supportDir: supportDir), history: nil, hud: nil, permits: { _ in true },
             audio: (audio ?? { FakeAudio(url: $0) })(supportDir.appendingPathComponent("capture.wav")),
             insert: { _, _, _, _, _ in true },
-            snapshot: { TargetSnapshot(bundleId: "test.bundle") },
+            snapshot: { TargetSnapshot(bundleId: "test.bundle", fieldSecurity: .normal) },
             micStatus: { .granted }, accessibilityGranted: { true }, llmClient: llm)
         let channel = sink.map { UsageChannel(sink: $0) }
         controller.attach(usage: channel)

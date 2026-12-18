@@ -26,7 +26,9 @@ enum ContextProbe {
         default: return .unknown
         }
         switch subrole {
-        case .success: return value == (kAXSecureTextFieldSubrole as String) ? .secure : .normal
+        case .success:
+            guard let value else { return .unknown }
+            return value == (kAXSecureTextFieldSubrole as String) ? .secure : .normal
         case .noValue, .attributeUnsupported: return .normal
         default: return .unknown
         }

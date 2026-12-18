@@ -146,7 +146,7 @@ struct DictationPipelineWiringTests {
         func next() -> TargetSnapshot {
             defer { calls += 1 }
             return TargetSnapshot(
-                bundleId: calls < readsBeforeSubmit ? "test.bundle" : "other.bundle")
+                bundleId: calls < readsBeforeSubmit ? "test.bundle" : "other.bundle", fieldSecurity: .normal)
         }
     }
 
@@ -155,7 +155,7 @@ struct DictationPipelineWiringTests {
         func next() -> TargetSnapshot {
             defer { calls += 1 }
             return TargetSnapshot(
-                bundleId: "test.bundle", focusedWindowId: calls < readsBeforeSubmit ? "w1" : "w2")
+                bundleId: "test.bundle", focusedWindowId: calls < readsBeforeSubmit ? "w1" : "w2", fieldSecurity: .normal)
         }
     }
 
@@ -165,7 +165,7 @@ struct DictationPipelineWiringTests {
         init(sameUntil: Int) { self.sameUntil = sameUntil }
         func next() -> TargetSnapshot {
             defer { calls += 1 }
-            return TargetSnapshot(bundleId: calls < sameUntil ? "notes.bundle" : "chrome.bundle")
+            return TargetSnapshot(bundleId: calls < sameUntil ? "notes.bundle" : "chrome.bundle", fieldSecurity: .normal)
         }
     }
 
@@ -258,7 +258,7 @@ struct DictationPipelineWiringTests {
             submitKey: { await submitSpy.record($0) },
             captureSelection: captureSelection,
             clipboard: { clipboardReads.count += 1; return clipboard },
-            snapshot: snapshotProvider ?? { TargetSnapshot(bundleId: "test.bundle") },
+            snapshot: snapshotProvider ?? { TargetSnapshot(bundleId: "test.bundle", fieldSecurity: .normal) },
             micStatus: { .granted },
             accessibilityGranted: { accessibility },
             llmClient: llm)
@@ -626,7 +626,7 @@ struct DictationPipelineWiringTests {
             history: history, hud: HUDSpy(), permits: { _ in true },
             audio: FakeAudio(url: supportDir.appendingPathComponent("capture.wav")),
             insert: { _, method, paste, text, _ in await insertSpy.record(method, paste, text); return true },
-            snapshot: { TargetSnapshot(bundleId: "test.bundle") },
+            snapshot: { TargetSnapshot(bundleId: "test.bundle", fieldSecurity: .normal) },
             micStatus: { .granted }, accessibilityGranted: { true },
             llmClient: HangingLLM(started: started, release: release))
 
@@ -675,7 +675,7 @@ struct DictationPipelineWiringTests {
             history: history, hud: hud, permits: { _ in true },
             audio: FakeAudio(url: supportDir.appendingPathComponent("capture.wav")),
             insert: { _, method, paste, text, _ in await inserts.record(method, paste, text); return true },
-            snapshot: { TargetSnapshot(bundleId: "test.bundle") },
+            snapshot: { TargetSnapshot(bundleId: "test.bundle", fieldSecurity: .normal) },
             micStatus: { .granted }, accessibilityGranted: { true },
             llmClient: llm)
         controller.rewriteDeadlineSecondsOverride = deadline
@@ -858,7 +858,7 @@ struct DictationPipelineWiringTests {
             hud: hud, permits: { _ in true },
             audio: FakeAudio(url: supportDir.appendingPathComponent("capture.wav")),
             insert: { _, _, _, _, _ in true },
-            snapshot: { TargetSnapshot(bundleId: "test.bundle") },
+            snapshot: { TargetSnapshot(bundleId: "test.bundle", fieldSecurity: .normal) },
             micStatus: { .granted }, accessibilityGranted: { true },
             llmClient: ReasoningReportingLLM(outcome: outcome))
         let notice = outcome.titledNotice(service: "C", model: "m")
@@ -1341,7 +1341,7 @@ struct DictationPipelineWiringTests {
             settings: settings, provider: provider, config: ConfigCache(supportDir: supportDir), history: HistoryStore(supportDir: supportDir),
             hud: HUDSpy(), permits: { _ in true }, audio: capture,
             insert: { _, method, paste, text, _ in await inserted.record(method, paste, text); return true },
-            snapshot: { TargetSnapshot(bundleId: "test.bundle") }, micStatus: { .granted }, accessibilityGranted: { true })
+            snapshot: { TargetSnapshot(bundleId: "test.bundle", fieldSecurity: .normal) }, micStatus: { .granted }, accessibilityGranted: { true })
         controller.engineForTake = engines.engine(for:)
         let runner = ScriptedTakeRunner(target: controller, capture: capture, engines: engines, agentModesOnly: false, pause: .milliseconds(5))
         let clip = supportDir.appendingPathComponent("clip.wav")
@@ -1419,7 +1419,7 @@ struct DictationPipelineWiringTests {
             presenceDetector: ScriptedPresence { destination == "noSpeech" ? .noSpeech : .speech }, effects: effects,
             insert: { _, method, paste, text, _ in await inserted.record(method, paste, text); return true },
             captureSelection: { _ in clipboardReads += 1; return "selected text" },
-            snapshot: { TargetSnapshot(bundleId: "test.bundle") }, micStatus: { .granted }, accessibilityGranted: { true },
+            snapshot: { TargetSnapshot(bundleId: "test.bundle", fieldSecurity: .normal) }, micStatus: { .granted }, accessibilityGranted: { true },
             prefetchClipboard: { clipboardReads += 1 }, isSessionLocked: { sessionLocked })
         controller.agents = hub
         let agentCallsBeforeTake = transport.calls
@@ -1491,7 +1491,7 @@ struct DictationPipelineWiringTests {
         let controller = DictationController(
             settings: .defaults, provider: provider, config: ConfigCache(supportDir: supportDir), history: nil,
             hud: nil, permits: { _ in true }, audio: capture, presenceDetector: ScriptedPresence { .speech },
-            snapshot: { TargetSnapshot(bundleId: "test.bundle") }, micStatus: { .granted }, accessibilityGranted: { true })
+            snapshot: { TargetSnapshot(bundleId: "test.bundle", fieldSecurity: .normal) }, micStatus: { .granted }, accessibilityGranted: { true })
         capture.arm(clip)
         let id = try #require(controller.pressForScriptedTake(modeId: "plain", dryRun: true))
         try #require(await waitFor { controller.scriptedTakeState(id) == .recording })
@@ -1518,7 +1518,7 @@ struct DictationPipelineWiringTests {
         let controller = DictationController(
             settings: .defaults, provider: provider, config: ConfigCache(supportDir: supportDir), history: nil,
             hud: nil, permits: { _ in false }, audio: capture, presenceDetector: ScriptedPresence { .speech },
-            snapshot: { TargetSnapshot(bundleId: "test.bundle") }, micStatus: { .granted }, accessibilityGranted: { true },
+            snapshot: { TargetSnapshot(bundleId: "test.bundle", fieldSecurity: .normal) }, micStatus: { .granted }, accessibilityGranted: { true },
             llmClient: llm)
         let runner = ScriptedTakeRunner(target: controller, capture: capture, engines: ScriptedEngines(), pause: .milliseconds(5))
         let request = ScriptedTakeRequest(id: "dry", wav: clip.path, mode: "polish", caller: getpid(), issued: Date(), dryRun: true)
@@ -1567,7 +1567,7 @@ struct DictationPipelineWiringTests {
         let controller = DictationController(
             settings: .defaults, provider: provider, config: ConfigCache(supportDir: supportDir), history: nil,
             hud: nil, permits: { _ in true }, audio: capture,
-            snapshot: { TargetSnapshot(bundleId: "test.bundle") }, micStatus: { .granted }, accessibilityGranted: { true })
+            snapshot: { TargetSnapshot(bundleId: "test.bundle", fieldSecurity: .normal) }, micStatus: { .granted }, accessibilityGranted: { true })
         controller.selfTestClipURLOverride = clip
         let runner = ScriptedTakeRunner(target: controller, capture: capture, engines: ScriptedEngines())
         let request = ScriptedTakeRequest(id: "check", wav: clip.path, mode: "plain", caller: getpid(), issued: Date(), dryRun: true)
@@ -1619,7 +1619,7 @@ struct DictationPipelineWiringTests {
             settings: settings, provider: provider, config: ConfigCache(supportDir: supportDir), history: nil,
             hud: nil, permits: { _ in true }, audio: capture,
             insert: { _, method, paste, text, _ in await inserted.record(method, paste, text); return true },
-            snapshot: { TargetSnapshot(bundleId: "test.bundle") }, micStatus: { .granted }, accessibilityGranted: { true },
+            snapshot: { TargetSnapshot(bundleId: "test.bundle", fieldSecurity: .normal) }, micStatus: { .granted }, accessibilityGranted: { true },
             activeEngineUsable: { $0.id != "missing" })
         controller.engineForTake = engines.engine(for:)
         let runner = ScriptedTakeRunner(target: controller, capture: capture, engines: engines, agentModesOnly: false)

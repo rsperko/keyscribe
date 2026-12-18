@@ -71,6 +71,9 @@ struct SourceInvariantsTests {
         let rule = SourceInvariants.takeErrorsLogPrivately
         let path = "Sources/KeyScribe/Take/Transcriber.swift"
         for line in [
+            #"retry-error: \(error)"#,
+            #"log.error("failed: \(error.localizedDescription)")"#,
+            #"log.error("failed: \(String(describing: error))")"#,
             #"log.error("failed: \(error, privacy: .public)")"#,
             #"log.error("failed: \(error.localizedDescription, privacy: .public)")"#,
             #"log.error("failed: \(String(describing: error), privacy: .public)")"#,
@@ -83,10 +86,16 @@ struct SourceInvariantsTests {
     }
 
     @Test func aTakeComparingAgainstSecureInsteadOfKeepingLocalIsCaught() {
-        let rule = SourceInvariants.fieldSecurityComparisonOnlyForInsertion
+        let rule = SourceInvariants.confirmedSecureOnlyForInsertionAndClassifier
         let path = "Sources/KeyScribe/DictationController.swift"
-        let line = "capturedSnapshot?.fieldSecurity == .secure"
-        #expect(rule.violations(in: [path: line]) == ["\(path):1: \(line)"])
+        for line in [
+            "capturedSnapshot?.fieldSecurity == .secure",
+            "securityAtCommit == .secure",
+            "if case .secure = snapshot.fieldSecurity",
+            "case .secure:",
+        ] {
+            #expect(rule.violations(in: [path: line]) == ["\(path):1: \(line)"])
+        }
         #expect(rule.violations(in: [path: "capturedSnapshot?.fieldSecurity.keepsTakeLocal == true"]).isEmpty)
     }
 

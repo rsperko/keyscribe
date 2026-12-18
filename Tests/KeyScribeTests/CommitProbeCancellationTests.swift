@@ -35,7 +35,7 @@ struct CommitProbeCancellationTests {
         private var isHeld = false
 
         func snapshot() async -> TargetSnapshot {
-            guard armed else { return TargetSnapshot(bundleId: "test.bundle", pid: 100) }
+            guard armed else { return TargetSnapshot(bundleId: "test.bundle", pid: 100, fieldSecurity: .normal) }
             armed = false
             isHeld = true
             reached?.resume()
@@ -78,7 +78,7 @@ struct CommitProbeCancellationTests {
             history: HistoryStore(supportDir: supportDir), hud: nil, permits: { _ in true },
             audio: FakeAudio(url: supportDir.appendingPathComponent("capture.wav")),
             insert: { decision, _, _, text, _ in inserted.items.append((decision, text)); return true },
-            snapshot: { TargetSnapshot(bundleId: "test.bundle", pid: 100) },
+            snapshot: { TargetSnapshot(bundleId: "test.bundle", pid: 100, fieldSecurity: .normal) },
             snapshotAsync: { await probe.snapshot() },
             micStatus: { .granted },
             accessibilityGranted: { true })
