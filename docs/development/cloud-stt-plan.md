@@ -150,9 +150,12 @@ in `transcribeAndInsert` (`:1647-1675`).
   the intended destination from the start.
 - `acquire` gains what the upload needs and the on-device source ignores: the release-time password-field check (today
   started at `DictationController.swift:1654` and awaited only after the transcript, `:1680-1684`), the capture sample
-  rate (`:971`), and the take lease (`lease`, `:1942`; `TakeLease.stillWanted`, `Take/TakeLease.swift:20`), checked
+  rate (`:971`), and the take lease (`lease`, `:1947`; `TakeLease.stillWanted`, `Take/TakeLease.swift:20`), checked
   immediately before the request starts. `beginActing` stays for insertion. Awaiting the release-time check before
-  the upload costs cloud takes one bounded AX walk that on-device takes overlap with transcription.
+  the upload costs cloud takes one bounded AX walk that on-device takes overlap with transcription. A source that
+  uploads settles the mode and the press-time field read first (`settleModeAndTarget`) when `acquire` is called with
+  `modeSettled: false`; the controller's own settle after `acquire` protects the rewrite, not the upload.
+- The controller takes its source by injection, so a stub source can test the controller's side of the seam.
 - **Request shapes**, as measured (`corpus/accents/cloud.py:131-148`, parsed at `:171-181`): OpenAI-style multipart
   `POST /v1/audio/transcriptions` with `file`, `model`, `response_format=json`; Gemini's transcription model through
   `POST /v1beta/interactions` with the audio inline (base64) and `store: false`. The take's WAV is 32-bit float
@@ -209,12 +212,13 @@ before the upload instead of after the transcript.
   holds: the seam is nil or the flag is off; no consent for this origin and model; a confirmed password field at the
   press or at release; the voice-activity check did not run or heard no speech (it fails open for local engines; cloud
   must not); the take is over the size cap; the connection fails `permits`; the provider is not a speech-capable one;
-  the Mac has no network connection; the take is a dry run or scripted. It is evaluated after the release-time field
-  check and the credential lookup, with `stillWanted()` checked immediately before the request.
+  the Mac has no network connection; the take is a dry run or scripted. It is evaluated after the mode and the
+  press-time field read have settled, after the release-time field check and the credential lookup, with `stillWanted()` checked immediately before the request.
 - **G2. No-send tests with a transport spy.** Zero requests for: a confirmed password field at the press, and one that
   takes focus mid-recording; cancel at each stage (`cancel`, `DictationController.swift:2461-2475`); a stale take; a
   voice-activity check that did not run; dry-run and scripted takes; a nil seam with a hand-edited config; a redirect;
-  missing consent; and any request before a HUD state naming the destination.
+  missing consent; a password field the press-time read confirms only after release, on a take whose mode was not
+  settled before transcription; and any request before a HUD state naming the destination.
 - **G3. Source pins** (`SourceRule`, `Tests/KeyScribeKitTests/SourceInvariants.swift`): uploader construction only in
   the composition root; `multipart/form-data` only in the uploader; no `URLSession` speech request outside it.
 - **G4. Disclosure tests.** No take whose record says sent renders "On this Mac" in the HUD or History; an entry with no
