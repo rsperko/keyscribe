@@ -10,6 +10,7 @@ struct TakeAudio: Sendable {
 
 enum TranscriptOutcome {
     case heard(String)
+    case heardButNoText(model: String)
     case failed(TranscriptFailure)
     case abandoned
 }
@@ -21,7 +22,6 @@ enum TranscriptFailure {
     case busy
     case timedOut
     case failed
-    case heardButNoText(any SpeechEngine)
 
     var message: String {
         switch self {
@@ -31,7 +31,6 @@ enum TranscriptFailure {
         case .busy: "Still finishing the previous dictation"
         case .timedOut: "Transcription timed out"
         case .failed: "Transcription failed"
-        case .heardButNoText(let engine): "Heard speech, but \(engine.displayName) returned no text"
         }
     }
 
@@ -39,12 +38,11 @@ enum TranscriptFailure {
         if case .modelNotReady = self { .openSpeechModels } else { nil }
     }
 
-    var usageFailure: UsageFailure? {
+    var usageFailure: UsageFailure {
         switch self {
         case .modelNotReady, .modelLoadFailed, .modelLoadTimedOut: .speechModel
         case .busy: .busy
         case .timedOut, .failed: .transcription
-        case .heardButNoText: nil
         }
     }
 }

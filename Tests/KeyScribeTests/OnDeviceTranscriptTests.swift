@@ -18,6 +18,19 @@ struct OnDeviceTranscriptTests {
         func evict() async {}
     }
 
+    private struct HangingEngine: SpeechEngine {
+        let release: Signal
+        let id = "hanging"
+        let displayName = "Hanging Model"
+        let supportsRecognitionBias = false
+        func loadIfNeeded() async throws {}
+        func transcribe(wavURL: URL, biasTerms: [String]) async throws -> String {
+            await release.wait()
+            return "late"
+        }
+        func evict() async {}
+    }
+
     private final class Host: OnDeviceTranscriptHost, EngineKeeperHost {
         let captureEngine: any SpeechEngine
         var activeEngine: any SpeechEngine { transcriptStandIn ?? captureEngine }
@@ -108,8 +121,8 @@ struct OnDeviceTranscriptTests {
         let engine = ScriptedEngine(base: ScriptedTakeTests.Engine(), transcript: "")
         let fixture = try Fixture(engine, reading: speech)
         let outcome = await fixture.acquire()
-        guard case .failed(.heardButNoText(let used)) = outcome else { Issue.record("Expected heard-but-no-text"); return }
-        #expect(used.id == engine.id)
+        guard case .heardButNoText(let model) = outcome else { Issue.record("Expected heard-but-no-text"); return }
+        #expect(model == engine.displayName)
         #expect(fixture.host.fingerprint == .of(""))
         #expect(!fixture.wavExists)
     }
@@ -171,6 +184,33 @@ struct OnDeviceTranscriptTests {
         #expect(standIn.transcribes == 1)
     }
 
+    @Test func failedPreparationWithoutAStandInReturnsModelNotReady() async throws {
+        let prepared = Prepared()
+        let selected = Model("whisper", "Selected", prepared: prepared, failedLoads: 1)
+        let fixture = try Fixture(selected)
+        fixture.engines.isReady = { prepared.contains($0.id) }
+        fixture.engines.prepare(selected)
+        try #require(await waitFor { fixture.engines.preparation.failed.contains(selected.id) })
+
+        let outcome = await fixture.acquire()
+        guard case .failed(.modelNotReady(let name)) = outcome else { Issue.record("Expected model not ready"); return }
+        #expect(name == "Selected")
+        #expect(selected.transcribes == 0)
+        #expect(!fixture.wavExists)
+    }
+
+    @Test func inferencePastTheDeadlineReturnsTimedOut() async throws {
+        let release = Signal("hanging engine release")
+        defer { release.fire() }
+        let fixture = try Fixture(HangingEngine(release: release))
+        fixture.transcriber.timeoutOverride = 0.2
+        let outcome = await fixture.acquire()
+        guard case .failed(.timedOut) = outcome else { Issue.record("Expected timeout"); return }
+        #expect(fixture.host.recordedModelWait)
+        #expect(!fixture.host.recordedTranscription)
+        #expect(!fixture.wavExists)
+    }
+
     @Test func cancellationWhileSettlingBeforeFailureAbandonsTheTake() async throws {
         let fixture = try Fixture(ThrowingEngine())
         let settling = Signal("settling before failure")
@@ -191,14 +231,13 @@ struct OnDeviceTranscriptTests {
     }
 
     @Test func terminalFailuresKeepTheirMessageActionAndUsage() {
-        let rows: [(TranscriptFailure, String, HUDErrorAction?, UsageFailure?)] = [
+        let rows: [(TranscriptFailure, String, HUDErrorAction?, UsageFailure)] = [
             (.modelNotReady("Whisper Large v3"), "Whisper Large v3 isn’t ready yet", .openSpeechModels, .speechModel),
             (.modelLoadFailed, "Could not load the speech model", nil, .speechModel),
             (.modelLoadTimedOut, "Loading the speech model timed out", nil, .speechModel),
             (.busy, "Still finishing the previous dictation", nil, .busy),
             (.timedOut, "Transcription timed out", nil, .transcription),
             (.failed, "Transcription failed", nil, .transcription),
-            (.heardButNoText(ThrowingEngine()), "Heard speech, but Throwing Model returned no text", nil, nil),
         ]
         for (failure, message, action, usageFailure) in rows {
             #expect(failure.message == message)

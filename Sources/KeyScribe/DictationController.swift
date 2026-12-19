@@ -1417,7 +1417,7 @@ final class DictationController {
     // VAD heard speech but the speech model returned no text. Names the model instead of claiming silence —
     // there is no user repair for an engine failure, so no action button. Records .noSpeech like the other
     // no-text terminals (the finishNothingHeard pattern): honest HUD copy, untouched history semantics.
-    private func finishHeardButNoText(_ failure: TranscriptFailure) {
+    private func finishHeardButNoText(model: String) {
         // A take cut short by its microphone can also transcribe to nothing. Blaming the speech model would
         // point the user at the one thing that did not fail.
         if captureWasLost {
@@ -1429,7 +1429,7 @@ final class DictationController {
         let completion = DictationCompletion(
             outcome: .noSpeech, modeId: activeMode?.id, heard: "", finalText: "")
         finish(machine: .finish(.noSpeech), cue: .error,
-               state: .error(message: failure.message, action: failure.action),
+               state: .error(message: "Heard speech, but \(model) returned no text", action: nil),
                hideAfter: 8, record: .noSpeech, completion: completion)
     }
 
@@ -1655,15 +1655,20 @@ final class DictationController {
         let audio = TakeAudio(url: url, audioSeconds: audioSeconds, samples: samples, reading: reading)
         let raw: String
         building.audioSeconds = audioSeconds
-        switch await transcriptSource.acquire(audio, modeSettled: !transcribesWithoutTheMode) {
+        let outcome = await transcriptSource.acquire(audio, modeSettled: !transcribesWithoutTheMode)
+        if case .abandoned = outcome { return }
+        if transcribesWithoutTheMode {
+            await settleModeAndTarget()
+            if Task.isCancelled { return }
+        }
+        switch outcome {
         case .heard(let text):
             raw = text
+        case .heardButNoText(let model):
+            finishHeardButNoText(model: model)
+            return
         case .failed(let failure):
-            if let usageFailure = failure.usageFailure {
-                finishError(failure.message, action: failure.action, failure: usageFailure)
-            } else {
-                finishHeardButNoText(failure)
-            }
+            finishError(failure.message, action: failure.action, failure: failure.usageFailure)
             return
         case .abandoned:
             return
@@ -2465,7 +2470,7 @@ final class DictationController {
         dictationTask?.cancel()
         dictationTask = nil
         // Mid-recording stop() hands back the live capture file; nothing downstream will run, so delete
-        // it here (transcribeAndInsert owns cleanup once a commit has handed the URL off, when stop()
+        // it here (the transcript source owns cleanup once a commit has handed the URL off, when stop()
         // returns nil). Otherwise every press-then-cancel leaks a temp WAV until the OS reclaims it.
         if let url = audio.stop() { try? FileManager.default.removeItem(at: url) }
         finish(machine: .cancel, cue: .cancel, state: .hidden)

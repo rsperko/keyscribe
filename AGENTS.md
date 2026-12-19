@@ -161,7 +161,7 @@ controller owns the state machine, the take's lease, and the diagnostics record;
 
 - `beginCapture`, `handleStart`, `handleCommit`, `TakeRecorder` → audio capture, plus insertion and HUD for
   the HUD flip.
-- `presenceReading`, `Transcriber`, `EngineKeeper` → speech-to-text engines.
+- `presenceReading`, `TranscriptSource`, `OnDeviceTranscript`, `Transcriber`, `EngineKeeper` → speech-to-text engines.
 - `finishInsertion`, `InsertOutput`, `HUDChannel`, `runOnSelection`, `pasteLast` → insertion, pasteboard,
   HUD focus.
 - `VoiceCommandOutput`, `AgentOutput`, `AgentTake` → voice commands and agents.

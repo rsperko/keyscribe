@@ -194,7 +194,7 @@ final class OnDeviceTranscript: TranscriptSource {
                     decision: Transcriber.RecoveryDecision(
                         attempted: true, outcome: "retry-deadline", trimmedSeconds: trimmedSeconds))
                 guard await settledBeforeFailing() else { return .abandoned }
-                return .failed(.heardButNoText(engine))
+                return .heardButNoText(model: engine.displayName)
             }
             log.error("transcribe timed out (\(engine.id, privacy: .public))")
             guard await settledBeforeFailing() else { return .abandoned }
@@ -231,7 +231,7 @@ final class OnDeviceTranscript: TranscriptSource {
         // above blanked is the engine asserting blank audio, and keeps the ordinary no-speech path.
         if rawFromEngine.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
            let reading, reading.modelUsed, reading.presence == .speech {
-            return .failed(.heardButNoText(engine))
+            return .heardButNoText(model: engine.displayName)
         }
         return .heard(raw)
     }
