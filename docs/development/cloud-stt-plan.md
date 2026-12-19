@@ -152,10 +152,13 @@ in `transcribeAndInsert` (`:1647-1675`).
   started at `DictationController.swift:1654` and awaited only after the transcript, `:1680-1684`), the capture sample
   rate (`:971`), and the take lease (`lease`, `:1947`; `TakeLease.stillWanted`, `Take/TakeLease.swift:20`), checked
   immediately before the request starts. `beginActing` stays for insertion. Awaiting the release-time check before
-  the upload costs cloud takes one bounded AX walk that on-device takes overlap with transcription. A source that
+  the upload costs cloud takes one bounded AX walk, plus any snapshot adoption or mode probe still running (a browser
+  URL probe is bounded at 0.6 s), all of which on-device takes overlap with transcription. A source that
   uploads settles the mode and the press-time field read first (`settleModeAndTarget`) when `acquire` is called with
   `modeSettled: false`; the controller's own settle after `acquire` protects the rewrite, not the upload.
-- The controller takes its source by injection, so a stub source can test the controller's side of the seam.
+- The controller takes both sources by injection, so a stub source can test the controller's side of the seam: a stub
+  that returns heard text without settling, while mode resolution is pending, must still see routing use the resolved
+  mode.
 - **Request shapes**, as measured (`corpus/accents/cloud.py:131-148`, parsed at `:171-181`): OpenAI-style multipart
   `POST /v1/audio/transcriptions` with `file`, `model`, `response_format=json`; Gemini's transcription model through
   `POST /v1beta/interactions` with the audio inline (base64) and `store: false`. The take's WAV is 32-bit float
