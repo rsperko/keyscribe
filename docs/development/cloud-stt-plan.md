@@ -1,8 +1,8 @@
 # Cloud transcription — build plan
 
 The plan for opt-in cloud transcription: the user picks a cloud speech model, and every dictation's audio goes to it,
-with an on-device model as the backup. Nothing in this file is built yet. Step 1, which moved "acquire the raw
-transcript" out of `DictationController` behind a seam, is done; this file is the plan for step 2, the feature itself.
+with an on-device model as the backup. Step 1 moved "acquire the raw transcript" out of `DictationController` behind
+a seam; this file is the plan for step 2, the feature itself. `docs/development/roadmap.md` says what has landed.
 
 Read with it: `docs/reference/cloud_speech_findings.md` (what was measured) and `docs/development/principles.md`.
 
@@ -44,8 +44,10 @@ These came from the project owner and are not reopened by step 2:
   consent sheet instead of switching.
 - **Add Cloud Model** uses the Add AI Service chooser, read-only preview with one **Add** action, and editor order:
   Connection, Model, Test, Used by, Delete, with the same status words. It differs only where it must: consent comes
-  before the first send, the test sends a short clip that ships with the app (never the user's voice), and the model
-  comes from a short tested list rather than free entry and **Find models**. A sign-in can be reused from an AI service.
+  before the first send, and the test sends a short speech clip and a short silent clip that ship with the app (never
+  the user's voice). For Gemini and OpenAI the model comes from a short tested list (G6) rather than free entry and
+  **Find models**; for an OpenAI-compatible service, such as a home Whisper server, the model name is typed, and the
+  test is what qualifies it. A sign-in can be reused from an AI service.
 - **AI Services** shows **Speech: <model>** beside **Rewrite: <model>** for a service used for both, each with its own
   readiness. **Used by** lists "Speech (every dictation)", "Unused" counts speech, and deleting the service warns that
   speech switches to the Backup.
@@ -64,9 +66,11 @@ detail, and each choice shows its memory fact so a low-memory Mac can pick Apple
 - the take is too long to upload;
 - the request is refused, fails, or times out, or the user presses **Transcribe on this Mac**.
 
-While a cloud model is current, deleting the last usable local model is blocked, and the delete action says why (a
-small model such as Apple Speech is enough). Press-time warm-up and the Apple Speech stand-in stay as they are, so the
-Backup is ready.
+Picking a local model while a cloud model is current makes that local model Current, exactly as **Use On This Mac**
+does. Deleting the Backup while other usable local models remain moves the Backup to the next one by today's rule, and
+the delete message names the new Backup. While a cloud model is current, deleting the last usable local model is
+blocked, and the delete action says why (a small model such as Apple Speech is enough). Press-time warm-up and the
+Apple Speech stand-in stay as they are, so the Backup is ready.
 
 ### Consent
 
@@ -104,8 +108,10 @@ host, that the audio is not encrypted between this Mac and that host.
 - **Status words:** the menu status line reads "Plain Dictation · Gemini (cloud)", idle status "Cloud speech ·
   <service>". The menu-bar glyph does not change.
 - **Modes:** mode rows say "No cloud rewrite" instead of "On this Mac" while cloud speech is current, a line above Your
-  Modes reads "Speech: <service> (cloud), every mode · Speech Models", the summary card gains a Speech fact, and Data
-  sent with AI gains "Your voice is sent to <service> to transcribe; this hides text only".
+  Modes reads "Speech: <service> (cloud), every mode · Speech Models", and the summary card of every mode gains a Speech
+  fact, "Your voice is sent to <service> to transcribe". Data sent with AI appears only for a mode with a rewrite
+  (`Settings/ModeEditorView.swift:313-314`); there its redaction switch gains "This hides text only; your voice is
+  sent as audio".
 - **Cost:** no running total (the app ships no path that stores or sends usage). Pricing links sit in the consent sheet
   and the model's detail; each History entry shows the seconds of audio sent.
 
@@ -122,42 +128,48 @@ any other copied service. Copy uses `Branding.appName`.
 
 ### The seam (built in step 1)
 
-`TranscriptSource` (`Sources/KeyScribe/Take/TranscriptSource.swift:53-55`) is the one way a take gets its raw
-transcript: `acquire(_:modeSettled:)` takes the take's audio and returns `TranscriptOutcome` — the cleaned raw text, a
-`TranscriptFailure`, or abandoned. `TranscriptFailure` (`TranscriptSource.swift:17-50`) owns the failure wording, HUD
-action and usage failure, so a second source reports the same terminals. `OnDeviceTranscript`
+`TranscriptSource` (`Sources/KeyScribe/Take/TranscriptSource.swift:50-53`) is the one way a take gets its raw
+transcript: `acquire(_:modeSettled:)` takes the take's audio and returns `TranscriptOutcome` (`TranscriptSource.swift:11-16`) — the cleaned raw text, heard speech but no text (with the
+model's name), a `TranscriptFailure`, or abandoned. `TranscriptFailure` (`:18-48`) owns the failure wording, HUD action
+and usage failure, so a second source reports the same terminals. When the mode was not settled before transcription,
+the controller settles it after `acquire` returns, so no source can skip that step. `OnDeviceTranscript`
 (`Sources/KeyScribe/Take/OnDeviceTranscript.swift:30-238`) is the on-device source: load with retry and deadline, the
 Apple Speech stand-in, transcription with empty-transcript recovery, WAV removal, and error mapping.
 `DictationController` holds the source (`DictationController.swift:55`, built at `:461`) and switches on the outcome
-in `transcribeAndInsert` (`:1647-1670`).
+in `transcribeAndInsert` (`:1647-1675`).
 
 ### The cloud source
 
-- `CloudTranscript: TranscriptSource` wraps an `OnDeviceTranscript` as its backup. It is not a `SpeechEngine`: the
+- `CloudTranscript: TranscriptSource` wraps an `OnDeviceTranscript` as its backup and reports the same outcomes,
+  including a heard-but-no-text outcome that carries a model name. It is not a `SpeechEngine`: the
   engine contract assumes local, offline engines (`Sources/KeyScribeKit/SpeechEngine.swift:3-12`), and warm-up,
   self-test and eviction must not reach the uploader. `EngineRegistry.construct` stops on an unknown id
   (`Sources/KeyScribe/Adapters/EngineRegistry.swift:100`), so a cloud model never enters `SpeechModelCatalog`.
-- The controller chooses the source at the press, from the app-wide setting and the consent record, so the recording
-  HUD can show the intended destination from the start.
+- The controller holds both sources (today it holds one, built at init, `DictationController.swift:55`, `:461`) and
+  chooses one per take at the press, from the app-wide setting and the consent record, so the recording HUD can show
+  the intended destination from the start.
 - `acquire` gains what the upload needs and the on-device source ignores: the release-time password-field check (today
-  started at `DictationController.swift:1654` and awaited only after the transcript, `:1675-1679`), the capture sample
+  started at `DictationController.swift:1654` and awaited only after the transcript, `:1680-1684`), the capture sample
   rate (`:971`), and the take lease (`lease`, `:1942`; `TakeLease.stillWanted`, `Take/TakeLease.swift:20`), checked
-  immediately before the request starts. `beginActing` stays for insertion.
+  immediately before the request starts. `beginActing` stays for insertion. Awaiting the release-time check before
+  the upload costs cloud takes one bounded AX walk that on-device takes overlap with transcription.
 - **Request shapes**, as measured (`corpus/accents/cloud.py:131-148`, parsed at `:171-181`): OpenAI-style multipart
   `POST /v1/audio/transcriptions` with `file`, `model`, `response_format=json`; Gemini's transcription model through
-  `POST /v1beta/interactions` with the audio inline and `store: false`. Audio is 16-bit PCM WAV at the session rate.
-  The size cap is computed from bytes (seconds × rate × 2) and feeds the recording HUD; the 900 s backstop
+  `POST /v1beta/interactions` with the audio inline (base64) and `store: false`. The take's WAV is 32-bit float
+  (`Sources/KeyScribe/Adapters/AudioCapture.swift:458-462`), so the uploader encodes 16-bit PCM WAV at the session
+  rate. The size cap is per request shape: the provider's byte limit over the encoded bytes per second (rate × 2,
+  times 4/3 for base64), and it feeds the recording HUD; the 900 s backstop
   (`Sources/KeyScribeKit/RecordingLimit.swift:4`) is unchanged.
 - **Transport:** reuse the credential lookup (Keychain `key_ref` or `token_command`,
   `Sources/KeyScribe/Adapters/ProviderTransport.swift:162-172`), not `send` (`:196-210`), which retries connection loss
   and 408/409/429/5xx (`:280`). One attempt; redirects refused outright (today same-origin redirects are allowed,
-  `:92`); "may have been received" comes from `ConnectWatch` seeing the body start (`:104`, `:121`). Errors reduce to
+  `:95`); "may have been received" comes from `ConnectWatch` seeing the body start (`:104`, `:121`). Errors reduce to
   the status code: `ProviderTransportError.http` keeps the provider body (`:8`). Abandoning the take cancels the
   URLSession task.
 - **Empty reply on speech:** when the voice-activity check heard speech and the service returned nothing, the take gets
   one Backup attempt. The on-device trim-and-retry never runs remotely.
-- **Preconnect:** the speed measurement assumed a connection already open. A content-free HEAD to the speech host at the
-  press, under the same password-field gate as today's rewrite preconnect (`DictationController.swift:1551-1558`,
+- **Preconnect:** the speed measurement assumed a connection already open. A content-free HEAD to the speech host
+  during recording, once the field read has settled and found no password field, as today's rewrite preconnect does (`DictationController.swift:1551-1558`,
   `HTTPLLMClient.preconnect`, `Sources/KeyScribe/Adapters/HTTPLLMClient.swift:33-46`), needs the AGENTS.md exception
   widened to name it.
 
@@ -166,25 +178,28 @@ in `transcribeAndInsert` (`:1647-1670`).
 - The app-wide choice lives beside the engine id in `Settings.STT` (`Sources/KeyScribeKit/Settings.swift:98-99`) as a
   connection id plus a model id, with a migration for `schema_version`. Credentials stay in `connections.toml` and
   Keychain; `Connection` keeps one rewrite `model` (`Sources/KeyScribeKit/Connections.swift:4-8`), so the speech model
-  is stored with the speech choice, not on the connection.
-- **Consent is stored outside the config files**, keyed by normalized origin and model, so a copied or hand-edited
-  config cannot carry an agreement.
+  is stored with the speech choice, not on the connection. A service used only for speech has no rewrite model, which
+  `Connection.configIssue` reports as `.missingModel` today (`Connections.swift:172-176`): the speech path checks the
+  connection with its own speech check, and AI Services shows such a service as "Rewrite: not set", not as broken.
+- **Consent is stored in the Keychain**, one item per normalized origin and model, so neither a hand-edited config nor
+  a copied Application Support folder carries an agreement.
 - `http` is already accepted by `UserInputValidation.endpointIssue`
   (`Sources/KeyScribeKit/UserInputValidation.swift:71-78`); the consent sheet carries the warning.
 - **Downstream seam:** a nil-by-default property on `AppDelegate`, like `usage` (`Sources/KeyScribe/AppDelegate.swift:78`)
   and `updater`, filled in `Sources/KeyScribeMain/main.swift`, which only upstream's targets compile
   (`App/project.yml:25,40`); a downstream target brings its own entry file (`App/template.yml:13`). A swapped
-  `AIServiceCatalog.permits` pins a proxy's provider and origin (`scripts/catalog-contract/AIServiceCatalog.swift:28-31`),
+  `AIServiceCatalog.permits` pins a proxy's provider and origin (`scripts/catalog-contract/AIServiceCatalog.swift:29-32`),
   and the speech send checks `permits` itself, since `Connection.configIssue(permits:)` (`Connections.swift:172-173`)
   is only called where a caller chooses to.
-- **Feature flag:** a `static let` on `Feature` (`Sources/KeyScribeKit/Features.swift:16`), off by default.
+- **Feature flag:** a `static let` on `Feature` (`Sources/KeyScribeKit/Features.swift:16`), off by default, retired
+  after release as `docs/development/areas/feature-flags.md` describes.
 - **No recognition bias** to a cloud model in v1: dictionary terms would be a new kind of content leaving the Mac. The
   local dictionary text stage still runs.
 
 ### Password fields
 
 Today's gate is reused as is: a confirmed password field at the press or at release makes the take local
-(`securePolicyApplied`, `DictationController.swift:1575-1578`, reading `targetMayHoldSecureText`, `:2071-2073`;
+(`securePolicyApplied`, `DictationController.swift:1575-1578`, reading `targetMayHoldSecureText`, `:2076-2078`;
 `Mode.localOnlyForSecureField`, `Sources/KeyScribeKit/Mode.swift:463-468`). Step 2 awaits the release-time check
 before the upload instead of after the transcript.
 
@@ -197,7 +212,7 @@ before the upload instead of after the transcript.
   the Mac has no network connection; the take is a dry run or scripted. It is evaluated after the release-time field
   check and the credential lookup, with `stillWanted()` checked immediately before the request.
 - **G2. No-send tests with a transport spy.** Zero requests for: a confirmed password field at the press, and one that
-  takes focus mid-recording; cancel at each stage (`cancel`, `DictationController.swift:2456-2470`); a stale take; a
+  takes focus mid-recording; cancel at each stage (`cancel`, `DictationController.swift:2461-2475`); a stale take; a
   voice-activity check that did not run; dry-run and scripted takes; a nil seam with a hand-edited config; a redirect;
   missing consent; and any request before a HUD state naming the destination.
 - **G3. Source pins** (`SourceRule`, `Tests/KeyScribeKitTests/SourceInvariants.swift`): uploader construction only in
@@ -209,22 +224,24 @@ before the upload instead of after the transcript.
   connection off the proxy origin is refused at send.
 - **G6. Logs and model checks.** Request bodies, audio and provider error bodies are never logged; the
   `takeErrorsLogPrivately` rule (`SourceInvariants.swift:56-61`) already covers `Sources/KeyScribe/Take/`, where the
-  cloud source lives. A model is offered only if it invented nothing on the silence and noise clips and met the speed
-  bar in `cloud_speech_findings.md`; as measured 2026-12-18 the general Gemini models and `gpt-4o-transcribe` invented
-  text, and `gpt-4o-mini-transcribe` is scheduled to shut down on 2027-02-26. Each offered model is swept again before a
-  release that offers it.
+  cloud source lives. A listed Gemini or OpenAI model is offered only if it invented nothing on the silence and noise
+  clips and met the speed bar in `cloud_speech_findings.md`. As measured 2026-12-18 that is `gemini-transcribe-1` and
+  `gpt-transcribe`: the general Gemini models and `gpt-4o-transcribe` invented text, and `gpt-4o-mini-transcribe` is
+  scheduled to shut down on 2027-02-26. Each listed model is swept again before a release that offers it. A typed
+  OpenAI-compatible model can become current only after its test returns text for the speech clip and nothing for the
+  silent clip.
 
 ## Touch points
 
 | Area | Where (checked 2026-12-19) |
 |---|---|
-| Transcript seam | `Take/TranscriptSource.swift:53-55`; `Take/OnDeviceTranscript.swift:45`; `DictationController.swift:1647-1670` |
-| Release-time password check | `DictationController.swift:1654`, `:1675-1679` |
+| Transcript seam | `Take/TranscriptSource.swift:50-53`; `Take/OnDeviceTranscript.swift:45`; `DictationController.swift:1647-1675` |
+| Release-time password check | `DictationController.swift:1654`, `:1680-1684` |
 | Recording limit and countdown | `startRecordingLimit`, `commitAtRecordingLimit`, `DictationController.swift:1054-1066` |
 | Rewrite preconnect | `maybePreconnect`, `DictationController.swift:1551-1558`; `Adapters/HTTPLLMClient.swift:33-46` |
 | HUD rename across states | `renameTranscribingHUD`, `DictationController.swift:1594-1601` |
 | HUD states | `HUDState.recording`, `.loadingModel`, `.transcribing`, `HUD/HUDPresenting.swift:132-135` |
-| Cancel | `DictationController.swift:2456-2470` |
+| Cancel | `DictationController.swift:2461-2475` |
 | Transport | `Adapters/ProviderTransport.swift:8`, `:92`, `:104-121`, `:162-172`, `:196-210`, `:280` |
 | Speech Models pane | `Settings/SpeechModelsView.swift:44-53` (delete message), `:62-71` (sections), `:81-82` (Keep speech recognition ready), `:205`, `:304` (Current) |
 | Menu | `MenuBarController.setSpeechModels`, `MenuBarController.swift:262-280`; pick at `:428-431`, wired at `AppDelegate.swift:399` |
@@ -235,7 +252,9 @@ before the upload instead of after the transcript.
 | Settings schema | `KeyScribeKit/Settings.swift:98-99` |
 | Connection and validation | `KeyScribeKit/Connections.swift:4-8`, `:16-18`, `:172-173`; `KeyScribeKit/UserInputValidation.swift:71-78` |
 | Downstream seam | `AppDelegate.swift:78`; `KeyScribeMain/main.swift`; `App/project.yml:25,40`; `App/template.yml:13`; `scripts/catalog-contract/AIServiceCatalog.swift:28-31` |
-| Docs and promises | `README.md:53`; `PRIVACY.md:11`, `:21`; `AGENTS.md:16-17` (both STT invariants); `docs/development/ui_design.md:89`, `:1414`, `:1427`, `:1470`, `:3054`; `docs/development/ui_components.md:116`, `:131` |
+| Invariants | `AGENTS.md:16-17` (both STT invariants), `:21` (content-carrying calls are only BYOK LLM calls; the upload is a new one, and the preconnect exception widens); `docs/development/design.md:19`, `:41`, `:56`; `docs/development/roadmap.md:38` |
+| User docs and promises | `README.md:3`, `:53`, `:111`; `PRIVACY.md:11`, `:21-23`; `FAQ.md:64`, `:71`; `docs/getting_started.md:214`, `:458`; the site pages under `docs/` (grep them for on-device promises) |
+| UI specs | `docs/development/ui_design.md:89`, `:1414`, `:1427`, `:1470`, `:3054`; `docs/development/ui_components.md:116`, `:131` |
 
 ## Phases
 
@@ -246,11 +265,11 @@ Each phase lands on its own and keeps the app shippable; the flag stays off unti
 | S1 Core | Policy (G1); uploader with both request shapes, one attempt, size cap, status-only errors; `CloudTranscript` with Backup fallback and the release-time check before upload; consent store; `Settings.STT` speech choice and migration; seam and flag; source pins (G3); no-send spy tests (G2) | ~1,000 code, ~650 test |
 | S2 Take experience | HUD destination on recording and transcribing; sending and transcribing states; Transcribe on this Mac; upload cap during recording; cancel receipt; History audio record through `DataBoundary` (G4); speech-host preconnect | ~650 code, ~350 test |
 | S3 Settings | Speech for dictation card and Cloud section; Add Cloud Model mirroring Add AI Service; Send Test Clip; consent sheet at every entry point; menu entries and caption; AI Services speech lines, Used by, Unused, delete warning; Backup delete block; first-run line; downstream notices | ~850 code, ~250 test |
-| S4 Docs | AGENTS.md invariants, README, PRIVACY, FAQ, design, ui_design, ui_components, config_schema; catalog contract (G5) | ~350 |
+| S4 Docs | The invariants, user docs and site pages, and specs in Touch points; config_schema; catalog contract (G5) | ~400 |
 
-**Total: about 3,400–4,100 changed lines**, about 1,250 of them tests. The earlier per-mode plan's estimate was
-3,000–3,800; the app-wide design drops the per-mode rules but adds consent at every entry point, the Backup card and
-two-fact receipts, and the later decisions add the Gemini request shape and the `http` warning.
+**Total: about 4,150 changed lines** (the phases' sum), about 1,250 of them tests. Treat it as ±15%: the Add Cloud
+Model sheet may reuse more of the AI service editor than assumed, and the consent entry points may need more than
+assumed.
 
 ## Open questions
 
