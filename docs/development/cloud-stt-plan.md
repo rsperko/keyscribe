@@ -184,7 +184,8 @@ in `transcribeAndInsert` (`:1647-1675`).
 ### Configuration
 
 - The app-wide choice lives beside the engine id in `Settings.STT` (`Sources/KeyScribeKit/Settings.swift:98-99`) as a
-  connection id plus a model id, with a migration for `schema_version`. Credentials stay in `connections.toml` and
+  connection id plus a model id (`[stt.cloud]`, `CloudSpeechChoice`), decoded additively with no `schema_version`
+  bump: settings has no migration steps, and a bump would make an older release refuse the whole file. Credentials stay in `connections.toml` and
   Keychain; `Connection` keeps one rewrite `model` (`Sources/KeyScribeKit/Connections.swift:4-8`), so the speech model
   is stored with the speech choice, not on the connection. A service used only for speech has no rewrite model, which
   `Connection.configIssue` reports as `.missingModel` today (`Connections.swift:172-176`): the speech path checks the
@@ -197,8 +198,9 @@ in `transcribeAndInsert` (`:1647-1675`).
   `AIServiceCatalog.permits` pins a proxy's provider and origin (`scripts/catalog-contract/AIServiceCatalog.swift:29-32`),
   and the speech send checks `permits` itself, since `Connection.configIssue(permits:)` (`Connections.swift:172-173`)
   is only called where a caller chooses to.
-- **Feature flag:** a `static let` on `Feature` (`Sources/KeyScribeKit/Features.swift:16`), off by default, retired
-  after release as `docs/development/areas/feature-flags.md` describes.
+- **Feature flag:** `Feature.cloudTranscription` (`cloud_transcription`), off by default and left out of
+  `Feature.allCases` until S3 adds the Settings UI, so no toggle that does nothing shows in Experimental features;
+  retired after release as `docs/development/areas/feature-flags.md` describes.
 - **No recognition bias** to a cloud model in v1: dictionary terms would be a new kind of content leaving the Mac. The
   local dictionary text stage still runs.
 
@@ -208,6 +210,40 @@ Today's gate is reused as is: a confirmed password field at the press or at rele
 (`securePolicyApplied`, `DictationController.swift:1575-1578`, reading `targetMayHoldSecureText`, `:2076-2078`;
 `Mode.localOnlyForSecureField`, `Sources/KeyScribeKit/Mode.swift:463-468`). Step 2 awaits the release-time check
 before the upload instead of after the transcript.
+
+## S1 as built (2026-12-19)
+
+Where S1 differs from the sections above, this list wins.
+
+- **Consent** was dropped by the owner before S1; nothing stores or checks it (see Decisions already taken).
+- **Invariants:** `AGENTS.md` names the upload as an allowed content-carrying call in S1, since the code that makes it
+  ships here; the user docs stay for S4.
+- **Gate order** in `CloudTranscript.acquire`: settle the mode and press-time field read, await the release-time
+  password-field probe (started at release for a cloud take), run `CloudTranscriptionPolicy` with the credential
+  assumed ready, look the credential up only for a take the policy allows and check again, encode, draw
+  "Sending audio to <host>…" through `HUDChannel`, then check the lease immediately before the request. A take whose
+  sending line was replaced before the request (a pending voice-command choice) uses the Backup, so audio never leaves
+  without the host on screen.
+- **Backup paths:** every refusal, an upload failure, an empty reply, and a take whose microphone stopped (a truncated
+  take is never uploaded; it keeps today's truncated-capture outcome). A cancelled or replaced take is abandoned.
+  Confirmed silence still ends before either source runs.
+- **Uploader:** one attempt, every redirect refused, a 3 s connect watchdog and an overall deadline of
+  20 s + half the audio length, errors that carry only a kind, a status and whether the body started. The path monitor
+  starts at app launch, only in the app process, and a take before its first update counts as offline (Backup). The reported "body started" lags the socket (it comes from `didSendBodyData`), so S2
+  must not use it alone to say "Not sent".
+- **Size caps:** 25 MiB for the OpenAI-style file and a 20 MB inline Gemini request, less 64 KiB headroom, over 16-bit
+  PCM at the capture rate (base64 for Gemini).
+- **Seam and dev check:** `AppDelegate.cloudSpeech` is nil by default and only `main.swift` builds the uploader. It also
+  hands it to `DevCLI`, whose `--cloud-transcribe <wav> --connection <id> --model <name>` (development builds only)
+  sends one clip through the uploader and prints the text, outside the take policy. Dry-run and scripted takes stay
+  refused by the policy.
+- **Live check, 2026-12-19:** `gemini-transcribe-1` returned "The quick brown fox jumps over the lazy dog." for the
+  shipped `Resources/model-selftest.wav` (2.5 s) and nothing for 2 s of silence. `gpt-transcribe` was not checked live:
+  the stored OpenAI key is refused by OpenAI itself (401, also on `/v1/models`).
+- **Injection:** the controller takes the uploader (`CloudSpeechTranscribing`), not the two sources; the no-send tests
+  drive both sources through a spy uploader.
+- **Still open for S2:** History and the diagnostics record name the local engine for a cloud take; the recording HUD
+  does not yet name the host.
 
 ## Guardrails as checks
 
@@ -268,13 +304,15 @@ Each phase lands on its own and keeps the app shippable; the flag stays off unti
 
 | Phase | Work | Lines (estimate) |
 |---|---|---|
-| S1 Core | Policy (G1); uploader with both request shapes, one attempt, size cap, status-only errors; `CloudTranscript` with Backup fallback and the release-time check before upload; `Settings.STT` speech choice and migration; seam and flag; source pins (G3); no-send spy tests (G2) | ~1,000 code, ~650 test |
-| S2 Take experience | HUD destination on recording and transcribing; sending and transcribing states; Transcribe on this Mac; upload cap during recording; cancel receipt; History audio record through `DataBoundary` (G4); speech-host preconnect | ~650 code, ~350 test |
-| S3 Settings | Speech for dictation card and Cloud section; Add Cloud Model mirroring Add AI Service; Send Test Clip; the setup screen's disclosure; menu entries and caption; AI Services speech lines, Used by, Unused, delete warning; Backup delete block; first-run line; downstream notices | ~850 code, ~250 test |
+| S1 Core (built) | Policy (G1); uploader with both request shapes, one attempt, size cap, status-only errors; `CloudTranscript` with Backup fallback and the release-time check before upload; `Settings.STT` speech choice; seam and flag; source pins (G3); no-send spy tests (G2); the dev check `--cloud-transcribe` | ~800 code, ~930 test (as built) |
+| S2 Take experience | HUD destination on recording (the sending state exists from S1); Transcribe on this Mac; upload cap during recording; cancel receipt; History audio record through `DataBoundary` (G4) and the model the text came from; "may have been received" measured from the request start, not from `didSendBodyData`; speech-host preconnect | ~600 code, ~400 test |
+| S3 Settings | Speech for dictation card and Cloud section; Add Cloud Model mirroring Add AI Service; Send Test Clip (calls the uploader the way `--cloud-transcribe` does); the setup screen's disclosure; menu entries and caption; AI Services speech lines, Used by, Unused, delete warning; Backup delete block; first-run line; downstream notices; list the flag in `Feature.allCases` | ~700 code, ~200 test |
 | S4 Docs | The invariants, user docs and site pages, and specs in Touch points; config_schema; catalog contract (G5) | ~400 |
 
-**Total: about 4,150 changed lines** (the phases' sum), about 1,250 of them tests. Treat it as ±15%: the Add Cloud
-Model sheet may reuse more of the AI service editor than assumed.
+**Remaining after S1: about 2,300 changed lines** (S2 to S4), about 600 of them tests. Treat it as ±15%: the Add
+Cloud Model sheet may reuse more of the AI service editor than assumed. S1 came in at about 1,730 changed lines of
+code and tests against an estimate of about 1,650; its tests outgrew the code because the no-send tests cover every
+ordering of cancel and microphone loss across the take's stages.
 
 ## Open questions
 
