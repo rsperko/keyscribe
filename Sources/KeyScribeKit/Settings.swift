@@ -97,21 +97,23 @@ public struct Settings: Codable, Equatable, Sendable {
 
     public struct STT: Codable, Equatable, Sendable {
         public var engine: String
+        public var cloud: CloudSpeechChoice?
         public var eviction: Eviction
         public var evictionIdleSeconds: Int?
         public var recognitionBiasDisabledEngines: [String]
 
         enum CodingKeys: String, CodingKey {
-            case engine, eviction
+            case engine, eviction, cloud
             case evictionIdleSeconds = "eviction_idle_seconds"
             case recognitionBiasDisabledEngines = "recognition_bias_disabled_engines"
         }
 
         public init(
             engine: String, eviction: Eviction, evictionIdleSeconds: Int? = nil,
-            recognitionBiasDisabledEngines: [String] = []
+            recognitionBiasDisabledEngines: [String] = [], cloud: CloudSpeechChoice? = nil
         ) {
             self.engine = engine
+            self.cloud = cloud
             self.eviction = eviction
             self.evictionIdleSeconds = evictionIdleSeconds
             self.recognitionBiasDisabledEngines = Self.normalized(recognitionBiasDisabledEngines)
@@ -121,6 +123,7 @@ public struct Settings: Codable, Equatable, Sendable {
             let c = try decoder.container(keyedBy: CodingKeys.self)
             let d = Settings.defaults.stt
             engine = try c.decodeIfPresent(String.self, forKey: .engine) ?? d.engine
+            cloud = try c.decodeIfPresent(CloudSpeechChoice.self, forKey: .cloud)
             eviction = try c.decodeIfPresent(Eviction.self, forKey: .eviction) ?? d.eviction
             evictionIdleSeconds = try c.decodeIfPresent(Int.self, forKey: .evictionIdleSeconds)
             recognitionBiasDisabledEngines = Self.normalized(try c.decodeIfPresent(
@@ -130,6 +133,7 @@ public struct Settings: Codable, Equatable, Sendable {
         public func encode(to encoder: Encoder) throws {
             var c = encoder.container(keyedBy: CodingKeys.self)
             try c.encode(engine, forKey: .engine)
+            try c.encodeIfPresent(cloud, forKey: .cloud)
             try c.encode(eviction, forKey: .eviction)
             try c.encodeIfPresent(evictionIdleSeconds, forKey: .evictionIdleSeconds)
             try c.encode(recognitionBiasDisabledEngines, forKey: .recognitionBiasDisabledEngines)

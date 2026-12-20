@@ -174,6 +174,15 @@ extension Connection {
         let model = model.trimmingCharacters(in: .whitespacesAndNewlines)
         if model.isEmpty { return .missingModel }
         if UserInputValidation.identifierIssue(model, required: true) != nil { return .invalidModel }
+        return endpointOrAuthIssue
+    }
+
+    public func speechConfigIssue(permits: (Connection) -> Bool) -> ConfigIssue? {
+        guard permits(self) else { return .notPermitted }
+        return endpointOrAuthIssue
+    }
+
+    private var endpointOrAuthIssue: ConfigIssue? {
         if provider == .openaiCompatible {
             let baseURL = (baseUrl ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
             if baseURL.isEmpty { return .missingBaseURL }

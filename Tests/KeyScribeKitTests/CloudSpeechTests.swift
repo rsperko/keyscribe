@@ -1,0 +1,167 @@
+import Foundation
+import Testing
+@testable import KeyScribeKit
+
+struct CloudSpeechTests {
+    @Test func cloudChoiceRoundTripsAlongsideTheLocalEngine() throws {
+        let toml = """
+        schema_version = 1
+        [stt]
+        engine = "local-model"
+        [stt.cloud]
+        connection = "speech-service"
+        model = "gpt-transcribe"
+        """
+        let settings = try SettingsStore.decode(from: toml)
+        #expect(settings.schemaVersion == 1)
+        #expect(settings.stt.engine == "local-model")
+        #expect(settings.stt.cloud == CloudSpeechChoice(connection: "speech-service", model: "gpt-transcribe"))
+        #expect(SettingsStore.unknownKeys(in: toml).isEmpty)
+        #expect(SettingsStore.unknownKeys(in: toml + "\nextra = true").map(\.path) == ["stt.cloud.extra"])
+        let encoded = try SettingsStore.encode(settings)
+        #expect(encoded.contains("[stt.cloud]"))
+        #expect(try SettingsStore.decode(from: encoded) == settings)
+        #expect(try SettingsStore.decode(from: "schema_version = 1").stt.cloud == nil)
+        #expect(Settings.defaults.stt.cloud == nil)
+        #expect(try !SettingsStore.encode(Settings.defaults).contains("[stt.cloud]"))
+    }
+
+    @Test func cloudFlagDefaultsOffPersistsAndElidesOffWithoutAVisibleToggle() throws {
+        var settings = Settings.defaults
+        #expect(!settings.features.isEnabled(.cloudTranscription))
+        #expect(!Feature.allCases.contains(.cloudTranscription))
+        settings.features.setEnabled(true, for: .cloudTranscription)
+        let toml = try SettingsStore.encode(settings)
+        #expect(toml.contains("cloud_transcription = true"))
+        settings = try SettingsStore.decode(from: toml)
+        #expect(settings.features.isEnabled(.cloudTranscription))
+        settings.features.setEnabled(false, for: .cloudTranscription)
+        #expect(try !SettingsStore.encode(settings).contains("cloud_transcription"))
+    }
+
+    @Test func providersExposeOnlyTestedOrValidTypedSpeechModels() {
+        let cases: [(Connection.Provider, CloudSpeechShape?, [String]?)] = [
+            (.openai, .openAITranscriptions, ["gpt-transcribe"]),
+            (.openaiCompatible, .openAITranscriptions, nil),
+            (.gemini, .geminiInteractions, ["gemini-transcribe-1"]),
+            (.anthropic, nil, []),
+        ]
+        for (provider, shape, offered) in cases {
+            #expect(CloudSpeechModels.shape(for: provider) == shape)
+            #expect(CloudSpeechModels.offered(for: provider) == offered)
+            for model in offered ?? ["custom/speech"] {
+                #expect(CloudSpeechModels.isOffered("  \(model)\n", for: provider))
+            }
+            #expect(!CloudSpeechModels.isOffered(" \n", for: provider))
+            #expect(!CloudSpeechModels.isOffered("a\nb", for: provider))
+        }
+        #expect(!CloudSpeechModels.isOffered("gpt-4o-transcribe", for: .openai))
+        #expect(!CloudSpeechModels.isOffered("gemini-2.5-flash", for: .gemini))
+        #expect(!CloudSpeechModels.isOffered("gpt-transcribe", for: .anthropic))
+    }
+
+    @Test func speechConfigurationSharesChecksButIgnoresTheRewriteModel() {
+        var service = connection(.openaiCompatible)
+        service.authMethod = .tokenCommand
+        #expect(service.speechConfigIssue(permits: { _ in false }) == .notPermitted)
+        #expect(service.speechConfigIssue(permits: { _ in true }) == .missingBaseURL)
+        #expect(service.configIssue == .missingModel)
+        service.baseUrl = "invalid"
+        #expect(service.speechConfigIssue(permits: { _ in true }) == .invalidBaseURL)
+        service.baseUrl = "https://example.com/v1"
+        #expect(service.speechConfigIssue(permits: { _ in true }) == .missingTokenCommand)
+        service.tokenCommand = "a\nb"
+        #expect(service.speechConfigIssue(permits: { _ in true }) == .invalidTokenCommand)
+        service.tokenCommand = "command"
+        service.model = "invalid\nrewrite"
+        #expect(service.speechConfigIssue(permits: { _ in true }) == nil)
+        #expect(service.configIssue == .invalidModel)
+    }
+
+    @Test func endpointsFollowEachSpeechShape() {
+        let cases: [(Connection.Provider, String?, String?)] = [
+            (.openai, nil, "https://api.openai.com/v1/audio/transcriptions"),
+            (.openai, " https://example.com/v1/ ", "https://example.com/v1/audio/transcriptions"),
+            (.openaiCompatible, " https://example.com/speech// ", "https://example.com/speech/audio/transcriptions"),
+            (.openaiCompatible, " ", nil),
+            (.openaiCompatible, "invalid", nil),
+            (.gemini, "https://example.com", "https://generativelanguage.googleapis.com/v1beta/interactions"),
+            (.anthropic, nil, nil),
+        ]
+        for (provider, base, expected) in cases {
+            #expect(CloudSpeechRequest.endpoint(for: connection(provider, base))?.absoluteString == expected)
+        }
+    }
+
+    @Test func openAIRequestMatchesTheMeasuredMultipartWireFormat() {
+        let wav = Data([0, 255, 13, 10])
+        let request = CloudSpeechRequest.body(shape: .openAITranscriptions, model: "gpt-transcribe", wav: wav, boundary: "test")
+        let header = [
+            "--test", "Content-Disposition: form-data; name=\"model\"", "", "gpt-transcribe",
+            "--test", "Content-Disposition: form-data; name=\"response_format\"", "", "json",
+            "--test", "Content-Disposition: form-data; name=\"file\"; filename=\"clip.wav\"",
+            "Content-Type: audio/wav", "", "",
+        ].joined(separator: "\r\n")
+        #expect(request.contentType == "multipart/form-data; boundary=test")
+        #expect(request.body == Data(header.utf8) + wav + Data("\r\n--test--\r\n".utf8))
+    }
+
+    @Test func geminiRequestIncludesInlineWAVAndDisablesStorage() throws {
+        let request = CloudSpeechRequest.body(shape: .geminiInteractions, model: "gemini-transcribe-1", wav: Data([0, 255]), boundary: "unused")
+        #expect(request.contentType == "application/json")
+        let json = try #require(JSONSerialization.jsonObject(with: request.body) as? NSDictionary)
+        #expect(json == [
+            "model": "gemini-transcribe-1", "store": false,
+            "input": [["type": "audio", "mime_type": "audio/wav", "data": "AP8="]],
+        ] as NSDictionary)
+    }
+
+    @Test func transcriptsReadProviderTextInOrder() throws {
+        let cases: [(CloudSpeechShape, String, String)] = [
+            (.openAITranscriptions, #"{"text":"Hello."}"#, "Hello."),
+            (.openAITranscriptions, #"{"text":""}"#, ""),
+            (.geminiInteractions, #"{"status":"completed","output_text":"direct","outputs":[{"type":"text","text":"ignored"}]}"#, "direct"),
+            (.geminiInteractions, #"{"status":"completed","output_text":"","outputs":[{"content":[{"type":"text","text":"one"},{"type":"text","text":" two"}]}],"steps":[{"type":"text","text":"ignored"}]}"#, "one two"),
+            (.geminiInteractions, #"{"status":"completed","outputs":[{"type":"thought","text":"ignored"}],"steps":[{"type":"text","text":"fallback"}]}"#, "fallback"),
+            (.geminiInteractions, #"{"status":"completed"}"#, ""),
+        ]
+        for (shape, json, expected) in cases {
+            #expect(try CloudSpeechRequest.transcript(shape: shape, from: Data(json.utf8)) == expected)
+        }
+    }
+
+    @Test func malformedAndIncompleteRepliesThrowOnlyBodyFreeErrors() {
+        let cases: [(CloudSpeechShape, String)] = [
+            (.openAITranscriptions, "body-marker"),
+            (.openAITranscriptions, #"{"error":"body-marker"}"#),
+            (.openAITranscriptions, #"{"text":42,"error":"body-marker"}"#),
+            (.geminiInteractions, #"{"status":"running","output_text":"body-marker"}"#),
+            (.geminiInteractions, #"{"status":"completed","output_text":42,"error":"body-marker"}"#),
+        ]
+        for (shape, json) in cases {
+            #expect(throws: CloudSpeechRequest.ReplyError.self) {
+                try CloudSpeechRequest.transcript(shape: shape, from: Data(json.utf8))
+            }
+        }
+    }
+
+    @Test func sizeCapsAccountForWAVAndBase64WithHeadroom() {
+        #expect(CloudSpeechRequest.maxAudioSeconds(shape: .openAITranscriptions, sampleRate: 16_000) == (25 * 1024 * 1024 - 64 * 1024) / 32_000.0)
+        #expect(CloudSpeechRequest.maxAudioSeconds(shape: .geminiInteractions, sampleRate: 16_000) == (20_000_000 - 64 * 1024) * 3 / 4 / 32_000.0)
+    }
+
+    @Test func wavEncodingWritesTheHeaderAndClippedLittleEndianSamples() {
+        let wav = WAVEncoding.pcm16([-2, -0.5, 0, 0.5, 2], sampleRate: 16_000)
+        #expect(Array(wav) == [
+            82, 73, 70, 70, 46, 0, 0, 0, 87, 65, 86, 69,
+            102, 109, 116, 32, 16, 0, 0, 0, 1, 0, 1, 0,
+            128, 62, 0, 0, 0, 125, 0, 0, 2, 0, 16, 0,
+            100, 97, 116, 97, 10, 0, 0, 0,
+            1, 128, 0, 192, 0, 0, 0, 64, 255, 127,
+        ])
+    }
+
+    private func connection(_ provider: Connection.Provider, _ base: String? = nil) -> Connection {
+        Connection(id: "speech-service", name: "Speech service", provider: provider, model: "", keyRef: "", baseUrl: base)
+    }
+}

@@ -78,6 +78,12 @@ public struct Feature: CaseIterable, Hashable, Sendable {
         summary: "Adds an Ask About Selection mode template: select text, use its shortcut, and ask a question. The selected text and your question go to the mode\u{2019}s AI service, and the answer is shown and read aloud. Your text is not changed."
     )
 
+    public static let cloudTranscription = Feature(
+        id: "cloud_transcription",
+        title: "Cloud transcription",
+        summary: "Send each dictation's audio to a cloud speech model you choose, with a model on this Mac as the backup."
+    )
+
     public static let retiredIds: Set<String> = ["streaming_transcription", "coding_agents"]
 
     public static let allCases: [Feature] = [consumptionDrivenRestore, voiceCommands, findInApps, agents, askAboutSelection]
