@@ -253,9 +253,10 @@ There is no per-mode setting. Choose **Use On This Mac** or pick an on-device mo
 The on-device model you were using becomes the backup. It transcribes when macOS confirms a password
 field, your Mac has no network connection, a recording is too long to upload, or a request is refused,
 fails, or times out. For a slow reply, click **Transcribe on this Mac** to use the backup for just
-that recording. On macOS 26 and later, Apple Speech can be the backup: deleting your last downloaded
-model makes it the backup, as long as your Mac's language is one Apple Speech supports. On macOS 15,
-you can't delete the last downloaded model while cloud speech is current.
+that recording. On macOS 26 and later, deleting your last downloaded model makes Apple Speech the
+backup. Apple Speech can't transcribe every language, so if it doesn't support your Mac's language,
+keep a downloaded model. On macOS 15, you can't delete the last downloaded model while cloud speech
+is current.
 
 ## 6. Add optional rewrite only when you want finished text
 
