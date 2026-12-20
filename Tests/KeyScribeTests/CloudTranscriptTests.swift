@@ -398,6 +398,13 @@ struct CloudTranscriptTests {
         #expect(await fixture.cloud.credentialLookups == (refusal == .missingCredential ? 1 : 0))
         #expect(await fixture.backup.transcriptions == 1)
         #expect(!fixture.observations.drawsSending)
+        if [.flagOff, .noSeam].contains(refusal) {
+            #expect(fixture.controller.lastRecord?.speechAudio == nil)
+            #expect(fixture.writtenHistory().allSatisfy { $0.speechAudio == nil })
+            #expect(!fixture.observations.states.contains { $0.secondaryText?.contains("speech model") == true })
+            #expect(fixture.observations.inserted == "backup words")
+            return
+        }
         let record = try #require(fixture.controller.lastRecord?.speechAudio)
         #expect(record.fate == .notSent)
         #expect(record.reason != nil)

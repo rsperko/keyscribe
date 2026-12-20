@@ -87,7 +87,6 @@ final class DictationController {
         var dryRun = false
         var scriptedModeId: String?
         var cloudSpeechChoice: CloudSpeechChoice?
-        var cloudSpeechEnabledAtPress = false
         var recordingSpeechDestination: (host: String, cap: Double)?
         var cloudPreconnect: Task<Void, Never>?
         var captureReadyAt: DispatchTime?
@@ -883,8 +882,9 @@ final class DictationController {
         hud.setKeyFocusFree(pressStyle == .doubleTap)
         session?.scriptedModeId = scriptedModeId
         session?.pressed = true
-        session?.cloudSpeechChoice = settings.stt.cloud
-        session?.cloudSpeechEnabledAtPress = settings.features.isEnabled(.cloudTranscription)
+        if cloudTranscript != nil, settings.features.isEnabled(.cloudTranscription) {
+            session?.cloudSpeechChoice = settings.stt.cloud
+        }
         if usage != nil { session?.trigger = key.map { UsageTake.Trigger(pressStyle: pressStyle, key: $0) } }
         if let pressedAt {
             session?.pressedAt = pressedAt
@@ -925,7 +925,7 @@ final class DictationController {
             let service = connection?.name ?? choice.model
             noteSpeechAudio(.init(
                 fate: .notSent, host: connection.flatMap { CloudSpeechRequest.endpoint(for: $0)?.host },
-                reason: DataBoundary.speechRefusalReason(cloudSpeechEnabled ? .speechNotConfirmed : .unavailable, service: service),
+                reason: DataBoundary.speechRefusalReason(.speechNotConfirmed, service: service),
                 service: service, model: choice.model, textFromCloud: false))
         }
         session?.replacementUsageEpoch = reporter.usageEpoch()
@@ -3012,7 +3012,7 @@ extension DictationController: CloudTranscriptHost {
         return DataBoundary.speechFallbackNote(audio, backupProducedText: hasText)
     }
     var cloudSpeechEnabled: Bool {
-        cloudTranscript != nil && session?.cloudSpeechEnabledAtPress == true && settings.features.isEnabled(.cloudTranscription)
+        cloudTranscript != nil && session?.cloudSpeechChoice != nil && settings.features.isEnabled(.cloudTranscription)
     }
     var cloudSpeechTooLong: Bool {
         guard let start = session?.captureReadyAt, let cap = session?.recordingSpeechDestination?.cap else { return false }

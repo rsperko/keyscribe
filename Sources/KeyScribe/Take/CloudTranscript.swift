@@ -151,7 +151,8 @@ final class CloudTranscript: TranscriptSource {
             resolve(.backup)
         }
         let upload = Task { @MainActor in
-            guard release.isCurrent(), !Task.isCancelled else { continuation.finish(); return }
+            defer { continuation.finish() }
+            guard release.isCurrent(), !Task.isCancelled else { return }
             let refusal: String?
             if !release.lease.stillWanted() { refusal = DataBoundary.speechMicrophoneStoppedReason }
             else if !host.cloudSpeechEnabled { refusal = DataBoundary.speechRefusalReason(.unavailable, service: service) }

@@ -66,7 +66,8 @@ struct HUDStateTests {
 
     @Test func previewFixturesCoverEveryVisibleHUDState() {
         #expect(HUDPreview.names == [
-            "ready", "recording", "recording-latched", "loading-model", "transcribing", "cloud-transcribing", "waiting-front", "waiting-check", "waiting-check-stalled",
+            "ready", "recording", "recording-latched", "loading-model", "transcribing", "cloud-recording", "cloud-recording-too-long", "cloud-sending", "cloud-transcribing",
+            "cloud-password-field", "cloud-not-sent", "cloud-may-have-been-received", "cloud-cancelled", "waiting-front", "waiting-check", "waiting-check-stalled",
             "rewriting", "rewriting-three-badges", "redacted-rewrite", "rewriting-with-local-transcript",
             "inserted", "copied", "copied-long-reason", "no-speech", "nothing-heard", "failed", "rewrite-fallback",
             "rewrite-fallback-reasoning", "rewrite-fallback-copied", "rewrite-fallback-copied-accessibility", "rewrite-skipped",

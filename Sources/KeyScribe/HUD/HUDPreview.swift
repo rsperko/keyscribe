@@ -20,7 +20,8 @@ enum HUDPreview {
     }
 
     static let names = [
-        "ready", "recording", "recording-latched", "loading-model", "transcribing", "cloud-transcribing", "waiting-front", "waiting-check", "waiting-check-stalled",
+        "ready", "recording", "recording-latched", "loading-model", "transcribing", "cloud-recording", "cloud-recording-too-long", "cloud-sending", "cloud-transcribing",
+        "cloud-password-field", "cloud-not-sent", "cloud-may-have-been-received", "cloud-cancelled", "waiting-front", "waiting-check", "waiting-check-stalled",
         "rewriting", "rewriting-three-badges", "redacted-rewrite", "rewriting-with-local-transcript",
         "inserted", "copied", "copied-long-reason", "no-speech", "nothing-heard", "failed", "rewrite-fallback",
         "rewrite-fallback-reasoning", "rewrite-fallback-copied", "rewrite-fallback-copied-accessibility", "rewrite-skipped",
@@ -31,6 +32,8 @@ enum HUDPreview {
         "recording-agents-long-name", "choice-paths", "choice-long-titles", "recording-agents-unfocused", "recording-agents-mixed", "agent-sending", "agent-sent",
         "help-agent", "help-agent-unfocused", "help-dictation", "help-voice", "help-short", "help-long-phrase",
     ]
+
+    static let cloudHost = "speech.example.com"
 
     static let reasoningLimitReason = ProviderTransportError.limitBeforeAnswer(reasoningEvidence: true).rewriteFailureReason
 
@@ -137,9 +140,30 @@ enum HUDPreview {
             .loadingModel(mode: "Email")
         case "transcribing":
             .transcribing(mode: "Markdown")
+        case "cloud-recording":
+            .recording(mode: "Plain Dictation", level: 0.7, latchedTrigger: nil,
+                       speechBadge: DataBoundary.speechRecordingLabel(host: cloudHost))
+        case "cloud-recording-too-long":
+            .recording(mode: "Plain Dictation", level: 0.7, latchedTrigger: nil, speechBadge: DataBoundary.speechTooLongLabel)
+        case "cloud-sending":
+            .cloudTranscribing(mode: "Plain Dictation", status: DataBoundary.speechSendingLabel(host: cloudHost))
         case "cloud-transcribing":
             .cloudTranscribing(mode: "Plain Dictation", status: DataBoundary.speechTranscribingLabel(service: "Speech Service"),
                                offerBackup: true)
+        case "cloud-password-field":
+            .transcribing(mode: "Plain Dictation", note: DataBoundary.speechPasswordFieldLabel)
+        case "cloud-not-sent":
+            .complete(outcome: .inserted, mode: "Plain Dictation", notice: DataBoundary.speechFallbackNote(
+                SpeechAudio(fate: .notSent, reason: DataBoundary.speechRefusalReason(.offline, service: "Speech Service"),
+                            service: "Speech Service", model: "speech-model", textFromCloud: false)))
+        case "cloud-may-have-been-received":
+            .complete(outcome: .inserted, mode: "Plain Dictation", notice: DataBoundary.speechFallbackNote(
+                SpeechAudio(fate: .mayHaveBeenReceived, host: cloudHost, seconds: 4, reason: DataBoundary.speechTimedOutReason,
+                            service: "Speech Service", model: "speech-model", textFromCloud: false)))
+        case "cloud-cancelled":
+            .advisory(message: DataBoundary.speechCancelReceipt(
+                SpeechAudio(fate: .mayHaveBeenReceived, host: cloudHost, seconds: 4,
+                            service: "Speech Service", model: "speech-model", textFromCloud: false)) ?? "")
         case "waiting-front":
             .waitingForFront(mode: "Agent", host: "Example Agents")
         case "waiting-check":
