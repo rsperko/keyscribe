@@ -437,9 +437,10 @@ func providerLabel(_ provider: Connection.Provider) -> String {
 // A hosted preset (OpenRouter/Groq/Mistral) reads as its own name rather than generic "OpenAI-compatible";
 // a custom endpoint still reads "OpenAI-compatible". Mirrors the editor's rule so list and editor never
 // name the same connection differently.
-func serviceLabel(_ connection: Connection) -> String {
+func serviceLabel(_ connection: Connection, in presets: [ConnectionPreset] = AIServiceCatalog.all) -> String {
     let presetId = AIConnectionDraft.derivePresetId(
-        provider: connection.provider, baseURL: connection.baseUrl ?? "", authMethod: connection.authMethod)
-    let preset = ConnectionPreset.preset(id: presetId) ?? .custom
+        provider: connection.provider, baseURL: connection.baseUrl ?? "", authMethod: connection.authMethod,
+        in: presets)
+    let preset = ConnectionPreset.preset(id: presetId, in: presets) ?? .custom
     return preset.isManaged ? preset.name : providerLabel(connection.provider)
 }
