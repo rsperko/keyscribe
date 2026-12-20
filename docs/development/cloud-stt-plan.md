@@ -137,15 +137,15 @@ any other copied service. Copy uses `Branding.appName`.
 
 ### The seam (built in step 1)
 
-`TranscriptSource` (`Sources/KeyScribe/Take/TranscriptSource.swift:50-53`) is the one way a take gets its raw
-transcript: `acquire(_:modeSettled:)` takes the take's audio and returns `TranscriptOutcome` (`TranscriptSource.swift:11-16`) — the cleaned raw text, heard speech but no text (with the
-model's name), a `TranscriptFailure`, or abandoned. `TranscriptFailure` (`:18-48`) owns the failure wording, HUD action
-and usage failure, so a second source reports the same terminals. When the mode was not settled before transcription,
+`TranscriptSource` (`Sources/KeyScribe/Take/TranscriptSource.swift:74-76`) is the one way a take gets its raw
+transcript: `acquire(_:modeSettled:release:)` takes the take's audio and returns `TranscriptOutcome` (`:34`) — the cleaned
+raw text, heard speech but no text (with the model's name), a `TranscriptFailure`, or abandoned. `TranscriptFailure`
+(`:41`) owns the failure wording, HUD action and usage failure, so a second source reports the same terminals. When the mode was not settled before transcription,
 the controller settles it after `acquire` returns, so no source can skip that step. `OnDeviceTranscript`
-(`Sources/KeyScribe/Take/OnDeviceTranscript.swift:30-238`) is the on-device source: load with retry and deadline, the
+(`Sources/KeyScribe/Take/OnDeviceTranscript.swift:30`) is the on-device source: load with retry and deadline, the
 Apple Speech stand-in, transcription with empty-transcript recovery, WAV removal, and error mapping.
-`DictationController` holds the source (`DictationController.swift:55`, built at `:461`) and switches on the outcome
-in `transcribeAndInsert` (`:1647-1675`).
+`DictationController` holds both sources (`DictationController.swift:56-57`, built at `:487-490`) and switches on the
+outcome in `transcribeAndInsert` (`:1723`).
 
 ### The cloud source
 
@@ -156,9 +156,10 @@ in `transcribeAndInsert` (`:1647-1675`).
   (`Sources/KeyScribe/Adapters/EngineRegistry.swift:100`), so a cloud model never enters `SpeechModelCatalog`.
 - The controller holds both sources and chooses one per take at the press, from the app-wide setting, so the
   recording HUD can show the intended destination from the start.
-- `acquire` gains what the upload needs and the on-device source ignores: the release-time password-field check (today
-  started at `DictationController.swift:1654` and awaited only after the transcript, `:1680-1684`), the capture sample
-  rate (`:971`), and the take lease (`lease`, `:1947`; `TakeLease.stillWanted`, `Take/TakeLease.swift:20`), checked
+- `acquire` takes what the upload needs and the on-device source ignores: the capture sample rate in `TakeAudio`
+  (`DictationController.swift:1730`), and in `TakeRelease` (`Take/TranscriptSource.swift:28`) the release-time
+  password-field check (started at `DictationController.swift:1741`, awaited after the transcript at `:1775`) and the
+  take lease (`lease`, `:2044`; `TakeLease.stillWanted`, `Take/TakeLease.swift:20`), checked
   immediately before the request starts. `beginActing` stays for insertion. Awaiting the release-time check before
   the upload costs cloud takes one bounded AX walk, plus any snapshot adoption or mode probe still running (a browser
   URL probe is bounded at 0.6 s). On-device takes overlap the AX walk with transcription, and the mode settle too when
