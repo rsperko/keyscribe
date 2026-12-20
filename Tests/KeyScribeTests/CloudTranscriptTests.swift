@@ -4,6 +4,17 @@ import KeyScribeKit
 import Testing
 @testable import KeyScribeApp
 
+private final class InFlightUploadStub: URLProtocol, @unchecked Sendable {
+    private static let lock = NSLock()
+    nonisolated(unsafe) private static var attempts = (started: 0, stopped: 0)
+    static var counts: (started: Int, stopped: Int) { lock.withLock { attempts } }
+
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func startLoading() { Self.lock.withLock { Self.attempts.started += 1 } }
+    override func stopLoading() { Self.lock.withLock { Self.attempts.stopped += 1 } }
+}
+
 @MainActor
 struct CloudTranscriptTests {
     @MainActor
@@ -29,6 +40,7 @@ struct CloudTranscriptTests {
         let reply: String?
         let observeHUD: @MainActor @Sendable () -> Bool
         private(set) var requests = 0
+        private(set) var credentialLookups = 0
         private(set) var drewBeforeRequest = false
 
         init(online: Bool, key: String?, credentialGate: Gate?, reply: String?, observeHUD: @escaping @MainActor @Sendable () -> Bool) {
@@ -40,6 +52,7 @@ struct CloudTranscriptTests {
         }
 
         func credential(for connection: Connection) async throws -> String? {
+            credentialLookups += 1
             await credentialGate?.pause()
             return key
         }
@@ -95,7 +108,7 @@ struct CloudTranscriptTests {
     }
 
     enum RefusalCase: CaseIterable {
-        case flagOff, noSeam, missingConnection, notPermitted, anthropic, badConnection, modelNotOffered
+        case flagOff, noSeam, missingConnection, unnamedConnection, notPermitted, anthropic, badConnection, modelNotOffered
         case securePress, secureRelease, lateSecurePress, vadDidNotRun, tooLong, offline, dryRun, scripted, missingCredential
     }
 
@@ -122,7 +135,7 @@ struct CloudTranscriptTests {
         let refusal: RefusalCase?
 
         init(refusal: RefusalCase? = nil, stall: CancelStage? = nil, reply: String? = "cloud words [END]",
-             wavOnly: Bool = false, noSpeech: Bool = false) throws {
+             wavOnly: Bool = false, noSpeech: Bool = false, uploadOverride: (any CloudSpeechTranscribing)? = nil) throws {
             self.refusal = refusal
             directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
             let modesDir = directory.appendingPathComponent("modes")
@@ -142,6 +155,7 @@ struct CloudTranscriptTests {
                                         model: "", keyRef: "key", baseUrl: "https://speech.test/v1")
             var chosenModel = "speech-model"
             switch refusal {
+            case .unnamedConnection: connection.id = ""
             case .anthropic: connection.provider = .anthropic
             case .badConnection: connection.baseUrl = nil
             case .tooLong: connection.provider = .gemini; chosenModel = "gemini-transcribe-1"
@@ -174,9 +188,9 @@ struct CloudTranscriptTests {
                     return TargetSnapshot(bundleId: "test.bundle", isSecureField: refusal == .lateSecurePress)
                 }
                 if stall == .release { await gate.pause() }
-                return TargetSnapshot(bundleId: "test.bundle", isSecureField: refusal == .secureRelease || refusal == .securePress)
+                return TargetSnapshot(bundleId: "test.bundle", isSecureField: refusal == .secureRelease)
             }
-            let uploader: (any CloudSpeechTranscribing)? = refusal == .noSeam ? nil : cloud
+            let uploader: (any CloudSpeechTranscribing)? = refusal == .noSeam ? nil : uploadOverride ?? cloud
             let detector = Detector(modelUsed: refusal != .vadDidNotRun, presence: noSpeech ? .noSpeech : .speech)
             controller = DictationController(
                 settings: settings, provider: provider, config: ConfigCache(supportDir: directory),
@@ -230,6 +244,7 @@ struct CloudTranscriptTests {
         }
         await take.value
         #expect(await fixture.cloud.requests == 0)
+        #expect(await fixture.cloud.credentialLookups == (refusal == .missingCredential ? 1 : 0))
         #expect(await fixture.backup.transcriptions == 1)
         #expect(!fixture.observations.drawsSending)
         #expect(!FileManager.default.fileExists(atPath: fixture.capture.url.path))
@@ -260,16 +275,81 @@ struct CloudTranscriptTests {
         #expect(!FileManager.default.fileExists(atPath: fixture.capture.url.path))
     }
 
-    @Test func aLeaseInvalidatedAtTheSendingDrawNeverUploads() async throws {
+    @Test(arguments: [false, true])
+    func microphoneLossRetainsBackupWordsWithoutUploading(duringSendingDraw: Bool) async throws {
         let fixture = try Fixture()
         defer { fixture.clean() }
-        fixture.controller.hud.onDraw = { [capture = fixture.capture] state in
-            if case .transcribing(_, "Sending audio to speech.test…", _) = state { capture.lose() }
+        if duringSendingDraw {
+            fixture.controller.hud.onDraw = { [capture = fixture.capture] state in
+                if case .transcribing(_, "Sending audio to speech.test…", _) = state { capture.lose() }
+            }
         }
         try await fixture.start()
+        if !duringSendingDraw { fixture.capture.lose() }
         try await fixture.release().value
         #expect(await fixture.cloud.requests == 0)
+        #expect(await fixture.backup.transcriptions == 1)
         #expect(fixture.observations.inserted == nil)
+        #expect(fixture.controller.lastResult == "backup words")
+        guard case .error(let message, _, _, _)? = fixture.controller.hud.lastPresented else {
+            Issue.record("Expected a truncated capture message")
+            return
+        }
+        #expect(message.contains("Paste last dictation"))
+        #expect(fixture.controller.isIdleForScriptedTake)
+        #expect(!FileManager.default.fileExists(atPath: fixture.capture.url.path))
+    }
+
+    @Test func replacingTheSendingHUDWithAChoiceUsesBackup() async throws {
+        let fixture = try Fixture()
+        defer { fixture.clean() }
+        try await fixture.start()
+        let prompt = VoiceCommandChoicePrompt(id: 1, title: "Pick a window", rows: [], note: nil, shortcut: nil)
+        fixture.controller.hud.choices = { .init(answering: prompt, pending: prompt) }
+        var showedChoice = false
+        fixture.controller.hud.onDraw = { state in
+            if case .choice(prompt, .working, _) = state { showedChoice = true }
+        }
+        try await fixture.release().value
+        #expect(showedChoice)
+        #expect(await fixture.cloud.credentialLookups == 1)
+        #expect(await fixture.cloud.requests == 0)
+        #expect(await fixture.backup.transcriptions == 1)
+        #expect(fixture.observations.inserted == "backup words")
+    }
+
+    @Test func disablingCloudAfterThePressUsesBackupWithoutLookingUpCredentials() async throws {
+        let fixture = try Fixture()
+        defer { fixture.clean() }
+        try await fixture.start()
+        var settings = fixture.controller.settings
+        settings.features.setEnabled(false, for: .cloudTranscription)
+        fixture.controller.updateSettings(settings)
+        try await fixture.release().value
+        #expect(await fixture.cloud.credentialLookups == 0)
+        #expect(await fixture.cloud.requests == 0)
+        #expect(await fixture.backup.transcriptions == 1)
+        #expect(fixture.observations.inserted == "backup words")
+    }
+
+    @Test func cancellingAnInFlightUploadStopsItsURLSessionTaskAndInsertsNothing() async throws {
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [InFlightUploadStub.self]
+        let uploader = CloudSpeechUploader(
+            session: URLSession(configuration: config), keyProvider: { _ in .found("test-key") },
+            tokenCommandRunner: { _ in "test-token" }, tokenCache: TokenCommandCache(), isOnline: { true })
+        let fixture = try Fixture(uploadOverride: uploader)
+        defer { fixture.clean() }
+        try await fixture.start()
+        let take = try fixture.release()
+        try #require(await waitFor { InFlightUploadStub.counts.started == 1 })
+        fixture.controller.cancel()
+        await take.value
+        #expect(await waitFor { InFlightUploadStub.counts.stopped == 1 })
+        #expect(InFlightUploadStub.counts.started == 1)
+        #expect(await fixture.backup.transcriptions == 0)
+        #expect(fixture.observations.inserted == nil)
+        #expect(fixture.controller.lastResult == nil)
         #expect(fixture.controller.isIdleForScriptedTake)
         #expect(!FileManager.default.fileExists(atPath: fixture.capture.url.path))
     }

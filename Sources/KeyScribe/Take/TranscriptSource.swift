@@ -20,6 +20,7 @@ struct TakeAudio: Sendable {
 struct TakeRelease {
     let passwordFieldAtRelease: Task<Bool, Never>
     let lease: TakeLease
+    let isCurrent: @MainActor () -> Bool
 }
 
 enum TranscriptOutcome {

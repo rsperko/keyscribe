@@ -26,6 +26,20 @@ struct CloudSpeechTests {
         #expect(try !SettingsStore.encode(Settings.defaults).contains("[stt.cloud]"))
     }
 
+    @Test(arguments: ["connection = \"speech-service\"", "model = \"gpt-transcribe\"", ""])
+    func aPartialCloudChoiceDoesNotDiscardTheRestOfSettings(_ field: String) throws {
+        let settings = try SettingsStore.decode(from: """
+        schema_version = 1
+        [stt]
+        engine = "local-model"
+        [stt.cloud]
+        \(field)
+        """)
+        #expect(settings.stt.engine == "local-model")
+        #expect(settings.stt.cloud?.connection == (field.hasPrefix("connection") ? "speech-service" : ""))
+        #expect(settings.stt.cloud?.model == (field.hasPrefix("model") ? "gpt-transcribe" : ""))
+    }
+
     @Test func cloudFlagDefaultsOffPersistsAndElidesOffWithoutAVisibleToggle() throws {
         var settings = Settings.defaults
         #expect(!settings.features.isEnabled(.cloudTranscription))

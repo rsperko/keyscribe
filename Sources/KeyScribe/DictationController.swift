@@ -1676,20 +1676,21 @@ final class DictationController {
         // clicking a login form mid-recording). The press/adoption snapshots cannot see that, so re-probe at
         // commit and fold the result in before the rewrite and history read it (X-1). Started here so the AX
         // walk overlaps transcription; awaited just before Phase-B, so it costs no user-visible latency.
-        if releaseProbe != nil, Task.isCancelled || session?.identity !== identity {
+        if releaseProbe != nil, !ownsTake(identity) {
             try? FileManager.default.removeItem(at: url)
             return
         }
         let commitSecureProbe = releaseProbe ?? Task { @MainActor [snapshotAsync] in await snapshotAsync().isSecureField }
-        let release = TakeRelease(passwordFieldAtRelease: commitSecureProbe, lease: lease)
+        let release = TakeRelease(passwordFieldAtRelease: commitSecureProbe, lease: lease, isCurrent: { [weak self] in
+            guard let self else { return false }
+            return self.ownsTake(identity) && self.machine.state == .transcribing
+        })
         let audio = TakeAudio(url: url, audioSeconds: audioSeconds, samples: samples, reading: reading, sampleRate: sampleRate)
         let raw: String
         building.audioSeconds = audioSeconds
         let outcome = await transcriptSource.acquire(audio, modeSettled: !transcribesWithoutTheMode, release: release)
         if case .abandoned = outcome {
-            if releaseProbe != nil, !Task.isCancelled, session?.identity === identity, machine.state == .transcribing {
-                if captureWasLost { finishTruncatedCapture(transcript: "") } else { cancel() }
-            }
+            if releaseProbe != nil, release.isCurrent() { cancel() }
             return
         }
         if transcribesWithoutTheMode {
@@ -1977,14 +1978,17 @@ final class DictationController {
         set { agentOutput.noticeDelayOverride = newValue }
     }
 
+    private func ownsTake(_ identity: DictationIdentity?) -> Bool {
+        !Task.isCancelled && identity != nil && session?.identity === identity
+    }
+
     // The one definition of a take that may still act: not cancelled, its capture intact, still the current
     // take, its feature still on, no voice-command stop since the press, and the machine where acting is allowed.
     func lease(for feature: Feature? = nil, stopsAtPress: Int? = nil) -> TakeLease {
         let identity = session?.identity
         return TakeLease(
             stillWanted: { [weak self] in
-                guard let self, !Task.isCancelled, !self.captureWasLost, let identity,
-                      self.session?.identity === identity,
+                guard let self, self.ownsTake(identity), !self.captureWasLost,
                       feature.map(self.settings.features.isEnabled) ?? true,
                       stopsAtPress.map({ $0 == self.commandOutput.stops }) ?? true else { return false }
                 return self.machine.state == .transcribing || self.machine.state == .inserting

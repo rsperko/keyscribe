@@ -6,15 +6,32 @@ struct SourceRule: Sendable {
     let reason: String
     var exempt: @Sendable (String) -> Bool = { _ in false }
     var own: @Sendable (String) -> String? = { _ in nil }
+    var spansLines = false
 
     func violations(in files: [String: String]) -> [String] {
         let regex = try! NSRegularExpression(pattern: pattern)
         return files.keys.sorted().filter { !exempt($0) }.flatMap { path -> [String] in
-            let hits = files[path]!.components(separatedBy: "\n").enumerated().compactMap { index, line -> String? in
-                if line.trimmingCharacters(in: .whitespaces).hasPrefix("//") { return nil }
-                let checked = own(path).map { line.replacingOccurrences(of: $0, with: "", options: .caseInsensitive) } ?? line
-                let range = NSRange(checked.startIndex..., in: checked)
-                return regex.firstMatch(in: checked, range: range) == nil ? nil : "\(path):\(index + 1): \(line)"
+            let lines = files[path]!.components(separatedBy: "\n")
+            let owner = own(path)
+            let checked = lines.map { line in
+                if line.trimmingCharacters(in: .whitespaces).hasPrefix("//") { return "" }
+                return owner.map { line.replacingOccurrences(of: $0, with: "", options: .caseInsensitive) } ?? line
+            }
+            let hits: [String]
+            if spansLines {
+                let source = checked.joined(separator: "\n")
+                let range = NSRange(source.startIndex..., in: source)
+                hits = regex.matches(in: source, range: range).compactMap { match in
+                    guard let start = Range(match.range, in: source)?.lowerBound else { return nil }
+                    let index = source[..<start].filter { $0 == "\n" }.count
+                    return "\(path):\(index + 1): \(lines[index])"
+                }
+            } else {
+                hits = checked.enumerated().compactMap { index, line in
+                    guard !line.isEmpty else { return nil }
+                    let range = NSRange(line.startIndex..., in: line)
+                    return regex.firstMatch(in: line, range: range) == nil ? nil : "\(path):\(index + 1): \(lines[index])"
+                }
             }
             return hits.count > allowed[path, default: 0] ? hits : []
         }
@@ -64,9 +81,20 @@ enum SourceInvariants {
         gpuUnitNames,
         takeErrorsLogPrivately,
         SourceRule(
-            pattern: #"\bCloudSpeechUploader\s*\("#,
+            pattern: #"\bCloudSpeechUploader(?:\s*\.\s*init)?\s*\("#,
             allowed: ["Sources/KeyScribeMain/main.swift": 1],
-            reason: "Only the upstream entry point constructs the cloud speech uploader."),
+            reason: "Only the upstream entry point constructs the cloud speech uploader.",
+            spansLines: true),
+        SourceRule(
+            pattern: #"\.\s*transcribe\s*\(\s*wav\s*:"#,
+            allowed: ["Sources/KeyScribe/Take/CloudTranscript.swift": 1, "Sources/KeyScribe/CloudTranscribeCommand.swift": 1],
+            reason: "Only a policy-checked take or the development command can call the cloud speech uploader.",
+            spansLines: true),
+        SourceRule(
+            pattern: #"\bCloudSpeechRequest\s*\.\s*body\s*\("#,
+            allowed: ["Sources/KeyScribe/Adapters/CloudSpeechUploader.swift": 1],
+            reason: "Only the cloud speech uploader assembles a body carrying the user's recording.",
+            spansLines: true),
         SourceRule(
             pattern: #"multipart/form-data"#,
             allowed: ["Sources/KeyScribeKit/CloudSpeech.swift": 1],

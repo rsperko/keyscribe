@@ -4,6 +4,14 @@ public struct CloudSpeechChoice: Codable, Equatable, Sendable {
     public var connection: String
     public var model: String
 
+    private enum CodingKeys: String, CodingKey { case connection, model }
+
+    public init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        connection = try values.decodeIfPresent(String.self, forKey: .connection) ?? ""
+        model = try values.decodeIfPresent(String.self, forKey: .model) ?? ""
+    }
+
     public init(connection: String, model: String) {
         self.connection = connection
         self.model = model

@@ -1,6 +1,7 @@
 import Foundation
 import KeyScribeKit
 import Network
+import Synchronization
 
 protocol CloudSpeechTranscribing: Sendable {
     var isOnline: Bool { get }
@@ -28,25 +29,33 @@ struct CloudSpeechFailure: Error, CustomStringConvertible, Equatable {
 }
 
 public struct CloudSpeechUploader: CloudSpeechTranscribing, Sendable {
-    private let transport: ProviderTransport
+    private let makeTransport: @Sendable () -> ProviderTransport
     private let online: @Sendable () -> Bool
-    private static let pathMonitor: NWPathMonitor = {
+    private var transport: ProviderTransport { makeTransport() }
+
+    private static let networkPath: (monitor: NWPathMonitor, status: CloudSpeechPathStatus) = {
         let monitor = NWPathMonitor()
+        let status = CloudSpeechPathStatus()
+        monitor.pathUpdateHandler = { status.update($0.status) }
         monitor.start(queue: DispatchQueue(label: "CloudSpeechNetworkPath"))
-        return monitor
+        return (monitor, status)
     }()
 
-    public init() {
+    private static let liveTransport: ProviderTransport = {
         let config = URLSessionConfiguration.ephemeral
         config.httpShouldSetCookies = false
         config.urlCredentialStorage = nil
         config.urlCache = nil
         config.timeoutIntervalForRequest = 900
         config.waitsForConnectivity = false
-        let monitor = Self.pathMonitor
-        self.init(session: URLSession(configuration: config), keyProvider: { KeychainStore.lookup($0) },
-                  tokenCommandRunner: { try await TokenCommandRunner.run($0) }, tokenCache: .shared,
-                  isOnline: { monitor.currentPath.status != .unsatisfied })
+        return ProviderTransport(session: URLSession(configuration: config), keyProvider: { KeychainStore.lookup($0) },
+                                 tokenCommandRunner: { try await TokenCommandRunner.run($0) }, tokenCache: .shared,
+                                 now: { Date() })
+    }()
+
+    public init() {
+        makeTransport = { Self.liveTransport }
+        online = { Self.networkPath.status.isOnline }
     }
 
     init(
@@ -54,8 +63,9 @@ public struct CloudSpeechUploader: CloudSpeechTranscribing, Sendable {
         tokenCommandRunner: @escaping @Sendable (String) async throws -> String, tokenCache: TokenCommandCache,
         isOnline: @escaping @Sendable () -> Bool
     ) {
-        transport = ProviderTransport(session: session, keyProvider: keyProvider, tokenCommandRunner: tokenCommandRunner,
-                                      tokenCache: tokenCache, now: { Date() })
+        let transport = ProviderTransport(session: session, keyProvider: keyProvider, tokenCommandRunner: tokenCommandRunner,
+                                          tokenCache: tokenCache, now: { Date() })
+        makeTransport = { transport }
         online = isOnline
     }
 
@@ -90,6 +100,7 @@ public struct CloudSpeechUploader: CloudSpeechTranscribing, Sendable {
         request.httpBodyStream = InputStream(data: payload.body)
         request.setValue(String(payload.body.count), forHTTPHeaderField: "Content-Length")
         request.setValue(payload.contentType, forHTTPHeaderField: "Content-Type")
+        let transport = transport
         transport.applyAuth(credential, for: connection.provider, to: &request)
 
         let watch = CloudSpeechAttempt()
@@ -120,6 +131,14 @@ public struct CloudSpeechUploader: CloudSpeechTranscribing, Sendable {
         guard let text = try? CloudSpeechRequest.transcript(shape: shape, from: data) else { throw watch.failure(.badResponse) }
         return text
     }
+}
+
+final class CloudSpeechPathStatus: Sendable {
+    private let status = Mutex<NWPath.Status?>(nil)
+
+    var isOnline: Bool { status.withLock { $0 != .unsatisfied } }
+
+    func update(_ value: NWPath.Status) { status.withLock { $0 = value } }
 }
 
 private final class CloudSpeechAttempt: NSObject, URLSessionTaskDelegate, @unchecked Sendable {

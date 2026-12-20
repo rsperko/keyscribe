@@ -80,6 +80,17 @@ struct CloudSpeechUploaderTests {
                                    tokenCommandRunner: { _ in "test-token" }, tokenCache: TokenCommandCache(), isOnline: { true })
     }
 
+    @Test func onlyAConfirmedUnsatisfiedPathIsOffline() {
+        let path = CloudSpeechPathStatus()
+        #expect(path.isOnline)
+        path.update(.unsatisfied)
+        #expect(!path.isOnline)
+        path.update(.requiresConnection)
+        #expect(path.isOnline)
+        path.update(.satisfied)
+        #expect(path.isOnline)
+    }
+
     @Test func openAIPostsMultipartWithPCM16AndBearerAuth() async throws {
         SpeechStubProtocol.reset(status: 200, reply: #"{"text":"heard"}"#)
         let client = uploader()
