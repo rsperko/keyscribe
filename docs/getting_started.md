@@ -254,9 +254,11 @@ The on-device model you were using becomes the backup. It transcribes when macOS
 field, your Mac has no network connection, a recording is too long to upload, or a request is refused,
 fails, or times out. For a slow reply, click **Transcribe on this Mac** to use the backup for just
 that recording. On macOS 26 and later, deleting your last downloaded model makes Apple Speech the
-backup. Apple Speech can't transcribe every language, so if it doesn't support your Mac's language,
-keep a downloaded model. On macOS 15, you can't delete the last downloaded model while cloud speech
-is current.
+backup. Apple Speech can't transcribe every language: check its row in **Speech Models**, and if it
+says Apple Speech isn't available for your language without "Using Apple Dictation" in front, keep a
+downloaded model that covers your language. Apple Speech downloads its language files from Apple the
+first time it's used, so dictate once while online before you rely on it offline. On macOS 15, you
+can't delete the last downloaded model while cloud speech is current.
 
 ## 6. Add optional rewrite only when you want finished text
 
