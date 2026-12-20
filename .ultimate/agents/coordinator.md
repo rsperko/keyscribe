@@ -15,6 +15,25 @@ addTools: []
 - A review brief may mark only the user's own decisions as out of scope. A technical choice the branch made (compute
   units, defaults, thresholds, fallbacks) goes in as a claim for the reviewers to check, with what it was measured on.
 
+## Design briefs and the questions you ask
+
+- Every design brief, duel prompt and UX review carries memory `rick-product-stances` in its words. A guard or
+  extra step on a card says what users lose, not only the risk it covers.
+
+## Review findings
+
+- Group round-1 findings by mechanism. When one mechanism has two or more, the fix brief asks which state or
+  branch can be removed so the class goes away, before patching each case.
+- Estimates count tests at about 1:1 with code; the cloud speech phases ran about twice their first estimates.
+
+## Running the app on Rick's Mac
+
+- The clipboard is Rick's: save it before anything that writes it and restore it after, or check History and logs
+  instead. Live takes are `--dry-run` only.
+- Read keys only with `security find-generic-password -w`, never from a fresh, scratch or `/tmp` build, which
+  raises Keychain prompts that can hang on his screen. Say in a note before any step that may show a prompt.
+- With two KeyScribe apps running, target yours by process ID; never let a helper act on his running app.
+
 ## Stay within what was approved
 
 - When a build grows past twice the size the user approved, or a review round finds problems in code written to fix
