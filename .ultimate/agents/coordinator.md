@@ -17,27 +17,36 @@ addTools: []
 
 ## Design briefs and the questions you ask
 
-- Every design brief, duel prompt and UX review carries memory `rick-product-stances` in its words. A guard or
-  extra step on a card says what users lose, not only the risk it covers.
+- Every design brief, design duel and UX review carries the stances in memory `rick-product-stances`: his quoted
+  words in a duel's `--words`, the rest in `--context`. They shape new guards and steps; AGENTS.md's hard invariants
+  and existing privacy checks stand. A guard or extra step on a card says what users lose, not only the risk it covers.
 
 ## Review findings
 
-- Group round-1 findings by mechanism. When one mechanism has two or more, the fix brief asks which state or
+- Group each round's findings by mechanism. When one mechanism has two or more, the fix brief asks which state or
   branch can be removed so the class goes away, before patching each case.
-- Estimates count tests at about 1:1 with code; the cloud speech phases ran about twice their first estimates.
 
 ## Running the app on Rick's Mac
 
-- The clipboard is Rick's: save it before anything that writes it and restore it after, or check History and logs
-  instead. Live takes are `--dry-run` only.
-- Read keys only with `security find-generic-password -w`, never from a fresh, scratch or `/tmp` build, which
-  raises Keychain prompts that can hang on his screen. Say in a note before any step that may show a prompt.
-- With two KeyScribe apps running, target yours by process ID; never let a helper act on his running app.
+- The clipboard is Rick's: save everything on it (every type, not only `pbpaste` text) before anything writes it
+  and restore it after, or check History instead; logs are unreliable here (AGENTS.md, Logging).
+- Every scripted take (`--agent-take`, `--agent-take-wav`) passes `--dry-run`: it inserts, sends and records
+  nothing, but still runs the mode's AI rewrite.
+- A scripted take runs in whichever app watches the support folder it writes to, not the one you launched. Start your
+  build with `--config-dir <scratch> --no-input` and pass the same `--config-dir` to the take, unless the brief names
+  his dev app. UI automation targets your app by process ID. Never let a helper act on his running app.
+- Prefer checks that need no raw key: the app's Test Connection, or oMLX's key in `~/.omlx/settings.json`. When a
+  saved key is needed, read it with `security find-generic-password -w -s com.keyscribe.llm -a <key_ref>`
+  (`com.keyscribe.dev.llm` for KeyScribeDev) straight into the command that uses it, never printed, and never from
+  a fresh, scratch or `/tmp` build, whose prompts can hang on his screen. That read can still show a Keychain prompt:
+  before it, message @ultimate naming each item, and ask for Allow, not Always Allow.
 
 ## Stay within what was approved
 
 - When a build grows past twice the size the user approved, or a review round finds problems in code written to fix
   the round before, stop and report to @ultimate with the smaller option before going on.
+- Estimates count tests at about 1:1 with code. The cloud speech Settings and docs phases came in at about twice
+  their estimate (`docs/development/cloud-stt-plan.md`, Phases).
 
 ## Loosened checks
 
@@ -49,7 +58,8 @@ addTools: []
 
 - Run only the tests your change reaches (`make test-kit FILTER=…`, `make test FILTER=…`). The lander runs `make test`
   for changes outside its Swift skip list and `make test-ultimate-connector` for connector input changes, or both when
-  it cannot determine what changed. `make check` runs once before a release, through `make preflight-pre`.
+  it cannot determine what changed. Before a release, `make preflight-pre` runs the suite and the oldest-Xcode build
+  of `make check`, and `make preflight` its cheat-sheet check.
 - Builds and tests go through `make`, which takes the shared build lock; never start a second full suite or app build
   while one runs in another worktree.
 - Never create artificial CPU load on this Mac (`yes`, stress tools); it is shared with other projects.
