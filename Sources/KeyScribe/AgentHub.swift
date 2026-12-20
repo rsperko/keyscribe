@@ -3409,9 +3409,22 @@ final class AgentHub {
         }
         let handle = requests[request]?.handle ?? ""
         settle(request, report.withDraft ? .sentWithDraft(handle) : .sent(handle))
-        if let conversation, handingOff[conversation] == request, features(of: conversation).contains("steer") {
+        guard let conversation, handingOff[conversation] == request else { return }
+        if features(of: conversation).contains("steer") {
             handingOff[conversation] = nil
             releaseHeld()
+        } else {
+            awaitTurn(of: request, in: conversation)
+        }
+    }
+
+    private func awaitTurn(of request: String, in conversation: String) {
+        let (limit, sleep) = (handOffLimit, handOffSleep)
+        Task { [weak self] in
+            try? await sleep(limit)
+            guard let self, self.requests[request] == nil, self.handingOff[conversation] == request else { return }
+            self.handingOff[conversation] = nil
+            self.releaseHeld()
         }
     }
 

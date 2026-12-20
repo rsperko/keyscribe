@@ -1412,6 +1412,19 @@ struct AgentHubTests {
         #expect(transport.sent.count == 2)
     }
 
+    @Test func aSubmitTheAgentTakesWithoutStartingATurnHoldsTheNextMessageOnlyUntilTheHandOffLimit() async {
+        let (hub, transport, _, sleeps) = await gated()
+        async let first = hub.deliver("/compact", to: "claude:s1")
+        await untilSent(transport, 1)
+        hub.handle(.submitted(request: "r1", turn: ""))
+        #expect(await first == .sent("keyscribe"))
+        #expect(await hub.deliver("two", to: "claude:s1") == .queued("keyscribe"))
+        #expect(transport.sent.map(\.0.id) == ["r1"])
+        await pass(sleeps, .seconds(60))
+        await waitUntil { transport.sent.count == 2 }
+        #expect(transport.sent.map(\.0.id) == ["r1", "r2"])
+    }
+
     @Test(arguments: [false, true])
     func aConversationWithoutItsConnectorIsNotSentAndSaysToReloadOnlyWhenItsConnectorIsSetUp(_ enrolled: Bool) async {
         let (hub, _, registry, _) = makeHub()
