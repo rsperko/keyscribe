@@ -63,7 +63,7 @@ public struct ConfigRef: Hashable, Sendable {
 }
 
 public enum UsageEvent: Equatable, Sendable {
-    public static let schemaVersion = 4
+    public static let schemaVersion = 5
 
     case take(UsageTake)
     case agentDelivery(take: UUID, UsageAgentDelivery)
