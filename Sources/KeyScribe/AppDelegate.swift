@@ -446,13 +446,13 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
                 guard let self, let engine = self.provider.engine(id) else { return }
                 await self.controller.evictEngineForSettings(engine)
             },
-            onActiveChange: { [weak self] id in self?.setEngine(id) },
             onDictionaryMatchingChange: { [weak self] stt in self?.setSTT(stt) },
             deferWhileBusy: { [weak self] work in
                 guard let self else { work(); return }
                 self.controller.runWhenIdle(work)
             },
             replacedActiveId: launchEngineId == settings.stt.engine ? nil : settings.stt.engine)
+        Self.wireSpeechSelection(speechModels) { [weak self] in self?.selectSpeechEngine($0, $1) }
         Task { [speechModels] in await speechModels?.retestChangedRoutes() }
         controller.onModelPreparationChange = { [weak self] in self?.refreshStatus() }
         controller.onModelPreparationFailed = { [weak self] id in self?.speechModels.test(id) }
@@ -467,7 +467,6 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
             applyBeforeConnectionChange: { [weak self] in self?.setSTTBeforeConnectionChange($0) == true },
             apply: { [weak self] in self?.setSTT($0) })
         speechModels.attachCloudModels(cloudModels)
-        Self.wireLocalSpeechSelection(speechModels) { [weak self] in self?.selectSpeechEngine($0, $1) }
         configRepository.addChangeObserver { [weak self, weak cloudModels] in
             guard let cloudModels, cloudModels.isAvailable else { return }
             cloudModels.aiServices.reload()
@@ -904,7 +903,8 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func setEngine(_ id: String) { selectSpeechEngine(id, false) }
 
-    static func wireLocalSpeechSelection(_ model: SpeechModelsModel, select: @escaping (String, Bool) -> Void) {
+    static func wireSpeechSelection(_ model: SpeechModelsModel, select: @escaping (String, Bool) -> Void) {
+        model.onActiveChange = { select($0, false) }
         model.onLocalSelection = { select($0, true) }
     }
 

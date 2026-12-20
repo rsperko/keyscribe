@@ -114,11 +114,16 @@ struct CloudSpeechModelsTests {
         let (directory, repository) = makeRepository()
         defer { try? FileManager.default.removeItem(at: directory) }
         let service = connection()
-        try repository.upsertConnection(service)
-        let ai = AIServiceSettingsModel(repository: repository, permits: { _ in true })
+        var saved = connection()
+        saved.id = "saved"
+        var unsaved = connection()
+        unsaved.id = "unsaved"
+        for connection in [service, saved, unsaved] { try repository.upsertConnection(connection) }
+        let ai = AIServiceSettingsModel(repository: repository, permits: { _ in true }, saveAPIKey: { _, _ in true })
         var settings = enabledSettings()
         settings.features.setEnabled(flag, for: .cloudTranscription)
         settings.stt.cloud = .init(connection: service.id, model: "gemini-transcribe-1")
+        settings.stt.saveCloudModel(.init(connection: saved.id, model: "gemini-transcribe-1"))
         let uploader = Uploader()
         var changed = false
         let cloud = CloudSpeechModelsModel(settings: settings, aiServices: ai, uploader: hasUploader ? uploader : nil,
@@ -129,9 +134,15 @@ struct CloudSpeechModelsTests {
         #expect(ai.isUnused(service) == !available)
         if !available {
             await cloud.test(service.id)
+            #expect(ai.update(saved, apiKey: "stub"))
+            cloud.use(saved.id)
+            #expect(!changed)
+            cloud.setModel("gemini-transcribe-1", for: unsaved.id)
+            #expect(!cloud.addFromExistingConnection(unsaved.id))
+            #expect(cloud.addFromPreset(AIServiceCatalog.gemini) == nil)
             #expect(!changed)
             #expect(await uploader.credentialReads == 0)
-            #expect(ai.connections.contains(service))
+            #expect(ai.connections.map(\.id).sorted() == ["saved", "speech", "unsaved"])
         }
     }
 
@@ -216,26 +227,98 @@ struct CloudSpeechModelsTests {
         #expect(keysRemoved == (removesConnection ? [saved.keyRef] : []))
     }
 
-    @Test func removingTheLastUsableBackupIsBlockedButAnotherBackupIsNamed() {
-        var stt = enabledSettings().stt
-        stt.engine = "parakeet"
-        stt.cloud = .init(connection: "speech", model: "gemini-transcribe-1")
-        func makeModel(failed: Set<String>) -> SpeechModelsModel {
-            SpeechModelsModel(activeId: stt.engine, stt: stt, download: { _, _ in }, verify: { _ in .skipped },
-                              evictEngine: { _ in }, onActiveChange: { _ in }, onDictionaryMatchingChange: { _ in },
-                              initialInstalledIds: ["parakeet"], initialFailedIds: failed, removeFiles: { _ in },
-                              markInstalled: { _ in }, markRemoved: { _ in }, modelStatus: { _ in nil })
+    @Test(arguments: [true, false], ["only downloaded model", "apple speech usable"])
+    func lastBackupDeleteIsBlockedOnlyWhileCloudSpeechIsAvailable(available: Bool, situation: String) async throws {
+        let (directory, repository) = makeRepository()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        var settings = enabledSettings()
+        settings.features.setEnabled(available, for: .cloudTranscription)
+        settings.stt.engine = "parakeet"
+        let choice = CloudSpeechChoice(connection: "speech", model: "gemini-transcribe-1")
+        settings.stt.cloud = choice
+        let ai = AIServiceSettingsModel(repository: repository, permits: { _ in true })
+        var cloud: CloudSpeechModelsModel!
+        cloud = CloudSpeechModelsModel(settings: settings, aiServices: ai, uploader: Uploader(), isLocalUsable: { _ in true },
+                                       apply: { settings.stt = $0; cloud.sync(settings) })
+        defer { cloud = nil }
+        let appleUsable = situation == "apple speech usable"
+        let local = SpeechModelsModel(activeId: "parakeet", stt: settings.stt, download: { _, _ in }, verify: { _ in .skipped },
+                                      evictEngine: { _ in }, onDictionaryMatchingChange: { _ in },
+                                      initialInstalledIds: ["parakeet"], initialFailedIds: appleUsable ? [] : ["apple"],
+                                      removeFiles: { _ in }, markInstalled: { _ in }, markRemoved: { _ in }, modelStatus: { _ in nil })
+        local.attachCloudModels(cloud)
+        AppDelegate.wireSpeechSelection(local, select: AppDelegate.speechEngineSelection(
+            read: { settings.stt }, apply: { settings.stt = $0; cloud.sync(settings); local.syncSTT(settings.stt) }))
+        local.requestDelete("parakeet")
+        let blocked = available && !appleUsable
+        #expect(local.pendingDeleteBlockReason == (blocked ? "Cloud speech needs a downloaded model on this Mac as its backup." : nil))
+        #expect(local.pendingReplacementBackupName == (available && appleUsable ? "Apple Speech" : nil))
+        local.confirmDelete()
+        if blocked {
+            #expect(local.modelOperationOwner == nil)
+            #expect(local.isEngineUsable("parakeet"))
+            #expect(settings.stt.cloud == choice)
+            return
         }
-        let only = makeModel(failed: ["apple"])
-        only.requestDelete("parakeet")
-        #expect(only.pendingDeleteBlockReason == "Cloud speech needs a model on this Mac as its backup. A small one, such as Apple Speech, is enough.")
-        only.confirmDelete()
-        #expect(only.modelOperationOwner == nil)
-        #expect(only.isEngineUsable("parakeet"))
-        let multiple = makeModel(failed: [])
-        multiple.requestDelete("parakeet")
-        #expect(multiple.pendingDeleteBlockReason == nil)
-        #expect(multiple.pendingReplacementBackupName == "Apple Speech")
+        #expect(await waitFor { !local.isEngineUsable("parakeet") && local.modelOperationOwner == nil })
+        #expect(settings.stt.engine == (appleUsable ? "apple" : "parakeet"))
+        #expect(settings.stt.cloud == (appleUsable ? choice : nil))
+        #expect(settings.stt.cloudModels == [choice])
+    }
+
+    @Test func cloudBecomingCurrentWhileDeleteWaitsBlocksRemovalOfTheLastBackup() async throws {
+        let (directory, repository) = makeRepository()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        var settings = enabledSettings()
+        settings.stt.engine = "parakeet"
+        let ai = AIServiceSettingsModel(repository: repository, permits: { _ in true })
+        var cloud: CloudSpeechModelsModel!
+        cloud = CloudSpeechModelsModel(settings: settings, aiServices: ai, uploader: Uploader(), isLocalUsable: { _ in true },
+                                       apply: { settings.stt = $0; cloud.sync(settings) })
+        defer { cloud = nil }
+        var deferred: [() -> Void] = []
+        var removed: [String] = []
+        let local = SpeechModelsModel(activeId: "parakeet", stt: settings.stt, download: { _, _ in }, verify: { _ in .skipped },
+                                      evictEngine: { _ in }, onDictionaryMatchingChange: { _ in },
+                                      deferWhileBusy: { deferred.append($0) },
+                                      initialInstalledIds: ["parakeet"], initialFailedIds: ["apple"], removeFiles: { _ in },
+                                      markInstalled: { _ in }, markRemoved: { removed.append($0) }, modelStatus: { _ in nil })
+        local.attachCloudModels(cloud)
+        local.requestDelete("parakeet")
+        local.confirmDelete()
+        #expect(await waitFor { deferred.count == 1 })
+        settings.stt.cloud = .init(connection: "speech", model: "gemini-transcribe-1")
+        cloud.sync(settings)
+        local.syncSTT(settings.stt)
+        deferred[0]()
+        #expect(await waitFor { local.modelOperationOwner == nil })
+        #expect(removed.isEmpty)
+        #expect(local.isEngineUsable("parakeet"))
+    }
+
+    @Test(arguments: [false, true])
+    func destinationCaptionStatesTheEffectOnlyWhileCloudSpeechIsAvailable(available: Bool) throws {
+        let (directory, repository) = makeRepository()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let current = connection()
+        var saved = connection()
+        saved.id = "saved"
+        var plain = connection()
+        plain.id = "plain"
+        for connection in [current, saved, plain] { try repository.upsertConnection(connection) }
+        let ai = AIServiceSettingsModel(repository: repository, permits: { _ in true })
+        var settings = enabledSettings()
+        settings.features.setEnabled(available, for: .cloudTranscription)
+        settings.stt.cloud = .init(connection: current.id, model: "gemini-transcribe-1")
+        settings.stt.saveCloudModel(.init(connection: saved.id, model: "gemini-transcribe-1"))
+        let cloud = CloudSpeechModelsModel(settings: settings, aiServices: ai, uploader: Uploader(),
+                                           isLocalUsable: { _ in true }, apply: { _ in })
+        #expect(cloud.isAvailable == available)
+        #expect(ai.speechDestinationCaption(for: current) == (available
+            ? "Changing where this service connects removes its speech model, and speech switches to Apple Speech on this Mac." : nil))
+        #expect(ai.speechDestinationCaption(for: saved) == (available
+            ? "Changing where this service connects removes its saved speech model." : nil))
+        #expect(ai.speechDestinationCaption(for: plain) == nil)
     }
 
     @Test func presetsListEachProviderOnce() throws {
@@ -525,7 +608,7 @@ struct CloudSpeechModelsTests {
         #expect(settings.stt.cloudModels.isEmpty)
     }
 
-    @Test(arguments: [false, true], ["pick local", "delete backup", "delete service", "edit destination"])
+    @Test(arguments: [false, true], ["pick local", "delete service", "edit destination"])
     func savedChoiceRulesDoNotDependOnTheFlag(enabled: Bool, action: String) throws {
         let (directory, repository) = makeRepository()
         defer { try? FileManager.default.removeItem(at: directory) }
@@ -546,30 +629,52 @@ struct CloudSpeechModelsTests {
                                      evictEngine: { _ in }, onActiveChange: { _ in }, onDictionaryMatchingChange: { _ in },
                                      initialInstalledIds: ["parakeet"], initialFailedIds: ["apple"], modelStatus: { _ in nil })
         local.attachCloudModels(cloud)
-        AppDelegate.wireLocalSpeechSelection(local, select: AppDelegate.speechEngineSelection(
+        AppDelegate.wireSpeechSelection(local, select: AppDelegate.speechEngineSelection(
             read: { settings.stt }, apply: { settings.stt = $0 }))
         switch action {
         case "pick local": local.select("parakeet")
-        case "delete backup": #expect(local.deleteBlockReason(for: "parakeet") != nil)
         case "delete service": #expect(ai.delete(service))
         default:
             service.baseUrl = "https://speech.test/v2"
             #expect(ai.update(service, apiKey: nil))
         }
-        #expect(settings.stt.cloud == (action == "delete backup" ? choice : nil))
-        #expect(settings.stt.cloudModels == (["pick local", "delete backup"].contains(action) ? [choice] : []))
+        #expect(settings.stt.cloud == nil)
+        #expect(settings.stt.cloudModels == (action == "pick local" ? [choice] : []))
     }
 
-    @Test func addingAServiceDoesNotMintAnIdStillNamedBySpeech() throws {
+    @Test(arguments: ["on disk", "in memory", "unreadable settings"])
+    func addingAServiceDoesNotMintAnIdStillNamedBySpeech(source: String) async throws {
         let (directory, repository) = makeRepository()
         defer { try? FileManager.default.removeItem(at: directory) }
         var settings = Settings.defaults
         settings.stt.cloud = .init(connection: "gemini", model: "gemini-transcribe-1")
         settings.stt.saveCloudModel(.init(connection: "gemini-2", model: "gemini-transcribe-1"))
-        try SettingsStore.write(settings, to: directory)
+        switch source {
+        case "on disk": try SettingsStore.write(settings, to: directory)
+        case "in memory": repository.speechConnectionIDs = { settings.stt.cloudModels.map(\.connection) }
+        default:
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            try "schema_version = \"broken".write(
+                to: directory.appendingPathComponent(SettingsStore.fileName), atomically: true, encoding: .utf8)
+        }
         let ai = AIServiceSettingsModel(repository: repository, permits: { _ in true })
-        #expect(repository.connectionID(for: "Gemini", reusing: "gemini") == "gemini-3")
-        #expect(ai.addConnection(preset: AIServiceCatalog.gemini, model: "rewrite")?.id == "gemini-3")
+        let connector = AIServiceConnector(repository: repository, permits: { _ in true }, saveAPIKey: { _, _ in true },
+                                           deleteAPIKey: { _ in true }, testConnection: { _, _ in .passed })
+        let draft = AIConnectionDraft(name: "Gemini", provider: .gemini, model: "rewrite", baseURL: "", authMethod: .apiKey,
+                                      apiKey: "stub", tokenCommand: "", wireAPI: .auto)
+        let retried = repository.connectionID(for: "Gemini", reusing: "gemini")
+        let added = try #require(ai.addConnection(preset: AIServiceCatalog.gemini, model: "rewrite")?.id)
+        guard case .connected(let connected) = await connector.connect(draft: draft, reusingId: nil).outcome else {
+            Issue.record("The service did not connect")
+            return
+        }
+        let minted = [retried, added, connected.id]
+        if source == "unreadable settings" {
+            #expect(minted.allSatisfy { $0.hasPrefix("gemini-") && !["gemini-2", "gemini-3"].contains($0) })
+            #expect(Set(minted).count == 3)
+        } else {
+            #expect(minted == ["gemini-3", "gemini-3", "gemini-4"])
+        }
     }
 
     private func makeRepository() -> (URL, ConfigRepository) {

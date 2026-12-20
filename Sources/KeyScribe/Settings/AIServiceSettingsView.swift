@@ -146,8 +146,10 @@ final class AIServiceSettingsModel: ObservableObject {
     }
 
     func speechDestinationCaption(for connection: Connection) -> String? {
-        guard savedSpeechModel(for: connection) != nil else { return nil }
-        return "If this is your current speech model, changing its destination moves speech to \(backupName) on this Mac until you set it up again."
+        guard speechModel(for: connection) != nil else { return nil }
+        return isCurrentSpeechModel(connection)
+            ? "Changing where this service connects removes its speech model, and speech switches to \(backupName) on this Mac."
+            : "Changing where this service connects removes its saved speech model."
     }
 
     func speechDestinationWarning(from connection: Connection, to updated: Connection) -> String? {

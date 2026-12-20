@@ -182,13 +182,13 @@ final class CloudSpeechModelsModel: ObservableObject {
 
     @discardableResult
     func addFromPreset(_ preset: ConnectionPreset) -> String? {
-        guard presets.contains(preset), let connection = aiServices.addConnection(preset: preset, model: "") else { return nil }
+        guard isAvailable, presets.contains(preset), let connection = aiServices.addConnection(preset: preset, model: "") else { return nil }
         return addFromExistingConnection(connection.id) ? connection.id : nil
     }
 
     @discardableResult
     func addFromExistingConnection(_ id: String) -> Bool {
-        guard let connection = existingConnections.first(where: { $0.id == id }) else { return false }
+        guard isAvailable, let connection = existingConnections.first(where: { $0.id == id }) else { return false }
         if let model = CloudSpeechModels.offered(for: connection.provider)?.first {
             setModel(model, for: id)
         } else {
@@ -198,7 +198,7 @@ final class CloudSpeechModelsModel: ObservableObject {
     }
 
     func setModel(_ value: String, for id: String) {
-        guard let connection = connection(id), CloudSpeechModels.shape(for: connection.provider) != nil else { return }
+        guard isAvailable, let connection = connection(id), CloudSpeechModels.shape(for: connection.provider) != nil else { return }
         let model = value.trimmingCharacters(in: .whitespacesAndNewlines)
         if let offered = CloudSpeechModels.offered(for: connection.provider) {
             guard offered.contains(model) else { return }
@@ -233,7 +233,7 @@ final class CloudSpeechModelsModel: ObservableObject {
     }
 
     func use(_ id: String) {
-        guard savedModels.contains(where: { $0.id == id }), useBlocker(for: id) == nil else { return }
+        guard isAvailable, savedModels.contains(where: { $0.id == id }), useBlocker(for: id) == nil else { return }
         update { $0.useCloudModel(connection: id) }
     }
 

@@ -103,15 +103,17 @@ final class SpeechModelsModel: ObservableObject {
 
     var cloudModelIsCurrent: Bool { cloudModels?.current != nil }
 
+    private var cloudSpeechIsChosen: Bool { cloudModels?.isAvailable == true && stt.cloud != nil }
+
     func deleteBlockReason(for id: String) -> String? {
-        guard stt.cloud != nil, set.deletionConsequence(id) == .confirmLeavesNoUsableEngine else { return nil }
-        return "Cloud speech needs a model on this Mac as its backup. A small one, such as Apple Speech, is enough."
+        guard cloudSpeechIsChosen, set.deletionConsequence(id) == .confirmLeavesNoUsableEngine else { return nil }
+        return "Cloud speech needs a downloaded model on this Mac as its backup."
     }
 
     var pendingDeleteBlockReason: String? { pendingDeleteId.flatMap(deleteBlockReason(for:)) }
 
     var pendingReplacementBackupName: String? {
-        guard stt.cloud != nil, let id = pendingDeleteId,
+        guard cloudSpeechIsChosen, let id = pendingDeleteId,
               set.deletionConsequence(id) == .confirmActive else { return nil }
         var after = set
         after.delete(id)
@@ -125,7 +127,7 @@ final class SpeechModelsModel: ObservableObject {
     private let evictEngine: (String) async -> Void
     private let failedEvictionDeadlineSeconds: Double
     var onLocalSelection: ((String) -> Void)?
-    private let onActiveChange: (String) -> Void
+    var onActiveChange: (String) -> Void
     private let onDictionaryMatchingChange: (Settings.STT) -> Void
     private let removeFiles: (String) async throws -> Void
     private let markInstalled: (String) throws -> Void
@@ -146,7 +148,7 @@ final class SpeechModelsModel: ObservableObject {
         download: @escaping (String, @escaping @Sendable (ModelLoadProgress) -> Void) async throws -> Void,
         verify: @escaping (String) async -> ModelVerificationResult,
         evictEngine: @escaping (String) async -> Void,
-        onActiveChange: @escaping (String) -> Void,
+        onActiveChange: @escaping (String) -> Void = { _ in },
         onDictionaryMatchingChange: @escaping (Settings.STT) -> Void,
         deferWhileBusy: @escaping (@escaping () -> Void) -> Void = { $0() },
         initialInstalledIds: Set<String>? = nil,
@@ -536,6 +538,7 @@ final class SpeechModelsModel: ObservableObject {
                 return
             }
             let wasActive = set.activeId == id
+            let leavesNoEngine = set.deletionConsequence(id) == .confirmLeavesNoUsableEngine
             var markerRemoved = false
             do {
                 try markRemoved(id)
@@ -559,6 +562,7 @@ final class SpeechModelsModel: ObservableObject {
             deleting.remove(id)
             releaseModelOperation(id)
             if wasActive { onActiveChange(set.activeId) }
+            if leavesNoEngine { cloudModels?.useOnThisMac() }
             refreshSizes()
             rebuild()
         }

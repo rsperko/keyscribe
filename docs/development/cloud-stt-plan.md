@@ -31,7 +31,8 @@ These came from the project owner and are not reopened by step 2:
   the flag stays off).
 - **Add Cloud Model mirrors Add AI Service** in layout and wording.
 - **First run stays on this Mac.** The onboarding wizard never offers cloud transcription.
-- **One local model is always required as the backup**, so the app is never cloud-only.
+- **One local model is always required as the backup**, so the app is never cloud-only. On macOS 26 and later that
+  can be Apple Speech, which needs no downloaded model (see "Apple Speech as the backup" below).
 - **No special handling for fields of unknown type.** A field KeyScribe cannot check counts as a normal field. Only a
   field macOS confirms is a password field keeps the take on this Mac, which is today's gate, unchanged.
 - **Built regardless of the measurement.** No cloud model cleared the accuracy bar in `cloud_speech_findings.md`;
@@ -76,7 +77,8 @@ detail, and each choice shows its memory fact so a low-memory Mac can pick Apple
 Picking a local model while a cloud model is current makes that local model Current, exactly as **Use On This Mac**
 does. Deleting the Backup while other usable local models remain moves the Backup to the next one by today's rule, and
 the delete message names the new Backup. While a cloud model is current, deleting the last usable local model is
-blocked, and the delete action says why (a small model such as Apple Speech is enough). Press-time warm-up and the
+blocked, and the delete action says why. On macOS 26 and later Apple Speech is always usable, so this block only
+applies on macOS 15 or when Apple Speech failed its self-test. Press-time warm-up and the
 Apple Speech stand-in stay as they are, so the Backup is ready.
 
 ### Disclosure
@@ -289,8 +291,10 @@ Where S3 and S4 differ from the sections above, this list wins.
   name-only or key-only edit keeps it. Deleting a connection removes its cloud model whether or not the feature is
   available. Both editors warn under the destination fields. No tested endpoint is stored; out-of-app edits
   are used as written, and newly created connections cannot reuse an id still named by speech settings.
-- **Local selection and Backup protection:** picking a local model clears the saved cloud choice, and the last
-  usable Backup cannot be deleted while a saved cloud choice is current, even with the feature off.
+- **Local selection and Backup protection:** picking a local model clears the saved cloud choice. While the feature is
+  available, the last usable Backup cannot be deleted while a cloud choice is current. While it is not, that delete
+  goes ahead with the on-device wording and clears the saved cloud choice, so a cloud choice never comes back
+  without a Backup.
 - **Delete Cloud Model** also removes its sign-in only when no mode uses it and it has no rewrite model.
 - **Menu:** cloud items whose setup is incomplete are disabled; the menu and the Settings button share one check.
 - **Without the seam** nothing cloud shows, the Experimental toggle included, and the usage settings snapshot omits the
@@ -306,6 +310,25 @@ Where S3 and S4 differ from the sections above, this list wins.
   OpenAI-compatible server, both in `CloudTranscriptionPolicy` and in `speechConfigIssue`.
 - **Live check, 2026-12-20:** in KeyScribeDev, Test Connection on `gemini-transcribe-1` returned "Connection works".
   `gpt-transcribe` is still unchecked live.
+
+## Apple Speech as the backup (checked 2026-12-20)
+
+Rick asked (card 944) whether every supported Mac has Apple speech recognition, so a cloud model could be the only
+configured model with Apple Speech as the automatic backup.
+
+- **macOS 26 and later: already so.** The Apple Speech engine uses `SpeechAnalyzer` with `SpeechTranscriber`, falling
+  back to `DictationTranscriber` (`Adapters/AppleEngine.swift`); both exist only on macOS 26. Its catalog entry is
+  system-managed, so `SpeechModelSet` counts it as usable without a download and never as the last deletable model.
+  Deleting the last downloaded Backup while cloud is current therefore makes Apple Speech the Backup, and the delete
+  message names it. Its language files install from Apple's servers through `AssetInventory`, in the background;
+  a take whose Backup still lacks them while offline fails as "Could not load the speech model".
+- **Locales (macOS 27.0.1, this Mac):** `SpeechTranscriber` covers 45 locales and `DictationTranscriber` 54. A
+  system language outside both (Bulgarian or Estonian, for example) has no Apple Speech.
+- **macOS 15: not available.** The minimum is macOS 15 (`Package.swift`), where neither API exists and
+  `EngineRegistry.availableCatalog` leaves Apple Speech out. The older `SFSpeechRecognizer` would need a new engine,
+  the Speech Recognition permission (the app declares none), and on-device support that depends on Dictation
+  languages the user downloads in System Settings; the app cannot download them. The rule stays: on macOS 15 a
+  downloaded model is required while cloud is current.
 
 ## Guardrails as checks
 

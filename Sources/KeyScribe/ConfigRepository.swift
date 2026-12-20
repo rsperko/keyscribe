@@ -36,11 +36,15 @@ final class ConfigRepository {
 
     func connectionID(for name: String, reusing requested: String? = nil) -> String {
         let existing = ConnectionStore.loadOrDefault(supportDir: supportDir).connections.map(\.id)
-        var reserved = speechConnectionIDs()
-        if case .loaded(let settings) = SettingsStore.load(supportDir: supportDir) {
-            reserved += settings.stt.cloudModels.map(\.connection)
+        if let requested, existing.contains(requested) { return requested }
+        let saved: [String]
+        switch SettingsStore.load(supportDir: supportDir) {
+        case .loaded(let settings): saved = settings.stt.cloudModels.map(\.connection)
+        case .absent: saved = []
+        case .failed: return ConnectionStore.newID(for: "\(name) \(UUID().uuidString.prefix(8))", existing: existing)
         }
-        if let requested, existing.contains(requested) || !reserved.contains(requested) { return requested }
+        let reserved = speechConnectionIDs() + saved
+        if let requested, !reserved.contains(requested) { return requested }
         return ConnectionStore.newID(for: name, existing: existing + reserved)
     }
 

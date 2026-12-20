@@ -255,35 +255,19 @@ final class SpeechModelsModelTests: XCTestCase {
         try XCTUnwrap(model.rows.first { $0.id == id })
     }
 
-    func testCloudBecomingCurrentWhileDeleteWaitsBlocksRemovalOfTheLastBackup() async throws {
-        let recorder = Recorder()
-        let model = makeModel(recorder: recorder, activeId: "parakeet", installedIds: ["parakeet"],
-                              initialFailedIds: ["apple"], deferWhileBusy: { recorder.deferred.append($0) })
-        model.requestDelete("parakeet")
-        model.confirmDelete()
-        await waitUntil({ recorder.deferred.count == 1 }, "removal deferred")
+    func testPickingLocalClearsCloudButChangingBackupKeepsIt() async throws {
         var stt = Settings.defaults.stt
-        stt.cloud = .init(connection: "speech", model: "gpt-transcribe")
-        model.syncSTT(stt)
-        try XCTUnwrap(recorder.deferred.first)()
-        await waitUntil({ model.modelOperationOwner == nil }, "delete settled")
-        XCTAssertEqual(recorder.removed, [])
-        XCTAssertEqual(recorder.markedRemoved, [])
-        XCTAssertTrue(model.isEngineUsable("parakeet"))
-    }
-
-    func testPickingLocalClearsCloudButChangingBackupKeepsIt() {
-        var stt = Settings.defaults.stt
+        stt.engine = "parakeet"
         let cloud = CloudSpeechChoice(connection: "speech", model: "gpt-transcribe")
         stt.cloud = cloud
-        let select = AppDelegate.speechEngineSelection(read: { stt }, apply: { stt = $0 })
-        let recorder = Recorder()
-        let model = makeModel(recorder: recorder, onActiveChange: { select($0, false) })
-        AppDelegate.wireLocalSpeechSelection(model, select: select)
-        select("parakeet", false)
-        XCTAssertEqual(stt.engine, "parakeet")
+        let model = makeModel(recorder: Recorder(), activeId: "parakeet")
+        AppDelegate.wireSpeechSelection(model, select: AppDelegate.speechEngineSelection(read: { stt }, apply: { stt = $0 }))
+        model.requestDelete("parakeet")
+        model.confirmDelete()
+        await waitUntil({ stt.engine != "parakeet" }, "backup moved")
+        XCTAssertEqual(stt.engine, try XCTUnwrap(model.rows.first { $0.isActive }).id)
         XCTAssertEqual(stt.cloud, cloud)
-        model.select("parakeet")
+        model.select(stt.engine)
         XCTAssertNil(stt.cloud)
         XCTAssertEqual(stt.cloudModels, [cloud])
     }

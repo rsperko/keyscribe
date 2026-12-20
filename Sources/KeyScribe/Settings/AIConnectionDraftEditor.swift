@@ -106,6 +106,7 @@ struct AIConnectionDraftEditor: View {
                     if draft.selectedPreset.isCustom {
                         endpointRows
                     }
+                    destinationCaption
                     if draft.selectedPreset.isCustom || draft.selectedPreset.offersAuthChoice {
                         authenticationMechanismRow
                     }
@@ -167,6 +168,7 @@ struct AIConnectionDraftEditor: View {
                     .accessibilityIdentifier(AccessibilityID.Settings.AI.Editor.name)
                 if draft.selectedPreset.isCustom {
                     endpointRows
+                    destinationCaption
                     authenticationMechanismRow
                 }
                 credentialFields
@@ -276,7 +278,7 @@ struct AIConnectionDraftEditor: View {
         serviceTypeRow
     }
 
-    @ViewBuilder private var serviceTypeRow: some View {
+    private var serviceTypeRow: some View {
         HStack {
             Text("Service type")
             Spacer()
@@ -289,7 +291,6 @@ struct AIConnectionDraftEditor: View {
             .frame(maxWidth: 230, alignment: .trailing)
             .accessibilityIdentifier(AccessibilityID.Settings.AI.Editor.provider)
         }
-        destinationCaption
     }
 
     @ViewBuilder private var destinationCaption: some View {
@@ -316,7 +317,6 @@ struct AIConnectionDraftEditor: View {
         VStack(alignment: .leading, spacing: 4) {
             textRow("Base URL", value: draft.baseURL, prompt: "Required", validation: UserInputValidation.endpointIssue) { draft.baseURL = $0 }
                 .accessibilityIdentifier(AccessibilityID.Settings.AI.Editor.baseURL)
-            destinationCaption
             Text(presentation == .speech ? "Example: http://192.168.1.20:8000/v1" : "Example: http://127.0.0.1:11234/v1")
                 .font(.caption).foregroundStyle(.secondary)
             if draft.baseURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
