@@ -16,7 +16,7 @@ default and deeply configurable when you want it to be.**
 Power comes from composing data-driven modes, pipeline stages, regex, and prompt context.
 KeyScribe is not a scripting or plugin platform (YAGNI, `principles.md` §7).
 
-Speech recognition always runs **on-device** — audio never goes to the cloud. The text that
+Speech recognition runs **on-device** unless the user picks a cloud speech model. The text that
 STT produces then flows through a **staged command pipeline** that is as much of the product
 as the recognition itself: dictionaries, replacements, live edits, verbatim spans, and explicit
 data-boundary handling. An **optional** BYOK LLM rewrite step can polish the result — and because
@@ -25,11 +25,11 @@ the request and are restored after when they are found.
 
 ### Positioning in one line
 > *"Apple Dictation's simplicity, Superwhisper's power, and a privacy story neither cloud
-> tool can match — STT always local, rewrite is explicit and BYOK, and the data boundary is visible
-> before any optional cloud call."*
+> tool can match — STT local by default, cloud speech and rewrite are explicit choices, and the data boundary is visible
+> before dictation content is sent."*
 
 ### The wedge
-1. **Privacy-first, simple** — STT is always local; the default experience is clean and
+1. **Privacy-first, simple** — STT is on-device by default; the default experience is clean and
    unintimidating. Redaction + restoration reduce optional cloud rewrite payloads without pretending
    they are a security boundary.
 2. **Post-processing is the product.** The transform from raw speech to finished text is an
@@ -38,13 +38,17 @@ the request and are restored after when they are found.
    it never burdens a casual user. *Simple by default, powerful on demand.*
 
 ### Hard invariants
-- **STT is always on-device. There is no cloud STT, ever.**
-- **Exactly one STT engine is active at a time** — chosen globally in settings and used
-  everywhere. (Multiple named *LLMs* are allowed; STT is singular.) While the selected engine gets ready, a
-  take may go to Apple Speech instead, and the HUD says so.
-- **The only thing that may leave the machine is an explicit, user-keyed (BYOK) LLM call** — a mode's
-  rewrite, or Spoken replies' summary of an agent reply or description of a prompt it waits on — each only after redaction has
-  tokenized sensitive spans out of the payload, and each only to a connection the user chose for it.
+- **STT is on-device unless the user picks a cloud speech model.** Cloud transcription is experimental
+  and off by default. First run never offers cloud; builds without the uploader show no cloud controls.
+- **One app-wide speech choice, never per mode.** An on-device model remains installed as the Backup.
+  A refused or failed cloud take transcribes locally. While an on-device engine gets ready, a take may
+  go to Apple Speech instead, and the HUD says so.
+- **Only explicit, user-configured calls can send dictation content.** The speech uploader sends one
+  eligible take's audio to the chosen host after the HUD names it. A confirmed password field at the
+  press or release blocks the upload; an unknown field counts as normal. There is no audio redaction
+  or dictionary bias payload. Setup tests send shipped clips only. Speech preconnect is content-free
+  and credential-free. Separate LLM calls use the connection chosen for that purpose and run after text
+  redaction; see `AGENTS.md` for the outbound boundaries.
 - **Dictation is batch (commit-on-release) and inserts atomically** — one undo (⌘Z) removes
   the whole dictation.
 - **No telemetry, no analytics.** Speech, transcripts, and usage are never collected. The app ships no usage collector;
@@ -53,7 +57,7 @@ the request and are restored after when they are found.
 
 ### Non-goals
 - Cross-platform (macOS-only native Swift).
-- **Cloud STT** or required accounts.
+- Required accounts.
 - Wake-word / always-listening.
 - **Silence-based auto-stop (VAD endpointing).** Evaluated and declined — few valuable use cases,
   only a saved keystroke over the existing tap-to-toggle, the premium category deliberately avoids
@@ -95,8 +99,8 @@ The same app serves both via progressive disclosure.
                                                 ▼
   KEY selects its eligible mode (else Direct floor)  ─▶  INITIAL MODE  ──────────┐
                                                                                  │
-  mic audio ─▶ [ pre-STT ]  ─▶  LOCAL STT ENGINE  ─▶  raw transcript             │
-               (dictionary bias)   (ONE active engine — global, batch)           │
+  mic audio ─▶ [ pre-STT ]  ─▶  SPEECH MODEL      ─▶  raw transcript             │
+               (local bias only) (app-wide, batch)                           │
                                                 │                                │
                               ┌─────────────────┴───────────────────┐           │
                               │  trigger-PHRASE routing (post-STT)   │           │
@@ -130,9 +134,9 @@ The same app serves both via progressive disclosure.
                           feeds dictionary & replacements
 ```
 
-### 4.1 STT abstraction (always local, one active engine)
-**One STT engine is active globally.** The user picks it in settings; the whole app uses it. While it gets
-ready after an install or a macOS update, a take may go to Apple Speech instead, and the HUD says so
+### 4.1 STT abstraction (one app-wide speech choice)
+**One speech model is current globally.** The user picks it in settings; the whole app uses it. While an
+on-device model gets ready after an install or a macOS update, a take may go to Apple Speech instead, and the HUD says so
 (`docs/development/areas/stt-engines.md` Preparation and stand-in takes).
 The engine is resolved through a **single provider** (one source of truth, DRY) that returns the
 global selection — leaving room to make resolution **mode-aware later** without touching call
@@ -140,8 +144,8 @@ sites. There is no per-mode STT (YAGNI); the seam stays clean.
 
 **Batch, not streaming.** Most users run LLM post-processing, so live partial text is not needed:
 dictation commits on key-release, then runs the pipeline. The result is inserted as **one atomic,
-undoable action** (a single ⌘Z removes the entire dictation), which also covers local-only (no-LLM)
-use. Transcribing during capture was built for Apple Speech and retired on 2026-11-11: measured over
+undoable action** (a single ⌘Z removes the entire dictation), which also covers dictation without a rewrite.
+Transcribing during capture was built for Apple Speech and retired on 2026-11-11: measured over
 107 real-voice clips (`corpus/stt`), its word error rate matched batch (10.5% both ways), and over the 84
 clips long enough to stream, release→text fell from 110 ms (batch) to 85 ms — short of the 100 ms gain
 set as the bar for keeping a second transcription path. Batch with the press-time prewarm
@@ -400,7 +404,7 @@ What users informally call "the global hotkey" is just that Fn binding.
   specificity rule below), with an unconstrained bound mode as the fallback — so one key can drive a
   Slack-only mode without a spoken phrase in Slack and a plain mode everywhere else. **A press never
   silently borrows a different configured mode:** when no bound mode is eligible
-  here, the key falls through to the **Direct** floor (see below) — a plain, on-device dictation —
+  here, the key falls through to the **Direct** floor (see below) — dictation without a rewrite —
   **but only when Direct owns that key**. That precondition is what the documented same-key recipe
   supplies, and it is what makes the fall-through read as "the key started plain dictation" rather than
   as one mode's shortcut quietly running another mode. With Direct bound elsewhere the user never gave
@@ -497,9 +501,9 @@ navigation targets reached through a verb. Execution, **Preview a command**, and
 preview all go through one `VoiceCommandResolver.route` on the transcript after the mode's replacements,
 so a preview cannot disagree with what runs. If per-app scope is added, it breaks an equal-length tie in
 favor of the command scoped to the frontmost app before anything asks; it never outranks a longer name.
-It never inserts, pastes, copies, submits, or touches the clipboard. Recognition and resolution are local
-and the transcript is never sent to an AI service; the only network effect of its own is that opening a
-saved web place loads that site in the browser. It opens only apps and URLs the system or the user's file
+It never inserts, pastes, copies, submits, or touches the clipboard. Resolution is local and has no
+rewrite request. Transcription follows the app-wide speech choice (§4.1); opening a saved web place
+loads that site in the browser. It opens only apps and URLs the system or the user's file
 names, never a URL built from speech. **Spoken text reaches only an action's input the user marked with
 `{text}`**: for a script, the argv elements of a program started directly (`Process`, no shell) that contain
 the placeholder, so speech keeps those argument boundaries, never becomes extra arguments, and is never
@@ -589,9 +593,9 @@ catch-alls (and a constrained default could itself fail to match and drop to the
 so they are merged into Direct. The everyday mode is simply *whatever you bind to Fn* — Direct by
 default; bind a different mode there to change it.
 
-Direct is a **guaranteed minimal recipe** that can never be deleted, duplicated, made-default, or
-misconfigured to leak: **never an LLM rewrite, never context, never edit-in-place, no vocabulary of
-its own** (it relies on the **global** dictionary for recognition bias and **global** replacements).
+Direct is a **guaranteed minimal recipe** that can never be deleted, duplicated, or made-default: **never an LLM rewrite, never context, never edit-in-place, no vocabulary
+of its own** (it relies on the **global** dictionary and replacements). The app-wide speech choice
+still applies.
 A few fields *are* user-editable — its **trigger keys**, insertion method, trailing/submit, live-edits, trailing-punctuation trimming,
 and whether it **records to history** (it records per the global History setting by default; you can
 switch that off for Direct specifically). It occupies a reserved **system-mode id namespace** (a
@@ -664,8 +668,8 @@ checkboxes are **disabled and locked off** — visible/app/selection text is nev
 the deliberate resolution to the payload-leak problem: rather than run redaction over large untrusted
 context blocks (and miss things, best-effort), privacy mode simply **prevents context from leaving at
 all**, so the transcript after best-effort recognizable-span redaction is the only user content in
-the cloud payload. Context-aware
-rewrite and privacy are therefore mutually exclusive per mode by design.
+the rewrite payload. Context-aware rewrite and privacy are therefore mutually exclusive per mode
+by design. This does not alter cloud speech.
 
 - Opted-in context chunks are appended as **fixed, clearly-delimited blocks** in a stable order,
   alongside the mode's prompt and shared fragments. Prompt + system-prompt structure is designed in
@@ -920,7 +924,7 @@ carries a **`schema_version`**.
 
 | Capability | KeyScribe | Superwhisper | Wispr Flow | VoiceInk | Apple |
 |---|---|---|---|---|---|
-| STT always local (no cloud STT) | ✅ | ✅ (opt) | ❌ cloud | ✅ | ✅ |
+| On-device STT available | ✅ (default) | ✅ (opt) | ❌ cloud | ✅ | ✅ |
 | Pluggable engines | ✅ multiple | ✅ 2 | ❌ | ✅ 1 | n/a |
 | Per-context modes (data-driven) | ✅ | ✅ | ✅ | ✅ | ❌ |
 | Staged pipeline (pre/post STT+LLM) | ✅ **unique** | partial | ❌ | ❌ | ❌ |

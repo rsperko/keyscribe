@@ -4,11 +4,11 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>KeyScribe - Local-First Voice Dictation for macOS</title>
-  <meta name="description" content="KeyScribe is an open-source macOS dictation app with on-device speech recognition, no telemetry, spoken edits, local history, and optional BYOK AI rewrite modes.">
+  <meta name="description" content="KeyScribe is an open-source macOS dictation app with on-device speech recognition by default, no telemetry, spoken edits, local history, and optional BYOK AI rewrite modes.">
   <meta name="google-site-verification" content="SwiViM2YUiwbK11ZV3n_Xw7iKyWsXaFuUValPZIjzS8">
   <link rel="canonical" href="https://rsperko.github.io/keyscribe/">
   <meta property="og:title" content="KeyScribe - Local-First Voice Dictation for macOS">
-  <meta property="og:description" content="On-device speech recognition, no telemetry, spoken edits, and optional BYOK AI rewrite modes.">
+  <meta property="og:description" content="On-device speech recognition by default, no telemetry, spoken edits, and optional BYOK AI rewrite modes.">
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://rsperko.github.io/keyscribe/">
   <meta property="og:image" content="https://rsperko.github.io/keyscribe/assets/github-social-preview.png">
@@ -51,7 +51,7 @@
     <div class="hero__inner">
       <div class="eyebrow">Open source macOS dictation</div>
       <h1>Local-first voice dictation for macOS.</h1>
-      <p class="lede">KeyScribe turns speech into finished text wherever you type. Speech recognition always runs on your Mac, there is no telemetry or account, and optional rewrite modes use only providers you configure.</p>
+      <p class="lede">KeyScribe turns speech into finished text wherever you type. Speech recognition runs on your Mac unless you pick a cloud speech model. There is no telemetry or account, and optional rewrite modes use only providers you configure.</p>
       <div class="actions">
         <a class="button button--primary" href="download/">Download KeyScribe</a>
         <a class="button button--secondary" href="https://github.com/rsperko/keyscribe">View source</a>
@@ -60,7 +60,7 @@
   </header>
 
   <section class="trust">
-    <div><b>On-device speech</b><span>No cloud speech-to-text path.</span></div>
+    <div><b>On-device by default</b><span>Experimental cloud speech is off by default.</span></div>
     <div><b>No telemetry</b><span>No usage, transcript, or crash collection.</span></div>
     <div><b>No account</b><span>Install, grant permissions, and dictate.</span></div>
     <div><b>BYOK optional</b><span>Rewrite only when a mode enables it.</span></div>
@@ -90,12 +90,12 @@
     <div class="section__inner">
       <div class="section__head">
         <h2>Built for people who care where their words go.</h2>
-        <p>The default path stays local. Power features are explicit, inspectable, and mode-specific.</p>
+        <p>The default path stays local. Cloud speech is an app-wide choice; rewrite is set per mode.</p>
       </div>
       <div class="grid">
         <article class="card">
           <h3>Local speech recognition</h3>
-          <p>Audio is transcribed on your Mac by curated on-device engines. Model weights download on demand and are reused offline.</p>
+          <p>Audio stays on your Mac unless you choose a cloud model. With cloud speech, audio goes to the service you choose and an on-device model stays installed as a backup.</p>
         </article>
         <article class="card">
           <h3>Optional rewrite modes</h3>

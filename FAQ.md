@@ -61,14 +61,15 @@ downloads include the required bundled artifact.
 
 ### Does any of my speech or text get sent anywhere?
 
-Speech recognition is always on-device — your audio is never sent anywhere. The only things that can
-leave your Mac are optional, you-keyed LLM calls over a redacted payload: a mode's cleanup of your
-transcript, and, in the experimental Agent feature, the summary of an agent's reply that Spoken
-summaries reads aloud. Both are off unless you enable them. See [PRIVACY.md](PRIVACY.md) for the full picture.
+Your audio stays on your Mac unless you pick a cloud speech model. **Cloud transcription** is
+experimental and off by default. If you pick a cloud model, your dictation audio goes to that service,
+including for voice commands and agent requests, except in confirmed password fields. Redaction can
+hide patterns in text sent to an AI service, not in audio. AI rewrite and agent reply summaries are
+separate opt-ins. See [Privacy](PRIVACY.md) for the full picture.
 
 ### Which speech model should I pick?
 
-Every offered model runs fully on-device. **Settings ▸ Speech Models** lists what is available, with
+**Settings ▸ Speech Models** lists on-device models with
 each model's accuracy (Top, High, Good, or Lower), processing speed, size, and language coverage. Both
 labels compare a model with the current models on the list (models marked Legacy aside), so "Top
 accuracy" means no current model does noticeably better. Within one accuracy label, choose by
@@ -89,11 +90,16 @@ speed, languages, punctuation, or dictionary use. What to look for:
 - **Legacy:** a model marked Legacy still works but is being phased out; switch to the recommended
   model when convenient.
 
-You can switch engines anytime in **Settings ▸ Speech Models**; each is downloaded on first use.
-Alongside your first speech model, KeyScribe also fetches a tiny (~1 MB) voice-activity-detection model
-that runs on-device to tell whether a recording actually contains speech — so an accidental trigger with
-no talking inserts nothing instead of pasting stray text. Like every speech model, it never sends audio
-off your machine.
+You can switch models anytime in **Settings ▸ Speech Models**. Once set up, an on-device model can
+transcribe offline. KeyScribe checks for speech on your Mac so a silent recording inserts nothing.
+
+### How do I try cloud transcription or switch back?
+
+Turn on **Cloud transcription** under **Experimental features**, then go to **Settings ▸ Speech
+Models ▸ Cloud ▸ Add Cloud Model…**. Adding a model does not make it current. Pick it in **Speech
+Models** or in the menu bar's **Speech Model** list, where it is marked **(cloud)**. The choice applies
+app-wide, not per mode. Choose **Use On This Mac** or pick an on-device model to switch back.
+See [Adding a cloud speech model](docs/getting_started.md#add-a-cloud-speech-model-optional) for setup.
 
 ### Can I dictate in a language other than English?
 

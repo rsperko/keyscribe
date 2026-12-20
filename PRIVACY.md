@@ -8,8 +8,8 @@ not a legal privacy policy.
 
 | Data | Where it goes |
 | --- | --- |
-| Audio from the microphone | Transcribed on your Mac. Never uploaded by KeyScribe. |
-| Plain Dictation text | Processed and inserted on your Mac. No provider request. |
+| Audio from the microphone | Stays on your Mac unless you pick a cloud speech model. Then eligible dictations are sent to that service. |
+| Plain Dictation text | Processed and inserted on your Mac without a rewrite request. Speech model choice is separate. |
 | Optional rewrite text | Sent only to the provider or endpoint configured for that mode. |
 | Clipboard text inserted by voice | Tokenized before rewrite and restored locally; not sent as clipboard text. |
 | History | Local JSONL files under `~/Library/Application Support/KeyScribe/`. |
@@ -20,10 +20,7 @@ not a legal privacy policy.
 
 ## What never leaves your Mac
 
-- **Speech recognition is always on-device.** There is no cloud speech-to-text in KeyScribe, and
-  there is no setting that enables one. Your audio is transcribed locally by an engine running on
-  your machine.
-- **No telemetry, no analytics, no crash reporting.** KeyScribe does not collect or transmit speech,
+- **No telemetry, no analytics, no crash reporting.** KeyScribe does not collect speech,
   transcripts, usage data, or diagnostics. There is no account and no sign-in. The source has a hook another
   build made from it can use to count usage, such as how many dictations used each built-in mode, how they were
   started, how long they took, which settings are on (your modes and vocabulary only counted in ranges), and
@@ -90,12 +87,33 @@ When it runs:
 - Before the request is sent, recognizable sensitive spans may be **tokenized out** of the
   transcript or reply (the redaction wedge, below). A rewrite restores them locally in the response; a
   spoken summary never reads them aloud and says "a hidden value" instead.
-- Turn both off and KeyScribe itself makes no network calls after the initial one-time model
-  downloads, apart from the update check and the Apple Speech language files below.
+
+## Optional cloud transcription
+
+**Cloud transcription** is experimental and off by default. Adding a cloud speech model and picking
+it authorizes sending dictation audio to the host named in setup; there is no separate consent step.
+The choice applies to every dictation mode, including voice commands and agent requests. Redaction
+works on text only; it cannot hide anything in the audio. The provider's retention and prices apply,
+and it may bill an attempted transcription even if you use the backup's text. A custom `http` server
+receives audio without encryption between your Mac and that server.
+
+KeyScribe sends the recording as a 16-bit PCM WAV in one upload attempt to the chosen host, after
+the dictation HUD names it. No dictionary terms are sent with the audio. If macOS confirms a password
+field when you start or finish dictating, no audio is sent. A field KeyScribe cannot check counts as a
+normal field. KeyScribe may warm up the connection during recording with a HEAD request to the
+speech host that carries no content or credentials.
+
+The HUD shows `Cloud transcription · <host>` while recording when upload is allowed. Where History
+is enabled for the take, **Audio** says whether it was sent (with host and duration), may have been
+received, or wasn't sent (with the reason). **Text from** says which model produced the transcript or
+that there was no text. History shows a **Cloud transcription** badge for sent or possibly received
+audio. Cancelling after upload starts can still leave audio with the host; the HUD shows a receipt
+such as `Cancelled — audio sent to <host>`. Switching to the backup during a slow reply does not
+undo an upload either.
 
 ## Network use, in full
 
-KeyScribe only reaches the network for these things, and never to send your audio:
+KeyScribe reaches the network for:
 
 1. **Downloading speech models** — on-device engine weights are fetched on demand from their
    publishers (e.g. Hugging Face) the first time you select an engine, then cached locally and reused
@@ -111,7 +129,11 @@ KeyScribe only reaches the network for these things, and never to send your audi
    open the connection ahead of time so the cleanup comes back faster, and run the connection's token
    command if it has one; neither carries content, and both are skipped entirely when you are typing in
    a password field. A field whose type KeyScribe can't tell is treated as a normal field.
-3. **Checking for app updates** — KeyScribe periodically fetches a small update feed to see whether a
+3. **Cloud speech** — if you pick a cloud speech model, one upload attempt per eligible dictation
+   and the connection warm-up described above. **Test Connection** in cloud model setup sends a short
+   speech clip and a short silent clip shipped with the app, never your voice. The provider may bill for
+   the test.
+4. **Checking for app updates** — KeyScribe periodically fetches a small update feed to see whether a
    newer version is available, and downloads it only if you choose to install one. It asks before the
    first automatic check and you can turn it off. It carries no speech, transcript, or usage data —
    only the metadata any HTTP request unavoidably reveals (your IP address and the app/OS version); the
@@ -174,7 +196,7 @@ original text is substituted back in locally *after* the response returns. The m
 original lives in memory only — it is **never logged and never written to history**. A validation gate
 checks that every token sent to the model comes back exactly once, rejects stray token-looking text,
 and rejects empty responses before the result is used; on failure KeyScribe retries once more
-strictly, then falls back to the local transcript with a HUD notice. An answer about selected text may leave a
+strictly, then keeps the transcript before rewrite with a HUD notice. An answer about selected text may leave a
 token out or use it twice, since a summary naturally does; an invented or altered token still fails it, and
 a failed answer is reported and never read aloud.
 
@@ -183,16 +205,17 @@ sees when a span is recognized, but it cannot promise that every sensitive span 
 on the text produced by speech recognition, so it can miss content the recognizer verbalizes or
 normalizes, such as an email address transcribed as words. Treat it as a safety margin, not a
 boundary you can rely on for regulated or high-stakes data. If something must never reach a
-third-party provider, use Plain Dictation or another mode with LLM cleanup off that places text into an
-app you trust with it. The experimental Agent mode is not one: turning cleanup off does not
-prevent agent instructions from reaching a provider. KeyScribe sends your words unredacted to the
+third-party provider, choose an on-device speech model and use Plain Dictation or another mode with
+LLM cleanup off that places text into an app you trust with it. The experimental Agent mode is not
+one: turning cleanup off does not prevent agent instructions from reaching a provider. KeyScribe sends your words unredacted to the
 agent, which uses its own provider settings.
 
 ## Privacy mode and context are mutually exclusive
 
 Some modes can attach context to the LLM request to improve the rewrite. When a mode's **privacy
 toggle** is on, those context options are forced off and locked: the transcript, after best-effort
-recognizable-span redaction, is the only user content that can leave the machine for that mode.
+recognizable-span redaction, is the only user content sent with the rewrite. This setting does not
+change where your dictation audio goes.
 
 ## Where your data lives
 

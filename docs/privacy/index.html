@@ -4,10 +4,10 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>KeyScribe Privacy</title>
-  <meta name="description" content="KeyScribe transcribes speech on your Mac, collects no telemetry, and sends text only for optional BYOK rewrite modes you configure.">
+  <meta name="description" content="KeyScribe transcribes speech on your Mac by default, collects no telemetry, and lets you choose cloud speech and AI rewrite separately.">
   <link rel="canonical" href="https://rsperko.github.io/keyscribe/privacy/">
   <meta property="og:title" content="KeyScribe Privacy">
-  <meta property="og:description" content="On-device speech recognition, no telemetry, local history, and explicit optional rewrite boundaries.">
+  <meta property="og:description" content="On-device speech by default, opt-in cloud speech and rewrite, local history, and no telemetry.">
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://rsperko.github.io/keyscribe/privacy/">
   <meta property="og:image" content="https://rsperko.github.io/keyscribe/assets/github-social-preview.png">
@@ -33,13 +33,13 @@
     <div class="section__inner">
       <div class="section__head">
         <h1>Privacy in KeyScribe.</h1>
-        <p>Speech recognition is always local. Network use is limited to model downloads and optional BYOK rewrite calls for modes you enable.</p>
+        <p>Speech recognition runs on your Mac unless you choose a cloud speech model. Cloud transcription is experimental and off by default.</p>
         <p>While a model that takes minutes to get ready after a macOS update is selected, macOS can download Apple Speech's language files from Apple in the background. No audio or text is sent.</p>
       </div>
       <div class="grid">
         <article class="card">
-          <h3>Audio stays local</h3>
-          <p>There is no cloud speech-to-text mode. Your microphone audio is transcribed on your Mac.</p>
+          <h3>Audio stays local by default</h3>
+          <p>If you pick a cloud speech model, dictation audio goes to its host, including voice commands and agent requests. Confirmed password fields stay on your Mac. Redaction does not apply to audio.</p>
         </article>
         <article class="card">
           <h3>No telemetry</h3>
@@ -47,7 +47,7 @@
         </article>
         <article class="card">
           <h3>Optional rewrite</h3>
-          <p>Text can leave your Mac only when a mode uses a provider or endpoint you configured.</p>
+          <p>Rewrite sends text to the provider or endpoint you configured for that mode.</p>
         </article>
       </div>
     </div>
@@ -64,7 +64,7 @@
         <li>History is local JSONL under Application Support.</li>
         <li>Redaction maps live in memory only when a recognizable span is found.</li>
         <li>Redaction depends on what speech recognition produced, so it can miss sensitive content.</li>
-        <li>For content that must never reach a provider, use Plain Dictation or another no-rewrite mode.</li>
+        <li>For dictations that must not reach a provider, use an on-device speech model and a no-rewrite mode.</li>
       </ul>
       <p><a href="https://github.com/rsperko/keyscribe/blob/main/PRIVACY.md">Read the full privacy document</a></p>
     </div>

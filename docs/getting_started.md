@@ -211,8 +211,8 @@ edits**.
 
 ## 5. Pick the local speech model that fits your use
 
-All speech recognition in KeyScribe is on-device. The model choice is about speed, accuracy, memory,
-disk use, language support, and dictionary behavior.
+Speech recognition runs on your Mac by default. First run only offers on-device models. Choose based
+on speed, accuracy, memory, disk use, language support, and dictionary behavior.
 
 Start with the default compact English model. Then open Settings > Speech Models if you need a
 different tradeoff:
@@ -230,9 +230,35 @@ The reference numbers and the local benchmark workflow are in
 Checkpoint: choose one model for a full day before switching again. Short A/B tests can overvalue a
 single lucky or unlucky sentence.
 
+### Add a cloud speech model (optional)
+
+**Cloud transcription** is experimental and off by default. If it is available in your build, turn it on
+under **Experimental features**, then open **Settings ▸ Speech Models ▸ Cloud ▸ Add Cloud Model…**.
+Choose a provider or reuse a sign-in from an existing AI service. Saved keys stay in Keychain.
+Pick a model such as Gemini's `gemini-transcribe-1` or OpenAI's `gpt-transcribe`. For a custom
+OpenAI-compatible server, such as a Whisper server on your network, enter the model name yourself.
+**Test Connection** sends a short speech clip and a short silent clip that ship with the app, not your
+voice. A custom model must return text for the speech clip and nothing for the silent clip. The
+provider may charge for the test.
+
+Adding and picking the model authorizes sending dictation audio to the host named in setup. There's
+no separate confirmation. The provider's retention and prices apply; setup links to pricing. If you use an `http` server, audio is not
+encrypted between your Mac and that host. Text redaction does not apply to audio.
+
+The **Speech for dictation** card shows **Current** and **Backup on this Mac**. Pick the current model
+here in **Speech Models** or from the menu bar's **Speech Model** list. Models marked **(cloud)** are
+used for every dictation until you change the choice, including voice commands and agent requests.
+There is no per-mode setting. Choose **Use On This Mac** or pick an on-device model to switch back.
+
+The on-device model you were using becomes the backup. It transcribes when macOS confirms a password
+field, your Mac has no network connection, a recording is too long to upload, or a request is refused,
+fails, or times out. For a slow reply, click **Transcribe on this Mac** to use the backup for just
+that recording. You can't delete the last on-device model while cloud speech is current; a small model
+such as Apple Speech is enough.
+
 ## 6. Add optional rewrite only when you want finished text
 
-Plain dictation does not need an AI service. Add one only when you want KeyScribe to rewrite the local
+Plain Dictation does not use an AI rewrite service. Add one if you want a mode to rewrite the
 transcript before insertion.
 
 What rewrite is good for:
@@ -250,7 +276,7 @@ language in Settings > Speech Models.
 
 What it is not:
 
-- Cloud speech recognition. Audio still stays local.
+- Cloud speech recognition. Rewrite works on text; the app-wide speech model decides where the audio goes.
 - A KeyScribe-hosted service. Requests go to the provider or endpoint you configure.
 - Required for everyday dictation.
 
@@ -285,7 +311,7 @@ A few good first modes:
 
 | Mode | Use it for | Needs AI service |
 |---|---|---|
-| Plain Dictation | Local transcript at the cursor. | No |
+| Plain Dictation | Transcript at the cursor. | No |
 | Cleanup | Clean up rough speech without changing the meaning. | Yes |
 | Message | Short chat-style messages. | Yes |
 | Email | A polished email shape from rough speech. | Yes |
@@ -455,7 +481,7 @@ Possible inputs:
 
 Privacy controls:
 
-- Speech recognition is always local.
+- Dictation audio stays on your Mac unless you pick a cloud speech model.
 - AI rewrite is optional and uses your configured service.
 - Best-effort redaction can tokenize recognizable sensitive spans before a rewrite and restore them
   on your Mac afterward.
@@ -464,8 +490,8 @@ Privacy controls:
 - A mode can be excluded from local history.
 
 Use privacy mode when a rewrite should send only the transcript, with context forced off and
-recognizable-span redaction attempted. Leave AI rewrite off entirely for content that must never
-reach a provider.
+recognizable-span redaction attempted. For dictations that must not reach a provider, use an
+on-device speech model and turn off AI rewrite.
 
 Checkpoint: open History after a rewritten dictation and inspect Details. You should be able to tell
 which mode ran, whether redaction applied, whether context was sent, and which provider/model handled
@@ -473,8 +499,10 @@ the rewrite.
 
 ## 11. Use history as an audit trail and correction surface
 
-History is local JSONL under `~/Library/Application Support/KeyScribe/history/`. Audio is never saved.
-Password-field dictations are never saved.
+History is stored on your Mac and does not save your dictation audio. Password-field dictations are
+never saved. For cloud speech, check **Audio** and **Text from** in History to see what was sent and
+which model returned the text. If the mode is excluded from History or History is off, the dictation
+HUD is your only receipt.
 
 Open menu bar > History to:
 

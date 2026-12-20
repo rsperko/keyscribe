@@ -92,7 +92,7 @@ while you reproduce it:
 
 ### `local_fallback`
 
-The AI rewrite did not complete, so your local transcript was kept. The `fallback:` line beneath the
+The AI rewrite did not complete, so the transcript before rewrite was kept. The `fallback:` line beneath the
 row gives the reason. Note that this outcome replaces `inserted`/`copied`, so it does not tell you
 how the text was delivered — if the text also never appeared, treat it as the `inserted` case above.
 
@@ -117,7 +117,7 @@ the `insertion` alternatives described under `inserted` above.
 
 ### No row at all
 
-Three cases produce a dictation with no history record. If nothing was said, or the microphone heard
+If nothing was said, or the microphone heard
 nothing, the dictation stops before any text exists — nothing is transcribed, inserted, or written to
 history, and the HUD tells you so at the time. If the focused field was a password field, delivery is
 diverted to the clipboard and nothing is written to history by design. Otherwise, check whether
@@ -188,6 +188,14 @@ software to route it into a mix that the interface sends on inputs 1 and 2 and t
 The `Model load failures` section of the `--diagnose` output lists recent failures with the model and
 the error. A `timeout` entry usually means the first cold load was slow rather than broken — try
 again. Repeated failures for one model are worth reporting with that section included.
+
+## A cloud speech model is slow or the backup took over
+
+If the reply is slow, choose **Transcribe on this Mac** in the dictation HUD. That uses your backup
+for this recording only; it does not take back audio that may have reached the service. In History,
+check **Audio** for what was sent and **Text from** for which model returned text. For a connection
+problem, try **Test Connection** in the cloud model's settings. It sends clips shipped with the app,
+not your voice. To switch back for all dictations, choose **Use On This Mac** in **Speech Models**.
 
 ## Reporting a problem
 

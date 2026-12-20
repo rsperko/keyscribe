@@ -100,7 +100,8 @@
   `received` — the provider's raw reply, verbatim (pre-enforcement, carrying `⟦SN:…⟧` tokens like
   `prompt`, never their originals) — behind History's "Show exactly what was received". Old rows
   lacking optional fields decode as absent — History renders without the corresponding line. Audio
-  and the redaction map are never stored.
+  and the redaction map are never stored. An optional `speech_audio` records the upload status and
+  transcript source for a dictation with a cloud speech model; it does not contain the recording.
   Support fields, all optional and absent on older rows: `app_version` and `os_version` (what the
   dictation ran on), `target_app` (bundle id of the app focused when the dictation started — where the text was meant to
   go, even if it was diverted), `delivery_attempted` (the insertion action chosen before actuating, as
@@ -872,7 +873,7 @@ context = { app = true, preceding_text = false }
 | `output` | enum | `cursor` \| `replace_selection` \| `speak` \| `voice_command` \| `agent`. `speak` answers the spoken request about the selected text and reads the answer aloud; the selection is not changed. It needs `source = "selection"` (a file that pairs it with `dictation` fails to load), runs only while the `ask_about_selection` experimental flag is on, and ignores the insertion, `trailing`, `submit`, and context settings: only the selection and the spoken request are sent. `voice_command` is the Voice Commands system mode's output: the take is run as a command (`voice_commands.toml`) and nothing is inserted. `agent` is the Agent system mode's output: the take goes to an agent conversation ("Agent bridge" above). Any other mode file that sets either fails to load. |
 | `[agent]` | table | Retired. An earlier version used `target` to fix where a take without a name goes. `current` and `focused` (the old default) are ignored silently and dropped the next time the mode is saved (`ModeStore.retiredKeys(in:)`); a fixed conversation name or `ask` is ignored too but reported as a key with no effect, so the Agent mode says unnamed takes no longer go there and asks for the line to be removed. A take without a name always goes to the conversation the front terminal shows when the take starts, if that can be confirmed in the window that had focus, without asking for access, shortly after release at the latest; with none, it is held and nothing is sent. |
 | `commands.live_edits` | bool | Opt-in to the spoken-command list (insert new line, insert new paragraph, insert tab character, scratch that, **insert clipboard contents**, **begin/end verbatim**). |
-| `commands.privacy` | bool | Opt-in to best-effort redaction. When true, **context is forced off** — `ai_rewrite.context` is locked to all-false so only the redacted transcript leaves. |
+| `commands.privacy` | bool | Opt-in to best-effort redaction. When true, **context is forced off** — `ai_rewrite.context` is locked to all-false so only the redacted transcript goes to the rewrite service. Does not change the app-wide speech choice. |
 | `commands.numbers` | bool | Opt-in to inverse text normalization ("twenty five" → "25"); bails on ambiguous/year-like runs. |
 | `dictionary` | table | `include_global` + `words[]`. |
 | `replacements` | table | `include_global` + `rules[]` of `{heard, replace, regex}`. |
@@ -1739,7 +1740,9 @@ schema_version = 1
 load_on_login = false
 
 [stt]
-engine = "parakeet-ultra"       # the single active engine (default: Parakeet Ultra)
+engine = "parakeet-ultra"       # on-device choice, or Backup when cloud is current
+# cloud = { connection = "<id>", model = "<model>" }
+# cloud_models = [{ connection = "<id>", model = "<model>" }]
 eviction = "fastest"            # "fastest" | "balanced" | "frugal" (default: fastest)
 # Governs both STT-model residency AND idle microphone warm-up (the input unit is kept prewarmed for
 # instant starts). Fastest = model loaded + mic held warm (periodic binding refresh); Balanced = both
@@ -1857,6 +1860,15 @@ paste_last_dictation = ""                        # canonical chord; "" = off (de
 > to hear it. With `enabled` on, a dictated turn that starts waiting for
 > approval or an answer, or whose connector stays gone mid-turn, is announced with a fixed notice whether or not
 > `connection` is set; notices never call a service. Nothing is stored.
+
+> **`[stt]`** — Optional `cloud` is the current app-wide speech choice, an inline table with
+> `connection` (the AI service id from `connections.toml`) and `model` (the speech model id).
+> `cloud_models` is the saved list of those tables, one per connection. Adding to the list does not
+> make a model current. With no `cloud` choice, speech uses `engine`; while cloud is current,
+> `engine` is the on-device Backup. `cloud_transcription` must be enabled and the build must support
+> cloud speech to use the cloud choice. These keys are additive and do not change `schema_version`.
+> Connections keep their sign-in settings in `connections.toml` and saved keys in Keychain; neither
+> `[stt]` key stores credentials or changes the connection's rewrite model.
 
 > **`[audio]`** — `input_device_uid` is a CoreAudio UID (stable across reconnect, unlike the ephemeral
 > device id), resolved live at each bring-up: the preferred device if present, else the system default.

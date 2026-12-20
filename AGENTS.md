@@ -41,6 +41,8 @@ before you edit code in its area.
   regardless, and a focused secure field neuters the mode so none fires there. A take whose selected cloud speech
   model passes the press-time policy also sends one bodyless, auth-less HEAD to its speech endpoint's origin
   through `CloudSpeechUploader`, only after the mode and secure-aware field read settle. It does not look up credentials.
+  **Test Connection** for a cloud speech model sends only the speech and silent clips shipped with the app,
+  not user content.
 - **No telemetry, no analytics.** Speech, transcripts, and usage are never collected. The app ships no usage
   collector and no path that stores or sends usage: `UsageSink` is a content-free seam a separate build may fill
   from its own entry file, nil by default (`docs/development/areas/build-and-release.md`).

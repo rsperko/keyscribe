@@ -1,10 +1,10 @@
 # KeyScribe
 
-**Local-first voice dictation for macOS. On-device speech, no telemetry, powerful modes when you
+**Local-first voice dictation for macOS. On-device speech by default, no telemetry, powerful modes when you
 want them.**
 
 KeyScribe turns speech into finished text wherever you type. Hold a key, say the thought, release,
-and the result lands in the app you're already using. Plain Dictation stays entirely on your Mac.
+and the result lands in the app you're already using. By default, Plain Dictation stays entirely on your Mac.
 Optional rewrite modes can polish, format, or edit text through a provider and key you configure.
 
 <p align="center">
@@ -50,9 +50,9 @@ macOS 26+.
 
 | Capability | What it means |
 | --- | --- |
-| **On-device speech only** | Audio never leaves your Mac. There is no cloud STT mode. |
+| **On-device speech by default** | Audio stays on your Mac unless you pick a cloud speech model (experimental, off by default). |
 | **No account, subscription, or telemetry** | KeyScribe does not collect usage, speech, transcripts, diagnostics, or crash reports. |
-| **Plain Dictation without an LLM** | The default mode inserts local transcript text with live edits, vocabulary, and replacements. |
+| **Plain Dictation without an LLM** | The default mode inserts the transcript with live edits, vocabulary, and replacements. |
 | **Modes instead of one global prompt** | Route by trigger key, app, URL, window title, menu choice, or spoken suffix such as `as an email`. A shortcut scoped to certain apps stays out of the way everywhere else. |
 | **Spoken edits before insertion** | Say line breaks, paragraphs, tabs, `scratch that`, verbatim spans, or `insert clipboard contents`. |
 | **Optional BYOK rewrite** | Hosted or local OpenAI-compatible providers can polish, format, or rewrite text only for modes you enable. |
@@ -90,7 +90,7 @@ A few of the starter modes:
 
 | Mode | Use it for | Requires rewrite |
 | --- | --- | --- |
-| Plain Dictation | Local transcript at the cursor. | No |
+| Plain Dictation | Transcript at the cursor. | No |
 | Cleanup | Same meaning, cleaner text. | Yes |
 | Email | A rough thought shaped into an email. | Yes |
 | Edit Selection | Select text, speak an instruction, replace the selection. | Yes |
@@ -108,27 +108,25 @@ dictate plainly outside those apps.
 
 ## Privacy Boundary
 
-Speech recognition is always local. KeyScribe touches the network only for:
-
-1. Downloading on-device speech model weights. While a model that takes minutes to get ready after a
-   macOS update is selected, macOS can download Apple Speech's language files from Apple in the
-   background. No audio or text is sent.
-2. Optional BYOK rewrite calls for modes you enable.
+Your audio stays on your Mac unless you pick a cloud speech model. **Cloud transcription** is
+experimental and off by default. If you choose a cloud model, dictation audio goes to the service you
+picked, including for voice commands and agent requests. Confirmed password fields stay on your Mac.
+Choose **Use On This Mac** in **Speech Models** to switch back.
 
 When rewrite runs, the request goes to the provider or endpoint you configured. Saved API keys live
 in macOS Keychain, local/no-auth endpoints are supported, and command-generated bearer tokens are
 kept in memory only.
 
 Best-effort redaction can tokenize recognizable sensitive spans before rewrite and restore them
-locally afterward. It is pattern matching, not a security guarantee. Content that must never reach a
-third-party provider should stay in Plain Dictation or another no-rewrite mode.
+locally afterward. It is pattern matching, not a security guarantee. For content that must not reach
+a provider, use an on-device speech model and Plain Dictation or another no-rewrite mode.
 
 Full details: [PRIVACY.md](PRIVACY.md).
 
 ## Under the Hood
 
 ```text
-hotkey -> microphone -> local STT -> local pipeline -> optional BYOK rewrite -> atomic insert
+hotkey -> microphone -> selected speech model -> local pipeline -> optional BYOK rewrite -> atomic insert
 ```
 
 The local pipeline handles dictionary bias/recovery, replacements, spoken edits, verbatim spans,

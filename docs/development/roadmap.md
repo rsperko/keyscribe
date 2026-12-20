@@ -35,8 +35,9 @@ intentionally short. It records work with a concrete user outcome, not a running
 
 ## Held decisions
 
-- Speech recognition remains on-device. Rewrite is optional, provider-configured, and must never be
-  described as a reliable redaction boundary.
+- Speech recognition defaults to on-device. Experimental cloud transcription is off by default;
+  when chosen, it applies app-wide with an on-device Backup. Rewrite is a separate opt-in and text
+  redaction is not a security boundary or an audio filter.
 - Recognition bias is engine-specific: keep the current Whisper/Qwen3 policy unless new distractor
   data clears a different mechanism.
 - Do not automatically collect visible screen text for rewrites without new evidence that changes its

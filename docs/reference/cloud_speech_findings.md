@@ -1,13 +1,13 @@
 # Cloud speech models — findings
 
 Whether a cloud speech model understands English spoken with an accent clearly better than the best
-on-device model, fast enough for dictation. The answer decides whether KeyScribe offers cloud
-transcription as a deliberate opt-in. Nothing here changes the app: transcription stays on the Mac.
+on-device model, fast enough for dictation. This study set its evaluation criteria before measuring
+on 2026-12-18. For the app's separate opt-in cloud transcription choice, see [Privacy](../../PRIVACY.md).
 
 The local results this compares against are in `accent_findings.md`. The tool is
 `corpus/accents/cloud.py` (`corpus/accents/README.md`).
 
-## What may be sent
+## What the benchmark may send
 
 Only three public sets may be uploaded to a cloud model: GLOBE (CC0), VCTK (CC BY 4.0) and SD-QA
 (Apache 2.0), plus silence and noise the tool generates itself. L2-ARCTIC, AfriSpeech, recordings made with
