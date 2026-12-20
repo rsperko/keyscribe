@@ -8,13 +8,13 @@ final class CloudSpeechModelsModel: ObservableObject {
         let connection: Connection
         let choice: CloudSpeechChoice
         let isSaved: Bool
+        let providerName: String?
         var id: String { connection.id }
         var name: String { CloudSpeechCopy.name(connection: connection.name, model: choice.model) }
         var menuTitle: String { CloudSpeechCopy.cloudModel(connection: connection.name, model: choice.model) }
         var host: String? { CloudSpeechRequest.endpoint(for: connection)?.host }
         var usesHTTP: Bool { CloudSpeechRequest.endpoint(for: connection)?.scheme == "http" }
         var offeredModels: [String]? { CloudSpeechModels.offered(for: connection.provider) }
-        var providerName: String? { CloudSpeechSetupCopy.providerName(for: connection) }
         var pricingURL: URL? { CloudSpeechSetupCopy.pricingURL(for: connection.provider) }
     }
 
@@ -33,18 +33,20 @@ final class CloudSpeechModelsModel: ObservableObject {
 
     let aiServices: AIServiceSettingsModel
     private let tester: CloudSpeechConnectionTester?
+    private let lineup: [ConnectionPreset]
     private let isLocalUsable: (String) -> Bool
     private let apply: (Settings.STT) -> Void
 
     init(
         settings: Settings, aiServices: AIServiceSettingsModel, uploader: (any CloudSpeechTranscribing)?,
-        clipURL: URL? = ModelSelfTestRunner.clipURL,
+        clipURL: URL? = ModelSelfTestRunner.clipURL, lineup: [ConnectionPreset] = AIServiceCatalog.all,
         isLocalUsable: @escaping (String) -> Bool,
         applyBeforeConnectionChange: ((Settings.STT) -> Bool)? = nil, apply: @escaping (Settings.STT) -> Void
     ) {
         stt = settings.stt
         self.aiServices = aiServices
         tester = uploader.map { CloudSpeechConnectionTester(uploader: $0, clipURL: clipURL, permits: aiServices.permits) }
+        self.lineup = lineup
         self.isLocalUsable = isLocalUsable
         self.apply = apply
         sync(settings)
@@ -96,7 +98,7 @@ final class CloudSpeechModelsModel: ObservableObject {
 
     var presets: [ConnectionPreset] {
         var seen: Set<String> = []
-        return (AIServiceCatalog.all + [AIServiceCatalog.custom]).filter {
+        return (lineup + [AIServiceCatalog.custom]).filter {
             CloudSpeechModels.shape(for: $0.provider) != nil && !$0.isManaged && seen.insert($0.id).inserted
         }
     }
@@ -117,7 +119,7 @@ final class CloudSpeechModelsModel: ObservableObject {
     var savedModels: [Row] {
         return stt.cloudModels.compactMap { choice in
             guard let connection = connection(choice.connection) else { return nil }
-            return Row(connection: connection, choice: choice, isSaved: true)
+            return row(connection, choice: choice, isSaved: true)
         }
     }
 
@@ -125,8 +127,13 @@ final class CloudSpeechModelsModel: ObservableObject {
         let saved = savedModels
         return saved + connections.compactMap { connection in
             guard let model = drafts[connection.id], !saved.contains(where: { $0.id == connection.id }) else { return nil }
-            return Row(connection: connection, choice: .init(connection: connection.id, model: model), isSaved: false)
+            return row(connection, choice: .init(connection: connection.id, model: model), isSaved: false)
         }
+    }
+
+    private func row(_ connection: Connection, choice: CloudSpeechChoice, isSaved: Bool) -> Row {
+        Row(connection: connection, choice: choice, isSaved: isSaved,
+            providerName: CloudSpeechSetupCopy.providerName(for: connection, in: lineup))
     }
 
     var current: Row? { isAvailable ? savedModels.first { $0.choice == stt.cloud } : nil }
@@ -287,10 +294,13 @@ final class CloudSpeechModelsModel: ObservableObject {
 enum CloudSpeechSetupCopy {
     static let testNote = "Sends a short speech clip built into \(Branding.appName) and, if it returns text, a short generated silent clip. It never sends your voice. The provider may bill for the test."
 
-    static func providerName(for connection: Connection) -> String? {
+    static func providerName(
+        for connection: Connection, in presets: [ConnectionPreset] = AIServiceCatalog.all
+    ) -> String? {
         let presetId = AIConnectionDraft.derivePresetId(
-            provider: connection.provider, baseURL: connection.baseUrl ?? "", authMethod: connection.authMethod)
-        return presetId == ConnectionPreset.custom.id ? nil : serviceLabel(connection)
+            provider: connection.provider, baseURL: connection.baseUrl ?? "", authMethod: connection.authMethod,
+            in: presets)
+        return presetId == ConnectionPreset.custom.id ? nil : serviceLabel(connection, in: presets)
     }
 
     static func pricingURL(for provider: Connection.Provider) -> URL? {

@@ -7,6 +7,17 @@ import Testing
 
 @MainActor
 struct CloudSpeechModelsTests {
+    private static let geminiPreset = ConnectionPreset(id: "gemini", name: "Gemini", provider: .gemini, defaultModel: "")
+    private static let openAIPreset = ConnectionPreset(id: "openai", name: "OpenAI", provider: .openai, defaultModel: "")
+    private static let lineup = [
+        openAIPreset,
+        ConnectionPreset(id: "anthropic", name: "Anthropic", provider: .anthropic, defaultModel: ""),
+        geminiPreset,
+        ConnectionPreset(id: "hosted", name: "Hosted", provider: .openaiCompatible,
+                         baseURL: "https://hosted.example.com/v1", defaultModel: ""),
+        AIServiceCatalog.custom,
+    ]
+
     private actor Uploader: CloudSpeechTranscribing {
         struct Sent: Equatable {
             let wav: Data
@@ -139,7 +150,7 @@ struct CloudSpeechModelsTests {
             #expect(!changed)
             cloud.setModel("gemini-transcribe-1", for: unsaved.id)
             #expect(!cloud.addFromExistingConnection(unsaved.id))
-            #expect(cloud.addFromPreset(AIServiceCatalog.gemini) == nil)
+            #expect(cloud.addFromPreset(AIServiceCatalog.custom) == nil)
             #expect(!changed)
             #expect(await uploader.credentialReads == 0)
             #expect(ai.connections.map(\.id).sorted() == ["saved", "speech", "unsaved"])
@@ -175,20 +186,20 @@ struct CloudSpeechModelsTests {
         var settings = enabledSettings()
         settings.stt.saveCloudModel(.init(connection: "gemini-listed", model: "gemini-transcribe-1"))
         var cloud: CloudSpeechModelsModel!
-        cloud = CloudSpeechModelsModel(settings: settings, aiServices: ai, uploader: Uploader(),
+        cloud = CloudSpeechModelsModel(settings: settings, aiServices: ai, uploader: Uploader(), lineup: Self.lineup,
                                        isLocalUsable: { _ in true }, apply: {
             settings.stt = $0
             cloud.sync(settings)
         })
         defer { cloud = nil }
-        #expect(cloud.presets.map(\.id) == ["openai", "gemini", "custom"])
+        #expect(cloud.presets.map(\.id) == ["openai", "gemini", AIServiceCatalog.custom.id])
         #expect(cloud.existingConnections.map(\.id).contains("openrouter"))
-        #expect(cloud.savedSignIns(for: AIServiceCatalog.gemini).map(\.id).sorted() == ["gemini-command", "gemini-keyed"])
-        #expect(cloud.savedSignIns(for: AIServiceCatalog.openAI).map(\.id).sorted() == ["openai-explicit", "openai-keyed"])
+        #expect(cloud.savedSignIns(for: Self.geminiPreset).map(\.id).sorted() == ["gemini-command", "gemini-keyed"])
+        #expect(cloud.savedSignIns(for: Self.openAIPreset).map(\.id).sorted() == ["openai-explicit", "openai-keyed"])
         #expect(cloud.savedSignIns(for: AIServiceCatalog.custom).isEmpty)
         #expect(cloud.addFromExistingConnection("gemini-keyed"))
         #expect(ai.connections.count == services.count)
-        #expect(cloud.savedSignIns(for: AIServiceCatalog.gemini).map(\.id).sorted() == ["gemini-command"])
+        #expect(cloud.savedSignIns(for: Self.geminiPreset).map(\.id).sorted() == ["gemini-command"])
     }
 
     @Test(arguments: [false, true])
@@ -379,8 +390,12 @@ struct CloudSpeechModelsTests {
         defer { try? FileManager.default.removeItem(at: directory) }
         let ai = AIServiceSettingsModel(repository: repository, permits: { _ in true })
         let cloud = CloudSpeechModelsModel(settings: enabledSettings(), aiServices: ai, uploader: Uploader(),
-                                           isLocalUsable: { _ in true }, apply: { _ in })
-        #expect(cloud.presets.map(\.id) == ["openai", "gemini", "custom"])
+                                           lineup: Self.lineup, isLocalUsable: { _ in true }, apply: { _ in })
+        #expect(cloud.presets.map(\.id) == ["openai", "gemini", AIServiceCatalog.custom.id])
+        let shipped = CloudSpeechModelsModel(settings: enabledSettings(), aiServices: ai, uploader: Uploader(),
+                                             isLocalUsable: { _ in true }, apply: { _ in })
+        #expect(shipped.presets.contains(AIServiceCatalog.custom))
+        #expect(shipped.presets.allSatisfy { AIServiceCatalog.all.contains($0) || $0 == AIServiceCatalog.custom })
     }
 
     @Test(arguments: ["no key", "key", "custom no auth", "custom missing url", "custom http", "no local model"])
@@ -401,7 +416,7 @@ struct CloudSpeechModelsTests {
         var settings = enabledSettings()
         var cloud: CloudSpeechModelsModel!
         cloud = CloudSpeechModelsModel(settings: settings, aiServices: ai, uploader: uploader, clipURL: Self.clip,
-                                       isLocalUsable: { _ in situation != "no local model" }, apply: {
+                                       lineup: Self.lineup, isLocalUsable: { _ in situation != "no local model" }, apply: {
             settings.stt = $0
             cloud.sync(settings)
         })
@@ -435,8 +450,8 @@ struct CloudSpeechModelsTests {
     }
 
     @Test func setupCopyNamesTheHostAndTermsAndWarnsAboutHTTP() {
-        #expect(CloudSpeechSetupCopy.host(for: AIServiceCatalog.gemini) == "generativelanguage.googleapis.com")
-        #expect(CloudSpeechSetupCopy.host(for: AIServiceCatalog.openAI) == "api.openai.com")
+        #expect(CloudSpeechSetupCopy.host(for: Self.geminiPreset) == "generativelanguage.googleapis.com")
+        #expect(CloudSpeechSetupCopy.host(for: Self.openAIPreset) == "api.openai.com")
         #expect(CloudSpeechSetupCopy.host(for: AIServiceCatalog.custom) == nil)
         #expect(CloudSpeechSetupCopy.disclosure(host: "api.openai.com", providerName: "OpenAI")
             == "When it's your speech model, every dictation's voice goes to api.openai.com, voice commands and agent requests included. Redaction hides text only and can't apply to audio. OpenAI's retention and prices apply.")
@@ -605,7 +620,7 @@ struct CloudSpeechModelsTests {
     @Test(arguments: [false, true])
     func aFailedOrEmptySpeechClipStopsTheTest(fails: Bool) async {
         let uploader = Uploader(replies: ["", "invented"], failFirst: fails)
-        let result = await CloudSpeechConnectionTester(uploader: uploader, clipURL: Self.clip)
+        let result = await CloudSpeechConnectionTester(uploader: uploader, clipURL: Self.clip, permits: { _ in true })
             .test(connection(), model: "gemini-transcribe-1")
         #expect(result == .failed(fails ? "Speech request timed out." : "No text came back for the speech clip."))
         #expect(await uploader.sent.count == 1)
@@ -716,7 +731,7 @@ struct CloudSpeechModelsTests {
         let draft = AIConnectionDraft(name: "Gemini", provider: .gemini, model: "rewrite", baseURL: "", authMethod: .apiKey,
                                       apiKey: "stub", tokenCommand: "", wireAPI: .auto)
         let retried = repository.connectionID(for: "Gemini", reusing: "gemini")
-        let added = try #require(ai.addConnection(preset: AIServiceCatalog.gemini, model: "rewrite")?.id)
+        let added = try #require(ai.addConnection(preset: Self.geminiPreset, model: "rewrite")?.id)
         guard case .connected(let connected) = await connector.connect(draft: draft, reusingId: nil).outcome else {
             Issue.record("The service did not connect")
             return

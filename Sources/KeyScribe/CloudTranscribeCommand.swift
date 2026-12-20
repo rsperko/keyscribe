@@ -37,7 +37,7 @@ enum CloudTranscribeCommand {
         }
         var seconds: Double?
         do {
-            let session = try CloudSpeechTestRequest(connection: connection, model: model)
+            let session = try CloudSpeechTestRequest(connection: connection, model: model, permits: AIServiceCatalog.permits)
             let clip = try session.clip(at: URL(fileURLWithPath: path))
             seconds = clip.seconds
             let credential = try await session.credential(using: uploader)
@@ -70,7 +70,7 @@ struct CloudSpeechTestRequest {
     let model: String
     private let shape: CloudSpeechShape
 
-    init(connection: Connection, model: String, permits: (Connection) -> Bool = AIServiceCatalog.permits) throws {
+    init(connection: Connection, model: String, permits: (Connection) -> Bool) throws {
         guard connection.speechConfigIssue(permits: permits) == nil,
               CloudSpeechModels.isOffered(model, for: connection.provider),
               let shape = CloudSpeechModels.shape(for: connection.provider),
@@ -124,7 +124,7 @@ struct CloudSpeechTestRequest {
 struct CloudSpeechConnectionTester {
     let uploader: any CloudSpeechTranscribing
     var clipURL: URL? = ModelSelfTestRunner.clipURL
-    var permits: (Connection) -> Bool = AIServiceCatalog.permits
+    let permits: (Connection) -> Bool
 
     func test(_ connection: Connection, model: String) async -> ConnectionTestState {
         do {
