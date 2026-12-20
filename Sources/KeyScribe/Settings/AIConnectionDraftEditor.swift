@@ -15,6 +15,7 @@ struct AIConnectionDraftEditor: View {
     var dependentModeNames: [String] = []
     var usedForSpeech = false
     var speechModel: String? = nil
+    var hasSavedSpeechModel = false
     var speech: CloudSpeechEditorContent? = nil
     let testState: ConnectionTestState?
     var reasoningSummary: String? = nil
@@ -485,7 +486,7 @@ struct AIConnectionDraftEditor: View {
             if let modelInputIssue {
                 IssueText(modelInputIssue.message)
             } else if shownDraft.model.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                if speechModel != nil {
+                if hasSavedSpeechModel {
                     Text("Not set. Choose a model to use this service for a mode's rewrite.")
                         .font(.caption).foregroundStyle(.secondary)
                 } else {
@@ -514,7 +515,7 @@ struct AIConnectionDraftEditor: View {
         let combo = ModelComboBox(
             text: $draft.model, items: draft.availableModels,
             prompt: "Choose or type a model ID",
-            validation: { UserInputValidation.identifierIssue($0, required: true) },
+            validation: { UserInputValidation.identifierIssue($0, required: !hasSavedSpeechModel) },
             onValidationIssue: { modelInputIssue = $0 },
             edits: edits,
             onTyping: typed,

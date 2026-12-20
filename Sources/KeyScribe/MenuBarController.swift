@@ -282,6 +282,7 @@ final class MenuBarController: NSObject, NSMenuDelegate {
                 item.target = self
                 item.representedObject = row.id
                 item.state = row.id == currentCloud ? .on : .off
+                item.isEnabled = cloud.useBlocker(for: row.id) == nil
                 speechModelsMenu.addItem(item)
             }
             let caption = NSMenuItem(title: "Used for every dictation until you change it", action: nil, keyEquivalent: "")

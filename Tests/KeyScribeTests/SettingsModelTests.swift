@@ -12,6 +12,16 @@ struct SettingsModelTests {
             settings: settings, onChange: onChange, onReload: {}, onResetHUDPosition: {})
     }
 
+    @Test(arguments: [false, true], [false, true])
+    func cloudSpeechFlagIsVisibleOnlyInBuildsWithTheSeam(hasSeam: Bool, flag: Bool) {
+        var settings = Settings.defaults
+        settings.features.setEnabled(flag, for: .cloudTranscription)
+        let model = SettingsModel(settings: settings, onChange: { _ in }, onReload: {}, onResetHUDPosition: {},
+                                  hasCloudSpeech: hasSeam)
+        #expect(model.experimentalFeatures.contains(.cloudTranscription) == hasSeam)
+        #expect(model.experimentalFeatures.contains(.voiceCommands))
+    }
+
     @Test func pickingAnOtherAudioBehaviorPersistsImmediately() {
         var saved: [OtherAudio] = []
         let model = model { saved.append($0.duringDictation.otherAudio) }

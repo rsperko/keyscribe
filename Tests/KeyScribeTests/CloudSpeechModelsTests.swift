@@ -18,13 +18,25 @@ struct CloudSpeechModelsTests {
         var credentialReads = 0
         let ready: Bool
         let replies: [String]
+        let failFirst: Bool
+        let holdsFirst: Bool
+        var observedCancellation = false
+        private var waiter: CheckedContinuation<Void, Never>?
+        var isWaiting: Bool { waiter != nil }
+
+        func release() {
+            waiter?.resume()
+            waiter = nil
+        }
         nonisolated var isOnline: Bool { true }
         nonisolated func startNetworkMonitor() {}
         nonisolated func preconnect(connection: Connection) async {}
 
-        init(ready: Bool = true, replies: [String] = ["words", ""]) {
+        init(ready: Bool = true, replies: [String] = ["words", ""], failFirst: Bool = false, holdsFirst: Bool = false) {
             self.ready = ready
             self.replies = replies
+            self.failFirst = failFirst
+            self.holdsFirst = holdsFirst
         }
 
         func credential(for connection: Connection) async throws -> String? {
@@ -38,6 +50,13 @@ struct CloudSpeechModelsTests {
         ) async throws -> String {
             let reply = replies[sent.count % replies.count]
             sent.append(.init(wav: wav, model: model, deadline: deadline))
+            if sent.count == 1 {
+                if failFirst { throw CloudSpeechFailure(kind: .timedOut) }
+                if holdsFirst {
+                    await withCheckedContinuation { waiter = $0 }
+                    observedCancellation = Task.isCancelled
+                }
+            }
             return reply
         }
     }
@@ -161,7 +180,7 @@ struct CloudSpeechModelsTests {
             try repository.writeMode(mode)
         }
         var keysRemoved: [String] = []
-        let ai = AIServiceSettingsModel(repository: repository, permits: { _ in true }, deleteAPIKey: {
+        let ai = AIServiceSettingsModel(repository: repository, permits: { _ in true }, saveAPIKey: { _, _ in true }, deleteAPIKey: {
             keysRemoved.append($0)
             return true
         })
@@ -174,6 +193,7 @@ struct CloudSpeechModelsTests {
         })
         defer { cloud = nil }
         #expect(cloud.addFromExistingConnection(saved.id))
+        #expect(ai.update(saved, apiKey: "stub"))
         cloud.use(saved.id)
         #expect(cloud.currentLabel == "Service · gemini-transcribe-1 (cloud)")
         #expect(cloud.statusModelName == "Service (cloud)")
@@ -276,6 +296,8 @@ struct CloudSpeechModelsTests {
             default: expectedSetup
             }
             #expect(cloud.useBlocker(for: service.id) == expectedUse)
+            cloud.use(service.id)
+            #expect(cloud.isCurrent(service.id) == (expectedUse == nil))
             #expect(cloud.rows.first?.providerName == "Gemini")
             #expect(cloud.rows.first?.pricingURL?.host == "ai.google.dev")
         }
@@ -301,7 +323,8 @@ struct CloudSpeechModelsTests {
         var service = connection()
         if situation == "shared" { service.model = "rewrite-model" }
         try repository.upsertConnection(service)
-        let ai = AIServiceSettingsModel(repository: repository, permits: { _ in true })
+        let ai = AIServiceSettingsModel(repository: repository, permits: { _ in true }, saveAPIKey: { _, _ in true })
+        #expect(ai.update(service, apiKey: "stub"))
         var settings = enabledSettings()
         var cloud: CloudSpeechModelsModel!
         cloud = CloudSpeechModelsModel(settings: settings, aiServices: ai, uploader: Uploader(),
@@ -327,7 +350,8 @@ struct CloudSpeechModelsTests {
         defer { try? FileManager.default.removeItem(at: directory) }
         let service = connection()
         try repository.upsertConnection(service)
-        let ai = AIServiceSettingsModel(repository: repository, permits: { _ in true })
+        let ai = AIServiceSettingsModel(repository: repository, permits: { _ in true }, saveAPIKey: { _, _ in true })
+        #expect(ai.update(service, apiKey: "stub"))
         var settings = enabledSettings()
         let speech = SpeechModelsModel(activeId: "apple", stt: settings.stt, download: { _, _ in }, verify: { _ in .skipped },
                                        evictEngine: { _ in }, onActiveChange: { _ in }, onDictionaryMatchingChange: { _ in },
@@ -353,6 +377,158 @@ struct CloudSpeechModelsTests {
         #expect(speech.cloudModelIsCurrent)
         cloud.useOnThisMac()
         #expect(!speech.cloudModelIsCurrent)
+    }
+
+    @Test(arguments: ["provider", "url", "normalized url", "name", "key"], 0..<4)
+    func editingTheSpeechDestinationRetiresItsSavedChoice(edit: String, state: Int) async throws {
+        let current = state & 1 != 0
+        let typed = state & 2 != 0
+        let (directory, repository) = makeRepository()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        var service = connection(typed ? .openaiCompatible : .openai)
+        service.baseUrl = "https://speech.test/v1"
+        let choice = CloudSpeechChoice(connection: service.id, model: typed ? "whisper" : "gpt-transcribe")
+        try repository.upsertConnection(service)
+        let ai = AIServiceSettingsModel(repository: repository, permits: { _ in true },
+                                        saveAPIKey: { _, _ in true }, deleteAPIKey: { _ in true })
+        var settings = enabledSettings()
+        settings.stt.saveCloudModel(choice)
+        if current { settings.stt.useCloudModel(connection: service.id) }
+        var cloud: CloudSpeechModelsModel!
+        cloud = CloudSpeechModelsModel(settings: settings, aiServices: ai, uploader: Uploader(), clipURL: Self.clip,
+                                       isLocalUsable: { _ in true }, apply: {
+            settings.stt = $0
+            cloud.sync(settings)
+        })
+        defer { cloud = nil }
+        var updated = service
+        switch edit {
+        case "provider": updated.provider = typed ? .openai : .openaiCompatible
+        case "url": updated.baseUrl = "https://speech.test/v2"
+        case "normalized url": updated.baseUrl = " HTTPS://SPEECH.TEST:443/v1/ "
+        case "name": updated.name = "Renamed"
+        default: break
+        }
+        let retires = edit == "provider" || edit == "url"
+        let saved = edit == "provider" ? ai.updateAcrossCredentialBoundary(updated)
+            : ai.update(updated, apiKey: edit == "key" ? "stub" : nil)
+        #expect(saved)
+        #expect(settings.stt.cloudModels == (retires ? [] : [choice]))
+        #expect(settings.stt.cloud == (!retires && current ? choice : nil))
+        #expect(settings.stt.engine == "apple")
+        if typed && edit == "url" {
+            #expect(cloud.rows.first?.isSaved == false)
+            #expect(cloud.modelDraft(for: service.id) == choice.model)
+            await cloud.test(service.id)
+            #expect(settings.stt.cloudModels == [choice])
+            #expect(settings.stt.cloud == nil)
+        }
+    }
+
+    @Test(arguments: [false, true])
+    func aConnectionWriteCannotLeaveAnUnretiredSpeechChoice(deleting: Bool) throws {
+        let (directory, repository) = makeRepository()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        var service = connection(.openaiCompatible)
+        service.baseUrl = "https://speech.test/v1"
+        try repository.upsertConnection(service)
+        let ai = AIServiceSettingsModel(repository: repository, permits: { _ in true }, deleteAPIKey: { _ in true })
+        var settings = enabledSettings()
+        let choice = CloudSpeechChoice(connection: service.id, model: "whisper")
+        settings.stt.cloud = choice
+        let cloud = CloudSpeechModelsModel(settings: settings, aiServices: ai, uploader: Uploader(),
+                                           isLocalUsable: { _ in true }, applyBeforeConnectionChange: { _ in false },
+                                           apply: { _ in Issue.record("unexpected speech settings write") })
+        var updated = service
+        updated.baseUrl = "https://other.test/v1"
+        #expect(!(deleting ? ai.delete(service) : ai.update(updated, apiKey: nil)))
+        #expect(ConnectionStore.loadOrDefault(supportDir: directory).connection(id: service.id) == service)
+        #expect(cloud.current?.choice == choice)
+    }
+
+    @Test(arguments: [false, true])
+    func deletingWithTheFlagOffRemovesTheChoiceAndNeverReportsMissingRewriteModel(current: Bool) throws {
+        let (directory, repository) = makeRepository()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let service = connection()
+        try repository.upsertConnection(service)
+        let choice = CloudSpeechChoice(connection: service.id, model: "gemini-transcribe-1")
+        let ai = AIServiceSettingsModel(repository: repository, permits: { _ in true }, deleteAPIKey: { _ in true })
+        var settings = Settings.defaults
+        settings.stt.saveCloudModel(choice)
+        if current { settings.stt.useCloudModel(connection: service.id) }
+        var cloud: CloudSpeechModelsModel!
+        cloud = CloudSpeechModelsModel(settings: settings, aiServices: ai, uploader: Uploader(), isLocalUsable: { _ in true }, apply: {
+            settings.stt = $0
+            cloud.sync(settings)
+        })
+        defer { cloud = nil }
+        #expect(!cloud.isAvailable)
+        #expect(ai.speechModel(for: service) == nil)
+        #expect(ai.savedSpeechModel(for: service) == choice)
+        #expect(ai.status(for: service).text == "No key set")
+        #expect(ai.delete(service))
+        #expect(settings.stt.cloudModels.isEmpty)
+        #expect(settings.stt.cloud == nil)
+    }
+
+    @Test(arguments: [false, true])
+    func aFailedOrEmptySpeechClipStopsTheTest(fails: Bool) async {
+        let uploader = Uploader(replies: ["", "invented"], failFirst: fails)
+        let result = await CloudSpeechConnectionTester(uploader: uploader, clipURL: Self.clip)
+            .test(connection(), model: "gemini-transcribe-1")
+        #expect(result == .failed(fails ? "Speech request timed out." : "No text came back for the speech clip."))
+        #expect(await uploader.sent.count == 1)
+    }
+
+    @Test(arguments: ["edit", "destination", "key", "model", "delete", "flag"])
+    func anInFlightTestIsCancelledAndCannotPublish(edit: String) async throws {
+        let (directory, repository) = makeRepository()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        var service = connection(.openaiCompatible)
+        service.baseUrl = "https://speech.test/v1"
+        try repository.upsertConnection(service)
+        let ai = AIServiceSettingsModel(repository: repository, permits: { _ in true },
+                                        saveAPIKey: { _, _ in true }, deleteAPIKey: { _ in true })
+        let uploader = Uploader(holdsFirst: true)
+        var settings = enabledSettings()
+        var cloud: CloudSpeechModelsModel!
+        cloud = CloudSpeechModelsModel(settings: settings, aiServices: ai, uploader: uploader, clipURL: Self.clip,
+                                       isLocalUsable: { _ in true }, apply: {
+            settings.stt = $0
+            cloud.sync(settings)
+        })
+        defer { cloud = nil }
+        #expect(cloud.addFromExistingConnection(service.id))
+        cloud.setModel("whisper", for: service.id)
+        let running = Task { await cloud.test(service.id) }
+        guard await waitFor({ await uploader.isWaiting }) else {
+            running.cancel()
+            Issue.record("The speech clip did not start")
+            return
+        }
+        #expect(cloud.testStates[service.id] == .testing)
+        switch edit {
+        case "edit":
+            service.name = "Renamed"
+            #expect(ai.update(service, apiKey: nil))
+        case "destination":
+            service.baseUrl = "https://other.test/v1"
+            #expect(ai.update(service, apiKey: nil))
+        case "key": #expect(ai.update(service, apiKey: "stub"))
+        case "model": cloud.setModel("new-model", for: service.id)
+        case "delete": #expect(ai.delete(service))
+        default:
+            settings.features.setEnabled(false, for: .cloudTranscription)
+            cloud.sync(settings)
+        }
+        #expect(cloud.testStates[service.id] == nil)
+        await uploader.release()
+        await running.value
+        #expect(await uploader.observedCancellation)
+        #expect(await uploader.sent.count == 1)
+        #expect(cloud.testStates[service.id] == nil)
+        #expect(settings.stt.cloudModels.isEmpty)
     }
 
     private func makeRepository() -> (URL, ConfigRepository) {

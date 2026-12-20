@@ -131,17 +131,17 @@ struct CloudSpeechConnectionTester {
             let request = try CloudSpeechTestRequest(connection: connection, model: model, permits: permits)
             guard let clipURL else { return .failed("The bundled speech test clip could not be found.") }
             let speech = try request.clip(at: clipURL)
+            let credential = try await request.credential(using: uploader)
+            let text = try await request.send(speech, credential: credential, using: uploader)
+            let speechResult = CloudSpeechTest.ClipResult.text(text)
+            if let reason = CloudSpeechTest.failure(speech: speechResult, silence: .text("")) {
+                return .failed(reason)
+            }
             let silenceRate = 16_000
             let silence = CloudSpeechTestRequest.Clip(
                 wav: WAVEncoding.pcm16(Array(repeating: 0, count: silenceRate * 2), sampleRate: silenceRate),
                 seconds: 2)
-            let credential = try await request.credential(using: uploader)
-            func result(_ clip: CloudSpeechTestRequest.Clip) async -> CloudSpeechTest.ClipResult {
-                do { return .text(try await request.send(clip, credential: credential, using: uploader)) }
-                catch { return .failed(CloudSpeechTestRequest.failureMessage(error)) }
-            }
-            let speechResult = await result(speech)
-            let silenceResult = await result(silence)
+            let silenceResult = CloudSpeechTest.ClipResult.text(try await request.send(silence, credential: credential, using: uploader))
             return CloudSpeechTest.failure(speech: speechResult, silence: silenceResult).map(ConnectionTestState.failed) ?? .passed
         } catch {
             return .failed(CloudSpeechTestRequest.failureMessage(error))

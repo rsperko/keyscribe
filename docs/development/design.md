@@ -46,7 +46,7 @@ the request and are restored after when they are found.
 - **Only explicit, user-configured calls can send dictation content.** The speech uploader sends one
   eligible take's audio to the chosen host after the HUD names it. A confirmed password field at the
   press or release blocks the upload; an unknown field counts as normal. There is no audio redaction
-  or dictionary bias payload. Setup tests send shipped clips only. Speech preconnect is content-free
+  or dictionary bias payload. Setup tests send a bundled speech clip and generated silence, never user audio. Speech preconnect is content-free
   and credential-free. Separate LLM calls use the connection chosen for that purpose and run after text
   redaction; see `AGENTS.md` for the outbound boundaries.
 - **Dictation is batch (commit-on-release) and inserts atomically** — one undo (⌘Z) removes

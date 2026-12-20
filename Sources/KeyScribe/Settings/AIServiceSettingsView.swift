@@ -106,18 +106,26 @@ final class AIServiceSettingsModel: ObservableObject {
     @Published private var backupName = ""
     var onDeleteSpeechConnection: ((String) -> Void)?
     var onReplaceCredential: ((String) -> Void)?
+    var prepareSpeechRemoval: ((String) -> Bool)?
+    var onSpeechDestinationChanged: ((Connection, String) -> Void)?
+    @Published private var speechAvailable = false
 
-    func syncSpeech(_ stt: Settings.STT?, backupName: String) {
+    func syncSpeech(_ stt: Settings.STT, available: Bool, backupName: String) {
+        if speechAvailable != available { speechAvailable = available }
         if speech != stt { speech = stt }
         if self.backupName != backupName { self.backupName = backupName }
     }
 
     func speechModel(for connection: Connection) -> CloudSpeechChoice? {
+        speechAvailable ? savedSpeechModel(for: connection) : nil
+    }
+
+    func savedSpeechModel(for connection: Connection) -> CloudSpeechChoice? {
         speech?.cloudModels.first { $0.connection == connection.id }
     }
 
     func isCurrentSpeechModel(_ connection: Connection) -> Bool {
-        speech?.cloud?.connection == connection.id
+        speechAvailable && speech?.cloud?.connection == connection.id
     }
 
     func isUnused(_ connection: Connection) -> Bool {
@@ -129,6 +137,17 @@ final class AIServiceSettingsModel: ObservableObject {
         return isCurrentSpeechModel(connection)
             ? "Your speech model uses this service; speech switches to \(backupName) on this Mac."
             : "Your speech model uses this service and will also be removed."
+    }
+
+    func status(for connection: Connection) -> AIServiceStatus {
+        AIServiceStatus.derive(connection: connection, testState: testState(for: connection.id),
+                               hasKey: hasKey(connection), permits: permits,
+                               hasSpeechModel: savedSpeechModel(for: connection) != nil)
+    }
+
+    func speechDestinationWarning(from connection: Connection, to updated: Connection) -> String? {
+        guard connection.changesSpeechDestination(to: updated), isCurrentSpeechModel(connection) else { return nil }
+        return "Speech switches to \(backupName) on this Mac."
     }
 
     func rewriteModelLabel(for connection: Connection) -> String? {
@@ -380,7 +399,11 @@ final class AIServiceSettingsModel: ObservableObject {
 
     @discardableResult
     func update(_ connection: Connection, apiKey: String?) -> Bool {
+        let previous = connections.first { $0.id == connection.id }
+        let retired = previous.flatMap { $0.changesSpeechDestination(to: connection) ? savedSpeechModel(for: $0) : nil }
+        guard retired == nil || removeSavedSpeech(beforeChanging: connection) else { return false }
         guard save(connection) else { return false }
+        if let retired { onSpeechDestinationChanged?(connection, retired.model) }
         if pendingConnectOffer?.connectionId == connection.id { pendingConnectOffer = nil }
         if let catalog = modelReasoningByConnection[connection.id],
            catalog.endpoint != ModelReasoningCatalog(for: connection, models: [:]).endpoint {
@@ -416,6 +439,7 @@ final class AIServiceSettingsModel: ObservableObject {
 
     @discardableResult
     func delete(_ connection: Connection) -> Bool {
+        guard savedSpeechModel(for: connection) == nil || removeSavedSpeech(beforeChanging: connection) else { return false }
         do {
             let updated = try repository.deleteConnection(id: connection.id).connections
             let keyRemoved = deleteAPIKey(connection.keyRef)
@@ -433,12 +457,20 @@ final class AIServiceSettingsModel: ObservableObject {
             selectedID = updated.first?.id
             error = keyRemoved ? nil
                 : "Removed \(connection.name), but could not remove its API key from the Keychain."
-            if speech != nil { onDeleteSpeechConnection?(connection.id) }
+            onDeleteSpeechConnection?(connection.id)
             return true
         } catch {
             self.error = "Could not delete \(connection.name): \(error.localizedDescription)"
             return false
         }
+    }
+
+    private func removeSavedSpeech(beforeChanging connection: Connection) -> Bool {
+        guard prepareSpeechRemoval?(connection.id) == true else {
+            error = "Could not save the speech settings for \(connection.name). The connection was not changed."
+            return false
+        }
+        return true
     }
 
     var selected: Connection? { connections.first { $0.id == selectedID } }
@@ -566,6 +598,7 @@ struct AIServiceSettingsView: View {
                 dependentModeNames: model.dependentModeNames(of: connection),
                 usedForSpeech: model.isCurrentSpeechModel(connection),
                 speechModel: model.speechModel(for: connection)?.model,
+                hasSavedSpeechModel: model.savedSpeechModel(for: connection) != nil,
                 testState: model.testState(for: connection.id),
                 modelSuggestions: model.modelSuggestions(for: connection.id),
                 modelDiscoveryState: model.modelDiscoveryState(for: connection.id),
@@ -573,6 +606,7 @@ struct AIServiceSettingsView: View {
                 reasoningSummary: model.reasoningSummary(for: connection.id),
                 onUpdate: { model.update($0, apiKey: $1) },
                 onBoundaryUpdate: model.updateAcrossCredentialBoundary,
+                speechDestinationWarning: { model.speechDestinationWarning(from: connection, to: $0) },
                 onFetchModels: { connection, apiKey in
                     Task { await model.fetchModels(for: connection, apiKey: apiKey) }
                 },
@@ -586,12 +620,7 @@ struct AIServiceSettingsView: View {
         }
     }
 
-    private func rowStatus(_ connection: Connection) -> AIServiceStatus {
-        AIServiceStatus.derive(
-            connection: connection, testState: model.testState(for: connection.id),
-            hasKey: model.hasKey(connection), permits: model.permits,
-            hasSpeechModel: model.speechModel(for: connection) != nil)
-    }
+    private func rowStatus(_ connection: Connection) -> AIServiceStatus { model.status(for: connection) }
 }
 
 private struct AddAIServiceChooser: View {
@@ -691,6 +720,7 @@ struct AIServiceEditor: View {
     var dependentModeNames: [String] = []
     var usedForSpeech = false
     var speechModel: String? = nil
+    var hasSavedSpeechModel = false
     var speech: CloudSpeechEditorContent? = nil
     let testState: ConnectionTestState?
     let modelSuggestions: [String]
@@ -700,6 +730,7 @@ struct AIServiceEditor: View {
     var autofocusName = false
     let onUpdate: (Connection, String?) -> Void
     let onBoundaryUpdate: (Connection) -> Bool
+    let speechDestinationWarning: (Connection) -> String?
     let onFetchModels: (Connection, String?) -> Void
     let onTest: () -> Void
     var onConsumeFocus: () -> Void = {}
@@ -716,6 +747,7 @@ struct AIServiceEditor: View {
         dependentModeNames: [String] = [],
         usedForSpeech: Bool = false,
         speechModel: String? = nil,
+        hasSavedSpeechModel: Bool = false,
         speech: CloudSpeechEditorContent? = nil,
         testState: ConnectionTestState?,
         modelSuggestions: [String],
@@ -725,6 +757,7 @@ struct AIServiceEditor: View {
         autofocusName: Bool = false,
         onUpdate: @escaping (Connection, String?) -> Void,
         onBoundaryUpdate: @escaping (Connection) -> Bool,
+        speechDestinationWarning: @escaping (Connection) -> String? = { _ in nil },
         onFetchModels: @escaping (Connection, String?) -> Void,
         onTest: @escaping () -> Void,
         onConsumeFocus: @escaping () -> Void = {},
@@ -737,6 +770,7 @@ struct AIServiceEditor: View {
         self.dependentModeNames = dependentModeNames
         self.usedForSpeech = usedForSpeech
         self.speechModel = speechModel
+        self.hasSavedSpeechModel = hasSavedSpeechModel
         self.speech = speech
         self.testState = testState
         self.modelSuggestions = modelSuggestions
@@ -746,6 +780,7 @@ struct AIServiceEditor: View {
         self.autofocusName = autofocusName
         self.onUpdate = onUpdate
         self.onBoundaryUpdate = onBoundaryUpdate
+        self.speechDestinationWarning = speechDestinationWarning
         self.onFetchModels = onFetchModels
         self.onTest = onTest
         self.onConsumeFocus = onConsumeFocus
@@ -769,6 +804,7 @@ struct AIServiceEditor: View {
                 dependentModeNames: dependentModeNames,
                 usedForSpeech: usedForSpeech,
                 speechModel: speechModel,
+                hasSavedSpeechModel: hasSavedSpeechModel,
                 speech: speech,
                 testState: testState,
                 reasoningSummary: reasoningSummary,
@@ -801,7 +837,7 @@ struct AIServiceEditor: View {
     // decides whether a new one is even wanted.
     private var credentialBoundaryMessage: String {
         let subject = presentation == .speech ? "This server" : "This service"
-        return switch pendingBoundaryConnection?.authMethod {
+        let signIn = switch pendingBoundaryConnection?.authMethod {
         case .some(.tokenCommand):
             "Continuing removes the saved API key. \(subject) signs in with its token command instead."
         case .some(.none):
@@ -809,6 +845,7 @@ struct AIServiceEditor: View {
         case .some(.apiKey), nil:
             "Continuing removes the saved API key. Enter a new key before \(subject.lowercased()) can be used."
         }
+        return [signIn, pendingBoundaryConnection.flatMap(speechDestinationWarning)].compactMap { $0 }.joined(separator: " ")
     }
 
     private static func draft(

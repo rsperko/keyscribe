@@ -20,7 +20,7 @@ These came from the project owner and are not reopened by step 2:
   Anthropic is not offered for speech.
 - **A home Whisper server counts as cloud** and may use plain `http`. Its setup screen says the audio is not encrypted
   between this Mac and that host. Its model name is typed, and it qualifies only when the built-in test gets text from
-  the shipped speech clip and nothing from the shipped silent clip.
+  the shipped speech clip and nothing from the generated silent clip.
 - **Choosing it is the agreement, as with AI services.** There is no separate consent step and no consent store: adding
   a cloud model and picking it is the agreement, exactly as adding an AI service and pointing a mode at it is. A config
   that names a cloud model is used as it is, like a config naming an AI service. Disclosure comes from the setup
@@ -51,8 +51,8 @@ These came from the project owner and are not reopened by step 2:
   caption "Used for every dictation until you change it". Picking a cloud model switches to it.
 - **Add Cloud Model** uses the Add AI Service chooser, read-only preview with one **Add** action, and editor order:
   Connection, Model, Test, Used by, Delete, with the same status words. It differs only where it must: the setup screen
-  says the dictation audio is sent to the host it names, and the test sends a short speech clip and a short silent clip
-  that ship with the app (never the user's voice). For Gemini and OpenAI the model comes from a short tested list (G6) rather than free entry and
+  says the dictation audio is sent to the host it names, and the test sends a short speech clip built into the app and, if it returns text, a generated silent clip
+  (never the user's voice). For Gemini and OpenAI the model comes from a short tested list (G6) rather than free entry and
   **Find models**; for an OpenAI-compatible service, such as a home Whisper server, the model name is typed, and the
   test is what qualifies it. A sign-in can be reused from an AI service.
 - **AI Services** shows **Speech: <model>** beside **Rewrite: <model>** for a service used for both, each with its own

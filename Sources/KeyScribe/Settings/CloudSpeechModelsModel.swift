@@ -39,7 +39,8 @@ final class CloudSpeechModelsModel: ObservableObject {
     init(
         settings: Settings, aiServices: AIServiceSettingsModel, uploader: (any CloudSpeechTranscribing)?,
         clipURL: URL? = ModelSelfTestRunner.clipURL,
-        isLocalUsable: @escaping (String) -> Bool, apply: @escaping (Settings.STT) -> Void
+        isLocalUsable: @escaping (String) -> Bool,
+        applyBeforeConnectionChange: ((Settings.STT) -> Bool)? = nil, apply: @escaping (Settings.STT) -> Void
     ) {
         stt = settings.stt
         self.aiServices = aiServices
@@ -50,10 +51,23 @@ final class CloudSpeechModelsModel: ObservableObject {
         connectionChanges = aiServices.$connections.sink { [weak self] in self?.syncConnections($0) }
         aiServices.onDeleteSpeechConnection = { [weak self] in self?.connectionDeleted($0) }
         aiServices.onReplaceCredential = { [weak self] in self?.invalidateTest($0) }
+        aiServices.prepareSpeechRemoval = { [weak self] id in
+            guard let self else { return false }
+            var updated = self.stt
+            updated.removeCloudModel(connection: id)
+            if let applyBeforeConnectionChange { return applyBeforeConnectionChange(updated) }
+            apply(updated)
+            return true
+        }
+        aiServices.onSpeechDestinationChanged = { [weak self] connection, model in
+            self?.drafts[connection.id] = connection.provider == .openaiCompatible ? model : nil
+        }
     }
 
+    var hasSpeechUploader: Bool { tester != nil }
+
     func sync(_ settings: Settings) {
-        let available = tester != nil && settings.features.isEnabled(.cloudTranscription)
+        let available = hasSpeechUploader && settings.features.isEnabled(.cloudTranscription)
         if available != isAvailable { isAvailable = available }
         if !available { for id in Array(testStates.keys) { invalidateTest(id) } }
         if stt != settings.stt {
@@ -64,7 +78,7 @@ final class CloudSpeechModelsModel: ObservableObject {
             }
             stt = settings.stt
         }
-        aiServices.syncSpeech(available ? stt : nil, backupName: backupName)
+        aiServices.syncSpeech(stt, available: available, backupName: backupName)
     }
 
     private func syncConnections(_ updated: [Connection]) {
@@ -223,7 +237,7 @@ final class CloudSpeechModelsModel: ObservableObject {
     }
 
     func use(_ id: String) {
-        guard isAvailable, isLocalUsable(stt.engine), savedModels.contains(where: { $0.id == id }) else { return }
+        guard savedModels.contains(where: { $0.id == id }), useBlocker(for: id) == nil else { return }
         update { $0.useCloudModel(connection: id) }
     }
 
@@ -253,7 +267,6 @@ final class CloudSpeechModelsModel: ObservableObject {
     }
 
     private func connectionDeleted(_ id: String) {
-        guard isAvailable else { return }
         invalidateTest(id)
         drafts[id] = nil
         update { $0.connectionDeleted(id) }
@@ -269,7 +282,7 @@ final class CloudSpeechModelsModel: ObservableObject {
 }
 
 enum CloudSpeechSetupCopy {
-    static let testNote = "Sends a short speech clip and a short silent clip that ship with \(Branding.appName), never your voice. The provider may bill for the test."
+    static let testNote = "Sends a short speech clip built into \(Branding.appName) and, if it returns text, a short generated silent clip. It never sends your voice. The provider may bill for the test."
 
     static func providerName(for connection: Connection) -> String? {
         let presetId = AIConnectionDraft.derivePresetId(

@@ -1740,8 +1740,8 @@ AI service, and the setup screens say what is sent where.
 - **Editor**: the AI service editor in its speech form. Its header reads `Cloud speech model · <host>`;
   **Connection** holds the name and sign-in, and for a custom server its Base URL and sign-in method;
   **Model** is a picker of the models tested with the app for a hosted provider, or a typed model name for a
-  custom server, saved only once **Test Connection** passes. **Test Connection** sends a short speech clip and
-  a short silent clip that ship with the app, never the user's voice, and says the provider may bill for it;
+  custom server, saved only once **Test Connection** passes. **Test Connection** sends a short speech clip built into the
+  app and, if it returns text, a short generated silent clip, never the user's voice. The provider may bill for it;
   it passes when the speech clip returns text and the silent clip returns nothing. **Speech for dictation**
   holds the disclosure, then **Use This Model** (with the reason it is unavailable beneath it), or, for the
   current model, `Current — used for every dictation`, **Use On This Mac**, and the **Backup on this Mac**

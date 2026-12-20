@@ -237,8 +237,8 @@ under **Experimental features**, then open **Settings ▸ Speech Models ▸ Clou
 Choose a provider or reuse a sign-in from an existing AI service. Saved keys stay in Keychain.
 Pick a model such as Gemini's `gemini-transcribe-1` or OpenAI's `gpt-transcribe`. For a custom
 OpenAI-compatible server, such as a Whisper server on your network, enter the model name yourself.
-**Test Connection** sends a short speech clip and a short silent clip that ship with the app, not your
-voice. A custom model must return text for the speech clip and nothing for the silent clip. The
+**Test Connection** sends a short speech clip built into the app and, if it returns text, a short
+generated silent clip. It never sends your voice. A custom model must return text for the speech clip and nothing for the silent clip. The
 provider may charge for the test.
 
 Adding and picking the model authorizes sending dictation audio to the host named in setup. There's

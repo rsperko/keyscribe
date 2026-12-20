@@ -172,7 +172,8 @@ final class SettingsController: NSObject, NSWindowDelegate {
             onResetHUDPosition: onResetHUDPosition, onPreviewSound: onPreviewSound,
             onEraseAllData: onEraseAllData,
             voiceCommandNotices: VoiceCommandNotices(supportDir: repository.supportDir),
-            agentNames: agentIntegrations.names)
+            agentNames: agentIntegrations.names,
+            hasCloudSpeech: speechModels.cloudModels?.hasSpeechUploader == true)
         self.speechModels = speechModels
         modesDir = repository.modesDir
         dictionary = DictionarySettingsModel(repository: repository)
@@ -680,9 +681,9 @@ private struct AdvancedSettingsView: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
-            if !Feature.allCases.isEmpty {
+            if !model.experimentalFeatures.isEmpty {
                 Section("Experimental features") {
-                    ForEach(Feature.topLevel, id: \.self) { feature in
+                    ForEach(model.experimentalFeatures, id: \.self) { feature in
                         featureToggle(feature)
                         ForEach(feature.dependents, id: \.self) { dependent in
                             featureToggle(dependent)
@@ -876,6 +877,7 @@ final class SettingsModel: ObservableObject {
         return "\(s) sec"
     }
 
+    let experimentalFeatures: [Feature]
     private var settings: Settings
     private let onChange: (Settings) -> Void
     private let onReload: () -> Void
@@ -900,10 +902,12 @@ final class SettingsModel: ObservableObject {
         onEraseAllData: @escaping () -> Void = {},
         voiceCommandNotices: VoiceCommandNotices? = nil,
         agentNames: [String] = [],
+        hasCloudSpeech: Bool = false,
         currentOutput: @escaping () -> CurrentOutput? = SettingsModel.systemCurrentOutput,
         watchOutput: @escaping @MainActor (@escaping @MainActor () -> Void) -> Void = SystemOutputAudio.watchCurrentRoute
     ) {
         self.settings = settings
+        experimentalFeatures = Feature.topLevel.filter { hasCloudSpeech || $0 != .cloudTranscription }
         self.readCurrentOutput = currentOutput
         self.watchOutput = watchOutput
         self.agentNames = agentNames

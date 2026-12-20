@@ -14,10 +14,10 @@ struct CloudSpeechEditorContent {
     let useBlocker: String?
     let backupID: String
     let backups: [Backup]
-    let setModel: (String) -> Void
+    let setModel: @MainActor @Sendable (String) -> Void
     let use: () -> Void
     let useOnThisMac: () -> Void
-    let setBackup: (String) -> Void
+    let setBackup: @MainActor @Sendable (String) -> Void
 }
 
 struct CloudSpeechModelEditor: View {
@@ -41,6 +41,7 @@ struct CloudSpeechModelEditor: View {
             modelDiscoveryState: nil,
             onUpdate: { services.update($0, apiKey: $1) },
             onBoundaryUpdate: services.updateAcrossCredentialBoundary,
+            speechDestinationWarning: { services.speechDestinationWarning(from: row.connection, to: $0) },
             onFetchModels: { _, _ in },
             onTest: { [cloud, id = row.id] in Task { await cloud.test(id) } },
             onDelete: onDelete)

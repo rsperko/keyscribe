@@ -131,8 +131,8 @@ KeyScribe reaches the network for:
    a password field. A field whose type KeyScribe can't tell is treated as a normal field.
 3. **Cloud speech** — if you pick a cloud speech model, one upload attempt per eligible dictation
    and the connection warm-up described above. **Test Connection** in cloud model setup sends a short
-   speech clip and a short silent clip shipped with the app, never your voice. The provider may bill for
-   the test.
+   speech clip built into the app and, if it returns text, a short generated silent clip. It never sends
+   your voice. The provider may bill for the test.
 4. **Checking for app updates** — KeyScribe periodically fetches a small update feed to see whether a
    newer version is available, and downloads it only if you choose to install one. It asks before the
    first automatic check and you can turn it off. It carries no speech, transcript, or usage data —

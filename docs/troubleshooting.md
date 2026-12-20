@@ -194,8 +194,8 @@ again. Repeated failures for one model are worth reporting with that section inc
 If the reply is slow, choose **Transcribe on this Mac** in the dictation HUD. That uses your backup
 for this recording only; it does not take back audio that may have reached the service. In History,
 check **Audio** for what was sent and **Text from** for which model returned text. For a connection
-problem, try **Test Connection** in the cloud model's settings. It sends clips shipped with the app,
-not your voice. To switch back for all dictations, choose **Use On This Mac** in **Speech Models**.
+problem, try **Test Connection** in the cloud model's settings. It sends a speech clip built into the app and, if
+it returns text, a generated silent clip. It never sends your voice. To switch back for all dictations, choose **Use On This Mac** in **Speech Models**.
 
 ## Reporting a problem
 

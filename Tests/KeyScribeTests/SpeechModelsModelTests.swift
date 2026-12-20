@@ -23,6 +23,7 @@ final class SpeechModelsModelTests: XCTestCase {
 
     private func makeModel(
         recorder: Recorder,
+        onActiveChange: ((String) -> Void)? = nil,
         verifyResult: ModelVerificationResult = .skipped,
         verify: ((String) async -> ModelVerificationResult)? = nil,
         activeId: String = "parakeet-tdt-ctc-110m",
@@ -45,7 +46,7 @@ final class SpeechModelsModelTests: XCTestCase {
                 recorder.evicted.append(id)
                 await evict?(id)
             },
-            onActiveChange: { recorder.activeChanges.append($0) },
+            onActiveChange: onActiveChange ?? { recorder.activeChanges.append($0) },
             onDictionaryMatchingChange: { _ in },
             deferWhileBusy: deferWhileBusy ?? { $0() },
             initialInstalledIds: installedIds,
@@ -252,6 +253,40 @@ final class SpeechModelsModelTests: XCTestCase {
 
     private func row(_ id: String, in model: SpeechModelsModel) throws -> SpeechModelsModel.Row {
         try XCTUnwrap(model.rows.first { $0.id == id })
+    }
+
+    func testCloudBecomingCurrentWhileDeleteWaitsBlocksRemovalOfTheLastBackup() async throws {
+        let recorder = Recorder()
+        let model = makeModel(recorder: recorder, activeId: "parakeet", installedIds: ["parakeet"],
+                              initialFailedIds: ["apple"], deferWhileBusy: { recorder.deferred.append($0) })
+        model.syncCloudAvailability(true)
+        model.requestDelete("parakeet")
+        model.confirmDelete()
+        await waitUntil({ recorder.deferred.count == 1 }, "removal deferred")
+        var stt = Settings.defaults.stt
+        stt.cloud = .init(connection: "speech", model: "gpt-transcribe")
+        model.syncSTT(stt)
+        try XCTUnwrap(recorder.deferred.first)()
+        await waitUntil({ model.modelOperationOwner == nil }, "delete settled")
+        XCTAssertEqual(recorder.removed, [])
+        XCTAssertEqual(recorder.markedRemoved, [])
+        XCTAssertTrue(model.isEngineUsable("parakeet"))
+    }
+
+    func testPickingLocalClearsCloudButChangingBackupKeepsIt() {
+        var stt = Settings.defaults.stt
+        let cloud = CloudSpeechChoice(connection: "speech", model: "gpt-transcribe")
+        stt.cloud = cloud
+        let select = AppDelegate.speechEngineSelection(read: { stt }, cloudAvailable: { true }, apply: { stt = $0 })
+        let recorder = Recorder()
+        let model = makeModel(recorder: recorder, onActiveChange: { select($0, false) })
+        model.onLocalSelection = { select($0, true) }
+        select("parakeet", false)
+        XCTAssertEqual(stt.engine, "parakeet")
+        XCTAssertEqual(stt.cloud, cloud)
+        model.select("parakeet")
+        XCTAssertNil(stt.cloud)
+        XCTAssertEqual(stt.cloudModels, [cloud])
     }
 
     func testDeleteDefersFileRemovalUntilIdleHookRuns() async throws {

@@ -118,6 +118,16 @@ public struct Connection: Codable, Equatable, Sendable, Identifiable {
 }
 
 public extension Connection {
+    func changesSpeechDestination(to updated: Connection) -> Bool {
+        provider != updated.provider || speechBaseURL != updated.speechBaseURL
+    }
+
+    private var speechBaseURL: String {
+        let raw = trimmedBaseURL(baseUrl).removingTrailingSlash
+        guard let origin = normalizedOrigin(raw), let url = URLComponents(string: raw) else { return raw }
+        return origin + url.percentEncodedPath + (url.percentEncodedQuery.map { "?" + $0 } ?? "")
+    }
+
     func crossesCredentialBoundary(to updated: Connection) -> Bool {
         guard provider == updated.provider else { return true }
         guard provider == .openaiCompatible else { return false }

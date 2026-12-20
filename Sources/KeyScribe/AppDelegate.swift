@@ -463,6 +463,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         let cloudModels = CloudSpeechModelsModel(
             settings: settings, aiServices: aiServices, uploader: cloudSpeech,
             isLocalUsable: { [weak self] in self?.speechModels.isEngineUsable($0) == true },
+            applyBeforeConnectionChange: { [weak self] in self?.setSTTBeforeConnectionChange($0) == true },
             apply: { [weak self] in self?.setSTT($0) })
         speechModels.attachCloudModels(cloudModels)
         speechModels.syncCloudAvailability(cloudModels.isAvailable)
@@ -886,18 +887,25 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         shadowed.contains(GlobalHotkey.vocabularyId) || shadowed.contains(GlobalHotkey.pasteLastId)
     }
 
-    private func setEngine(_ id: String) {
-        var stt = settings.stt
-        stt.setBackup(id)
-        setSTT(stt)
+    static func speechEngineSelection(
+        read: @escaping () -> Settings.STT, cloudAvailable: @escaping () -> Bool, apply: @escaping (Settings.STT) -> Void
+    ) -> (String, Bool) -> Void {
+        { id, pickedLocal in
+            var stt = read()
+            if pickedLocal && cloudAvailable() { stt.useLocalModel(id) }
+            else { stt.setBackup(id) }
+            apply(stt)
+        }
     }
 
-    private func selectLocalEngine(_ id: String) {
-        guard speechModels.cloudModels?.isAvailable == true else { return setEngine(id) }
-        var stt = settings.stt
-        stt.useLocalModel(id)
-        setSTT(stt)
-    }
+    private lazy var selectSpeechEngine = Self.speechEngineSelection(
+        read: { [unowned self] in settings.stt },
+        cloudAvailable: { [unowned self] in speechModels.cloudModels?.isAvailable == true },
+        apply: { [unowned self] in setSTT($0) })
+
+    private func setEngine(_ id: String) { selectSpeechEngine(id, false) }
+
+    private func selectLocalEngine(_ id: String) { selectSpeechEngine(id, true) }
 
     private func setSTT(_ stt: Settings.STT) {
         guard stt != settings.stt else { return }
@@ -906,25 +914,36 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         applySettings(updated)
     }
 
-    private func applySettings(_ updated: Settings) {
+    private func setSTTBeforeConnectionChange(_ stt: Settings.STT) -> Bool {
+        var updated = settings
+        updated.stt = stt
+        return applySettings(updated, requireSaved: true)
+    }
+
+    @discardableResult
+    private func applySettings(_ updated: Settings, requireSaved: Bool = false) -> Bool {
         let before = historyRetention
-        persistSettings(updated)
+        let outcome = persistSettings(updated)
+        if requireSaved, outcome != .saved { return false }
         applySettingsEffects(updated)
         settleSettings(historyBefore: before)
         if usageChannel != nil { Task { @MainActor [weak self] in self?.reportSettings() } }
+        return true
     }
 
-    private func persistSettings(_ updated: Settings) {
+    @discardableResult
+    private func persistSettings(_ updated: Settings) -> SettingsSave {
         let outcome = Self.saveSettings(updated, issue: settingsIssue, supportDir: KeyScribePaths.supportDir)
         if case .failed(let issue) = outcome {
             Log.config.error("settings write failed: \(issue.detail, privacy: .public)")
             settingsIssue = issue
-            return
+            return outcome
         }
         if settingsIssue?.kind == .notSaved { settingsIssue = nil }
-        guard outcome == .saved else { return }
+        guard outcome == .saved else { return outcome }
         savedSettings = updated
         recordSettingsSelfWrite()
+        return outcome
     }
 
     // Every change to the running settings, the saved settings, or the settings problem ends here, so the status,
@@ -945,7 +964,9 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func reportSettings() {
         guard let usageChannel else { return }
-        let snapshot = UsageSettings(settings: settings, config: config.resolved, hosts: agentIntegrations.hosts.map(\.kind))
+        var effective = settings
+        if cloudSpeech == nil { effective.features.setEnabled(false, for: .cloudTranscription) }
+        let snapshot = UsageSettings(settings: effective, config: config.resolved, hosts: agentIntegrations.hosts.map(\.kind))
         guard snapshot != lastSettingsReport else { return }
         lastSettingsReport = snapshot
         usageChannel.send(.settings(snapshot))
@@ -1559,7 +1580,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
             aiConnectionTestFailed: failedConnectionIds.isEmpty == false,
             aiConnectionMisconfigured: config.connections.connections.contains { connection in
                 connection.configIssue(permits: AIServiceCatalog.permits,
-                                       hasSpeechModel: speechModels?.cloudModels?.aiServices.speechModel(for: connection) != nil) != nil
+                                       hasSpeechModel: settings.stt.cloudModels.contains { $0.connection == connection.id }) != nil
             },
             modeNeedsAIService: modes.contains { connectionUnavailable(for: $0) },
             modeUsesFailedConnection: modes.contains { usesFailedConnection($0, failed: failedConnectionIds) },
