@@ -247,7 +247,7 @@ struct AddCloudModelChooser: View {
             }
         }
         .padding(24)
-        .frame(width: 760, height: 500)
+        .frame(width: 760, height: 580)
         .onAppear { if selection == nil { selection = presets.first.map { .preset($0.id) } } }
     }
 
