@@ -22,8 +22,7 @@ struct VoiceCommandShortcutTests {
         try ModeStore.write(commands, to: modesDir)
         try ModeStore.write(polish, to: modesDir)
         let config = ConfigCache(supportDir: dir)
-        config.voiceCommandsEnabled = true
-        let model = ModesSettingsModel(repository: ConfigRepository(supportDir: dir, config: config), voiceCommandsEnabled: true)
+        let model = ModesSettingsModel(repository: ConfigRepository(supportDir: dir, config: config))
         return Fixture(dir: dir, model: model, config: config)
     }
 

@@ -70,9 +70,6 @@ struct ConfigCheckTests {
             Mode.voiceCommandsId: "schema_version = 2\nname = \"Voice Commands\"\nenabled = true\n" + key,
             "commit-message": commitMode + key,
         ])
-        var settings = Settings.defaults
-        settings.features.setEnabled(true, for: .voiceCommands)
-        try SettingsStore.write(settings, to: dir)
         let result = run(dir)
         #expect(result.status != 0)
         #expect(result.lines.contains { $0.contains("modes/\(Mode.voiceCommandsId).toml") && $0.contains("f12") })

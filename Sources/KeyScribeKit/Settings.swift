@@ -20,6 +20,7 @@ public struct Settings: Codable, Equatable, Sendable {
     public var insertion: Insertion
     public var hud: HUD
     public var features: Features
+    public var voiceCommands: VoiceCommands
     public var agents: Agents
     public var updates: Updates
 
@@ -34,6 +35,7 @@ public struct Settings: Codable, Equatable, Sendable {
         case insertion
         case hud
         case features
+        case voiceCommands = "voice_commands"
         case agents = "agents"
         case updates
     }
@@ -50,6 +52,7 @@ public struct Settings: Codable, Equatable, Sendable {
         insertion = try c.decodeIfPresent(Insertion.self, forKey: .insertion) ?? Settings.defaults.insertion
         hud = try c.decodeIfPresent(HUD.self, forKey: .hud) ?? Settings.defaults.hud
         features = try c.decodeIfPresent(Features.self, forKey: .features) ?? Settings.defaults.features
+        voiceCommands = try c.decodeIfPresent(VoiceCommands.self, forKey: .voiceCommands) ?? Settings.defaults.voiceCommands
         agents = try c.decodeIfPresent(Agents.self, forKey: .agents) ?? Settings.defaults.agents
         updates = try c.decodeIfPresent(Updates.self, forKey: .updates) ?? Settings.defaults.updates
     }
@@ -58,7 +61,8 @@ public struct Settings: Codable, Equatable, Sendable {
         schemaVersion: Int, loadOnLogin: Bool,
         stt: STT, duringDictation: DuringDictation, history: History,
         shortcuts: Shortcuts = Shortcuts(), audio: Audio = Audio(), insertion: Insertion = Insertion(),
-        hud: HUD = HUD(), features: Features = Features(), agents: Agents = Agents(), updates: Updates = Updates()
+        hud: HUD = HUD(), features: Features = Features(), voiceCommands: VoiceCommands = VoiceCommands(),
+        agents: Agents = Agents(), updates: Updates = Updates()
     ) {
         self.schemaVersion = schemaVersion
         self.loadOnLogin = loadOnLogin
@@ -70,8 +74,33 @@ public struct Settings: Codable, Equatable, Sendable {
         self.insertion = insertion
         self.hud = hud
         self.features = features
+        self.voiceCommands = voiceCommands
         self.agents = agents
         self.updates = updates
+    }
+
+    public struct VoiceCommands: Codable, Equatable, Sendable {
+        public var findInApps: Bool
+
+        enum CodingKeys: String, CodingKey {
+            case findInApps = "find_in_apps"
+        }
+
+        public init(findInApps: Bool = true) {
+            self.findInApps = findInApps
+        }
+
+        public init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            findInApps = try c.decodeIfPresent(Bool.self, forKey: .findInApps) ?? VoiceCommands().findInApps
+        }
+
+        public func encode(to encoder: Encoder) throws {
+            var c = encoder.container(keyedBy: CodingKeys.self)
+            if findInApps != VoiceCommands().findInApps {
+                try c.encode(findInApps, forKey: .findInApps)
+            }
+        }
     }
 
     public struct Agents: Codable, Equatable, Sendable {
@@ -480,11 +509,6 @@ public struct Settings: Codable, Equatable, Sendable {
         }
 
         public func isEnabled(_ feature: Feature) -> Bool {
-            isSwitchedOn(feature) && (feature.requires.map(isEnabled) ?? true)
-        }
-
-        // The user's own toggle, kept while the feature it requires is off so turning that back on restores it.
-        public func isSwitchedOn(_ feature: Feature) -> Bool {
             overrides[feature.id] ?? false
         }
 

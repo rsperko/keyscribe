@@ -359,7 +359,7 @@ struct ResetToolTests {
         #expect(defaults.bool(forKey: ResetTool.firstRunKey) == true)
     }
 
-    @Test func modesWipesToOnlyDirectAndRecordsStarterOffers() throws {
+    @Test func modesRestoresDefaultSystemModesAndRecordsStarterOffers() throws {
         let dir = try makeSupportDir()
         defer { try? FileManager.default.removeItem(at: dir) }
         let modesDir = dir.appendingPathComponent("modes")
@@ -369,7 +369,7 @@ struct ResetToolTests {
         let tomls = (try? FileManager.default.contentsOfDirectory(at: modesDir, includingPropertiesForKeys: nil)
             .filter { $0.pathExtension == "toml" }) ?? []
         let stems = Set(tomls.map { $0.deletingPathExtension().lastPathComponent })
-        #expect(stems == [Mode.directId])
+        #expect(stems == [Mode.directId, Mode.voiceCommandsId])
         #expect(!stems.contains("custom-junk"))
         let ledger = ModeStore.loadLedger(in: dir.appendingPathComponent("lkg", isDirectory: true))
         #expect(Set(ledger?.entries.map(\.seedId) ?? []) == Set(ModeStore.starterModes().map(\.id)))

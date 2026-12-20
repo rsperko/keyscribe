@@ -22,12 +22,12 @@
   dictionary.toml          # global dictionary
   replacements.toml        # global replacements
   vocabularies/            # shared vocabularies, one file each (id = filename stem)
-  voice_commands.toml      # saved commands for the Voice Commands mode (experimental)
+  voice_commands.toml      # saved commands for the Voice Commands mode
   fragments/               # shared prompt fragments (one file per fragment)
     my-voice.md            #   markdown body + YAML frontmatter
   modes/                   # one file per mode; filename stem = mode id
     _direct.toml             # the Direct system floor (reserved `_` id)
-    _voice_commands.toml     # the Voice Commands system mode (experimental; seeded only while its flag is on)
+    _voice_commands.toml     # the Voice Commands system mode
     email.toml
     pig-latin.toml
   history/                 # append-only local history, one JSONL file per day
@@ -79,9 +79,8 @@
   trailing, submit, clipboard modifier, live-edits, trailing-punctuation trimming, **and exclude-from-history**) are honored; the
   locked guarantees (no AI rewrite, dictation/cursor only, global vocabulary) are enforced regardless
   of edits. Direct owns Fn by default and records to history per the global setting unless turned off.
-- **`_voice_commands.toml`** is a built-in system mode, behind the `voice_commands` experimental flag.
-  It is seeded (with no shortcut) only while the flag is on; turning the flag off hides it but leaves the
-  file, so a later opt-in keeps the shortcut. Only `trigger_keys[]`, `enabled`, and its own vocabulary
+- **`_voice_commands.toml`** is a built-in system mode. It is seeded with no shortcut if missing;
+  an existing shortcut is kept. Only `trigger_keys[]`, `enabled`, and its own vocabulary
   (`[dictionary]` and `[replacements]`, which include global vocabulary unless `include_global = false`, as
   in every mode) are honored; everything else is forced (`output = "voice_command"`, no rewrite, no spoken
   editing commands, no phrases or constraints). `exclude_from_history` is honored too and defaults to
@@ -947,7 +946,7 @@ or make global behavior hard to reason about.
 
 ## Seeded starter modes
 
-A fresh install writes **only `_direct.toml`** (the Direct floor). The starter modes below are
+A fresh install writes the default system modes: Plain Dictation and Voice Commands. The starter modes below are
 **templates**, not files: at first launch each catalog id is recorded in the seed ledger as an
 **offer** (a `seed-ledger.toml` entry with a nil fingerprint), and the modes materialize on demand
 from the Modes pane (Add Mode menu + template gallery) or when the first AI service connects
@@ -1199,9 +1198,9 @@ hand-edited file, the vocabulary listed first wins. `include_global` affects Glo
 vocabularies. A shared vocabulary file that fails to load keeps its last good version while the app
 runs, and is reported like any other config file. Replacement use counts are kept per vocabulary.
 
-### `voice_commands.toml` — saved commands for Voice Commands (experimental)
+### `voice_commands.toml` — saved commands for Voice Commands
 
-Read only while the `voice_commands` flag is on. The Voice Commands mode understands
+The Voice Commands mode understands
 an app-switching verb followed by a target (`VoiceCommandGrammar.focusVerbs`), `run <action> [words]`, `go back`,
 `repeat that` or `say that again` (`VoiceCommandGrammar.repeatSummary`, which replays the last spoken reply of the
 Agent feature), and `cancel` or `never mind` (`VoiceCommandGrammar.cancel`, which runs nothing, alone or as the last sentence after
@@ -1463,7 +1462,7 @@ link, or tab, and a *script* one that runs a program or shortcut.
   dropped on the next save. Said alone, a tab search with a `browser`
   brings that browser forward; one without asks for words to find. Reading tabs uses the same Automation
   permission as a web place.
-- **Finding items in apps** is experimental and runs only while the `Feature.findInApps` flag is on. An app's
+- **Find items in apps** is enabled by default; set `[voice_commands] find_in_apps = false` to turn it off. An app's
   name or an app place's spoken name, followed by more words, searches that app for the rest: "open slack
   general", or "work general" when a place named `Work` opens Slack. Nothing has to be saved for an app's
   own name. The app is chosen first, by the longest name at the start of the phrase: a place's spoken name
@@ -1803,6 +1802,9 @@ paste_last_dictation = ""                        # canonical chord; "" = off (de
 # input_device_name = "MacBook Pro Microphone"   # possibly-stale label, so a disconnected device still reads as itself
 # keep_captures = false                          # debug: retain a copy of each committed capture WAV
 # keep_captures_max_mb = 500                     # soft budget for the archive; oldest pruned first
+
+# [voice_commands]                     # Settings ▸ Modes ▸ Voice Commands; omitted at the default
+# find_in_apps = false                  # turn off Find items in apps; absent = on
 
 [agents]                              # Settings ▸ Modes ▸ Agent
 # hosts = ["bb"]                                 # ids of the agent hosts the user turned on (an AgentKind id

@@ -1,0 +1,14 @@
+schema_version = 1
+
+[[command]]
+name = "Number Pad"
+app = "com.apple.calculator"
+
+[[command]]
+name = "Music Library"
+url = "music://"
+
+[[command]]
+name = "Daily Report"
+say = ["status report"]
+run = ["/usr/bin/true"]

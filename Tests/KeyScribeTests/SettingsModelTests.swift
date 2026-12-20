@@ -19,7 +19,6 @@ struct SettingsModelTests {
         let model = SettingsModel(settings: settings, onChange: { _ in }, onReload: {}, onResetHUDPosition: {},
                                   hasCloudSpeech: hasSeam)
         #expect(model.experimentalFeatures.contains(.cloudTranscription) == hasSeam)
-        #expect(model.experimentalFeatures.contains(.voiceCommands))
     }
 
     @Test func pickingAnOtherAudioBehaviorPersistsImmediately() {

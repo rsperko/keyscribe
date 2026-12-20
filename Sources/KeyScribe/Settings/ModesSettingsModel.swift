@@ -38,7 +38,6 @@ final class ModesSettingsModel: ObservableObject {
     // External writes run with this false and do reload.
     private var isApplyingLocalMutation = false
 
-    private(set) var voiceCommandsEnabled: Bool
     let voiceCommands: VoiceCommandsSettingsModel
     var agents: AgentsSettingsModel?
 
@@ -47,9 +46,8 @@ final class ModesSettingsModel: ObservableObject {
 
     var readsAgentReplies: Bool { agentsEnabled && agents?.spokenResult.enabled == true }
 
-    init(repository: ConfigRepository, voiceCommandsEnabled: Bool = false, agentsEnabled: Bool = false) {
+    init(repository: ConfigRepository, agentsEnabled: Bool = false) {
         self.repository = repository
-        self.voiceCommandsEnabled = voiceCommandsEnabled
         self.agentsEnabled = agentsEnabled
         voiceCommands = VoiceCommandsSettingsModel(repository: repository)
         reload()
@@ -59,12 +57,6 @@ final class ModesSettingsModel: ObservableObject {
             guard let self, !self.isApplyingLocalMutation else { return }
             self.reload()
         }
-    }
-
-    func setVoiceCommandsEnabled(_ enabled: Bool) {
-        guard enabled != voiceCommandsEnabled else { return }
-        voiceCommandsEnabled = enabled
-        reload(force: true)
     }
 
     func setAskAboutSelectionEnabled(_ enabled: Bool) {
@@ -91,9 +83,9 @@ final class ModesSettingsModel: ObservableObject {
     func reload(force: Bool = false) {
         guard force || configSignature() != loadedSignature else { return }
         let lkgModesDir = supportDir.appendingPathComponent("lkg", isDirectory: true).appendingPathComponent("modes", isDirectory: true)
-        ModeStore.ensureSystemModes(in: modesDir, voiceCommands: voiceCommandsEnabled, agents: agentsEnabled)
+        ModeStore.ensureSystemModes(in: modesDir, agents: agentsEnabled)
         let result = ModeStore.load(in: modesDir, previous: modes, lkgDir: lkgModesDir)
-        modes = Mode.visible(result.modes, voiceCommands: voiceCommandsEnabled, agents: agentsEnabled)
+        modes = Mode.visible(result.modes, agents: agentsEnabled)
         loadFailures = result.failures
         unknownKeys = loadUnknownKeys()
         connections = ConnectionStore.loadOrDefault(supportDir: supportDir).connections

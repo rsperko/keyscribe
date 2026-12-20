@@ -189,8 +189,8 @@ struct AnswerVisibilityTests {
         ask.source = .selection
         ask.output = .speak
         let plain = Mode(id: "plain", name: "Plain")
-        #expect(Mode.visible([ask, plain], voiceCommands: false, answers: false).map(\.id) == ["plain"])
-        #expect(Mode.visible([ask, plain], voiceCommands: false, answers: true).map(\.id) == ["ask", "plain"])
+        #expect(Mode.visible([ask, plain], answers: false).map(\.id) == ["plain"])
+        #expect(Mode.visible([ask, plain], answers: true).map(\.id) == ["ask", "plain"])
     }
 }
 

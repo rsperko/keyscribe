@@ -58,9 +58,8 @@ struct ModesSettingsModelTests {
         try ModeStore.write(commands, to: modesDir)
         try ModeStore.write(zoom, to: modesDir)
         let config = ConfigCache(supportDir: support)
-        config.voiceCommandsEnabled = true
         let model = ModesSettingsModel(
-            repository: ConfigRepository(supportDir: support, config: config), voiceCommandsEnabled: true)
+            repository: ConfigRepository(supportDir: support, config: config))
 
         let shown = try #require(model.modes.first { $0.id == "zoom-notes" })
         #expect(TriggerKeyConflicts.conflict(for: shown, in: model.registeredModes)?.kind != .unreachable)

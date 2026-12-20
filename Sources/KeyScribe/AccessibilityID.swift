@@ -297,6 +297,7 @@ enum AccessibilityID {
             static let previewResultDetails = "mode.voiceCommands.previewResultDetails"
             static let excludeFromHistory = "mode.voiceCommands.excludeFromHistory"
             static let whatCanISay = "mode.voiceCommands.whatCanISay"
+            static let findInApps = "mode.voiceCommands.findInApps"
             static let editVocabulary = "mode.voiceCommands.editVocabulary"
             static let placeName = "mode.voiceCommands.place.name"
             static let placeSay = "mode.voiceCommands.place.say"
@@ -666,7 +667,7 @@ enum AccessibilityID {
 
     static let all: [String] = [
         Mode.VoiceCommands.appNotice, Mode.VoiceCommands.appNoticeConfirm, Mode.VoiceCommands.appNoticeCancel,
-        Mode.VoiceCommands.moveShortcut,
+        Mode.VoiceCommands.moveShortcut, Mode.VoiceCommands.findInApps,
         Mode.VoiceCommands.scriptNotice, Mode.VoiceCommands.placeNotice, Mode.VoiceCommands.actionPermissions,
         Mode.VoiceCommands.addCommand, Mode.VoiceCommands.addTabSearch, Mode.VoiceCommands.addCurrentApp, Mode.VoiceCommands.addCurrentTab,
         Mode.VoiceCommands.addApp, Mode.VoiceCommands.addLink, Mode.VoiceCommands.tryIt, Mode.VoiceCommands.previewDetails, Mode.VoiceCommands.previewResultDetails, Mode.VoiceCommands.editVocabulary,

@@ -21,51 +21,6 @@ struct VoiceCommandNoticeTests {
         #expect(other.needsAcknowledgment(.apps))
     }
 
-    @Test func enablingCommandsWaitsForAcknowledgmentAndCancelKeepsThemOff() {
-        let defaults = ScratchDefaults.make()
-        let notices = VoiceCommandNotices(supportDir: URL(fileURLWithPath: "/test"), defaults: defaults)
-        var saved: [Settings] = []
-        let model = SettingsModel(
-            settings: .defaults, onChange: { saved.append($0) }, onReload: {}, onResetHUDPosition: {},
-            voiceCommandNotices: notices)
-
-        model.binding(for: .voiceCommands).wrappedValue = true
-        #expect(model.confirmingVoiceCommands)
-        #expect(!model.binding(for: .voiceCommands).wrappedValue)
-        #expect(saved.isEmpty)
-
-        model.confirmingVoiceCommands = false
-        #expect(notices.needsAcknowledgment(.apps))
-        #expect(saved.isEmpty)
-
-        model.binding(for: .voiceCommands).wrappedValue = true
-        model.confirmVoiceCommands()
-        #expect(!model.confirmingVoiceCommands)
-        #expect(saved.last?.features.isEnabled(.voiceCommands) == true)
-        #expect(!notices.needsAcknowledgment(.apps))
-        #expect(notices.needsAcknowledgment(.scripts))
-
-        model.binding(for: .voiceCommands).wrappedValue = false
-        model.binding(for: .voiceCommands).wrappedValue = true
-        #expect(!model.confirmingVoiceCommands)
-        #expect(saved.last?.features.isEnabled(.voiceCommands) == true)
-    }
-
-    @Test func findInAppsStaysChosenWhileVoiceCommandsIsOff() throws {
-        var settings = Settings.defaults
-        settings.features.setEnabled(true, for: .findInApps)
-        var saved: [Settings] = []
-        let model = SettingsModel(
-            settings: settings, onChange: { saved.append($0) }, onReload: {}, onResetHUDPosition: {})
-
-        #expect(model.binding(for: .findInApps).wrappedValue)
-        model.binding(for: .consumptionDrivenRestore).wrappedValue = true
-
-        let last = try #require(saved.last)
-        #expect(last.features.isSwitchedOn(.findInApps))
-        #expect(!last.features.isEnabled(.findInApps))
-    }
-
     @Test func resettingConfigurationRestoresBothNotices() {
         let defaults = ScratchDefaults.make()
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)

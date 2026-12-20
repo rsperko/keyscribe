@@ -194,15 +194,14 @@ use it. **Reset HUD Position** under Settings ▸ Advanced puts it back at the b
 
 ### Can I switch apps or run actions by voice?
 
-Yes, with the experimental **Voice Commands** mode. Turn it on in **Settings ▸ Advanced ▸
-Experimental features**, then assign a shortcut in **Settings ▸ Modes ▸ Voice Commands**. It can't
+Yes. Assign a shortcut in **Settings ▸ Modes ▸ Voice Commands**. It can't
 be shared with another mode: if you pick one that a dictation mode already uses, KeyScribe asks before
 moving it, names the modes that lose it, and offers **Undo** afterwards.
 
 Use that shortcut, then say “open” and an app, window, or tab: **“open Mail”** works with nothing saved.
 “Open” starts an app that isn't running. To use only what's already open, say **“switch to”** instead
-(below). To reach something inside an app, turn on **Find items in apps by voice** under **Settings ▸ Advanced ▸
-Experimental features** (under **Voice Commands**) and say the app, then what you want in it:
+(below). To reach something inside an app, say the app, then what you want in it. **Find items in apps**
+is on by default; you can turn it off in **Settings ▸ Modes ▸ Voice Commands**.
 
 - **“open Slack general”**, **“open Mail sent”**: opens the channel, mailbox, folder, or person shown in the
   app's sidebar. Only items the sidebar currently shows can be found, so expand a section or scroll if one is
@@ -319,7 +318,7 @@ your speech model wrote, before any of your replacements, and a long phrase is s
 problems, such as an app that would not open, say what went wrong instead. The heard phrase is omitted when you were in a password field. When the command is saved to History, its entry has the complete
 phrase.
 
-With the experimental voice commands, open **Settings ▸ Vocabulary ▸ Voice Commands**. Words and
+For voice commands, open **Settings ▸ Vocabulary ▸ Voice Commands**. Words and
 replacements there apply only to commands, and run before KeyScribe reads what you said:
 
 - **A saved command's name or other names that come out wrong:** on a speech model your vocabulary can
@@ -362,7 +361,7 @@ Global replacement for a common word such as `male` would also change ordinary d
 
 ### Can a voice command run my own script?
 
-Yes, with the experimental voice commands. In **Settings ▸ Modes ▸ Voice Commands ▸ Commands**, choose
+Yes. In **Settings ▸ Modes ▸ Voice Commands ▸ Commands**, choose
 **Add Command ▸ Run a Script**, give it a name to say, and pick the program. Arguments go one per line, and `{text}`
 stands for whatever you say after the name: a script named "deploy" with the arguments `--env` and
 `{text}` turns "run deploy staging" into `deploy --env staging`. A script runs only when what you say
@@ -1027,7 +1026,7 @@ Two for everyday dictation, granted in **System Settings ▸ Privacy & Security*
   hotkey and needs no permission.)
 
 A third, **Automation**, lets KeyScribe control another app. KeyScribe itself uses it to ask your browser for
-the current tab's address for a mode that routes by website, or, with the experimental voice commands, for the
+the current tab's address for a mode that routes by website, or, with Voice Commands, for the
 open tabs' addresses and titles (in every window, which can include private ones) so it can switch to a saved web
 page. With the experimental Agent feature, it also asks your terminal (such as Ghostty, Terminal, or
 iTerm2) to select a conversation's tab when you say "open" and its name, and to tell which conversation you

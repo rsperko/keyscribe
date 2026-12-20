@@ -813,7 +813,7 @@ private struct HUDView: View {
         if !model.shown.dataBoundaryBadges.isEmpty {
             parts.append(contentsOf: model.shown.dataBoundaryBadges)
         }
-        return parts.joined(separator: ". ")
+        return hudAccessibilitySentences(parts)
     }
 
     private func outcomeSymbol(_ outcome: DictationOutcome) -> String {

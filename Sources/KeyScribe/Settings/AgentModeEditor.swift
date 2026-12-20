@@ -58,11 +58,9 @@ struct AgentModeEditor: View {
                             title: "Hide recognizable sensitive text",
                             help: CloudSpeechCopy.redactionHelp(
                                 "Replaces recognizable sensitive text with tokens in the rewrite request and restores it on this Mac. Pattern matching can miss content. The agent still receives your words in full.",
-                                connection: cloudSpeechConnection))
-                        {
-                            Toggle("", isOn: hidesSensitiveText).labelsHidden()
-                                .accessibilityIdentifier(AccessibilityID.Mode.Editor.privacy)
-                        }
+                                connection: cloudSpeechConnection),
+                            isOn: hidesSensitiveText,
+                            accessibilityID: AccessibilityID.Mode.Editor.privacy)
                     }
                 }
                 Section("History") {
@@ -70,11 +68,9 @@ struct AgentModeEditor: View {
                         title: "Do not save this mode in history",
                         help: CloudSpeechCopy.historyHelp(
                             "When on, what you send to agents is never written to History. Other modes follow your History setting.",
-                            excluded: leavesOutOfHistory.wrappedValue, connection: cloudSpeechConnection))
-                    {
-                        Toggle("", isOn: leavesOutOfHistory).labelsHidden()
-                            .accessibilityIdentifier(AccessibilityID.Mode.Editor.excludeFromHistory)
-                    }
+                            excluded: leavesOutOfHistory.wrappedValue, connection: cloudSpeechConnection),
+                        isOn: leavesOutOfHistory,
+                        accessibilityID: AccessibilityID.Mode.Editor.excludeFromHistory)
                 }
             }
         }

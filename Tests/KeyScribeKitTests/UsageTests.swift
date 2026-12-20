@@ -278,7 +278,7 @@ struct UsageTests {
         #expect(trigger.pressStyle == .doubleTap)
     }
 
-    static let shapes: [Int: UInt64] = [2: 17_927_054_778_402_704_763, 3: 8_745_893_227_286_825_235, 4: 8_745_893_227_286_825_235, 5: 6_169_057_787_942_309_498]
+    static let shapes: [Int: UInt64] = [2: 17_927_054_778_402_704_763, 3: 8_745_893_227_286_825_235, 4: 8_745_893_227_286_825_235, 5: 6_169_057_787_942_309_498, 6: 15_567_811_975_382_013_325]
 
     enum EventCase: CaseIterable { case take, agentDelivery, commandResult, settings, spokenReply, spokenReplyFollowUp, dropped }
     enum ReplyOutcomeCase: CaseIterable { case played, interrupted, failed, shownAsText, notRead }
@@ -434,7 +434,7 @@ struct UsageTests {
         }
         var on = Settings.defaults
         on.history = .init(enabled: false, retentionDays: 30)
-        on.features = Settings.Features(Dictionary(uniqueKeysWithValues: Feature.allCases.map { ($0, true) }))
+        on.features = Settings.Features([.cloudTranscription: true])
         on.agents = .init(spokenResult: .init(enabled: true, connection: connection.id, voice: "bf_emma", textOnly: true), hosts: ["claude", "mine"])
         return configs.map { .settings(snapshot(config: $0)) }
             + [.settings(snapshot(settings: on, config: config(modes: triggered, connections: [connection])))]
@@ -507,14 +507,14 @@ struct UsageTests {
         customs[4].triggerKeys = [.init(key: "f13", pressStyle: PressStyle.doubleTap.rawValue)]
         var settings = Settings.defaults
         settings.history = .init(enabled: true, retentionDays: 14)
-        settings.features = Settings.Features([.voiceCommands: true, .findInApps: true])
+        settings.features = Settings.Features([.cloudTranscription: true])
         settings.agents = .init(
             spokenResult: .init(enabled: true, connection: Self.connection.id, voice: "am_puck"), hosts: ["claude", "my-own-host"])
         let snapshot = Self.snapshot(
             settings: settings, config: Self.config(modes: [email, off] + customs, connections: [Self.connection], words: ["Acme"], rules: 2, shared: 1))
         #expect(snapshot.historyEnabled)
         #expect(snapshot.historyDays == 14)
-        #expect(snapshot.features == [.builtIn(Feature.voiceCommands.id), .builtIn(Feature.findInApps.id)])
+        #expect(snapshot.features == [.builtIn(Feature.cloudTranscription.id)])
         #expect(snapshot.spokenReplies == .init(enabled: true, textOnly: false, voice: .builtIn("am_puck"), service: .custom))
         #expect(snapshot.agentHosts == [.builtIn("claude"), .custom])
         #expect(snapshot.triggers == [

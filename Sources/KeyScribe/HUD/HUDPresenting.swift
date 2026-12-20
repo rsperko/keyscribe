@@ -83,7 +83,7 @@ struct VoiceCommandChoicePrompt: Equatable {
 
     var announcement: String {
         let rows = rows.map { "\($0.number), \($0.name), \($0.detail)" }
-        return ([title] + rows + [hint(.waiting(note: nil))?.text].compactMap { $0 }).joined(separator: ". ")
+        return hudAccessibilitySentences([title] + rows + [hint(.waiting(note: nil))?.text].compactMap { $0 })
     }
 }
 
@@ -763,5 +763,12 @@ extension HUDState {
     static let commandStillRunningDetail = "Started, still running"
     static var settingsReplaced: String {
         "settings.toml was changed outside \(Branding.appName), so its contents replaced Settings changes that hadn\u{2019}t been saved. Check Settings and make them again."
+    }
+}
+
+func hudAccessibilitySentences(_ parts: [String]) -> String {
+    parts.reduce("") { text, part in
+        guard let last = text.last else { return part }
+        return text + (".!?…".contains(last) ? " " : ". ") + part
     }
 }

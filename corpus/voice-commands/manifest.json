@@ -1,0 +1,282 @@
+{
+  "schemaVersion": 1,
+  "corpus": "voice-commands",
+  "description": "Human recording prompts for macOS Voice Commands preview, not dictation commands.",
+  "clips": [
+    {
+      "id": "sw_finder",
+      "file": "sw_finder.wav",
+      "text": "switch to Finder",
+      "source": "human",
+      "checks": {
+        "voiceCommand": {
+          "expect": "Switch to Finder — App"
+        }
+      }
+    },
+    {
+      "id": "sw_the_finder",
+      "file": "sw_the_finder.wav",
+      "text": "switch to the Finder",
+      "source": "human",
+      "checks": {
+        "voiceCommand": {
+          "expect": "Switch to Finder — App"
+        }
+      }
+    },
+    {
+      "id": "sw_please_finder",
+      "file": "sw_please_finder.wav",
+      "text": "please switch to Finder",
+      "source": "human",
+      "checks": {
+        "voiceCommand": {
+          "expect": "Switch to Finder — App"
+        }
+      }
+    },
+    {
+      "id": "sw_go_to_finder",
+      "file": "sw_go_to_finder.wav",
+      "text": "go to Finder please",
+      "source": "human",
+      "checks": {
+        "voiceCommand": {
+          "expect": "Switch to Finder — App"
+        }
+      }
+    },
+    {
+      "id": "sw_focus_finder",
+      "file": "sw_focus_finder.wav",
+      "text": "focus on Finder",
+      "source": "human",
+      "checks": {
+        "voiceCommand": {
+          "expect": "Switch to Finder — App"
+        }
+      }
+    },
+    {
+      "id": "op_notes",
+      "file": "op_notes.wav",
+      "text": "open Notes",
+      "source": "human",
+      "checks": {
+        "voiceCommand": {
+          "expect": "Notes — App"
+        }
+      }
+    },
+    {
+      "id": "op_calculator",
+      "file": "op_calculator.wav",
+      "text": "open the Calculator",
+      "source": "human",
+      "checks": {
+        "voiceCommand": {
+          "expect": "Calculator — App"
+        }
+      }
+    },
+    {
+      "id": "op_settings",
+      "file": "op_settings.wav",
+      "text": "open System Settings",
+      "source": "human",
+      "checks": {
+        "voiceCommand": {
+          "expect": "System Settings — App"
+        }
+      }
+    },
+    {
+      "id": "op_safari",
+      "file": "op_safari.wav",
+      "text": "please open Safari",
+      "source": "human",
+      "checks": {
+        "voiceCommand": {
+          "expect": "Safari — App"
+        }
+      }
+    },
+    {
+      "id": "op_launch_notes",
+      "file": "op_launch_notes.wav",
+      "text": "launch Notes",
+      "source": "human",
+      "checks": {
+        "voiceCommand": {
+          "expect": "Notes — App"
+        }
+      }
+    },
+    {
+      "id": "op_please_calculator",
+      "file": "op_please_calculator.wav",
+      "text": "open Calculator please",
+      "source": "human",
+      "checks": {
+        "voiceCommand": {
+          "expect": "Calculator — App"
+        }
+      }
+    },
+    {
+      "id": "pl_number_pad",
+      "file": "pl_number_pad.wav",
+      "text": "open Number Pad",
+      "source": "human",
+      "checks": {
+        "voiceCommand": {
+          "expect": "Calculator — App"
+        }
+      }
+    },
+    {
+      "id": "pl_the_number_pad",
+      "file": "pl_the_number_pad.wav",
+      "text": "please open the Number Pad",
+      "source": "human",
+      "checks": {
+        "voiceCommand": {
+          "expect": "Calculator — App"
+        }
+      }
+    },
+    {
+      "id": "pl_music_library",
+      "file": "pl_music_library.wav",
+      "text": "open Music Library",
+      "source": "human",
+      "checks": {
+        "voiceCommand": {
+          "expect": "Open Music Library — Link"
+        }
+      }
+    },
+    {
+      "id": "rn_daily_report",
+      "file": "rn_daily_report.wav",
+      "text": "run Daily Report",
+      "source": "human",
+      "checks": {
+        "voiceCommand": {
+          "expect": "Run Daily Report —"
+        }
+      }
+    },
+    {
+      "id": "rn_status_report",
+      "file": "rn_status_report.wav",
+      "text": "run status report",
+      "source": "human",
+      "checks": {
+        "voiceCommand": {
+          "expect": "Run Daily Report —"
+        }
+      }
+    },
+    {
+      "id": "rn_please_daily_report",
+      "file": "rn_please_daily_report.wav",
+      "text": "please run Daily Report",
+      "source": "human",
+      "checks": {
+        "voiceCommand": {
+          "expect": "Run Daily Report —"
+        }
+      }
+    },
+    {
+      "id": "bk_go_back",
+      "file": "bk_go_back.wav",
+      "text": "go back",
+      "source": "human",
+      "checks": {
+        "voiceCommand": {
+          "expect": "Go back —"
+        }
+      }
+    },
+    {
+      "id": "bk_please",
+      "file": "bk_please.wav",
+      "text": "go back please",
+      "source": "human",
+      "checks": {
+        "voiceCommand": {
+          "expect": "Go back —"
+        }
+      }
+    },
+    {
+      "id": "bk_cancel",
+      "file": "bk_cancel.wav",
+      "text": "cancel",
+      "source": "human",
+      "checks": {
+        "voiceCommand": {
+          "expect": "Cancelled. Nothing ran."
+        }
+      }
+    },
+    {
+      "id": "bk_never_mind",
+      "file": "bk_never_mind.wav",
+      "text": "never mind",
+      "source": "human",
+      "checks": {
+        "voiceCommand": {
+          "expect": "Cancelled. Nothing ran."
+        }
+      }
+    },
+    {
+      "id": "bk_help",
+      "file": "bk_help.wav",
+      "text": "what can I say",
+      "source": "human",
+      "checks": {
+        "voiceCommand": {
+          "expect": "shows what you can say; runs nothing"
+        }
+      }
+    },
+    {
+      "id": "no_notes",
+      "file": "no_notes.wav",
+      "text": "I took notes yesterday",
+      "source": "human",
+      "checks": {
+        "voiceCommand": {
+          "expect": "not a command"
+        }
+      }
+    },
+    {
+      "id": "no_report",
+      "file": "no_report.wav",
+      "text": "the daily report is ready",
+      "source": "human",
+      "checks": {
+        "voiceCommand": {
+          "expect": "not a command"
+        }
+      }
+    },
+    {
+      "id": "no_calculator",
+      "file": "no_calculator.wav",
+      "text": "where did I leave the calculator",
+      "source": "human",
+      "checks": {
+        "voiceCommand": {
+          "expect": "not a command"
+        }
+      }
+    }
+  ]
+}

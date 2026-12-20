@@ -1,0 +1,4 @@
+schema_version = 1
+
+[voice_commands]
+find_in_apps = false

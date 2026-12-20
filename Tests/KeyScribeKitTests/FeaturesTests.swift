@@ -19,7 +19,7 @@ struct FeaturesTests {
         another_ghost = false
         """
         let s = try SettingsStore.decode(from: toml)
-        #expect(Feature.allCases.allSatisfy { !s.features.isSwitchedOn($0) })
+        #expect(Feature.allCases.allSatisfy { !s.features.isEnabled($0) })
         let reencoded = try SettingsStore.encode(s)
         #expect(reencoded.contains("not_a_real_flag = true"))
         #expect(!reencoded.contains("another_ghost"))
@@ -31,10 +31,10 @@ struct FeaturesTests {
 
     @Test func turningAKnownFlagOnKeepsANewerVersionsFlag() throws {
         var s = try SettingsStore.decode(from: "schema_version = 1\n[features]\nnot_a_real_flag = true")
-        s.features.setEnabled(true, for: .voiceCommands)
+        s.features.setEnabled(true, for: .cloudTranscription)
         let reencoded = try SettingsStore.encode(s)
         #expect(reencoded.contains("not_a_real_flag = true"))
-        #expect(reencoded.contains("voice_commands = true"))
+        #expect(reencoded.contains("cloud_transcription = true"))
     }
 
     @Test func defaultsRoundTripPreservesEmptyFeatures() throws {
@@ -103,70 +103,10 @@ struct FeaturesTests {
         #expect(try !SettingsStore.encode(s).contains("consumption_driven_restore"))
     }
 
-    @Test func voiceCommandsDefaultsOff() {
-        #expect(!Settings.defaults.features.isEnabled(.voiceCommands))
-    }
-
-    @Test func voiceCommandsOverridePersists() throws {
-        var s = Settings.defaults
-        s.features.setEnabled(true, for: .voiceCommands)
-        let toml = try SettingsStore.encode(s)
-        #expect(toml.contains("voice_commands = true"))
-        let decoded = try SettingsStore.decode(from: toml)
-        #expect(decoded.features.isEnabled(.voiceCommands))
-    }
-
-    @Test func findInAppsDefaultsOff() {
-        #expect(!Settings.defaults.features.isEnabled(.findInApps))
-    }
-
-    @Test func findInAppsIsNestedUnderVoiceCommands() {
-        #expect(Feature.findInApps.requires == .voiceCommands)
-        #expect(Feature.voiceCommands.dependents == [.findInApps])
-        #expect(Feature.voiceCommands.requires == nil)
-        #expect(!Feature.topLevel.contains(.findInApps))
-        #expect(Feature.topLevel.contains(.voiceCommands))
-    }
-
-    @Test func everyRequirementIsAnotherTopLevelFeature() {
-        for feature in Feature.allCases {
-            guard let parent = feature.requires else { continue }
-            #expect(parent != feature)
-            #expect(Feature.topLevel.contains(parent))
-        }
-        #expect(Set(Feature.topLevel + Feature.topLevel.flatMap(\.dependents)) == Set(Feature.allCases))
-    }
-
-    @Test func findInAppsOverridePersists() throws {
-        var s = Settings.defaults
-        s.features.setEnabled(true, for: .findInApps)
-        let toml = try SettingsStore.encode(s)
-        #expect(toml.contains("voice_command_sidebars = true"))
-        #expect(try SettingsStore.decode(from: toml).features.isSwitchedOn(.findInApps))
-    }
-
-    @Test func aNestedFeatureIsOffWhileTheFeatureItRequiresIsOff() {
-        var features = Settings.Features()
-        features.setEnabled(true, for: .findInApps)
-        #expect(!features.isEnabled(.findInApps))
-        #expect(features.isSwitchedOn(.findInApps))
-        features.setEnabled(true, for: .voiceCommands)
-        #expect(features.isEnabled(.findInApps))
-    }
-
-    @Test func findInAppsOffIsElided() throws {
-        var s = Settings.defaults
-        s.features.setEnabled(true, for: .findInApps)
-        s.features.setEnabled(false, for: .findInApps)
-        #expect(s.features == Settings.Features())
-        #expect(try !SettingsStore.encode(s).contains("voice_command_sidebars"))
-    }
-
-    @Test func voiceCommandsOffIsElided() throws {
-        var s = Settings.defaults
-        s.features.setEnabled(true, for: .voiceCommands)
-        s.features.setEnabled(false, for: .voiceCommands)
-        #expect(s.features == Settings.Features())
-        #expect(try !SettingsStore.encode(s).contains("voice_commands"))
+    @Test(arguments: ["voice_commands", "voice_command_sidebars"])
+    func promotedVoiceCommandFlagsAreDroppedOnWrite(_ id: String) throws {
+        let settings = try SettingsStore.decode(from: "schema_version = 1\n[features]\n\(id) = true")
+        #expect(settings.features == Settings.Features())
+        #expect(try !SettingsStore.encode(settings).contains("\(id) = true"))
     }
 }

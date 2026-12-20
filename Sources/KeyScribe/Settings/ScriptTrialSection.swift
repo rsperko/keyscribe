@@ -30,9 +30,10 @@ struct ScriptTrialSection: View {
                                 .truncationMode(.middle)
                                 .help(example.result)
                                 .textSelection(.enabled)
+                                .accessibilityRepresentation { Text(example.result) }
                         }
                     }
-                    .accessibilityElement(children: .combine)
+                    .accessibilityElement(children: .contain)
                     .accessibilityIdentifier(AccessibilityID.Mode.VoiceCommands.scriptExample)
                 }
                 HStack {

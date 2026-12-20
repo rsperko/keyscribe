@@ -18,7 +18,7 @@ precedence over this file.
 | `fragments/<id>.md` | Shared prompt text a mode's AI rewrite can include. |
 | `dictionary.toml`, `replacements.toml` | Words and replacements used by every mode. |
 | `vocabularies/<id>.toml` | Word and replacement sets that several modes share. |
-| `voice_commands.toml` | Saved places and scripts for the experimental Voice Commands mode. |
+| `voice_commands.toml` | Saved places and scripts for the Voice Commands mode. |
 | `settings.toml` | App settings. Leave it alone unless the user asks. |
 | `reference/config_schema.md` | The full format reference for every file above. |
 
