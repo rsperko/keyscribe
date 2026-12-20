@@ -31,6 +31,13 @@ public struct DataBoundary: Sendable {
     public static let speechMicrophoneStoppedReason = "the microphone stopped"
     public static let speechPromptShowingReason = "another prompt was showing"
     public static let speechAudioPreparationReason = "the audio couldn't be prepared"
+    public static let speechTimedOutReason = "timed out"
+    public static let speechConnectionLostReason = "connection lost"
+    public static let speechUnreachableReason = "couldn't reach the service"
+    public static let speechUploadCancelledReason = "request cancelled"
+    public static let speechUnexpectedReplyReason = "unexpected reply"
+
+    public static func speechHTTPFailureReason(_ status: Int) -> String { "HTTP \(status)" }
 
     private let text: TextDestination
     private let redaction: Bool
@@ -171,7 +178,7 @@ public struct DataBoundary: Sendable {
         "\(service) returned no text"
     }
 
-    public static func speechFallbackNote(_ audio: SpeechAudio) -> String? {
+    public static func speechFallbackNote(_ audio: SpeechAudio, backupProducedText: Bool = true) -> String? {
         guard !audio.textFromCloud else { return nil }
         let delivery: String
         switch audio.fate {
@@ -179,7 +186,8 @@ public struct DataBoundary: Sendable {
         case .mayHaveBeenReceived: delivery = "Sent — may have been received"
         case .notSent: delivery = audio.reason.map { "Not sent — \($0)" } ?? "Not sent"
         }
-        return "\(delivery); transcribed on \(localDevice). \(audio.service) is still your speech model."
+        let result = backupProducedText ? "transcribed on \(localDevice)" : "no text from the Backup"
+        return "\(delivery); \(result). \(audio.service) is still your speech model."
     }
 
     public static func speechCancelReceipt(_ audio: SpeechAudio) -> String? {

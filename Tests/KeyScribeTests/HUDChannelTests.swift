@@ -1,4 +1,5 @@
 import Foundation
+import KeyScribeKit
 import Testing
 @testable import KeyScribeApp
 
@@ -65,7 +66,16 @@ struct HUDChannelTests {
         let channel = HUDChannel(hud: spy)
         channel.choices = { [prompt] in .init(answering: prompt, pending: prompt) }
         channel.present(.transcribing(mode: "Voice Commands"))
-        #expect(spy.states == [.choice(prompt, status: .working)])
+        #expect(spy.states == [.choice(prompt, status: .working())])
+    }
+
+    @Test func aPasswordFieldStatusStaysVisibleWhileASpokenChoiceAnswerRunsLocally() {
+        let spy = HUDSpy()
+        let channel = HUDChannel(hud: spy)
+        channel.choices = { [prompt] in .init(answering: prompt, pending: prompt) }
+        channel.present(.transcribing(mode: "Voice Commands", note: DataBoundary.speechPasswordFieldLabel))
+        #expect(spy.states == [.choice(prompt, status: .working(note: DataBoundary.speechPasswordFieldLabel))])
+        #expect(spy.states.last?.secondaryText == DataBoundary.speechPasswordFieldLabel)
     }
 
     @Test func focusIsHandedBackThroughTheChannel() {

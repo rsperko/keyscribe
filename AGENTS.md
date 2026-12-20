@@ -38,7 +38,9 @@ before you edit code in its area.
   that mode's connection points at. Under the same gate, a `token_command` connection also runs its command
   to fill the in-memory token cache. The rewrite may not ultimately fire (cancel, no speech, a
   whole-utterance replacement, or a Phase-B route to a local mode); the preconnect stays content-free
-  regardless, and a focused secure field neuters the mode so none fires there.
+  regardless, and a focused secure field neuters the mode so none fires there. A take whose selected cloud speech
+  model passes the press-time policy also sends one bodyless, auth-less HEAD to its speech endpoint's origin
+  through `CloudSpeechUploader`, only after the mode and secure-aware field read settle. It does not look up credentials.
 - **No telemetry, no analytics.** Speech, transcripts, and usage are never collected. The app ships no usage
   collector and no path that stores or sends usage: `UsageSink` is a content-free seam a separate build may fill
   from its own entry file, nil by default (`docs/development/areas/build-and-release.md`).

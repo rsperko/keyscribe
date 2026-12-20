@@ -756,7 +756,7 @@ struct DictationPipelineWiringTests {
         let skipped = entry?.rewriteSkippedMs ?? 0
         #expect(skipped >= 200)
         #expect(entry?.stageMillis?["rewrite"] == skipped)
-        guard case .rewriteSkipped(.inserted, _, let seconds)? = rig.hud.states.last else {
+        guard case .rewriteSkipped(.inserted, _, let seconds, _)? = rig.hud.states.last else {
             Issue.record("expected the skipped state, got \(String(describing: rig.hud.states.last))"); return
         }
         #expect(Int((seconds * 1000).rounded()) == skipped)
@@ -828,7 +828,7 @@ struct DictationPipelineWiringTests {
         let reason = ProviderTransportError.limitBeforeAnswer(reasoningEvidence: true).rewriteFailureReason
         #expect(out.outcome == .localFallback)
         #expect(out.historyEntry?.fallbackReason == reason)
-        guard case .localFallback(.inserted, _, let shown, let connectionID)? = out.lastHUD else {
+        guard case .localFallback(.inserted, _, let shown, let connectionID, _)? = out.lastHUD else {
             Issue.record("expected the fallback HUD, got \(String(describing: out.lastHUD))")
             return
         }

@@ -1,6 +1,7 @@
 import Foundation
 import KeyScribeKit
 import Testing
+import Synchronization
 @testable import KeyScribeApp
 
 private final class SpeechStubProtocol: URLProtocol, @unchecked Sendable {
@@ -73,11 +74,17 @@ struct CloudSpeechUploaderTests {
     private let connection = Connection(id: "speech", name: "Speech", provider: .openaiCompatible,
                                         model: "", keyRef: "key", baseUrl: "https://speech.test/v1")
 
-    private func uploader() -> CloudSpeechUploader {
+    private func uploader(onCredentialLookup: @escaping @Sendable () -> Void = {}) -> CloudSpeechUploader {
         let config = URLSessionConfiguration.ephemeral
         config.protocolClasses = [SpeechStubProtocol.self]
-        return CloudSpeechUploader(session: URLSession(configuration: config), keyProvider: { _ in .found("test-auth") },
-                                   tokenCommandRunner: { _ in "test-token" }, tokenCache: TokenCommandCache(), isOnline: { true })
+        return CloudSpeechUploader(
+            session: URLSession(configuration: config), keyProvider: { _ in
+                onCredentialLookup()
+                return .found("test-auth")
+            }, tokenCommandRunner: { _ in
+                onCredentialLookup()
+                return "test-token"
+            }, tokenCache: TokenCommandCache(), isOnline: { true })
     }
 
     @Test func anUnknownOrUnsatisfiedPathIsOffline() {
@@ -89,6 +96,27 @@ struct CloudSpeechUploaderTests {
         #expect(path.isOnline)
         path.update(.satisfied)
         #expect(path.isOnline)
+    }
+
+    @Test func preconnectUsesAnEmptyUnauthenticatedHEADToTheOriginAndRefusesRedirects() async throws {
+        SpeechStubProtocol.reset(status: 302, redirects: true)
+        let lookups = Mutex(0)
+        let client = uploader(onCredentialLookup: { lookups.withLock { $0 += 1 } })
+        var connection = connection
+        connection.baseUrl = "https://speech.test:8443/proxy/v1"
+        connection.authMethod = .tokenCommand
+        connection.tokenCommand = "test-command"
+        await client.preconnect(connection: connection)
+        #expect(lookups.withLock { $0 } == 0)
+        let seen = try #require(SpeechStubProtocol.requests.first)
+        #expect(SpeechStubProtocol.requests.count == 1)
+        #expect(seen.url.host == "speech.test")
+        #expect(seen.url.port == 8443)
+        #expect(seen.url.path.isEmpty || seen.url.path == "/")
+        #expect(seen.method == "HEAD")
+        #expect(seen.body.isEmpty)
+        #expect(!seen.headers.keys.contains { $0.lowercased() == "authorization" })
+        #expect(!seen.headers.keys.contains { $0.lowercased() == "x-goog-api-key" })
     }
 
     @Test func openAIPostsMultipartWithPCM16AndBearerAuth() async throws {
@@ -146,7 +174,7 @@ struct CloudSpeechUploaderTests {
             #expect(failure.kind == .http(status))
             #expect(!failure.description.contains(sentinel))
             let fields = Mirror(reflecting: failure).children
-            #expect(Set(fields.compactMap(\.label)) == ["kind", "bodyStarted"])
+            #expect(Set(fields.compactMap(\.label)) == ["kind"])
             #expect(fields.allSatisfy { !String(reflecting: $0.value).contains(sentinel) })
             return true
         }
@@ -156,7 +184,7 @@ struct CloudSpeechUploaderTests {
     @Test func connectWatchdogCancelsAnUnstartedBody() async throws {
         SpeechStubProtocol.reset(status: nil)
         let client = uploader()
-        await #expect(throws: CloudSpeechFailure(kind: .unreachable, bodyStarted: false)) {
+        await #expect(throws: CloudSpeechFailure(kind: .unreachable)) {
             try await client.transcribe(wav: wav, connection: connection, model: "speech-model", credential: nil,
                                         deadline: .seconds(30))
         }
@@ -165,7 +193,8 @@ struct CloudSpeechUploaderTests {
     }
 
     @Test func aStartedBodyOutlivesTheConnectWatchdogButNotTheDeadline() throws {
-        let attempt = CloudSpeechAttempt()
+        let sent = Mutex(0)
+        let attempt = CloudSpeechAttempt(onBodySent: { sent.withLock { $0 += 1 } })
         let session = URLSession(configuration: .ephemeral)
         let task = session.dataTask(with: try #require(URL(string: "https://speech.test/v1")))
         attempt.urlSession(session, didCreateTask: task)
@@ -173,8 +202,11 @@ struct CloudSpeechUploaderTests {
         attempt.stop(.unreachable, onlyBeforeBody: true)
         #expect(attempt.deadlineFailure == nil)
         #expect(task.state == .suspended)
+        #expect(sent.withLock { $0 } == 0)
+        attempt.urlSession(session, task: task, didSendBodyData: 90, totalBytesSent: 100, totalBytesExpectedToSend: 100)
+        #expect(sent.withLock { $0 } == 1)
         attempt.stop(.timedOut)
-        #expect(attempt.deadlineFailure == CloudSpeechFailure(kind: .timedOut, bodyStarted: true))
+        #expect(attempt.deadlineFailure == CloudSpeechFailure(kind: .timedOut))
         #expect(task.state == .canceling || task.state == .completed)
     }
 
@@ -188,7 +220,7 @@ struct CloudSpeechUploaderTests {
         defer { pending.cancel() }
         try #require(await waitFor { SpeechStubProtocol.requests.count == 1 })
         pending.cancel()
-        await #expect(throws: CloudSpeechFailure(kind: .cancelled, bodyStarted: false)) { try await pending.value }
+        await #expect(throws: CloudSpeechFailure(kind: .cancelled)) { try await pending.value }
         #expect(await waitFor { SpeechStubProtocol.stops == 1 })
     }
 }

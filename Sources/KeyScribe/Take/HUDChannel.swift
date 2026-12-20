@@ -1,4 +1,5 @@
 import Foundation
+import KeyScribeKit
 
 // The only path to the HUD: a pending voice-command choice must stay readable, so anything that would
 // cover it becomes its status instead.
@@ -27,7 +28,7 @@ final class HUDChannel {
         let shown = shown(state)
         let hint: HUDHint?
         switch (lastPresented, shown) {
-        case (.recording(let mode, _, let latch, _, _), .recording(let nextMode, _, let nextLatch, _, _))
+        case (.recording(let mode, _, let latch, _, _, _), .recording(let nextMode, _, let nextLatch, _, _, _))
             where mode == nextMode && latch == nextLatch:
             hint = lastHint
         case (.choice(let prompt, .listening(let latch), _), .choice(let next, .listening(let nextLatch), _))
@@ -42,8 +43,8 @@ final class HUDChannel {
 
     func presentLevel(_ level: Float) {
         switch lastPresented {
-        case .recording(let mode, _, let latched, let countdown, let agents):
-            draw(.recording(mode: mode, level: level, latchedTrigger: latched, countdown: countdown, agents: agents), hint: lastHint)
+        case .recording(let mode, _, let latched, let countdown, let agents, let speechBadge):
+            draw(.recording(mode: mode, level: level, latchedTrigger: latched, countdown: countdown, agents: agents, speechBadge: speechBadge), hint: lastHint)
         case .choice(let prompt, .listening(let latched), _):
             draw(.choice(prompt, status: .listening(latchedTrigger: latched), level: level), hint: lastHint)
         default:
@@ -78,10 +79,12 @@ final class HUDChannel {
         let choices = choices()
         if let prompt = choices.answering {
             switch state {
-            case .recording(_, let level, let latched, _, _):
+            case .recording(_, let level, let latched, _, _, _):
                 return .choice(prompt, status: .listening(latchedTrigger: latched), level: level)
-            case .transcribing, .loadingModel, .waitingForFront:
-                return .choice(prompt, status: .working)
+            case .transcribing(_, _, let note?) where note == DataBoundary.speechPasswordFieldLabel:
+                return .choice(prompt, status: .working(note: note))
+            case .transcribing, .cloudTranscribing, .loadingModel, .waitingForFront:
+                return .choice(prompt, status: .working())
             default:
                 break
             }
@@ -99,7 +102,7 @@ final class HUDChannel {
         switch state {
         case .error(let message, let action, _, _): .waiting(note: message, action: action)
         case .advisory(let message): .waiting(note: message)
-        case .complete(.noSpeech, _, _, _): .waiting(note: "No speech detected")
+        case .complete(.noSpeech, _, let notice, _): .waiting(note: notice ?? "No speech detected")
         case .choice(_, .waiting(let note, let heard, let action), _): .waiting(note: note, heard: heard, action: action)
         default: .waiting(note: nil)
         }

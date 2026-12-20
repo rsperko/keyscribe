@@ -65,7 +65,9 @@ struct VoiceCommandChoicePrompt: Equatable {
     }
 
     func hint(_ status: VoiceCommandChoiceStatus) -> Hint? {
-        let lead = note.map { "\($0) " } ?? ""
+        let statusNote: String?
+        if case .waiting(let line, .some, _) = status { statusNote = line } else { statusNote = nil }
+        let lead = [note, statusNote].compactMap { $0 }.map { "\($0) " }.joined()
         let example = "\u{201C}two\u{201D}"
         switch status {
         case .working:
@@ -123,27 +125,28 @@ enum HUDDrawerExit: Equatable {
 enum VoiceCommandChoiceStatus: Equatable {
     case waiting(note: String?, heard: HeardExcerpt? = nil, action: HUDErrorAction? = nil)
     case listening(latchedTrigger: String?)
-    case working
+    case working(note: String? = nil)
 }
 
 enum HUDState: Equatable {
     case hidden
     case ready(mode: String)
     case recording(
-        mode: String?, level: Float, latchedTrigger: String?, countdown: RecordingCountdown? = nil, agents: AgentRoster? = nil)
+        mode: String?, level: Float, latchedTrigger: String?, countdown: RecordingCountdown? = nil, agents: AgentRoster? = nil, speechBadge: String? = nil)
     case loadingModel(mode: String, line: String? = nil)
     case transcribing(mode: String, status: String? = nil, note: String? = nil)
+    case cloudTranscribing(mode: String, status: String, offerBackup: Bool = false)
     case waitingForCheck(mode: String, stalled: Bool)
     case waitingForFront(mode: String, host: String, click: Bool = false)
     case rewriting(
         connection: String, mode: String, redacted: Bool, contextCategories: [String], offerLocalTranscript: Bool,
         answering: Bool = false)
-    case localFallback(outcome: DictationOutcome, mode: String, reason: String? = nil, connectionId: String? = nil)
-    case rewriteSkipped(outcome: DictationOutcome, mode: String, seconds: Double)
+    case localFallback(outcome: DictationOutcome, mode: String, reason: String? = nil, connectionId: String? = nil, speechNotice: String? = nil)
+    case rewriteSkipped(outcome: DictationOutcome, mode: String, seconds: Double, speechNotice: String? = nil)
     case complete(
         outcome: DictationOutcome, mode: String, notice: String? = nil, spokenEdits: String? = nil)
     case commandDone(summary: String, detail: String = HUDState.commandDetail)
-    case stoppedAtLimit(outcome: DictationOutcome, limit: String, rewriteSkipped: Bool)
+    case stoppedAtLimit(outcome: DictationOutcome, limit: String, rewriteSkipped: Bool, speechNotice: String? = nil)
     case error(message: String, action: HUDErrorAction?, heard: HeardExcerpt? = nil, pastesLast: Bool = false)
     case advisory(message: String)
     case choice(VoiceCommandChoicePrompt, status: VoiceCommandChoiceStatus, level: Float = 0)
@@ -177,7 +180,7 @@ extension HUDState {
             return .recording
         case .loadingModel:
             return .preparing
-        case .transcribing, .rewriting, .waitingForCheck(_, false), .waitingForFront:
+        case .transcribing, .cloudTranscribing, .rewriting, .waitingForCheck(_, false), .waitingForFront:
             return .processing
         case .waitingForCheck(_, true):
             return .error
@@ -185,7 +188,7 @@ extension HUDState {
             return .warning
         case .complete, .commandDone:
             return .complete
-        case .rewriteSkipped(.failed, _, _):
+        case .rewriteSkipped(.failed, _, _, _):
             return .error
         case .rewriteSkipped:
             return .skipped
@@ -214,26 +217,26 @@ extension HUDState {
             return nil
         case .ready(let mode):
             return mode
-        case .recording(_, _, _, _, let agents?):
+        case .recording(_, _, _, _, let agents?, _):
             return agents.targetName ?? AgentRecipient.nothingFocused
-        case .recording(let mode, _, _, _, nil):
+        case .recording(let mode, _, _, _, nil, _):
             return mode
         case .loadingModel(let mode, _):
             return mode
-        case .transcribing(let mode, _, _), .waitingForCheck(let mode, _), .waitingForFront(let mode, _, _):
+        case .transcribing(let mode, _, _), .cloudTranscribing(let mode, _, _), .waitingForCheck(let mode, _), .waitingForFront(let mode, _, _):
             return mode
         case .rewriting(_, let mode, _, _, _, _):
             return mode
-        case .rewriteSkipped(.failed, _, _):
+        case .rewriteSkipped(.failed, _, _, _):
             return Self.completePrimary(.failed)
-        case .localFallback(let outcome, _, _, _), .rewriteSkipped(let outcome, _, _):
+        case .localFallback(let outcome, _, _, _, _), .rewriteSkipped(let outcome, _, _, _):
             if case .copied = outcome { return "Copied without rewriting" }
             return "Inserted without rewriting"
         case .complete(let outcome, _, _, _):
             return Self.completePrimary(outcome)
         case .commandDone(let summary, _):
             return summary
-        case .stoppedAtLimit(_, let limit, _):
+        case .stoppedAtLimit(_, let limit, _, _):
             return "Stopped at the \(limit) limit"
         case .error(let message, _, _, _), .advisory(let message):
             return message
@@ -247,26 +250,38 @@ extension HUDState {
     var errorAction: HUDErrorAction? {
         switch self {
         case .error(_, let action, _, _), .choice(_, .waiting(_, _, let action), _): action
-        case .complete(.copied(.accessibilityDenied), _, _, _), .localFallback(.copied(.accessibilityDenied), _, _, _),
-             .stoppedAtLimit(.copied(.accessibilityDenied), _, _), .rewriteSkipped(.copied(.accessibilityDenied), _, _):
+        case .complete(.copied(.accessibilityDenied), _, _, _), .localFallback(.copied(.accessibilityDenied), _, _, _, _),
+             .stoppedAtLimit(.copied(.accessibilityDenied), _, _, _), .rewriteSkipped(.copied(.accessibilityDenied), _, _, _):
             .openAccessibilitySettings
-        case .localFallback(_, _, _?, let connectionId?): .openAIService(connectionId)
+        case .localFallback(_, _, _?, let connectionId?, _): .openAIService(connectionId)
         default: nil
         }
     }
 
     var secondaryText: String? {
         switch self {
+        case .localFallback(_, _, _, _, let speechNotice?), .rewriteSkipped(_, _, _, let speechNotice?),
+             .stoppedAtLimit(_, _, _, let speechNotice?):
+            return secondaryTextWithoutSpeechNotice.map { Self.joined($0, speechNotice) } ?? speechNotice
+        default:
+            return secondaryTextWithoutSpeechNotice
+        }
+    }
+
+    private var secondaryTextWithoutSpeechNotice: String? {
+        switch self {
         case .ready:
             return "Next dictation"
-        case .recording(_, _, _, let countdown?, _):
+        case .recording(_, _, _, let countdown?, _, _):
             return "Stops in \(countdown.clockText)"
-        case .recording(_, _, let latchedTrigger, nil, _):
+        case .recording(_, _, let latchedTrigger, nil, _, _):
             return latchedTrigger.map { "Listening — tap \($0) again to stop" } ?? "Listening"
         case .loadingModel(_, let line):
             return line ?? "Loading speech model…"
         case .transcribing(_, let status, let note):
             return status ?? note ?? "Transcribing"
+        case .cloudTranscribing(_, let status, _):
+            return status
         case .waitingForFront(_, let host, let click):
             return Self.waitingForFrontLine(host, click: click)
         case .waitingForCheck(_, false):
@@ -275,18 +290,18 @@ extension HUDState {
             return "Check Audio is taking longer than expected. Your recording is held until it ends; quitting \(Branding.appName) discards it."
         case .rewriting(let connection, _, _, _, _, let answering):
             return answering ? "Answering with \(connection)" : "Rewriting with \(connection)"
-        case .localFallback(.copied(let copied), _, let reason?, _):
+        case .localFallback(.copied(let copied), _, let reason?, _, _):
             return Self.joined(Self.copiedSecondary(copied), Self.rewriteFailureSummary(reason))
-        case .rewriteSkipped(.copied(let copied), _, let seconds):
+        case .rewriteSkipped(.copied(let copied), _, let seconds, _):
             return Self.joined(Self.copiedSecondary(copied), Self.skippedLine(seconds))
-        case .rewriteSkipped(_, _, let seconds):
+        case .rewriteSkipped(_, _, let seconds, _):
             return Self.skippedLine(seconds)
         case .complete(.copied(let copied), _, let notice, let edits):
             let line = notice.map { Self.joined(Self.copiedSecondary(copied), $0) } ?? Self.copiedSecondary(copied)
             return edits.map { Self.joined(line, Self.spokenEditsLine($0)) } ?? line
-        case .localFallback(.copied(let reason), _, _, _), .stoppedAtLimit(.copied(let reason), _, _):
+        case .localFallback(.copied(let reason), _, _, _, _), .stoppedAtLimit(.copied(let reason), _, _, _):
             return Self.copiedSecondary(reason)
-        case .stoppedAtLimit(_, _, let rewriteSkipped):
+        case .stoppedAtLimit(_, _, let rewriteSkipped, _):
             return rewriteSkipped
                 ? "Inserted without rewriting — dictate again to continue"
                 : "Inserted — dictate again to continue"
@@ -295,14 +310,14 @@ extension HUDState {
             return edits.map { Self.joined(line, Self.spokenEditsLine($0)) } ?? line
         case .commandDone(_, let detail):
             return detail
-        case .localFallback(_, _, let reason, _):
+        case .localFallback(_, _, let reason, _, _):
             return Self.rewriteFailureSummary(reason)
         case .choice(_, .waiting(let note, let heard, _), _):
             return heard?.text ?? note
         case .choice(_, .listening(let latchedTrigger), _):
             return latchedTrigger.map { "Listening \u{2014} tap \($0) again to stop" } ?? "Listening"
-        case .choice(_, .working, _):
-            return "Transcribing"
+        case .choice(_, .working(let note), _):
+            return note ?? "Transcribing"
         case .error(_, _, let heard, _):
             return heard?.text
         case .advisory:
@@ -322,6 +337,7 @@ extension HUDState {
     }
 
     var dataBoundaryBadges: [String] {
+        if case .recording(_, _, _, _, _, let speechBadge?) = self { return [speechBadge] }
         guard case .rewriting(_, _, let redacted, let contextCategories, _, let answering) = self else { return [] }
         return DataBoundary(answering: answering, redacted: redacted, contextCategories: contextCategories).badges
     }
@@ -349,8 +365,8 @@ extension HUDState {
 
     var offersPasteLast: Bool {
         switch self {
-        case .complete(.copied(let reason), _, _, _), .localFallback(.copied(let reason), _, _, _),
-             .stoppedAtLimit(.copied(let reason), _, _), .rewriteSkipped(.copied(let reason), _, _):
+        case .complete(.copied(let reason), _, _, _), .localFallback(.copied(let reason), _, _, _, _),
+             .stoppedAtLimit(.copied(let reason), _, _, _), .rewriteSkipped(.copied(let reason), _, _, _):
             // A synthetic ⌘V is itself blocked without Accessibility, so don't offer a button that can't
             // work — the text is already on the clipboard for a manual paste.
             return reason != .accessibilityDenied
@@ -382,7 +398,7 @@ extension HUDState {
     }
 
     var recordingCountdown: RecordingCountdown? {
-        if case .recording(_, _, _, let countdown, _) = self { return countdown }
+        if case .recording(_, _, _, let countdown, _, _) = self { return countdown }
         return nil
     }
 
@@ -391,9 +407,14 @@ extension HUDState {
         return false
     }
 
+    var offersBackupTranscription: Bool {
+        if case .cloudTranscribing(_, _, let offer) = self { return offer }
+        return false
+    }
+
     var contentHeight: CGFloat {
         let base: CGFloat
-        if offersLocalTranscript || offersPasteLast || offersDiscard || errorAction != nil {
+        if offersLocalTranscript || offersBackupTranscription || offersPasteLast || offersDiscard || errorAction != nil {
             base = dataBoundaryBadges.isEmpty ? 92 : 104
         } else {
             base = dataBoundaryBadges.isEmpty ? 64 : 78
@@ -419,6 +440,27 @@ extension HUDState {
         }
     }
 
+    func notingSpeech(_ line: String) -> HUDState? {
+        switch self {
+        case .localFallback(let outcome, let mode, let reason, let connectionId, _):
+            return .localFallback(outcome: outcome, mode: mode, reason: reason, connectionId: connectionId, speechNotice: line)
+        case .rewriteSkipped(let outcome, let mode, let seconds, _):
+            return .rewriteSkipped(outcome: outcome, mode: mode, seconds: seconds, speechNotice: line)
+        case .stoppedAtLimit(let outcome, let limit, let skipped, _):
+            return .stoppedAtLimit(outcome: outcome, limit: limit, rewriteSkipped: skipped, speechNotice: line)
+        case .commandDone(let summary, let detail):
+            return .commandDone(summary: summary, detail: Self.joined(detail, line))
+        case .advisory(let message):
+            return .advisory(message: Self.joined(message, line))
+        case .help(let help):
+            return .help(help.withFootnote(help.footnote.map { Self.joined($0, line) } ?? line))
+        case .choice(let prompt, .waiting(let note, let heard, let action), let level):
+            return .choice(prompt, status: .waiting(note: note.map { Self.joined($0, line) } ?? line, heard: heard, action: action), level: level)
+        default:
+            return noting(line)
+        }
+    }
+
     var hidesAfterSeconds: Double {
         if errorAction != nil || offersPasteLast { return 8 }
         if hasLongSecondary { return 5 }
@@ -428,7 +470,8 @@ extension HUDState {
 
     private var hasLongSecondary: Bool {
         switch self {
-        case .localFallback(_, _, _?, _), .complete(_, _, _?, _), .complete(_, _, _, _?), .rewriteSkipped, .waitingForCheck: true
+        case .localFallback(_, _, _, _, _?), .stoppedAtLimit(_, _, _, _?),
+             .localFallback(_, _, _?, _, _), .complete(_, _, _?, _), .complete(_, _, _, _?), .rewriteSkipped, .waitingForCheck: true
         default: false
         }
     }
@@ -440,18 +483,20 @@ extension HUDState {
         switch self {
         case .hidden, .ready:
             return nil
-        case .recording(_, _, _, let countdown?, _):
+        case .recording(_, _, _, let countdown?, _, _):
             return "Recording stops in \(countdown.secondsLeft) seconds"
-        case .recording(_, _, _, nil, let agents?):
+        case .recording(_, _, _, nil, let agents?, _):
             let sessions = agents.rows.count == 1 ? "1 session" : "\(agents.rows.count) sessions"
             let to = agents.targetName.map { "Recording to \($0)" } ?? "Recording. \(AgentRecipient.nothingFocused)"
             return "\(to). \(sessions)"
         case .recording:
-            return "Recording"
+            return (["Recording"] + dataBoundaryBadges).joined(separator: ". ")
         case .loadingModel(_, let line):
             return line ?? "Loading speech model"
         case .transcribing(_, let status, let note):
             return status ?? note ?? "Transcribing"
+        case .cloudTranscribing(_, let status, _):
+            return status
         case .waitingForFront(_, let host, let click):
             return Self.waitingForFrontLine(host, click: click)
         case .rewriting(let connection, _, _, _, _, let answering):
@@ -467,7 +512,9 @@ extension HUDState {
 
     // A retained list is announced once; later edges announce only what changed about it.
     func voiceOverAnnouncement(after previous: HUDState) -> String? {
-        if case .recording(_, _, _, let countdown, let agents) = self, case .recording(_, _, _, let shown, let before) = previous {
+        if case .recording(_, _, _, let countdown, let agents, let badge) = self,
+           case .recording(_, _, _, let shown, let before, let oldBadge) = previous {
+            if badge != oldBadge { return badge }
             if shown == nil && countdown != nil { return voiceOverAnnouncement }
             guard let name = agents?.targetName, name != before?.targetName else { return nil }
             return "Recording to \(name)"
@@ -477,13 +524,13 @@ extension HUDState {
         switch status {
         case .waiting(let note, let heard, _): return heard?.text ?? note
         case .listening: return "Recording"
-        case .working: return "Transcribing"
+        case .working(let note): return note ?? "Transcribing"
         }
     }
 
     var isPassive: Bool {
         switch self {
-        case .recording, .loadingModel, .transcribing, .rewriting, .choice, .waitingForCheck, .waitingForFront: false
+        case .recording, .loadingModel, .transcribing, .cloudTranscribing, .rewriting, .choice, .waitingForCheck, .waitingForFront: false
         case .hidden, .ready, .localFallback, .rewriteSkipped, .complete, .commandDone, .stoppedAtLimit,
              .error, .advisory, .help: true
         }
@@ -495,7 +542,7 @@ extension HUDState {
     }
 
     var agentRoster: AgentRoster? {
-        if case .recording(_, _, _, _, let agents) = self { return agents }
+        if case .recording(_, _, _, _, let agents, _) = self { return agents }
         return nil
     }
 
@@ -510,7 +557,7 @@ extension HUDState {
 
     var drawerExit: HUDDrawerExit? {
         switch self {
-        case .recording(_, _, _, _, _?): .cancelRecording
+        case .recording(_, _, _, _, _?, _): .cancelRecording
         case .choice(let prompt, .waiting, _): .dismissChoice(prompt.id)
         case .choice(_, .listening, _): .cancelRecording
         case .choice(_, .working, _): .cancelAnswer
@@ -647,7 +694,7 @@ extension HUDState {
     var holdsKeyFocus: Bool {
         switch self {
         case .transcribing(_, _?, _): return false
-        case .recording, .loadingModel, .transcribing, .rewriting, .waitingForFront: return true
+        case .recording, .loadingModel, .transcribing, .cloudTranscribing, .rewriting, .waitingForFront: return true
         case .choice(_, .listening, _), .choice(_, .working, _): return true
         default: return false
         }

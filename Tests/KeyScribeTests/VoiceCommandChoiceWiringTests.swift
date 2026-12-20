@@ -223,7 +223,7 @@ struct VoiceCommandChoiceWiringTests {
         let answering = h.hud.states.dropFirst(shownBefore)
         #expect(!answering.contains(.hidden))
         #expect(answering.contains { if case .choice(prompt, .listening, _) = $0 { return true }; return false })
-        #expect(answering.contains(.choice(prompt, status: .working)))
+        #expect(answering.contains(.choice(prompt, status: .working())))
         #expect(answering.allSatisfy {
             if case .recording = $0 { return false }
             if case .transcribing = $0 { return false }

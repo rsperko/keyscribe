@@ -50,6 +50,7 @@ final class HUDController: HUDPresenting {
         guard let number = panel?.windowNumber, number > 0 else { return nil }
         return CGWindowID(number)
     }
+    var onTranscribeOnThisMac: (() -> Void)?
     var onInsertLocalTranscript: (() -> Void)?
     var onPasteLast: (() -> Void)?
     var onOpenSpeechModels: (() -> Void)?
@@ -150,9 +151,9 @@ final class HUDController: HUDPresenting {
         if state != .hidden { model.offeredHint = hint }
         // Same mode/latch, only the level changed: push just the level so the card chrome isn't rebuilt
         // on every audio tick.
-        if case .recording(let mode, let level, let latched, let countdown, let agents) = state,
-           case .recording(let currentMode, _, let currentLatched, let currentCountdown, let currentAgents) = model.state,
-           mode == currentMode, latched == currentLatched, agents == currentAgents, !hintChanged {
+        if case .recording(let mode, let level, let latched, let countdown, let agents, let badge) = state,
+           case .recording(let currentMode, _, let currentLatched, let currentCountdown, let currentAgents, let oldBadge) = model.state,
+           mode == currentMode, latched == currentLatched, agents == currentAgents, badge == oldBadge, !hintChanged {
             levelModel.level = level
             if countdown != currentCountdown {
                 model.state = state
@@ -170,7 +171,7 @@ final class HUDController: HUDPresenting {
         guard model.state != state || hintChanged else { return }
         let previous = model.state
         let wasHidden: Bool = { if case .hidden = previous { return true } else { return false } }()
-        if case .recording(_, let level, _, _, _) = state {
+        if case .recording(_, let level, _, _, _, _) = state {
             levelModel.level = level
         }
         if case .choice(_, .listening, let level) = state {
@@ -226,6 +227,7 @@ final class HUDController: HUDPresenting {
         let hosting = NSHostingView(rootView: HUDView(
             model: model,
             level: levelModel,
+            onTranscribeOnThisMac: { [weak self] in self?.onTranscribeOnThisMac?() },
             onInsertLocalTranscript: { [weak self] in self?.onInsertLocalTranscript?() },
             onPasteLast: { [weak self] in self?.onPasteLast?() },
             onDiscard: { [weak self] in
@@ -459,6 +461,7 @@ private struct HUDView: View {
     // Held, not observed: only the nested RecordingIcon observes it, so a level tick rebuilds that
     // subview alone, not all of `body`.
     let level: HUDLevel
+    let onTranscribeOnThisMac: () -> Void
     let onInsertLocalTranscript: () -> Void
     let onPasteLast: () -> Void
     let onDiscard: () -> Void
@@ -702,10 +705,16 @@ private struct HUDView: View {
     }
 
     private var hasAction: Bool {
-        model.shown.offersLocalTranscript || model.shown.offersPasteLast || model.shown.offersDiscard || model.shown.errorAction != nil
+        model.shown.offersLocalTranscript || model.shown.offersBackupTranscription || model.shown.offersPasteLast || model.shown.offersDiscard || model.shown.errorAction != nil
     }
 
     @ViewBuilder private var actionButtons: some View {
+        if model.shown.offersBackupTranscription {
+            Button { onTranscribeOnThisMac() } label: {
+                Label(DataBoundary.transcribeOnThisMacLabel, systemImage: "waveform")
+            }
+            .accessibilityIdentifier(AccessibilityID.HUD.transcribeOnThisMac)
+        }
         if model.shown.offersLocalTranscript {
             Button { onInsertLocalTranscript() } label: {
                 Label("Insert without rewriting", systemImage: "text.insert")
@@ -777,7 +786,7 @@ private struct HUDView: View {
         case .limit:
             indicatorSymbol("timer", .orange)
         case .skipped:
-            if case .rewriteSkipped(let outcome, _, _) = model.shown, case .copied = outcome {
+            if case .rewriteSkipped(let outcome, _, _, _) = model.shown, case .copied = outcome {
                 Image(systemName: outcomeSymbol(outcome))
                     .font(.system(size: outcomeIconSize(outcome), weight: .semibold))
                     .foregroundStyle(outcomeStyle(outcome))

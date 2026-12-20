@@ -1,3 +1,4 @@
+import AppKit
 import AVFoundation
 import Foundation
 import KeyScribeKit
@@ -12,8 +13,39 @@ private final class InFlightUploadStub: URLProtocol, @unchecked Sendable {
 
     override class func canInit(with request: URLRequest) -> Bool { true }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
-    override func startLoading() { Self.lock.withLock { Self.attempts.started += 1 } }
-    override func stopLoading() { Self.lock.withLock { Self.attempts.stopped += 1 } }
+    override func startLoading() {
+        if request.httpMethod == "HEAD", let url = request.url {
+            client?.urlProtocol(self, didReceive: HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!, cacheStoragePolicy: .notAllowed)
+            client?.urlProtocolDidFinishLoading(self)
+            return
+        }
+        Self.lock.withLock { Self.attempts.started += 1 }
+    }
+    override func stopLoading() {
+        if request.httpMethod != "HEAD" { Self.lock.withLock { Self.attempts.stopped += 1 } }
+    }
+}
+
+private final class DroppedSpeechUpload: URLProtocol, @unchecked Sendable {
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+
+    override func startLoading() {
+        if request.httpMethod == "HEAD", let url = request.url {
+            client?.urlProtocol(self, didReceive: HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!, cacheStoragePolicy: .notAllowed)
+            client?.urlProtocolDidFinishLoading(self)
+            return
+        }
+        var firstByte: UInt8 = 0
+        let stream = request.httpBodyStream
+        stream?.open()
+        let bytesRead = stream?.read(&firstByte, maxLength: 1)
+        stream?.close()
+        #expect(bytesRead == 1)
+        client?.urlProtocol(self, didFailWithError: URLError(.networkConnectionLost))
+    }
+
+    override func stopLoading() {}
 }
 
 @MainActor
@@ -40,17 +72,22 @@ struct CloudTranscriptTests {
         let credentialGate: Gate?
         let uploadGate: Gate?
         let reply: String?
+        let failure: CloudSpeechFailure.Kind
         let observeHUD: @MainActor @Sendable () -> Bool
         private(set) var requests = 0
+        private(set) var preconnected: [String] = []
+        private(set) var lateReplies = 0
+        private var bodySent: (@Sendable () -> Void)?
         private(set) var credentialLookups = 0
         private(set) var drewBeforeRequest = false
 
-        init(online: Bool, key: String?, credentialGate: Gate?, uploadGate: Gate?, reply: String?, observeHUD: @escaping @MainActor @Sendable () -> Bool) {
+        init(online: Bool, key: String?, credentialGate: Gate?, uploadGate: Gate?, reply: String?, failure: CloudSpeechFailure.Kind, observeHUD: @escaping @MainActor @Sendable () -> Bool) {
             isOnline = online
             self.key = key
             self.credentialGate = credentialGate
             self.uploadGate = uploadGate
             self.reply = reply
+            self.failure = failure
             self.observeHUD = observeHUD
         }
 
@@ -64,11 +101,20 @@ struct CloudTranscriptTests {
             return key
         }
 
-        func transcribe(wav: Data, connection: Connection, model: String, credential: String?, deadline: Duration) async throws -> String {
+        func preconnect(connection: Connection) async { preconnected.append(connection.id) }
+
+        func finishBody() { bodySent?() }
+
+        func transcribe(
+            wav: Data, connection: Connection, model: String, credential: String?, deadline: Duration,
+            onBodySent: @escaping @Sendable () -> Void
+        ) async throws -> String {
             requests += 1
             drewBeforeRequest = await observeHUD()
+            bodySent = onBodySent
             await uploadGate?.pause()
-            guard let reply else { throw CloudSpeechFailure(kind: .http(500), bodyStarted: true) }
+            if Task.isCancelled { lateReplies += 1 }
+            guard let reply else { throw CloudSpeechFailure(kind: failure) }
             return reply
         }
     }
@@ -157,6 +203,9 @@ struct CloudTranscriptTests {
     private final class Observations {
         var drawsSending = false
         var inserted: String?
+        var insertions = 0
+        var sounds: [String] = []
+        var states: [HUDState] = []
         var snapshotCalls = 0
         var vadCompleted = false
         var interrupt: (() -> Void)?
@@ -184,6 +233,8 @@ struct CloudTranscriptTests {
         let capture: Capture
         let observations: Observations
         let controller: DictationController
+        let history: HistoryStore
+        let modeId: String
         let cloud: CloudSpy
         let backup = BackupEngine()
         let gate = Gate()
@@ -191,13 +242,21 @@ struct CloudTranscriptTests {
         let refusal: RefusalCase?
 
         init(refusal: RefusalCase? = nil, stall: TakeStage? = nil, reply: String? = "cloud words [END]",
-             wavOnly: Bool = false, noSpeech: Bool = false, uploadOverride: (any CloudSpeechTranscribing)? = nil) throws {
+             wavOnly: Bool = false, noSpeech: Bool = false, uploadOverride: (any CloudSpeechTranscribing)? = nil,
+             failure: CloudSpeechFailure.Kind = .http(500), historyEnabled: Bool = true, excludesHistory: Bool = false,
+             sounds: Bool = false, output: Mode.Output = .cursor) throws {
             self.refusal = refusal
             directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
             let modesDir = directory.appendingPathComponent("modes")
             try FileManager.default.createDirectory(at: modesDir, withIntermediateDirectories: true)
-            var mode = Mode(id: "plain", name: "Plain")
+            var mode: Mode = switch output {
+            case .voiceCommand: .voiceCommands
+            case .agent: .agentMode
+            default: Mode(id: "plain", name: "Plain")
+            }
+            modeId = mode.id
             mode.trailing = .none
+            mode.excludeFromHistory = excludesHistory
             try ModeStore.write(mode, to: modesDir)
             let url = directory.appendingPathComponent("take.wav")
             let format = try #require(AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: 16000, channels: 1, interleaved: false))
@@ -226,12 +285,16 @@ struct CloudTranscriptTests {
             settings.stt = .init(engine: backup.id, eviction: .frugal)
             settings.stt.cloud = .init(connection: refusal == .missingConnection ? "missing" : connection.id, model: chosenModel)
             settings.features.setEnabled(refusal != .flagOff, for: .cloudTranscription)
-            settings.duringDictation = .init(otherAudio: .unchanged, keepDisplayAwake: false, sounds: false)
+            settings.features.setEnabled(output == .agent, for: .agents)
+            settings.features.setEnabled(output == .voiceCommand, for: .voiceCommands)
+            settings.history.enabled = historyEnabled
+            settings.duringDictation = .init(otherAudio: .unchanged, keepDisplayAwake: false, sounds: sounds)
+            history = HistoryStore(supportDir: directory)
             let observations = Observations()
             self.observations = observations
             cloud = CloudSpy(online: refusal != .offline, key: refusal == .missingCredential ? nil : "test-key",
                              credentialGate: stall == .credential ? gate : nil, uploadGate: stall == .uploading ? gate : nil, reply: reply,
-                             observeHUD: { observations.drawsSending })
+                             failure: failure, observeHUD: { observations.drawsSending })
             let target = TargetSnapshot(bundleId: "test.bundle", isSecureField: refusal == .securePress)
             let latePress = refusal == .lateSecurePress || stall == .settle
             let gate = self.gate
@@ -248,20 +311,37 @@ struct CloudTranscriptTests {
                 return TargetSnapshot(bundleId: "test.bundle", isSecureField: refusal == .secureRelease)
             }
             let uploader: (any CloudSpeechTranscribing)? = refusal == .noSeam ? nil : uploadOverride ?? cloud
+            let config = ConfigCache(supportDir: directory)
+            config.agentsEnabled = output == .agent
+            config.voiceCommandsEnabled = output == .voiceCommand
+            try #require(config.modes.first { $0.id == mode.id }?.output == output)
             let detector = Detector(modelUsed: refusal != .vadDidNotRun, presence: noSpeech ? .noSpeech : .speech,
                                     gate: stall == .vad ? gate : nil, completed: { observations.vadCompleted = true })
             controller = DictationController(
-                settings: settings, provider: provider, config: ConfigCache(supportDir: directory),
-                history: nil, hud: nil, permits: { _ in refusal != .notPermitted },
+                settings: settings, provider: provider, config: config,
+                history: history, hud: nil, permits: { _ in refusal != .notPermitted },
                 audio: capture, removeCapture: removedWAVs.remove, presenceDetector: detector,
-                insert: { _, _, _, text, _ in observations.inserted = text; return true },
+                effects: DuringDictationEffects(loadStartCueSound: { nil }, playSound: { sound, _ in
+                    observations.sounds.append(sound.name ?? "")
+                }),
+                insert: { _, _, _, text, _ in
+                    observations.inserted = text
+                    observations.insertions += 1
+                    return true
+                },
                 pressSnapshot: pressSnapshot, snapshot: { target }, snapshotAsync: snapshotAsync,
                 micStatus: { .granted }, accessibilityGranted: { true },
                 prefetchClipboard: { if stall == .afterReply { observations.interruptOnce() } },
                 activeEngineUsable: { _ in true },
                 cloudSpeech: uploader, warmupClip: nil)
+            if output == .agent {
+                controller.agents = AgentHub(transport: AgentHubTests.FakeTransport(), discovery: [], accessibilityTrusted: { true })
+                controller.frontApp = { nil }
+            }
             controller.hud.onDraw = { state in
-                guard case .transcribing(_, "Sending audio to speech.test…", _) = state else { return }
+                observations.states.append(state)
+                guard case .cloudTranscribing(_, let status, false) = state,
+                      status == DataBoundary.speechSendingLabel(host: "speech.test") else { return }
                 observations.drawsSending = true
                 if stall == .sendingHUD { observations.interruptOnce() }
             }
@@ -269,9 +349,9 @@ struct CloudTranscriptTests {
 
         func start() async throws {
             if refusal == .scripted || refusal == .dryRun {
-                try #require(controller.pressForScriptedTake(modeId: "plain", dryRun: refusal == .dryRun) != nil)
+                try #require(controller.pressForScriptedTake(modeId: modeId, dryRun: refusal == .dryRun) != nil)
             } else {
-                controller.setNextModeOverride(id: "plain")
+                controller.setNextModeOverride(id: modeId)
                 controller.handleStart()
             }
             let bringUp = try #require(controller.captureBringUpTask)
@@ -281,6 +361,11 @@ struct CloudTranscriptTests {
         func release() throws -> Task<Void, Never> {
             controller.handleCommit(scripted: refusal == .scripted || refusal == .dryRun)
             return try #require(controller.dictationTask)
+        }
+
+        func writtenHistory() -> [HistoryEntry] {
+            controller.waitForHistoryWrites()
+            return history.entries()
         }
 
         func clean() {
@@ -313,6 +398,18 @@ struct CloudTranscriptTests {
         #expect(await fixture.cloud.credentialLookups == (refusal == .missingCredential ? 1 : 0))
         #expect(await fixture.backup.transcriptions == 1)
         #expect(!fixture.observations.drawsSending)
+        let record = try #require(fixture.controller.lastRecord?.speechAudio)
+        #expect(record.fate == .notSent)
+        #expect(record.reason != nil)
+        if [.securePress, .secureRelease, .lateSecurePress].contains(refusal) {
+            let kept = fixture.observations.states.first { $0.secondaryText == DataBoundary.speechPasswordFieldLabel }
+            #expect(kept?.escapeAction == "Cancel")
+            #expect(fixture.writtenHistory().isEmpty)
+            #expect(fixture.controller.hud.lastPresented == .complete(outcome: .copied(.secureField), mode: "Plain"))
+        } else if refusal == .offline {
+            #expect(record.reason == DataBoundary.speechRefusalReason(.offline, service: "Speech"))
+            #expect(fixture.controller.hud.lastPresented?.secondaryText == DataBoundary.speechFallbackNote(record))
+        }
         #expect(!FileManager.default.fileExists(atPath: fixture.capture.url.path))
         if refusal == .dryRun {
             #expect(fixture.observations.inserted == nil)
@@ -368,7 +465,19 @@ struct CloudTranscriptTests {
             #expect(message.contains("Paste last dictation"))
         } else {
             #expect(fixture.controller.lastResult == nil)
-            #expect(fixture.controller.hud.lastPresented == .hidden)
+            if stage.hasStartedRequest {
+                let record = try #require(fixture.controller.lastRecord?.speechAudio)
+                #expect(record.fate == (stage == .afterReply ? .sent : .mayHaveBeenReceived))
+                #expect(fixture.controller.hud.lastPresented?.primaryText == DataBoundary.speechCancelReceipt(record))
+                let entry = try #require(fixture.writtenHistory().first)
+                #expect(entry.outcome == .cancelled)
+                #expect(entry.heard == "")
+                #expect(entry.result == "")
+                #expect(entry.speechAudio == record)
+            } else {
+                #expect(fixture.controller.hud.lastPresented == .hidden)
+                #expect(fixture.writtenHistory().isEmpty)
+            }
         }
         #expect(fixture.controller.isIdleForScriptedTake)
     }
@@ -449,19 +558,211 @@ struct CloudTranscriptTests {
         #expect(await fixture.cloud.drewBeforeRequest)
         #expect(await fixture.backup.transcriptions == 0)
         #expect(fixture.observations.inserted == "cloud words")
+        let record = try #require(fixture.controller.lastRecord?.speechAudio)
+        #expect(record == SpeechAudio(fate: .sent, host: "speech.test", seconds: 1,
+                                     service: "Speech", model: "speech-model", textFromCloud: true))
+        let entry = try #require(fixture.writtenHistory().first)
+        #expect(entry.speechAudio == record)
+        #expect(entry.engine == "speech-model")
+        #expect(!fixture.observations.states.contains { state in
+            ([state.primaryText, state.secondaryText].compactMap { $0 } + state.dataBoundaryBadges)
+                .contains { $0.contains(DataBoundary.onThisMacLabel) }
+        })
         #expect(!FileManager.default.fileExists(atPath: fixture.capture.url.path))
     }
 
-    @Test(arguments: [nil, "  \n"] as [String?])
-    func failedOrEmptyUploadsUseBackupWithoutAnotherRequest(_ reply: String?) async throws {
-        let fixture = try Fixture(reply: reply)
+    enum BackupAfterRequest: CaseIterable { case http, timeout, empty }
+
+    @Test(arguments: BackupAfterRequest.allCases)
+    func failedOrEmptyUploadsUseBackupWithoutAnotherRequest(_ path: BackupAfterRequest) async throws {
+        let fixture = try Fixture(reply: path == .empty ? "  \n" : nil, failure: path == .timeout ? .timedOut : .http(500))
         defer { fixture.clean() }
         try await fixture.start()
         try await fixture.release().value
         #expect(await fixture.cloud.requests == 1)
         #expect(await fixture.backup.transcriptions == 1)
         #expect(fixture.observations.inserted == "backup words")
+        let record = try #require(fixture.controller.lastRecord?.speechAudio)
+        #expect(record.fate == (path == .empty ? .sent : .mayHaveBeenReceived))
+        #expect(!record.textFromCloud)
+        let expectedReason = switch path {
+        case .http: DataBoundary.speechHTTPFailureReason(500)
+        case .timeout: DataBoundary.speechTimedOutReason
+        case .empty: DataBoundary.speechEmptyReplyReason(service: "Speech")
+        }
+        #expect(record.reason == expectedReason)
+        #expect(fixture.controller.hud.lastPresented?.secondaryText == DataBoundary.speechFallbackNote(record))
+        let entry = try #require(fixture.writtenHistory().first)
+        #expect(entry.speechAudio == record)
+        #expect(entry.engine == "Local")
         #expect(!FileManager.default.fileExists(atPath: fixture.capture.url.path))
+    }
+
+    @Test(arguments: [nil, .securePress, .offline, .flagOff, .notPermitted] as [RefusalCase?])
+    func recordingBadgeAndPreconnectRequireStaticAdmission(_ refusal: RefusalCase?) async throws {
+        let fixture = try Fixture(refusal: refusal)
+        defer { fixture.clean() }
+        try await fixture.start()
+        let badges = refusal == nil ? [DataBoundary.speechRecordingLabel(host: "speech.test")] : []
+        #expect(fixture.controller.hud.lastPresented?.dataBoundaryBadges == badges)
+        if refusal == nil {
+            #expect(await waitFor { await fixture.cloud.preconnected == ["speech"] })
+        }
+        try await fixture.release().value
+        #expect(await fixture.cloud.preconnected == (refusal == nil ? ["speech"] : []))
+    }
+
+    @Test(arguments: [false, true])
+    func preconnectWaitsForAdoptionAndTheBadgeIsRemovedIfItFindsAPasswordField(secure: Bool) async throws {
+        let fixture = try secure ? Fixture(refusal: .lateSecurePress) : Fixture(stall: .settle)
+        defer { fixture.clean() }
+        try await fixture.start()
+        try #require(await waitFor { fixture.gate.waiting })
+        #expect(fixture.controller.hud.lastPresented?.dataBoundaryBadges == [DataBoundary.speechRecordingLabel(host: "speech.test")])
+        #expect(await fixture.cloud.preconnected.isEmpty)
+        fixture.gate.resume()
+        if secure {
+            #expect(await waitFor { fixture.controller.hud.lastPresented?.dataBoundaryBadges.isEmpty == true })
+        } else {
+            #expect(await waitFor { await fixture.cloud.preconnected == ["speech"] })
+        }
+        try await fixture.release().value
+        #expect(await fixture.cloud.preconnected == (secure ? [] : ["speech"]))
+    }
+
+    @Test func crossingTheCloudCapChangesTheBadgeWithoutStoppingRecording() async throws {
+        let fixture = try Fixture()
+        defer { fixture.clean() }
+        fixture.controller.cloudRecordingCapOverride = 0.01
+        try await fixture.start()
+        #expect(await waitFor { fixture.controller.hud.lastPresented?.dataBoundaryBadges == [DataBoundary.speechTooLongLabel] })
+        #expect(await fixture.cloud.requests == 0)
+        fixture.controller.hud.presentLevel(0.5)
+        #expect(fixture.controller.hud.lastPresented?.dataBoundaryBadges == [DataBoundary.speechTooLongLabel])
+        try await fixture.release().value
+        #expect(await fixture.cloud.requests == 0)
+        #expect(await fixture.backup.transcriptions == 1)
+        #expect(fixture.controller.lastRecord?.speechAudio?.reason == DataBoundary.speechRefusalReason(.tooLong, service: "Speech"))
+    }
+
+    @Test func completingTheBodyBeforeTheThresholdShowsTheTranscribingStatusWithoutTheAction() async throws {
+        let fixture = try Fixture(stall: .uploading)
+        defer { fixture.clean() }
+        fixture.controller.speechEscapeDelayOverride = .seconds(300)
+        try await fixture.start()
+        let take = try fixture.release()
+        try #require(await waitFor { fixture.gate.waiting })
+        #expect(fixture.controller.hud.lastPresented?.secondaryText == DataBoundary.speechSendingLabel(host: "speech.test"))
+        await fixture.cloud.finishBody()
+        #expect(await waitFor {
+            fixture.controller.hud.lastPresented?.secondaryText == DataBoundary.speechTranscribingLabel(service: "Speech")
+        })
+        #expect(fixture.controller.hud.lastPresented?.offersBackupTranscription == false)
+        fixture.controller.transcribeOnThisMac()
+        fixture.gate.resume()
+        await take.value
+        #expect(fixture.observations.inserted == "cloud words")
+        #expect(await fixture.backup.transcriptions == 0)
+    }
+
+    @Test(arguments: [false, true])
+    func cloudWaitOffersBackupInEitherProgressStateAndDiscardsALateReply(finishedSending: Bool) async throws {
+        let fixture = try Fixture(stall: .uploading, sounds: true)
+        defer { fixture.clean() }
+        fixture.controller.speechEscapeDelayOverride = .zero
+        try await fixture.start()
+        let take = try fixture.release()
+        try #require(await waitFor { fixture.gate.waiting })
+        try #require(await waitFor { fixture.controller.hud.lastPresented?.offersBackupTranscription == true })
+        let sending = DataBoundary.speechSendingLabel(host: "speech.test")
+        #expect(fixture.controller.hud.lastPresented?.secondaryText == sending)
+        if finishedSending {
+            await fixture.cloud.finishBody()
+            let transcribing = DataBoundary.speechTranscribingLabel(service: "Speech")
+            try #require(await waitFor { fixture.controller.hud.lastPresented?.secondaryText == transcribing })
+            #expect(fixture.controller.hud.lastPresented?.offersBackupTranscription == true)
+            let firstTranscribing = try #require(fixture.observations.states.firstIndex { $0.secondaryText == transcribing })
+            #expect(fixture.observations.states.dropFirst(firstTranscribing).allSatisfy { $0.secondaryText != sending })
+        }
+
+        fixture.controller.handleStart(pressStyle: finishedSending ? .holdOrTap : .startOnly)
+        #expect(fixture.observations.sounds == [DuringDictationEffects.EndCue.error.soundName])
+        #expect(await fixture.backup.transcriptions == 0)
+        #expect(fixture.controller.hud.lastPresented?.offersBackupTranscription == true)
+        fixture.controller.transcribeOnThisMac()
+        fixture.controller.transcribeOnThisMac()
+        await take.value
+        #expect(fixture.observations.inserted == "backup words")
+        fixture.gate.resume()
+        #expect(await waitFor { await fixture.cloud.lateReplies == 1 })
+        #expect(await fixture.backup.transcriptions == 1)
+        #expect(fixture.observations.insertions == 1)
+        let record = try #require(fixture.controller.lastRecord?.speechAudio)
+        #expect(record.fate == .mayHaveBeenReceived)
+        #expect(record.reason == DataBoundary.speechChoseLocalReason)
+        #expect(fixture.controller.hud.lastPresented?.secondaryText == DataBoundary.speechFallbackNote(record))
+        #expect(fixture.writtenHistory().map(\.speechAudio) == [record])
+    }
+
+    @Test(arguments: [Mode.Output.voiceCommand, .agent])
+    func choosingBackupContinuesTheVoiceCommandOrAgentTakeAndKeepsTheSpeechRecord(output: Mode.Output) async throws {
+        let fixture = try Fixture(stall: .uploading, output: output)
+        defer { fixture.clean() }
+        fixture.controller.speechEscapeDelayOverride = .zero
+        try await fixture.start()
+        let take = try fixture.release()
+        try #require(await waitFor { fixture.controller.hud.lastPresented?.offersBackupTranscription == true && fixture.gate.waiting })
+        fixture.controller.transcribeOnThisMac()
+        await take.value
+        #expect(await fixture.backup.transcriptions == 1)
+        #expect(fixture.observations.insertions == 0)
+        let record = try #require(fixture.controller.lastRecord?.speechAudio)
+        let entry = try #require(fixture.writtenHistory().first)
+        #expect(entry.outcome == (output == .voiceCommand ? .commandFailed : .failed))
+        #expect(entry.heard == "backup words")
+        #expect(entry.engine == "Local")
+        #expect(entry.speechAudio == record)
+        let note = try #require(DataBoundary.speechFallbackNote(record))
+        #expect(fixture.controller.hud.lastPresented?.primaryText?.contains(note) == true)
+        fixture.gate.resume()
+        #expect(await waitFor { await fixture.cloud.lateReplies == 1 })
+        #expect(fixture.writtenHistory().count == 1)
+    }
+
+    @Test(arguments: [false, true])
+    func cancellingAfterSendingDisclosesEvenWhenHistoryIsNotKept(excludesHistory: Bool) async throws {
+        let fixture = try Fixture(stall: .uploading, historyEnabled: excludesHistory, excludesHistory: excludesHistory)
+        defer { fixture.clean() }
+        try await fixture.start()
+        let take = try fixture.release()
+        try #require(await waitFor { fixture.gate.waiting })
+        fixture.controller.handleScreenLocked()
+        #expect(fixture.controller.hud.lastPresented?.primaryText == "Cancelled — audio may have been received by speech.test")
+        #expect(fixture.writtenHistory().isEmpty)
+        fixture.gate.resume()
+        await take.value
+    }
+
+    @Test func connectionLostMidUploadNeverClaimsTheAudioStayedLocal() async throws {
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [DroppedSpeechUpload.self]
+        let uploader = CloudSpeechUploader(
+            session: URLSession(configuration: config), keyProvider: { _ in .found("test-key") },
+            tokenCommandRunner: { _ in "test-token" }, tokenCache: TokenCommandCache(), isOnline: { true })
+        let fixture = try Fixture(uploadOverride: uploader)
+        defer { fixture.clean() }
+        try await fixture.start()
+        try await fixture.release().value
+        #expect(fixture.observations.inserted == "backup words")
+        let record = try #require(fixture.controller.lastRecord?.speechAudio)
+        #expect(record.fate == .mayHaveBeenReceived)
+        #expect(record.reason == DataBoundary.speechConnectionLostReason)
+        #expect(fixture.writtenHistory().first?.speechAudio == record)
+        #expect(fixture.controller.hud.lastPresented?.secondaryText == "Sent — may have been received; transcribed on this Mac. Speech is still your speech model.")
+        #expect(!fixture.observations.states.contains { state in
+            ([state.primaryText, state.secondaryText].compactMap { $0 } + state.dataBoundaryBadges)
+                .contains { $0.contains(DataBoundary.onThisMacLabel) }
+        })
     }
 
     @Test func confirmedSilenceStopsBeforeEitherSource() async throws {

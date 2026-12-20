@@ -66,7 +66,7 @@ struct HUDStateTests {
 
     @Test func previewFixturesCoverEveryVisibleHUDState() {
         #expect(HUDPreview.names == [
-            "ready", "recording", "recording-latched", "loading-model", "transcribing", "waiting-front", "waiting-check", "waiting-check-stalled",
+            "ready", "recording", "recording-latched", "loading-model", "transcribing", "cloud-transcribing", "waiting-front", "waiting-check", "waiting-check-stalled",
             "rewriting", "rewriting-three-badges", "redacted-rewrite", "rewriting-with-local-transcript",
             "inserted", "copied", "copied-long-reason", "no-speech", "nothing-heard", "failed", "rewrite-fallback",
             "rewrite-fallback-reasoning", "rewrite-fallback-copied", "rewrite-fallback-copied-accessibility", "rewrite-skipped",
@@ -635,7 +635,7 @@ struct HUDStateTests {
         let prompt = HUDPreview.choicePrompt
         #expect(!HUDState.choice(prompt, status: .waiting(note: nil)).holdsKeyFocus)
         #expect(HUDState.choice(prompt, status: .listening(latchedTrigger: nil)).holdsKeyFocus)
-        #expect(HUDState.choice(prompt, status: .working).holdsKeyFocus)
+        #expect(HUDState.choice(prompt, status: .working()).holdsKeyFocus)
     }
 
     @Test func aQuestionIsAnnouncedOnceThenOnlyItsChanges() {

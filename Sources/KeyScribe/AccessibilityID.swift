@@ -539,6 +539,7 @@ enum AccessibilityID {
         static let closeSpeaking = "hud.action.closeSpeaking"
         static let copySpeaking = "hud.action.copySpeaking"
         static let speakingSource = "hud.action.speakingSource"
+        static let transcribeOnThisMac = "hud.action.transcribeOnThisMac"
         static let insertWithoutRewriting = "hud.action.insertWithoutRewriting"
         static let pasteLast = "hud.action.pasteLast"
         static let repairAction = "hud.action.repair"
@@ -760,7 +761,7 @@ enum AccessibilityID {
         FirstRun.TryIt.changeTrigger, FirstRun.TryIt.shortcutWell,
         FirstRun.AI.connectionEditor, FirstRun.AI.connect, FirstRun.AI.skip, FirstRun.AI.offerConnect,
         FirstRun.Playground.field, FirstRun.Playground.next, FirstRun.Playground.done,
-        HUD.panel, HUD.insertWithoutRewriting, HUD.pasteLast, HUD.repairAction, HUD.discardDictation, HUD.helpClose,
+        HUD.panel, HUD.insertWithoutRewriting, HUD.transcribeOnThisMac, HUD.pasteLast, HUD.repairAction, HUD.discardDictation, HUD.helpClose,
         History.list, History.search, History.clearSearch, History.export, History.stagePicker, History.comparisonPicker, History.whatHappened, History.actionOutcome, History.rewriteComparison,
         History.promptDisclosure, History.receivedDisclosure, History.copyMenu, History.copyResult, History.copyReply, History.copyHeard, History.delete,
         History.rewriteAgain, History.copyUnsavedRewrite, History.mishearingHint,

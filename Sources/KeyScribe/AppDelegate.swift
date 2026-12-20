@@ -316,6 +316,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
             scriptedTakes?.start()
         }
         hud.appearance = settings.hud.appearance
+        hud.onTranscribeOnThisMac = { [weak self] in self?.controller.transcribeOnThisMac() }
         hud.onInsertLocalTranscript = { [weak self] in self?.controller.insertLocalTranscriptNow() }
         hud.onPasteLast = { [weak self] in self?.controller.pasteLast() }
         hud.onChooseVoiceCommand = { [weak self] id, identity in

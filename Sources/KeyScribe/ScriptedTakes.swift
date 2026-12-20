@@ -415,7 +415,7 @@ final class ScriptedTakeRunner {
     private static func succeeded(_ outcome: DictationRecord.Outcome) -> Bool {
         switch outcome {
         case .inserted, .copied, .command, .answered: true
-        case .localFallback, .noSpeech, .failed: false
+        case .localFallback, .noSpeech, .failed, .cancelled: false
         }
     }
 

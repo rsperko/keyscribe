@@ -24,6 +24,7 @@ struct TakeAudio: Sendable {
     static func unlink(_ url: URL) { try? FileManager.default.removeItem(at: url) }
 }
 
+@MainActor
 struct TakeRelease {
     let passwordFieldAtRelease: Task<Bool, Never>
     let lease: TakeLease

@@ -86,7 +86,11 @@ final class DictationController {
         let usageId = UUID()
         var dryRun = false
         var scriptedModeId: String?
-        var cloudSpeech: (source: CloudTranscript, choice: CloudSpeechChoice)?
+        var cloudSpeechChoice: CloudSpeechChoice?
+        var cloudSpeechEnabledAtPress = false
+        var recordingSpeechDestination: (host: String, cap: Double)?
+        var cloudPreconnect: Task<Void, Never>?
+        var captureReadyAt: DispatchTime?
         var usesTemporaryEngine = false
         var pressed = false
         var voiceCommandStopsAtPress: Int
@@ -307,7 +311,15 @@ final class DictationController {
     private func recordingHUD(level: Float) -> HUDState {
         .recording(
             mode: activeMode?.name, level: level, latchedTrigger: latchedTriggerName, countdown: recordingCountdown,
-            agents: agentTake.roster)
+            agents: agentTake.roster, speechBadge: recordingSpeechBadge)
+    }
+
+    var cloudRecordingCapOverride: Double?
+
+    private var recordingSpeechBadge: String? {
+        guard !targetMayHoldSecureText, cloudSpeechEnabled,
+              let destination = session?.recordingSpeechDestination else { return nil }
+        return cloudSpeechTooLong ? DataBoundary.speechTooLongLabel : DataBoundary.speechRecordingLabel(host: destination.host)
     }
 
     nonisolated static func seconds(_ duration: Duration) -> Double {
@@ -356,7 +368,14 @@ final class DictationController {
     }
     private var currentModeName: String { activeMode?.name ?? Self.fallbackModeName }
 
-    var transcribingHUD: HUDState { .transcribing(mode: hudTitle, note: standInNote) }
+    var transcribingHUD: HUDState {
+        .transcribing(mode: hudTitle, note: speechKeptForPassword ? DataBoundary.speechPasswordFieldLabel : standInNote)
+    }
+
+    private var speechKeptForPassword: Bool {
+        guard let audio = building.speechAudio, audio.fate == .notSent else { return false }
+        return audio.reason == DataBoundary.speechRefusalReason(.passwordField, service: audio.service)
+    }
 
     var waitingHUD: HUDState {
         let preparing = session?.standIn == nil && engines.preparationEnd(for: captureEngine.id) != nil
@@ -822,7 +841,10 @@ final class DictationController {
         let engaged = machine.state == .arming ? session?.pendingPress : nil
         if engaged == nil {
             guard dryRun ? !machine.isBusy : machine.beginArming() else {
-                if pressStyle == .startOnly { return }
+                if pressStyle == .startOnly {
+                    if case .cloudTranscribing? = hud.lastPresented { playBusyPressCue() }
+                    return
+                }
                 if !self.dryRun, case .rewriting(_, _, _, _, true, _)? = hud.lastPresented {
                     insertLocalTranscriptNow()
                 } else {
@@ -861,9 +883,8 @@ final class DictationController {
         hud.setKeyFocusFree(pressStyle == .doubleTap)
         session?.scriptedModeId = scriptedModeId
         session?.pressed = true
-        if let cloudTranscript, cloudSpeechEnabled, let choice = settings.stt.cloud {
-            session?.cloudSpeech = (cloudTranscript, choice)
-        }
+        session?.cloudSpeechChoice = settings.stt.cloud
+        session?.cloudSpeechEnabledAtPress = settings.features.isEnabled(.cloudTranscription)
         if usage != nil { session?.trigger = key.map { UsageTake.Trigger(pressStyle: pressStyle, key: $0) } }
         if let pressedAt {
             session?.pressedAt = pressedAt
@@ -896,6 +917,17 @@ final class DictationController {
         adoptFullSnapshot()
         building.targetBundleId = capturedSnapshot?.bundleId
         session?.capturedPlan = config.resolved
+        if let choice = cloudSpeechChoice {
+            if let destination = cloudTranscript?.recordingDestination(sampleRate: captureEngine.captureSampleRate) {
+                session?.recordingSpeechDestination = (host: destination.host, cap: destination.cap)
+            }
+            let connection = cloudSpeechConnection(id: choice.connection)
+            let service = connection?.name ?? choice.model
+            noteSpeechAudio(.init(
+                fate: .notSent, host: connection.flatMap { CloudSpeechRequest.endpoint(for: $0)?.host },
+                reason: DataBoundary.speechRefusalReason(cloudSpeechEnabled ? .speechNotConfirmed : .unavailable, service: service),
+                service: service, model: choice.model, textFromCloud: false))
+        }
         session?.replacementUsageEpoch = reporter.usageEpoch()
         let transcribing = activeEngine
         session?.capturedRecognitionBias = settings.stt.recognitionBiasEnabled(
@@ -958,6 +990,9 @@ final class DictationController {
             }
             self.activeMode = self.securePolicyApplied(self.activeMode)
             self.markSnapshotReady()
+            if self.cloudSpeechChoice != nil, self.targetMayHoldSecureText, self.machine.state == .recording {
+                self.hud.presentIfChanged(self.recordingHUD(level: max(0, self.lastRenderedLevel)))
+            }
         }
     }
 
@@ -994,6 +1029,7 @@ final class DictationController {
                 } onCancel: {
                     starting.cancel()
                 }
+                self.session?.captureReadyAt = .now()
                 self.session?.capturedInputDevice = self.audio.currentInputName
                 self.session?.inputTransport = self.audio.currentInputTransport
             } catch {
@@ -1090,6 +1126,7 @@ final class DictationController {
         session?.snapshotAdoptionTask?.cancel()
         captureBringUpTask?.cancel()
         session?.rewriteEscapeTask?.cancel()
+        session?.cloudPreconnect?.cancel()
         session?.precedingTextTask?.cancel()
         session?.agentFrontTask?.cancel()
         session?.recorder.tearDown()
@@ -1130,7 +1167,7 @@ final class DictationController {
         // invisible; finishDraining keeps the engine running just long enough to capture the final word.
         hud.present(.transcribing(mode: hudTitle))
         let drainStart = DispatchTime.now()
-        let releaseProbe = session?.cloudSpeech.map { _ in
+        let releaseProbe = cloudSpeechChoice.map { _ in
             Task { @MainActor [snapshotAsync] in await snapshotAsync().isSecureField }
         }
         dictationTask = Task { @MainActor [weak self] in
@@ -1563,6 +1600,7 @@ final class DictationController {
     private func onModeAndSnapshotReady() {
         if !dryRun, activeMode?.answersAloud == true { answers?.prepare() }
         maybePreconnect()
+        maybePreconnectSpeech()
         maybeStartPrecedingProbe()
     }
 
@@ -1577,6 +1615,14 @@ final class DictationController {
         self.session?.preconnectFired = true
         preconnectTask?.cancel()
         preconnectTask = Task { [llmClient] in await llmClient.preconnect(connection: connection) }
+    }
+
+    private func maybePreconnectSpeech() {
+        guard let session, session.modeReady, session.snapshotReady, session.cloudPreconnect == nil,
+              session.cloudSpeechChoice != nil, machine.state == .arming || machine.state == .recording,
+              let cloudTranscript,
+              let destination = cloudTranscript.recordingDestination(sampleRate: captureEngine.captureSampleRate) else { return }
+        self.session?.cloudPreconnect = Task { await cloudTranscript.preconnect(connection: destination.connection) }
     }
 
     // Overlap the preceding-text AX walk with drain+transcribe. A secure field has neutered the mode by here,
@@ -1671,7 +1717,7 @@ final class DictationController {
     ) async {
         let identity = session?.identity
         let transcriptSource: any TranscriptSource
-        if let cloudSpeech = session?.cloudSpeech { transcriptSource = cloudSpeech.source } else { transcriptSource = onDeviceTranscript }
+        if cloudSpeechChoice != nil, let cloudTranscript { transcriptSource = cloudTranscript } else { transcriptSource = onDeviceTranscript }
         let lease = lease()
         let sampleRate = captureEngine.captureSampleRate
         let transcribesWithoutTheMode = session?.capturedRecognitionBias == false
@@ -2149,7 +2195,7 @@ final class DictationController {
         }
         let outcome = override ?? base
         var entry = HistoryEntry(
-            id: UUID().uuidString, timestamp: Date(), modeName: currentModeName, engine: activeEngine.displayName,
+            id: UUID().uuidString, timestamp: Date(), modeName: currentModeName, engine: transcriptEngineName,
             device: session?.capturedInputDevice,
             heard: heard, transformed: transformed,
             result: result, outcome: outcome,
@@ -2175,6 +2221,7 @@ final class DictationController {
         entry.stageMillis = stages.isEmpty
             ? nil : Dictionary(uniqueKeysWithValues: stages.map { ($0.key.rawValue, Int($0.value.rounded())) })
         entry.audioSeconds = building.audioSeconds
+        entry.speechAudio = building.speechAudio
         entry.error = building.error
         let candidates = session?.shortcutCandidates ?? []
         entry.shortcutCandidates = candidates.isEmpty ? nil : candidates
@@ -2517,7 +2564,13 @@ final class DictationController {
         // it here (the transcript source owns cleanup once a commit has handed the URL off, when stop()
         // returns nil). Otherwise every press-then-cancel leaks a temp WAV until the OS reclaims it.
         if let url = audio.stop() { removeCapture(url) }
-        finish(machine: .cancel, cue: .cancel, state: .hidden)
+        if let receipt = building.speechAudio.flatMap(DataBoundary.speechCancelReceipt) {
+            finish(machine: .cancel, cue: .cancel, state: .advisory(message: receipt), hideAfter: 5, record: .cancelled,
+                   history: HistoryWrite(heard: "", transformed: nil, result: "", insertion: .inserted, rewrite: nil,
+                                         outcome: .cancelled, summary: receipt))
+        } else {
+            finish(machine: .cancel, cue: .cancel, state: .hidden)
+        }
     }
 
     // The "chord wins" abort from a modifier-only trigger: the key turned out to be part of a chord, so
@@ -2568,6 +2621,13 @@ final class DictationController {
         stopVoiceCommandChoice()
         guard machine.isBusy else { return }
         cancel()
+    }
+
+    func transcribeOnThisMac() { cloudTranscript?.transcribeOnThisMac() }
+
+    var speechEscapeDelayOverride: Duration? {
+        get { cloudTranscript?.escapeDelayOverride }
+        set { cloudTranscript?.escapeDelayOverride = newValue }
     }
 
     func insertLocalTranscriptNow() {
@@ -2649,7 +2709,7 @@ final class DictationController {
     }
 
     private enum TakeEnd {
-        case inserted, copied, localFallback, noSpeech, command, answered
+        case inserted, copied, localFallback, noSpeech, command, answered, cancelled
         case failed(UsageFailure, String?)
 
         var outcome: DictationRecord.Outcome {
@@ -2660,6 +2720,7 @@ final class DictationController {
             case .noSpeech: .noSpeech
             case .command: .command
             case .answered: .answered
+            case .cancelled: .cancelled
             case .failed: .failed
             }
         }
@@ -2676,6 +2737,7 @@ final class DictationController {
             case .noSpeech: .noSpeech
             case .command: .command
             case .answered: .answered
+            case .cancelled: .cancelled(afterRelease: true)
             case .failed(let failure, _): .failed(failure)
             }
         }
@@ -2782,6 +2844,12 @@ final class DictationController {
             }
             clipboardFact = loss.historyFact
         }
+        let speechNote: String?
+        if case .cancelled? = record { speechNote = nil } else { speechNote = speechFallbackNote }
+        if let speechNote, let noted = state?.notingSpeech(speechNote) {
+            state = noted
+            if !noted.isWaitingForChoice, noted.spokenHelp == nil { hideAfter = max(hideAfter ?? 0, noted.hidesAfterSeconds, 5) }
+        }
         var resumedChoice: Int?
         if let id = session?.choiceId, voiceCommands.resumeChoice(id) {
             if let prompt = commandOutput.prompt, prompt.id == id {
@@ -2822,6 +2890,10 @@ final class DictationController {
     // `lastResult` so the user can still paste it deliberately, and reports the loss rather than dressing a
     // partial take up as a completed dictation.
     func finishTruncatedCapture(transcript: String) {
+        if let audio = building.speechAudio, audio.fate == .notSent, !speechKeptForPassword {
+            noteSpeechAudio(.init(fate: .notSent, host: audio.host, reason: DataBoundary.speechMicrophoneStoppedReason,
+                                  service: audio.service, model: audio.model, textFromCloud: false))
+        }
         if !dryRun, !transcript.isEmpty { lastResult = transcript }
         let message = transcript.isEmpty
             ? "The microphone stopped. Nothing was recorded."
@@ -2925,8 +2997,29 @@ extension DictationController: VoiceCommandHost {
 }
 
 extension DictationController: CloudTranscriptHost {
-    var cloudSpeechChoice: CloudSpeechChoice? { session?.cloudSpeech?.choice }
-    var cloudSpeechEnabled: Bool { cloudTranscript != nil && settings.features.isEnabled(.cloudTranscription) }
+    var cloudSpeechChoice: CloudSpeechChoice? { session?.cloudSpeechChoice }
+    func noteSpeechAudio(_ audio: SpeechAudio) { building.speechAudio = audio }
+
+    private var transcriptEngineName: String {
+        if let audio = building.speechAudio, audio.textFromCloud { return audio.model }
+        return activeEngine.displayName
+    }
+
+    private var speechFallbackNote: String? {
+        guard let audio = building.speechAudio, !targetMayHoldSecureText, !speechKeptForPassword else { return nil }
+        let hasText = (building.fingerprints[.raw]?.chars ?? 0) > 0
+        guard hasText || audio.fate != .notSent else { return nil }
+        return DataBoundary.speechFallbackNote(audio, backupProducedText: hasText)
+    }
+    var cloudSpeechEnabled: Bool {
+        cloudTranscript != nil && session?.cloudSpeechEnabledAtPress == true && settings.features.isEnabled(.cloudTranscription)
+    }
+    var cloudSpeechTooLong: Bool {
+        guard let start = session?.captureReadyAt, let cap = session?.recordingSpeechDestination?.cap else { return false }
+        let end = session?.releasedAt ?? .now()
+        let seconds = Double(end.uptimeNanoseconds - start.uptimeNanoseconds) / 1e9
+        return seconds > (cloudRecordingCapOverride ?? cap)
+    }
     var cloudSpeechIsRealTake: Bool { !dryRun && session?.scriptedModeId == nil }
     func cloudSpeechConnection(id: String) -> Connection? { plan.connection(id: id) }
     func permitsCloudSpeech(_ connection: Connection) -> Bool { permits(connection) }

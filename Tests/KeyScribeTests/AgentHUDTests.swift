@@ -140,8 +140,8 @@ struct AgentHUDTests {
         #expect(HUDState.choice(prompt, status: .waiting(note: nil)).drawerExit == .dismissChoice(prompt.id))
         #expect(HUDState.choice(prompt, status: .waiting(note: nil)).drawerExit?.title == "Cancel")
         #expect(HUDState.choice(prompt, status: .listening(latchedTrigger: nil)).drawerExit == .cancelRecording)
-        #expect(HUDState.choice(prompt, status: .working).drawerExit == .cancelAnswer)
-        #expect(HUDState.choice(prompt, status: .working).drawerExit?.title == "Cancel")
+        #expect(HUDState.choice(prompt, status: .working()).drawerExit == .cancelAnswer)
+        #expect(HUDState.choice(prompt, status: .working()).drawerExit?.title == "Cancel")
         let help = try #require(HUDPreview.state(named: "help-short"))
         #expect(help.drawerExit == .closeHelp)
         #expect(help.drawerExit?.title == "Close")
@@ -156,7 +156,7 @@ struct AgentHUDTests {
         #expect(prompt.hint(.waiting(note: nil))?.shortcut == key)
         #expect(prompt.hint(.listening(latchedTrigger: nil))?.text == "Say a number, such as \u{201C}two\u{201D}.")
         #expect(prompt.hint(.listening(latchedTrigger: nil))?.shortcut == nil)
-        #expect(prompt.hint(.working) == nil)
+        #expect(prompt.hint(.working()) == nil)
         let noted = VoiceCommandChoicePrompt(id: 1, title: "Which one?", rows: prompt.rows, note: "Same name; these windows can\u{2019}t be told apart.", shortcut: nil)
         #expect(noted.hint(.waiting(note: nil))?.text
             == "Same name; these windows can\u{2019}t be told apart. Use your Voice Commands shortcut and say \u{201C}two\u{201D}, or click a row.")
@@ -180,7 +180,7 @@ struct AgentHUDTests {
     }
 
     @Test func thereIsAPreviewOfTheSessionList() {
-        guard case .recording(_, _, _, _, let agents?) = HUDPreview.state(named: "recording-agents") else {
+        guard case .recording(_, _, _, _, let agents?, _) = HUDPreview.state(named: "recording-agents") else {
             Issue.record("no agent preview")
             return
         }

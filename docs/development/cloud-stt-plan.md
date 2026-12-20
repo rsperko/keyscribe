@@ -93,7 +93,7 @@ During a take the HUD names the host, and History records what was sent.
 - **Recording:** the badge `Cloud transcription · <host>`, unless a password field was already confirmed at the press.
   Past the upload size cap, recording continues up to the local limit and the HUD says "On this Mac — too long to send".
 - **After release:** the upload waits for the release-time password-field check, then shows "Sending audio to
-  <service>…" and "Transcribing with <service>", or "Kept on this Mac — password field". Nothing is uploaded before a HUD
+  <host>…" and "Transcribing with <service>", or "Kept on this Mac — password field". Nothing is uploaded before a HUD
   state naming the destination has been shown.
 - **Past the wait threshold:** a **Transcribe on this Mac** button cancels the request, discards any later reply, runs
   the Backup once on the same audio, and continues the take exactly once. The dictation shortcut does not take this
@@ -171,15 +171,15 @@ in `transcribeAndInsert` (`:1647-1675`).
 - **Transport:** reuse the credential lookup (Keychain `key_ref` or `token_command`,
   `Sources/KeyScribe/Adapters/ProviderTransport.swift:162-172`), not `send` (`:196-210`), which retries connection loss
   and 408/409/429/5xx (`:280`). One attempt; redirects refused outright (today same-origin redirects are allowed,
-  `:95`); "may have been received" comes from `ConnectWatch` seeing the body start (`:104`, `:121`). Errors reduce to
+  `:95`); "may have been received" starts when the take calls the uploader, regardless of body progress. Errors reduce to
   the status code: `ProviderTransportError.http` keeps the provider body (`:8`). Abandoning the take cancels the
   URLSession task.
 - **Empty reply on speech:** when the voice-activity check heard speech and the service returned nothing, the take gets
   one Backup attempt. The on-device trim-and-retry never runs remotely.
 - **Preconnect:** the speed measurement assumed a connection already open. A content-free HEAD to the speech host
   during recording, once the field read has settled and found no password field, as today's rewrite preconnect does (`DictationController.swift:1551-1558`,
-  `HTTPLLMClient.preconnect`, `Sources/KeyScribe/Adapters/HTTPLLMClient.swift:33-46`), needs the AGENTS.md exception
-  widened to name it.
+  `HTTPLLMClient.preconnect`, `Sources/KeyScribe/Adapters/HTTPLLMClient.swift:33-46`), uses the uploader's session
+  and does not look up credentials.
 
 ### Configuration
 

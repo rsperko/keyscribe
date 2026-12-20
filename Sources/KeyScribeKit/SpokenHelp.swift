@@ -38,9 +38,11 @@ public struct SpokenHelp: Equatable, Sendable {
 
     public static let keptWords = "Paste Last Dictation types what you said."
 
-    public func keepingWhatWasSaid() -> SpokenHelp {
+    public func keepingWhatWasSaid() -> SpokenHelp { withFootnote(Self.keptWords) }
+
+    public func withFootnote(_ line: String) -> SpokenHelp {
         var help = self
-        help.footnote = Self.keptWords
+        help.footnote = line
         return help
     }
 
