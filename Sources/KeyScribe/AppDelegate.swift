@@ -232,9 +232,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
                 Log.config.error("replacement usage file was unreadable; moved to \(aside.lastPathComponent, privacy: .public) and started fresh")
             })
         config.voiceCommandsEnabled = settings.features.isEnabled(.voiceCommands)
-        config.agentsEnabled = settings.features.isEnabled(.agents)
         config.findsInAppsEnabled = settings.features.isEnabled(.findInApps)
-        config.answersEnabled = settings.features.isEnabled(.askAboutSelection)
         configRepository = ConfigRepository(
             supportDir: KeyScribePaths.supportDir, config: config, selfWriteGate: selfWriteGate,
             replacementUsage: replacementUsage)
@@ -1026,164 +1024,136 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func applyAgents() {
-        let enabled = settings.features.isEnabled(.agents) && (try? surfaces.get()) != nil
-        guard enabled != (agentRuntime != nil) else { return }
-        if enabled {
-            do {
-                let setups = settingsController.agents.setups
-                let surfaces = resolvedSurfaces
-                let processes = AgentProcessTable(surfaces: surfaces)
-                let runtime = try AgentRuntime(
-                    supportDir: KeyScribePaths.supportDir, surfaces: surfaces, placeSources: agentIntegrations.placeSources.map { $0() },
-                    discovery: agentIntegrations.discoveries(setups: setups, processes: processes), setups: setups,
-                    legacyAgent: AgentKind.claude.id, hosts: agentIntegrations.hosts, addresses: agentIntegrations.agentAddresses,
-                    hostAllowed: { [weak agents = settingsController.agents] in agents?.isTurnedOn(id: $0) ?? false })
-                setups.onChange = { [weak hub = runtime.hub] in Task { @MainActor in await hub?.rescan(wantingHosts: true) } }
-                runtime.hub.onNotice = { [weak self] in self?.controller.showAgentNotice($0, request: $1, conversation: $2) }
-                runtime.hub.onForget = { [weak self] in self?.controller.forgetAgentReceipt(request: $0) }
-                runtime.hub.onLeftInPromptBox = { [weak self] request, conversation, handle in
-                    Task { await self?.controller.sendLeftInPromptBox(request: request, conversation: conversation, handle: handle) }
-                }
-                runtime.hub.onDelivery = { [weak self] in self?.controller.recordAgentDelivery($1, request: $0) }
-                runtime.hub.onChange = { [weak self, weak hub = runtime.hub] in
-                    guard let hub else { return }
-                    self?.showAgents(hub)
-                }
-                settingsController.agents.onRename = { [weak hub = runtime.hub] in try hub?.rename($0, to: $1) }
-                settingsController.agents.onReloadNames = { [weak hub = runtime.hub] in hub?.reloadNames() }
-                settingsController.agents.renameCheck = { [weak hub = runtime.hub] in hub?.renameProblem($0, to: $1) }
-                settingsController.agents.nativeRoster = { [weak hub = runtime.hub] in hub?.nativeRoster ?? AgentNativeRoster() }
-                settingsController.agents.defaultName = { [weak hub = runtime.hub] in hub?.defaultName(for: $0) }
-                settingsController.agents.onUseDefaultName = { [weak hub = runtime.hub] in try hub?.useDefaultName($0) }
-                settingsController.agents.onRetire = { [weak runtime] in runtime?.retire(installation: $0) }
-                settingsController.agents.onDisconnect = { [weak hub = runtime.hub] in hub?.disconnect($0) }
-                settingsController.agents.onReconnect = { [weak hub = runtime.hub] in hub?.reconnect($0) }
-                settingsController.agents.onRetrySavingExclusions = { [weak hub = runtime.hub] in hub?.retrySavingExclusions() }
-                settingsController.agents.onShow = { [weak hub = runtime.hub] id in Task { _ = await hub?.open(id) } }
-                settingsController.agents.onCancelReadAloud = { [weak hub = runtime.hub] in hub?.cancelReadAloud($0) }
-                settingsController.agents.onCheckAgain = { [weak hub = runtime.hub] in Task { await hub?.rescan(rereadingTitles: true, wantingHosts: true) } }
-                settingsController.agents.roster = { [weak self, weak hub = runtime.hub] in
-                    guard let hub else { return AgentsSettingsModel.Roster() }
-                    let hidden = hub.unnameable(onScreen: hub.onScreen)
-                    return AgentsSettingsModel.Roster(
-                        conversations: hidden.isEmpty ? hub.directory.conversations : hub.directory.conversations.filter { !hidden.contains($0.id) },
-                        candidates: hub.candidates, disconnected: hub.disconnected,
-                        olderConnectors: hub.olderConnectors, lastSeen: hub.lastSeen,
-                        readAloud: hub.readAloud.union(self?.spokenResult?.pendingRequested ?? []), readNextAloud: hub.readNextAloud,
-                        prompts: hub.openPrompts)
-                }
-                showAgents(runtime.hub)
-                let spoken = SpokenResultOutput(
-                    client: llmClient, permits: AIServiceCatalog.permits, speech: spokenVoice.makeSpeech(attempts: spokenAttempts),
-                    settings: { [weak self] in self?.settings.agents.spokenResult ?? SpokenResultSettings() },
-                    connection: { [weak self] id in self?.config.connections.connection(id: id) },
-                    warm: { [voiceResidency] in voiceResidency.warm() },
-                    release: { [voiceResidency] in voiceResidency.release() },
-                    residency: { [weak self] in
-                        (self?.settings.stt.eviction ?? .fastest, self?.settings.stt.evictionIdleSeconds.map(Double.init))
-                    },
-                    inFront: { [weak hub = runtime.hub] id in
-                        await hub?.showsInFront(id, glancing: AgentFront.withoutAsking(surfaces)) ?? false
-                    },
-                    duck: { [weak self] in self?.lowerOtherAudio(for: "replies", $0) },
-                    mayShow: { [weak self] in
-                        guard let self, self.answerOnPanel else { return true }
-                        return self.answers?.isActive != true && self.answers?.showsText != true
-                    })
-                runtime.hub.onResult = { [weak spoken, weak self, weak hub = runtime.hub] in
-                    self?.scriptedReplies?.noteAnswer(origin: $4, answer: $2)
-                    spoken?.finished(conversation: $0, handle: $1, answer: $2, requested: $3, origin: $4, cause: $5, agent: hub?.kind(of: $0)?.id)
-                }
-                runtime.hub.onEnded = { [weak spoken, weak self, weak hub = runtime.hub] in
-                    self?.scriptedReplies?.noteEnded(origin: $4, body: $2)
-                    spoken?.ended(conversation: $0, handle: $1, body: $2, requested: $3, origin: $4, agent: hub?.kind(of: $0)?.id)
-                }
-                runtime.hub.onAttention = { [weak spoken] in spoken?.attention(conversation: $0, handle: $1, $2, requested: $3) }
-                runtime.hub.onWithdraw = { [weak spoken] in spoken?.withdraw(conversation: $0) }
-                runtime.hub.stillWorkingWanted = { [weak spoken] in spoken?.wantsStillWorking ?? false }
-                runtime.hub.onStillWorking = { [weak spoken] in spoken?.stillWorking(conversation: $0, handle: $1, while: $2) }
-                runtime.hub.onStillWorkingEnded = { [weak spoken] in spoken?.stopStillWorking(conversation: $0) }
-                runtime.hub.speaks = { [weak self] in self?.settings.agents.spokenResult.enabled ?? false }
-                let bundled = Dictionary(
-                    settingsController.agents.connectors.map { ($0.kind.id, $0.connector.bundledVersion) }, uniquingKeysWith: { first, _ in first })
-                runtime.hub.bundledVersion = { bundled[$0] ?? nil }
-                runtime.hub.onSilence = { [weak spoken] in spoken?.forget(conversation: $0) }
-                spoken.onSpeaking = { [weak self] name in self?.showSpeaking(name) }
-                spoken.onHeard = { [weak controller = self.controller, weak self] heard in
-                    if let origin = heard.origin { self?.scriptedReplies?.noteRead(origin: origin) }
-                    controller?.recordSpokenReply(heard)
-                }
-                spoken.onUnread = { [weak controller = self.controller, weak self] in
-                    self?.scriptedReplies?.noteUnread(origin: $1, reason: $0.reason)
-                    controller?.recordUnreadReply($0, origin: $1)
-                }
-                if let replies = scriptedReplies, !listensForInput {
-                    spoken.onBusyChange = { [weak replies] in replies?.noteBusy($0) }
-                }
-                spoken.onPendingChange = { [weak self, weak hub = runtime.hub] in
-                    guard let hub else { return }
-                    self?.showAgents(hub)
-                }
-                spoken.attach(usage: usageChannel)
-                spoken.voiceRoute = KokoroVoice.usageRoute
-                spokenResult = spoken
-                controller.spokenUpdates = spoken
-                agentRuntime = runtime
-                if !observingTools {
-                    observingTools = true
-                    ToolEnvironment.shared.observe { [weak self] in
-                        Task { @MainActor in
-                            guard let self, self.agentRuntime != nil else { return }
-                            await self.settingsController.agents.maintain()
-                        }
-                    }
-                }
-                ToolEnvironment.shared.waitWhile { [weak self] in await MainActor.run { self?.controller?.isBusy ?? false } }
-                ToolEnvironment.shared.turnedOn(true, keys: agentIntegrations.folderVariables)
-                runtime.settingsOpen = settingsController.isOpen
-                settingsController.onOpenChange = { [weak runtime] in runtime?.settingsOpen = $0 }
-                controller.agents = runtime.hub
-                if let history, runtime.hub.needsDictationSeed {
-                    let since = Date().addingTimeInterval(-AgentRecency.dictatedLately)
-                    Task { [weak hub = runtime.hub] in
-                        let dictations = await Task.detached(priority: .utility) {
-                            history.entries(since: since).map { AgentHistoryFacts.dictations(in: $0) }
-                        }.value
-                        if let dictations { hub?.seedDictations(dictations) }
-                    }
-                }
-                Task { [weak self, weak agents = settingsController.agents] in
-                    await agents?.maintain()
-                    self?.settingsController.refreshProblems()
-                }
-            } catch {
-                Log.agents.error("agent bridge did not start: \(String(describing: error), privacy: .public)")
+        guard agentRuntime == nil, (try? surfaces.get()) != nil else { return }
+        do {
+            let setups = settingsController.agents.setups
+            let surfaces = resolvedSurfaces
+            let processes = AgentProcessTable(surfaces: surfaces)
+            let runtime = try AgentRuntime(
+                supportDir: KeyScribePaths.supportDir, surfaces: surfaces, placeSources: agentIntegrations.placeSources.map { $0() },
+                discovery: agentIntegrations.discoveries(setups: setups, processes: processes), setups: setups,
+                legacyAgent: AgentKind.claude.id, hosts: agentIntegrations.hosts, addresses: agentIntegrations.agentAddresses,
+                hostAllowed: { [weak agents = settingsController.agents] in agents?.isTurnedOn(id: $0) ?? false })
+            setups.onChange = { [weak hub = runtime.hub] in Task { @MainActor in await hub?.rescan(wantingHosts: true) } }
+            runtime.hub.onNotice = { [weak self] in self?.controller.showAgentNotice($0, request: $1, conversation: $2) }
+            runtime.hub.onForget = { [weak self] in self?.controller.forgetAgentReceipt(request: $0) }
+            runtime.hub.onLeftInPromptBox = { [weak self] request, conversation, handle in
+                Task { await self?.controller.sendLeftInPromptBox(request: request, conversation: conversation, handle: handle) }
             }
-        } else {
-            ToolEnvironment.shared.turnedOn(false)
-            agentRuntime?.stop()
-            agentRuntime = nil
-            settingsController.agents.setups.onChange = nil
-            settingsController.onOpenChange = nil
-            spokenResult?.stop()
-            spokenResult = nil
-            voiceResidency.release()
-            controller.agents = nil
-            settingsController.agents.onRename = nil
-            settingsController.agents.onReloadNames = nil
-            settingsController.agents.renameCheck = nil
-            settingsController.agents.nativeRoster = nil
-            settingsController.agents.defaultName = nil
-            settingsController.agents.onUseDefaultName = nil
-            settingsController.agents.onRetire = nil
-            settingsController.agents.onDisconnect = nil
-            settingsController.agents.onReconnect = nil
-            settingsController.agents.onRetrySavingExclusions = nil
-            settingsController.agents.onShow = nil
-            settingsController.agents.onCancelReadAloud = nil
-            settingsController.agents.onCheckAgain = nil
-            settingsController.agents.roster = nil
-            settingsController.agents.show([])
+            runtime.hub.onDelivery = { [weak self] in self?.controller.recordAgentDelivery($1, request: $0) }
+            runtime.hub.onChange = { [weak self, weak hub = runtime.hub] in
+                guard let hub else { return }
+                self?.showAgents(hub)
+            }
+            settingsController.agents.onRename = { [weak hub = runtime.hub] in try hub?.rename($0, to: $1) }
+            settingsController.agents.onReloadNames = { [weak hub = runtime.hub] in hub?.reloadNames() }
+            settingsController.agents.renameCheck = { [weak hub = runtime.hub] in hub?.renameProblem($0, to: $1) }
+            settingsController.agents.nativeRoster = { [weak hub = runtime.hub] in hub?.nativeRoster ?? AgentNativeRoster() }
+            settingsController.agents.defaultName = { [weak hub = runtime.hub] in hub?.defaultName(for: $0) }
+            settingsController.agents.onUseDefaultName = { [weak hub = runtime.hub] in try hub?.useDefaultName($0) }
+            settingsController.agents.onRetire = { [weak runtime] in runtime?.retire(installation: $0) }
+            settingsController.agents.onDisconnect = { [weak hub = runtime.hub] in hub?.disconnect($0) }
+            settingsController.agents.onReconnect = { [weak hub = runtime.hub] in hub?.reconnect($0) }
+            settingsController.agents.onRetrySavingExclusions = { [weak hub = runtime.hub] in hub?.retrySavingExclusions() }
+            settingsController.agents.onShow = { [weak hub = runtime.hub] id in Task { _ = await hub?.open(id) } }
+            settingsController.agents.onCancelReadAloud = { [weak hub = runtime.hub] in hub?.cancelReadAloud($0) }
+            settingsController.agents.onCheckAgain = { [weak hub = runtime.hub] in Task { await hub?.rescan(rereadingTitles: true, wantingHosts: true) } }
+            settingsController.agents.roster = { [weak self, weak hub = runtime.hub] in
+                guard let hub else { return AgentsSettingsModel.Roster() }
+                let hidden = hub.unnameable(onScreen: hub.onScreen)
+                return AgentsSettingsModel.Roster(
+                    conversations: hidden.isEmpty ? hub.directory.conversations : hub.directory.conversations.filter { !hidden.contains($0.id) },
+                    candidates: hub.candidates, disconnected: hub.disconnected,
+                    olderConnectors: hub.olderConnectors, lastSeen: hub.lastSeen,
+                    readAloud: hub.readAloud.union(self?.spokenResult?.pendingRequested ?? []), readNextAloud: hub.readNextAloud,
+                    prompts: hub.openPrompts)
+            }
+            showAgents(runtime.hub)
+            let spoken = SpokenResultOutput(
+                client: llmClient, permits: AIServiceCatalog.permits, speech: spokenVoice.makeSpeech(attempts: spokenAttempts),
+                settings: { [weak self] in self?.settings.agents.spokenResult ?? SpokenResultSettings() },
+                connection: { [weak self] id in self?.config.connections.connection(id: id) },
+                warm: { [voiceResidency] in voiceResidency.warm() },
+                release: { [voiceResidency] in voiceResidency.release() },
+                residency: { [weak self] in
+                    (self?.settings.stt.eviction ?? .fastest, self?.settings.stt.evictionIdleSeconds.map(Double.init))
+                },
+                inFront: { [weak hub = runtime.hub] id in
+                    await hub?.showsInFront(id, glancing: AgentFront.withoutAsking(surfaces)) ?? false
+                },
+                duck: { [weak self] in self?.lowerOtherAudio(for: "replies", $0) },
+                mayShow: { [weak self] in
+                    guard let self, self.answerOnPanel else { return true }
+                    return self.answers?.isActive != true && self.answers?.showsText != true
+                })
+            runtime.hub.onResult = { [weak spoken, weak self, weak hub = runtime.hub] in
+                self?.scriptedReplies?.noteAnswer(origin: $4, answer: $2)
+                spoken?.finished(conversation: $0, handle: $1, answer: $2, requested: $3, origin: $4, cause: $5, agent: hub?.kind(of: $0)?.id)
+            }
+            runtime.hub.onEnded = { [weak spoken, weak self, weak hub = runtime.hub] in
+                self?.scriptedReplies?.noteEnded(origin: $4, body: $2)
+                spoken?.ended(conversation: $0, handle: $1, body: $2, requested: $3, origin: $4, agent: hub?.kind(of: $0)?.id)
+            }
+            runtime.hub.onAttention = { [weak spoken] in spoken?.attention(conversation: $0, handle: $1, $2, requested: $3) }
+            runtime.hub.onWithdraw = { [weak spoken] in spoken?.withdraw(conversation: $0) }
+            runtime.hub.stillWorkingWanted = { [weak spoken] in spoken?.wantsStillWorking ?? false }
+            runtime.hub.onStillWorking = { [weak spoken] in spoken?.stillWorking(conversation: $0, handle: $1, while: $2) }
+            runtime.hub.onStillWorkingEnded = { [weak spoken] in spoken?.stopStillWorking(conversation: $0) }
+            runtime.hub.speaks = { [weak self] in self?.settings.agents.spokenResult.enabled ?? false }
+            let bundled = Dictionary(
+                settingsController.agents.connectors.map { ($0.kind.id, $0.connector.bundledVersion) }, uniquingKeysWith: { first, _ in first })
+            runtime.hub.bundledVersion = { bundled[$0] ?? nil }
+            runtime.hub.onSilence = { [weak spoken] in spoken?.forget(conversation: $0) }
+            spoken.onSpeaking = { [weak self] name in self?.showSpeaking(name) }
+            spoken.onHeard = { [weak controller = self.controller, weak self] heard in
+                if let origin = heard.origin { self?.scriptedReplies?.noteRead(origin: origin) }
+                controller?.recordSpokenReply(heard)
+            }
+            spoken.onUnread = { [weak controller = self.controller, weak self] in
+                self?.scriptedReplies?.noteUnread(origin: $1, reason: $0.reason)
+                controller?.recordUnreadReply($0, origin: $1)
+            }
+            if let replies = scriptedReplies, !listensForInput {
+                spoken.onBusyChange = { [weak replies] in replies?.noteBusy($0) }
+            }
+            spoken.onPendingChange = { [weak self, weak hub = runtime.hub] in
+                guard let hub else { return }
+                self?.showAgents(hub)
+            }
+            spoken.attach(usage: usageChannel)
+            spoken.voiceRoute = KokoroVoice.usageRoute
+            spokenResult = spoken
+            controller.spokenUpdates = spoken
+            agentRuntime = runtime
+            if !observingTools {
+                observingTools = true
+                ToolEnvironment.shared.observe { [weak self] in
+                    Task { @MainActor in
+                        guard let self, self.agentRuntime != nil else { return }
+                        await self.settingsController.agents.maintain()
+                    }
+                }
+            }
+            ToolEnvironment.shared.waitWhile { [weak self] in await MainActor.run { self?.controller?.isBusy ?? false } }
+            ToolEnvironment.shared.turnedOn(true, keys: agentIntegrations.folderVariables)
+            runtime.settingsOpen = settingsController.isOpen
+            settingsController.onOpenChange = { [weak runtime] in runtime?.settingsOpen = $0 }
+            controller.agents = runtime.hub
+            if let history, runtime.hub.needsDictationSeed {
+                let since = Date().addingTimeInterval(-AgentRecency.dictatedLately)
+                Task { [weak hub = runtime.hub] in
+                    let dictations = await Task.detached(priority: .utility) {
+                        history.entries(since: since).map { AgentHistoryFacts.dictations(in: $0) }
+                    }.value
+                    if let dictations { hub?.seedDictations(dictations) }
+                }
+            }
+            Task { [weak self, weak agents = settingsController.agents] in
+                await agents?.maintain()
+                self?.settingsController.refreshProblems()
+            }
+        } catch {
+            Log.agents.error("agent bridge did not start: \(String(describing: error), privacy: .public)")
         }
     }
 
@@ -1319,8 +1289,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func ensureSystemModes() {
         ModeStore.ensureSystemModes(
-            in: KeyScribePaths.modesDir, voiceCommands: settings.features.isEnabled(.voiceCommands),
-            agents: settings.features.isEnabled(.agents))
+            in: KeyScribePaths.modesDir, voiceCommands: settings.features.isEnabled(.voiceCommands))
     }
 
     // Apply the runtime consequences of a settings change WITHOUT writing to disk. `applySettings` persists
@@ -1329,7 +1298,6 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
     private func applySettingsEffects(_ updated: Settings) {
         let previousHistory = settings.history
         let voiceCommandsChanged = updated.features.isEnabled(.voiceCommands) != settings.features.isEnabled(.voiceCommands)
-        let agentsChanged = updated.features.isEnabled(.agents) != settings.features.isEnabled(.agents)
         let previousAudio = settings.audio
         let previousUpdates = settings.updates
         let hostsChanged = updated.agents.hosts != settings.agents.hosts
@@ -1354,15 +1322,12 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
             CaptureArchive.publish(updated.audio)
             CaptureArchive.applyRetention()
         }
-        if voiceCommandsChanged || agentsChanged {
+        if voiceCommandsChanged {
             ensureSystemModes()
             selfWriteGate.adopt(ConfigTreeSnapshot.capture(supportDir: KeyScribePaths.supportDir))
             config.voiceCommandsEnabled = updated.features.isEnabled(.voiceCommands)
-            config.agentsEnabled = updated.features.isEnabled(.agents)
         }
         config.findsInAppsEnabled = updated.features.isEnabled(.findInApps)
-        config.answersEnabled = updated.features.isEnabled(.askAboutSelection)
-        if !config.answersEnabled { answers?.close() }
         controller.updateSettings(updated)
         applyAgents()
         hud.appearance = updated.hud.appearance
@@ -1595,7 +1560,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
             hotkeyConflict: Self.hotkeyConflictDetected(
                 shadowed: shadowedHotkeyIds(in: config.modes.filter(\.enabled))),
             modeTriggerUnreachable: TriggerKeyConflicts.hasUnreachableTrigger(in: config.modes) || config.voiceCommandsShutOut,
-            agentConnectionFailed: settings.features.isEnabled(.agents) && (settingsController?.agents.hasError ?? false))
+            agentConnectionFailed: settingsController?.agents.hasError ?? false)
     }
 
     private func connectionUnavailable(for mode: Mode) -> Bool {

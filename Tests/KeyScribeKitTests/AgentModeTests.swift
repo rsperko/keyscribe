@@ -59,11 +59,6 @@ struct AgentModeTests {
         #expect(ModeStore.unknownKeys(in: toml).isEmpty)
     }
 
-    @Test func agentsIsAnOptInFlag() {
-        #expect(Feature.allCases.contains(.agents))
-        #expect(!Settings.defaults.features.isEnabled(.agents))
-    }
-
     private func tempModesDir() -> URL {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("agent-modes-\(UUID().uuidString)", isDirectory: true)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
@@ -79,14 +74,11 @@ struct AgentModeTests {
         #expect(throws: ConfigError.self) { try ModeStore.decode(from: toml, id: "talk") }
     }
 
-    @Test func theBuiltInModeExistsOnlyWhileTheFeatureIsOn() throws {
+    @Test func theBuiltInModeIsSeededWithoutAShortcut() throws {
         let dir = tempModesDir()
         defer { try? FileManager.default.removeItem(at: dir) }
-        ModeStore.ensureSystemModes(in: dir, agents: false)
-        #expect(!ModeStore.loadAll(in: dir).contains { $0.id == Mode.agentModeId })
-
-        ModeStore.ensureSystemModes(in: dir, agents: true)
-        ModeStore.ensureSystemModes(in: dir, agents: true)
+        ModeStore.ensureSystemModes(in: dir)
+        ModeStore.ensureSystemModes(in: dir)
         let agentModes = ModeStore.loadAll(in: dir).filter { $0.output == .agent }
         #expect(agentModes.map(\.id) == [Mode.agentModeId])
         let mode = try #require(agentModes.first)
@@ -96,8 +88,7 @@ struct AgentModeTests {
         #expect(mode.commands == .init(liveEdits: true, privacy: false, numbers: true))
 
         let all = ModeStore.loadAll(in: dir)
-        #expect(Mode.visible(all, voiceCommands: false, agents: false).allSatisfy { $0.id != Mode.agentModeId })
-        #expect(Mode.visible(all, voiceCommands: false, agents: true).contains { $0.id == Mode.agentModeId })
+        #expect(Mode.visible(all, voiceCommands: false).contains { $0.id == Mode.agentModeId })
     }
 
     @Test func theBuiltInModeKeepsOnlyWhatTheUserMayChange() {

@@ -325,7 +325,7 @@ struct AgentDeliveryWiringTests {
     }
 
     private func rig(
-        _ transcript: String, modes: [Mode]? = nil, focused: String? = nil, enabled: Bool = true,
+        _ transcript: String, modes: [Mode]? = nil, focused: String? = nil,
         connection: Connection? = nil, llm: (any LLMClient)? = nil, voiceCommands: VoiceCommandRunning? = nil,
         namesFile: String? = nil, focus: AgentTerminalFocusing? = nil, firstStatus: String = "idle", firstWaitingFor: String? = nil,
         firstPid: Int = 10,
@@ -349,7 +349,6 @@ struct AgentDeliveryWiringTests {
         var settings = Settings.defaults
         settings.stt = .init(engine: "fixed", eviction: .frugal)
         settings.duringDictation = .init(otherAudio: .unchanged, keepDisplayAwake: false, sounds: false)
-        settings.features.setEnabled(enabled, for: .agents)
         settings.history = .init(enabled: historyEnabled, retentionDays: 7)
 
         let transport = Transport()
@@ -384,7 +383,6 @@ struct AgentDeliveryWiringTests {
         let history = HistoryStore(supportDir: supportDir)
         let provider = try! SpeechEngineProvider(engines: [engine ?? FixedEngine(text: transcript)], activeId: "fixed")
         let config = ConfigCache(supportDir: supportDir)
-        config.agentsEnabled = true
         let audio = FakeAudio(url: supportDir.appendingPathComponent("capture.wav"))
         let controller = DictationController(
             settings: settings, provider: provider, config: config,
@@ -2113,14 +2111,6 @@ struct AgentDeliveryWiringTests {
         #expect(rig.sent.isEmpty)
     }
 
-    @Test func withTheFeatureOffNothingIsSent() async {
-        let rig = await rig("Tell keyscribe to run the tests.", enabled: false)
-        defer { rig.cleanUp() }
-        await take(rig)
-        #expect(rig.sent.isEmpty)
-        #expect(rig.captured.insertedText == nil)
-    }
-
     @Test func theAddressIsReadBeforeTheTextStagesWhichThenApplyToTheMessageOnly() async {
         var mode = agentMode()
         mode.replacements = .init(includeGlobal: false, rules: [
@@ -2398,42 +2388,13 @@ struct AgentDeliveryWiringTests {
         #expect(runner.recorded == [VoiceCommandOrigin(bundleId: "com.apple.TextEdit", pid: 42, windowId: "cg:7")])
     }
 
-    @Test func turningAgentsOffWhileGoingBackLeavesTheControllerFreeForTheNextTake() async {
-        let runner = BackRunner()
-        let rig = await rig("go back", focused: "claude:s1", voiceCommands: runner, focus: Focus())
-        defer { rig.cleanUp() }
-        let controller = rig.controller
-        runner.whileRunning = {
-            var settings = controller.settings
-            settings.features.setEnabled(false, for: .agents)
-            controller.updateSettings(settings)
-        }
-        await take(rig)
-        #expect(!rig.controller.isBusy)
-        #expect(rig.hud.states.last == .hidden)
-        #expect(!rig.hud.states.contains(.commandDone(summary: "TextEdit")))
-        var settings = controller.settings
-        settings.features.setEnabled(true, for: .agents)
-        controller.updateSettings(settings)
-        runner.whileRunning = {}
-        await take(rig)
-        #expect(runner.ran.count == 2)
-        #expect(rig.hud.states.contains(.commandDone(summary: "TextEdit")))
-    }
-
-    @Test func systemSleepAndTurningAgentsOffCloseARunningTerminalScriptGateAtOnce() async {
+    @Test func systemSleepClosesARunningTerminalScriptGateAtOnce() async {
         let rig = await rig("", focused: "claude:s1")
         defer { rig.cleanUp() }
         let sleeping = StopGate.watching({ true }, every: .seconds(10))
         rig.controller.handleSystemSleep()
         #expect(!sleeping.isOpen)
         await sleeping.finish()
-        let disabled = StopGate.watching({ true }, every: .seconds(10))
-        var settings = rig.controller.settings
-        settings.features.setEnabled(false, for: .agents)
-        rig.controller.updateSettings(settings)
-        #expect(!disabled.isOpen)
-        await disabled.finish()
     }
 
     @Test func aSessionWhoseWindowCannotBeReadIsNotAttachedToACapturedWindow() async {
@@ -4055,15 +4016,6 @@ struct AgentDeliveryWiringTests {
         #expect(focus.sessions == ["claude:s2"])
     }
 
-    @Test func withAgentsOffTheRunnerHasNoSessionsToReturnTo() async {
-        let runner = BackRunner()
-        let rig = await rig("", focused: "claude:s1", enabled: false, voiceCommands: runner, focus: Focus(), sessionInFront: Front("claude:s2"))
-        defer { rig.cleanUp() }
-        #expect(await runner.sessions?.inFront() == nil)
-        #expect(await runner.sessions?.open("claude:s2", { true }) == AgentFocusResult.none)
-        #expect(runner.sessions?.handle("claude:s2") == nil)
-    }
-
     @Test func openingAConversationAlreadyInFrontKeepsTheEarlierReturnDestination() async {
         let runner = BackRunner()
         let rig = await rig("Switch to keyscribe blue.", focused: "claude:s1", voiceCommands: runner, focus: Focus(), front: FrontWindow(Self.terminal))
@@ -4438,25 +4390,6 @@ struct AgentDeliveryWiringTests {
         await take(rig)
         #expect(rig.sent.isEmpty)
         #expect(rig.hub.handle(of: "claude:s1") == "keyscribe docs")
-    }
-
-    @Test func turningAgentsOffWhileFindingTheConversationInFrontRenamesNothing() async {
-        let slow = SlowFront()
-        let rig = await inFront("Rename this session to docs", glance: slow, frontGrace: .seconds(30))
-        defer { rig.cleanUp() }
-        rig.controller.setNextModeOverride(id: Mode.agentModeId)
-        rig.controller.handleStart()
-        await rig.controller.captureBringUpTask?.value
-        rig.controller.handleCommit()
-        await waitFor(within: .milliseconds(150)) { false }
-        var settings = rig.controller.settings
-        settings.features.setEnabled(false, for: .agents)
-        rig.controller.updateSettings(settings)
-        slow.release.fire()
-        await rig.controller.dictationTask?.value
-        #expect(rig.hub.handle(of: "claude:s1") == "keyscribe")
-        #expect(rig.hub.handle(of: "claude:s2") == "keyscribe blue")
-        #expect(!rig.controller.isBusy)
     }
 
     @Test(arguments: [
@@ -5681,24 +5614,6 @@ struct AgentDeliveryWiringTests {
         #expect(rig.hud.states.contains {
             if case .error(AgentTake.unconfirmedRenameLine, .openAccessibilitySettings?, _, _) = $0 { true } else { false }
         })
-    }
-
-    @Test func turningAgentsOffWhileFindingTheConversationInFrontAnswersNothing() async {
-        let slow = SlowFront()
-        let rig = await inFront("Check on this conversation.", glance: slow, frontGrace: .seconds(30))
-        defer { rig.cleanUp() }
-        rig.controller.setNextModeOverride(id: Mode.agentModeId)
-        rig.controller.handleStart()
-        await rig.controller.captureBringUpTask?.value
-        rig.controller.handleCommit()
-        await waitFor(within: .milliseconds(150)) { false }
-        var settings = rig.controller.settings
-        settings.features.setEnabled(false, for: .agents)
-        rig.controller.updateSettings(settings)
-        slow.release.fire()
-        await rig.controller.dictationTask?.value
-        #expect(!rig.hud.states.contains { if case .advisory = $0 { true } else { false } })
-        #expect(!rig.controller.isBusy)
     }
 
     @Test func aMessageRetryNeverNamesAConversationWithoutItsConnector() async {

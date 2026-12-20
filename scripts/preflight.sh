@@ -745,6 +745,7 @@ else
 
   chk_c_agents() {
     if ! ask "Changed agent delivery, connectors, or the bb plugin this release?"; then result skip "agents (agent code unchanged)"; return; fi
+    info "  In Settings > Modes > Agent, connect each agent you use for this check and assign a shortcut."
     info "  Expected: give each agent you ship a long task (a Bash loop that waits for a file), then dictate to it while it runs."
     info "  Claude Code: the HUD says the dictation is queued; it is sent as your own prompt when the running turn ends, and the agent answers it."
     info "  Pi, omp or a bb thread, not in front: the HUD says Sent and the agent answers after the current step."

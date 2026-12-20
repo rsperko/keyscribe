@@ -97,7 +97,9 @@ A few of the starter modes:
 | Markdown | Notes with headings, bullets, and code fences. | Yes |
 | Shell | A terminal-ready command inserted as text, never run by KeyScribe. | Yes |
 
-More ship alongside these — Settings ▸ Modes ▸ Add Mode lists the current template set.
+Add **Ask About Selection** from Settings ▸ Modes ▸ Add Mode to hear answers about text you select
+using an AI service you choose. To dictate to an agent instead, connect it and assign a shortcut in
+Settings ▸ Modes ▸ Agent.
 
 End a dictation with a spoken suffix like `as an email`, choose a one-shot mode from the menu bar,
 or bind the same key to different modes in different apps.

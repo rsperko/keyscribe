@@ -278,7 +278,7 @@ struct UsageTests {
         #expect(trigger.pressStyle == .doubleTap)
     }
 
-    static let shapes: [Int: UInt64] = [2: 17_927_054_778_402_704_763, 3: 8_745_893_227_286_825_235, 4: 8_745_893_227_286_825_235, 5: 6_169_057_787_942_309_498]
+    static let shapes: [Int: UInt64] = [2: 17_927_054_778_402_704_763, 3: 8_745_893_227_286_825_235, 4: 8_745_893_227_286_825_235, 5: 6_169_057_787_942_309_498, 6: 5_093_716_660_157_396_710]
 
     enum EventCase: CaseIterable { case take, agentDelivery, commandResult, settings, spokenReply, spokenReplyFollowUp, dropped }
     enum ReplyOutcomeCase: CaseIterable { case played, interrupted, failed, shownAsText, notRead }

@@ -287,15 +287,12 @@ struct ModesSettingsModelTests {
         #expect(model.allTemplates.map(\.id) == ModeStore.templates().map(\.id))
     }
 
-    @Test func theAskTemplateIsOfferedOnlyWhileItsFeatureIsOn() throws {
+    @Test func theAskTemplateIsAvailableButOnlyMaterializesWhenAdded() throws {
         let (model, support, modesDir) = try makeModel()
         defer { try? FileManager.default.removeItem(at: support) }
-        #expect(!model.allTemplates.contains { $0.id == "ask-about-selection" })
-        model.materializeTemplate("ask-about-selection")
-        #expect(!FileManager.default.fileExists(atPath: modesDir.appendingPathComponent("ask-about-selection.toml").path))
-
-        model.setAskAboutSelectionEnabled(true)
         #expect(model.allTemplates.last?.id == "ask-about-selection")
+        #expect(!tomls(in: modesDir).contains("ask-about-selection"))
+
         model.materializeTemplate("ask-about-selection")
         #expect(model.modes.first { $0.id == "ask-about-selection" }?.output == .speak)
     }

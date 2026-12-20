@@ -39,7 +39,7 @@
   control/                 # the recording-state socket (control.sock) and its lock file; no data
   usage/                   # replacement use counts (see "Replacement usage")
     replacements.json
-  agents/                  # agent bridge (experimental; see "Agent names")
+  agents/                  # agent bridge (see "Agent names")
     token                  #   the access token the Claude Code connector presents
     bridge.sock            #   the local socket the connector talks to
     ready.json             #   present only while KeyScribe is listening on bridge.sock
@@ -870,7 +870,7 @@ context = { app = true, preceding_text = false }
 | `trigger_phrases` | string[] | Spoken phrases matched at the transcript end post-STT — case-insensitive, word-boundary-honored, trailing punctuation/space tolerated. Each is a regex, so power users can write one (`(?-i)` opts back into case-sensitivity). A phrase that matches with no words said (`$^`, or one made wholly optional) does not make its mode give up a shared start key, and Settings refuses it. Zero or more. |
 | `constraints[]` | table[] | Any of `bundle_id`, `bundle_prefix`, `url_pattern`, `window_title` (ANDed). Empty ⇒ eligible everywhere. |
 | `source` | enum | `dictation` \| `selection`. |
-| `output` | enum | `cursor` \| `replace_selection` \| `speak` \| `voice_command` \| `agent`. `speak` answers the spoken request about the selected text and reads the answer aloud; the selection is not changed. It needs `source = "selection"` (a file that pairs it with `dictation` fails to load), runs only while the `ask_about_selection` experimental flag is on, and ignores the insertion, `trailing`, `submit`, and context settings: only the selection and the spoken request are sent. `voice_command` is the Voice Commands system mode's output: the take is run as a command (`voice_commands.toml`) and nothing is inserted. `agent` is the Agent system mode's output: the take goes to an agent conversation ("Agent bridge" above). Any other mode file that sets either fails to load. |
+| `output` | enum | `cursor` \| `replace_selection` \| `speak` \| `voice_command` \| `agent`. `speak` answers the spoken request about the selected text and reads the answer aloud; the selection is not changed. It needs `source = "selection"` (a file that pairs it with `dictation` fails to load), and ignores the insertion, `trailing`, `submit`, and context settings: only the selection and the spoken request are sent. `voice_command` is the Voice Commands system mode's output: the take is run as a command (`voice_commands.toml`) and nothing is inserted. `agent` is the Agent system mode's output: the take goes to an agent conversation ("Agent bridge" above). Any other mode file that sets either fails to load. |
 | `[agent]` | table | Retired. An earlier version used `target` to fix where a take without a name goes. `current` and `focused` (the old default) are ignored silently and dropped the next time the mode is saved (`ModeStore.retiredKeys(in:)`); a fixed conversation name or `ask` is ignored too but reported as a key with no effect, so the Agent mode says unnamed takes no longer go there and asks for the line to be removed. A take without a name always goes to the conversation the front terminal shows when the take starts, if that can be confirmed in the window that had focus, without asking for access, shortly after release at the latest; with none, it is held and nothing is sent. |
 | `commands.live_edits` | bool | Opt-in to the spoken-command list (insert new line, insert new paragraph, insert tab character, scratch that, **insert clipboard contents**, **begin/end verbatim**). |
 | `commands.privacy` | bool | Opt-in to best-effort redaction. When true, **context is forced off** — `ai_rewrite.context` is locked to all-false so only the redacted transcript goes to the rewrite service. Does not change the app-wide speech choice. |
@@ -947,8 +947,8 @@ or make global behavior hard to reason about.
 
 ## Seeded starter modes
 
-A fresh install writes **only `_direct.toml`** (the Direct floor). The starter modes below are
-**templates**, not files: at first launch each catalog id is recorded in the seed ledger as an
+A fresh install writes the **Direct** system mode and the **Agent** system mode (`_agent.toml`),
+which has no shortcut until you assign one. The starter modes below are **templates**, not files: at first launch each catalog id is recorded in the seed ledger as an
 **offer** (a `seed-ledger.toml` entry with a nil fingerprint), and the modes materialize on demand
 from the Modes pane (Add Mode menu + template gallery) or when the first AI service connects
 (Cleanup + Edit Selection). A materialized template written at its catalog id IS a seed — it keeps
@@ -966,7 +966,7 @@ menu bar).
 | `message` | Message | `source = dictation`, `output = cursor` | **disabled by default.** casual chat-style message; no greeting/sign-off. A discoverable example enabled in Settings. |
 | `email` | Email | `source = dictation`, `output = cursor`, phrase `as an email` | **disabled by default.** polished professional email with greeting + closing; never invents names/facts. A discoverable example enabled in Settings; once enabled, route to it by ending a dictation with **"as an email"**. |
 | `edit-selection` | Edit Selection | `source = selection`, `output = replace_selection`, trigger `right_command` | transforms the selection from a spoken instruction. Auto-enabled and connected when the first AI service is added; reachable on **Right-⌘**. |
-| `ask-about-selection` | Ask About Selection | `source = selection`, `output = speak`, best-effort redaction on, no trigger | **offered only while the `ask_about_selection` experimental flag is on.** Answers a spoken request about the selection in a few sentences, shown and read aloud; the selection is unchanged. |
+| `ask-about-selection` | Ask About Selection | `source = selection`, `output = speak`, best-effort redaction on, no trigger | Add this template yourself. It answers a spoken request about the selection in a few sentences, shown and read aloud; the selection is unchanged. |
 | `ai-prompt` | AI Prompt | `source = dictation`, `output = cursor` | **disabled by default.** Cleans dictation into a clear instruction for an AI assistant, preserving technical terms; never answers it. Intended as a smart-model example. |
 | `code` | Code | `source = dictation`, `output = cursor` | **disabled by default.** Cleans dictation for IDEs, code review, issues, commits, and coding assistants while preserving technical identifiers. |
 | `markdown` | Markdown | `source = dictation`, `output = cursor` | **disabled by default.** Reformats dictation into raw Markdown (headings, bullet/numbered lists, bold, blockquotes, inline/fenced code) without wrapping the output in a code fence. |

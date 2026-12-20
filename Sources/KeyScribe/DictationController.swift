@@ -177,25 +177,23 @@ final class DictationController {
 
     private func sessionReturns(through hub: AgentHub) -> SessionReturns {
         SessionReturns(
-            inFront: { [weak self, weak hub] in
-                guard let self, self.settings.features.isEnabled(.agents), let hub else { return nil }
+            inFront: { [weak hub] in
+                guard let hub else { return nil }
                 return await hub.sessionInFront()
             },
-            open: { [weak self, weak hub] id, stillWanted in
-                guard let self, self.settings.features.isEnabled(.agents), let hub else { return .none }
+            open: { [weak hub] id, stillWanted in
+                guard let hub else { return .none }
                 return await hub.open(id, stillWanted: stillWanted)
             },
-            handle: { [weak self, weak hub] id in
-                guard let self, self.settings.features.isEnabled(.agents) else { return nil }
+            handle: { [weak hub] id in
                 return hub?.handle(of: id)
             },
             replay: { [weak self] whole in
-                guard let self, self.settings.features.isEnabled(.agents), let spoken = self.spokenUpdates else { return .off }
+                guard let spoken = self?.spokenUpdates else { return .off }
                 return whole ? spoken.readWholeLast() : spoken.repeatLast()
             },
             keepReply: { [weak self] in
-                guard let self, self.settings.features.isEnabled(.agents) else { return .nothingHeard }
-                return self.keepLastReply?() ?? .nothingHeard
+                self?.keepLastReply?() ?? .nothingHeard
             })
     }
 
@@ -566,7 +564,6 @@ final class DictationController {
         self.settings = settings
         if settings.duringDictation != previousDuringDictation { effects.duringDictationChanged(settings.duringDictation) }
         if !settings.features.isEnabled(.voiceCommands) { stopVoiceCommandChoice() }
-        if !settings.features.isEnabled(.agents) { StopGate.closeAll() }
         audio.setPreferredInputUID(settings.audio.inputDeviceUID)
         engines.rescheduleIdleEviction()
         if settings.stt.eviction != previousEviction { reconcileCaptureWarmth() }
@@ -1908,7 +1905,6 @@ final class DictationController {
 
     private func finishAnswer(_ answer: String, heard: String, rewrite: RewriteDetails?) {
         clearRewriteEscapeHatch()
-        guard settings.features.isEnabled(.askAboutSelection) else { return finishError(Self.answersOff, failure: .featureOff) }
         guard lease().stillWanted() else { return }
         building.fingerprints[.final] = .of(answer)
         if let answers {
@@ -2279,9 +2275,6 @@ final class DictationController {
                 let message = "Stopped at the \(limitPhrase) limit — selection unchanged"
                 return (.abort(kept ? message + ". What you said is in History." : message, nil, .recordingLimit), nil, nil)
             }
-            if mode?.answersAloud == true, !settings.features.isEnabled(.askAboutSelection) {
-                return (.abort(Self.answersOff, nil, .featureOff), nil, nil)
-            }
             let (final, details) = await runOnSelection(instruction: routed.transcript, mode: mode)
             return (final, details, nil)
         }
@@ -2370,9 +2363,6 @@ final class DictationController {
                 trimsTrailingPunctuation: trims)
         }.value
         if Task.isCancelled { return (.abort("Cancelled", nil, .selection), nil) }
-        if mode.answersAloud, !settings.features.isEnabled(.askAboutSelection) {
-            return (.abort(Self.answersOff, nil, .featureOff), nil)
-        }
         let result = await rewriteTokenized(
             prepared.take, localText: selection, instruction: prepared.instruction, mode: mode, connection: connection,
             instructionTokens: prepared.instructionTokens)
@@ -2386,7 +2376,6 @@ final class DictationController {
         return (final, result.details)
     }
 
-    static let answersOff = "Turn on \u{201C}\(Feature.askAboutSelection.title)\u{201D} in Experimental features to hear answers"
     static func answerFailure(cutOff: Bool, reason: String?) -> String {
         if cutOff { return "The answer was too long and was cut off" }
         return ["Couldn\u{2019}t get an answer.", reason].compactMap { $0 }.joined(separator: " ")
@@ -2533,13 +2522,10 @@ final class DictationController {
         }
     }
 
-    // Every clipboard paste in the app is assembled here — the single gate for the consumption-driven
-    // restore; nothing downstream branches on flag identity.
     func clipboardPaste(for mode: Mode?) -> ClipboardPaste {
         let restoreMs = settings.insertion.clipboardRestoreMs
-        let restoreOnRead = settings.features.isEnabled(.consumptionDrivenRestore)
-        return mode.map { ClipboardPaste(mode: $0, restoreMs: restoreMs, restoreOnRead: restoreOnRead) }
-            ?? ClipboardPaste(restoreMs: restoreMs, restoreOnRead: restoreOnRead)
+        return mode.map { ClipboardPaste(mode: $0, restoreMs: restoreMs) }
+            ?? ClipboardPaste(restoreMs: restoreMs)
     }
 
     func pasteLast() {
@@ -3108,7 +3094,6 @@ extension DictationController: EngineKeeperHost {
 }
 
 extension DictationController: AgentTakeHost {
-    var agentsEnabled: Bool { settings.features.isEnabled(.agents) }
     var takeIdentity: (any AnyObject & Sendable)? { session?.identity }
     func noteAgentDelivery(_ delivery: UsageAgentDelivery, agent: ConfigRef?) {
         session?.agentDelivery = delivery

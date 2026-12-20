@@ -504,8 +504,7 @@ selected text unchanged.
 
 ### Can KeyScribe answer a question about text I select?
 
-Yes, as an experimental feature. Turn on **Ask about selected text** in Settings > Advanced >
-Experimental features, add the **Ask About Selection** template in Settings > Modes, choose its AI service,
+Yes. Add the **Ask About Selection** template in Settings > Modes, choose its AI service,
 and give it a shortcut. Select text in any app, use the shortcut, and ask something like "summarize this" or
 "what do I need to do?" The answer appears and is read aloud; your selected text is not changed. Only the
 selected text and your request are sent to the service, after best-effort redaction. The answer stays on
@@ -1029,7 +1028,7 @@ Two for everyday dictation, granted in **System Settings ▸ Privacy & Security*
 A third, **Automation**, lets KeyScribe control another app. KeyScribe itself uses it to ask your browser for
 the current tab's address for a mode that routes by website, or, with the experimental voice commands, for the
 open tabs' addresses and titles (in every window, which can include private ones) so it can switch to a saved web
-page. With the experimental Agent feature, it also asks your terminal (such as Ghostty, Terminal, or
+page. For Agent commands, it also asks your terminal (such as Ghostty, Terminal, or
 iTerm2) to select a conversation's tab when you say "open" and its name, and to tell which conversation you
 are leaving so that "go back" can return to it; that request is made the first time you open a conversation
 in, or from, that terminal. Once it is allowed, KeyScribe also asks the terminal which conversation is in front

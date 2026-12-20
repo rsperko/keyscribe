@@ -99,8 +99,8 @@ what it would do. Nothing opens or runs. A saved name said alone does nothing an
 
 ## Talk to agents
 
-Use the **Agent shortcut** (Settings > Advanced > Experimental features turns it on; connect
-the agent in Settings > Modes > Agent). [Name] is a conversation name shown there or while recording.
+Connect your agent and set its **Agent shortcut** in Settings > Modes > Agent. [Name] is a
+conversation name shown there or while recording.
 
 | Say | Works in | What happens |
 | --- | --- | --- |

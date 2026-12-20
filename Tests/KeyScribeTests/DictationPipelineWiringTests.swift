@@ -216,7 +216,6 @@ struct DictationPipelineWiringTests {
         historyEnabled: Bool = true,
         snapshotProvider: (@MainActor () -> TargetSnapshot)? = nil,
         triggerKey: String? = nil,
-        features: [Feature] = [],
         answers: SpokenAnswerOutput? = nil,
         updateSettingsAfterStart: ((inout Settings) -> Void)? = nil
     ) async -> Result {
@@ -238,7 +237,6 @@ struct DictationPipelineWiringTests {
         }
         settings.duringDictation = .init(otherAudio: .unchanged, keepDisplayAwake: false, sounds: false)
         settings.history.enabled = historyEnabled
-        for feature in features { settings.features.setEnabled(true, for: feature) }
 
         let engine = FixedEngine(text: transcript, supportsRecognitionBias: engineSupportsRecognitionBias)
         let provider = try! SpeechEngineProvider(engines: [engine], activeId: "fixed")
@@ -249,7 +247,6 @@ struct DictationPipelineWiringTests {
         let hudSpy = HUDSpy()
         let clipboardReads = ClipboardReads()
         let config = ConfigCache(supportDir: supportDir)
-        config.answersEnabled = features.contains(.askAboutSelection)
         let controller = DictationController(
             settings: settings, provider: provider, config: config,
             history: history, replacementUsage: usage, hud: hudSpy, permits: permits,
@@ -1027,7 +1024,7 @@ struct DictationPipelineWiringTests {
         let out = await run(
             transcript: "what do I need to do", modes: [askMode()], defaultModeId: "ask", connection: conn, llm: llm,
             captureSelection: { _ in "Please email bob@example.com the report by Friday." },
-            features: [.askAboutSelection], answers: answers)
+            answers: answers)
 
         #expect(speech.spoken.map(\.text) == ["Write to bob@example.com by Friday."])
         #expect(out.insertedText == nil)
@@ -1046,7 +1043,7 @@ struct DictationPipelineWiringTests {
         let answers = SpokenAnswerOutput(speech: speech, silencer: SpeechSilencer(), voice: { nil })
         let out = await run(
             transcript: "What can I say?", modes: [askMode()], defaultModeId: "ask", connection: conn, llm: llm,
-            captureSelection: { _ in "Can you make Friday?" }, features: [.askAboutSelection], answers: answers)
+            captureSelection: { _ in "Can you make Friday?" }, answers: answers)
 
         #expect(speech.spoken.map(\.text) == ["Thank them and confirm Friday."])
         #expect(out.outcome == .answered)
@@ -1059,7 +1056,7 @@ struct DictationPipelineWiringTests {
         let answers = SpokenAnswerOutput(speech: SpokenResultOutputTests.FakeSpeech(), silencer: SpeechSilencer(), voice: { nil })
         let out = await run(
             transcript: "show commands", modes: [askMode()], defaultModeId: "ask", connection: conn, llm: llm,
-            captureSelection: { _ in "Can you make Friday?" }, features: [.askAboutSelection], answers: answers)
+            captureSelection: { _ in "Can you make Friday?" }, answers: answers)
 
         guard case .help = out.lastHUD else { Issue.record("expected help, got \(String(describing: out.lastHUD))"); return }
         #expect(await llm.users.isEmpty)
@@ -1073,7 +1070,7 @@ struct DictationPipelineWiringTests {
         let out = await run(
             transcript: "summarize this", modes: [askMode()], defaultModeId: "ask", connection: conn,
             llm: AnswerLLM(error: ProviderTransportError.truncated),
-            captureSelection: { _ in "A long page." }, features: [.askAboutSelection], answers: answers)
+            captureSelection: { _ in "A long page." }, answers: answers)
 
         #expect(speech.spoken.isEmpty)
         #expect(out.insertedText == nil)
@@ -1087,7 +1084,7 @@ struct DictationPipelineWiringTests {
         let out = await run(
             transcript: "summarize this", modes: [askMode()], defaultModeId: "ask", connection: conn,
             llm: AnswerLLM(error: ProviderTransportError.missingBaseURL),
-            captureSelection: { _ in "A long page." }, features: [.askAboutSelection], answers: answers)
+            captureSelection: { _ in "A long page." }, answers: answers)
 
         #expect(speech.spoken.isEmpty)
         #expect(out.lastHUD == .error(
@@ -1101,41 +1098,11 @@ struct DictationPipelineWiringTests {
         let answers = SpokenAnswerOutput(speech: speech, silencer: SpeechSilencer(), voice: { nil })
         let out = await run(
             transcript: "summarize this", modes: [askMode()], defaultModeId: "ask", connection: conn, llm: llm,
-            features: [.askAboutSelection], answers: answers)
+            answers: answers)
 
         #expect(await llm.systems.isEmpty)
         #expect(speech.spoken.isEmpty)
         #expect(out.lastHUD == .error(message: "Select some text first", action: nil))
-    }
-
-    @Test func answersStayOffUntilTheirFeatureIsOn() async {
-        let conn = Connection(id: "c", name: "C", provider: .gemini, model: "m", keyRef: "k")
-        let llm = AnswerLLM()
-        let speech = SpokenResultOutputTests.FakeSpeech()
-        let answers = SpokenAnswerOutput(speech: speech, silencer: SpeechSilencer(), voice: { nil })
-        let out = await run(
-            transcript: "summarize this", modes: [askMode()], defaultModeId: "ask", connection: conn, llm: llm,
-            captureSelection: { _ in "A page." }, answers: answers)
-
-        #expect(await llm.systems.isEmpty)
-        #expect(speech.spoken.isEmpty)
-        #expect(out.outcome != .answered)
-    }
-
-    @Test func turningAnswersOffMidTakeStopsTheAnswer() async {
-        let conn = Connection(id: "c", name: "C", provider: .gemini, model: "m", keyRef: "k")
-        let llm = AnswerLLM()
-        let speech = SpokenResultOutputTests.FakeSpeech()
-        let answers = SpokenAnswerOutput(speech: speech, silencer: SpeechSilencer(), voice: { nil })
-        let out = await run(
-            transcript: "summarize this", modes: [askMode()], defaultModeId: "ask", connection: conn, llm: llm,
-            captureSelection: { _ in "A page." }, features: [.askAboutSelection], answers: answers,
-            updateSettingsAfterStart: { $0.features.setEnabled(false, for: .askAboutSelection) })
-
-        #expect(await llm.systems.isEmpty)
-        #expect(speech.spoken.isEmpty)
-        #expect(out.insertedText == nil)
-        #expect(out.lastHUD == .error(message: DictationController.answersOff, action: nil))
     }
 
     @Test func selectionRewriteInsertsTheRewrittenSelection() async {
@@ -1225,17 +1192,6 @@ struct DictationPipelineWiringTests {
     @Test func unconfiguredSettingsCarryTheDefaultRestoreDelay() async {
         let out = await run(transcript: "hello", mode: mode(id: "plain"))
         #expect(out.insertedPaste?.restoreMs == Settings.Insertion.defaultClipboardRestoreMs)
-    }
-
-    @Test func consumptionDrivenRestoreIsOffUnlessTheFlagIsSet() async {
-        let out = await run(transcript: "hello", mode: mode(id: "plain"))
-        #expect(out.insertedPaste?.restoreOnRead == false)
-    }
-
-    @Test func theFlagTurnsOnTheConsumptionDrivenRestore() async {
-        let out = await run(transcript: "hello", mode: mode(id: "plain"),
-                            updateSettingsAfterStart: { $0.features.setEnabled(true, for: .consumptionDrivenRestore) })
-        #expect(out.insertedPaste?.restoreOnRead == true)
     }
 
 
@@ -1392,7 +1348,6 @@ struct DictationPipelineWiringTests {
         try Data("RIFF".utf8).write(to: clip)
         var settings = Settings.defaults
         settings.history.enabled = true
-        settings.features.setEnabled(true, for: .agents)
         settings.features.setEnabled(true, for: .voiceCommands)
         settings.duringDictation = .init(otherAudio: .mute, keepDisplayAwake: true, sounds: true)
         let provider = try SpeechEngineProvider(engines: [FixedEngine(text: "draft a memo")], activeId: "fixed")
@@ -1409,7 +1364,6 @@ struct DictationPipelineWiringTests {
             defaultOutputDeviceID: { 1 }, setDuck: { _, _ in ducks += 1; return true },
             loadStartCueSound: { NSSound(named: "Pop") }, playSound: { _, _ in cues += 1 })
         let config = ConfigCache(supportDir: supportDir)
-        config.agentsEnabled = true
         config.voiceCommandsEnabled = true
         let transport = ScriptedAgentTransport()
         let hub = AgentHub(transport: transport, discovery: [], accessibilityTrusted: { false })

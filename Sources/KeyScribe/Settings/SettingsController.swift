@@ -172,7 +172,6 @@ final class SettingsController: NSObject, NSWindowDelegate {
             onResetHUDPosition: onResetHUDPosition, onPreviewSound: onPreviewSound,
             onEraseAllData: onEraseAllData,
             voiceCommandNotices: VoiceCommandNotices(supportDir: repository.supportDir),
-            agentNames: agentIntegrations.names,
             hasCloudSpeech: speechModels.cloudModels?.hasSpeechUploader == true)
         self.speechModels = speechModels
         modesDir = repository.modesDir
@@ -180,9 +179,7 @@ final class SettingsController: NSObject, NSWindowDelegate {
         replacements = ReplacementsSettingsModel(repository: repository)
         shared = SharedVocabulariesModel(repository: repository)
         modes = ModesSettingsModel(
-            repository: repository, voiceCommandsEnabled: settings.features.isEnabled(.voiceCommands),
-            agentsEnabled: settings.features.isEnabled(.agents))
-        modes.setAskAboutSelectionEnabled(settings.features.isEnabled(.askAboutSelection))
+            repository: repository, voiceCommandsEnabled: settings.features.isEnabled(.voiceCommands))
         let agentsDir = AgentRuntime.bridgeDirectory(supportDir: repository.supportDir)
         agents = AgentsSettingsModel(
             describeTerminal: { TerminalDescription.describe(pid: $0, surfaces: surfaces) },
@@ -291,8 +288,6 @@ final class SettingsController: NSObject, NSWindowDelegate {
         agents.load(spokenResult: settings.agents.spokenResult)
         agents.load(hosts: settings.agents.hosts)
         modes.setVoiceCommandsEnabled(settings.features.isEnabled(.voiceCommands))
-        modes.setAgentsEnabled(settings.features.isEnabled(.agents))
-        modes.setAskAboutSelectionEnabled(settings.features.isEnabled(.askAboutSelection))
         speechModels.syncActive(settings.stt.engine)
         speechModels.syncSTT(settings.stt)
     }
@@ -638,7 +633,7 @@ private struct AdvancedSettingsView: View {
         Toggle(isOn: model.binding(for: feature)) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(feature.title)
-                Text(feature.summary(agents: model.agentNames))
+                Text(feature.summary)
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -786,7 +781,6 @@ final class SettingsModel: ObservableObject {
     @Published var featureStates: [String: Bool] { didSet { persist() } }
     @Published var confirmingVoiceCommands = false
     let voiceCommandNotices: VoiceCommandNotices
-    let agentNames: [String]
     @Published private(set) var diagnosticsStatus: String?
     @Published var configIssues: [ConfigFileIssue] = []
     private var diagnosticsStatusTask: Task<Void, Never>?
@@ -901,7 +895,6 @@ final class SettingsModel: ObservableObject {
         onPreviewSound: @escaping (Int) -> Void = { _ in },
         onEraseAllData: @escaping () -> Void = {},
         voiceCommandNotices: VoiceCommandNotices? = nil,
-        agentNames: [String] = [],
         hasCloudSpeech: Bool = false,
         currentOutput: @escaping () -> CurrentOutput? = SettingsModel.systemCurrentOutput,
         watchOutput: @escaping @MainActor (@escaping @MainActor () -> Void) -> Void = SystemOutputAudio.watchCurrentRoute
@@ -910,7 +903,6 @@ final class SettingsModel: ObservableObject {
         experimentalFeatures = Feature.topLevel.filter { hasCloudSpeech || $0 != .cloudTranscription }
         self.readCurrentOutput = currentOutput
         self.watchOutput = watchOutput
-        self.agentNames = agentNames
         self.voiceCommandNotices = voiceCommandNotices ?? VoiceCommandNotices(supportDir: KeyScribePaths.supportDir)
         self.onChange = onChange
         self.onReload = onReload

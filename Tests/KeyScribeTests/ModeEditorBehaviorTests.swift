@@ -28,7 +28,7 @@ struct ModeEditorBehaviorTests {
 
     @Test(arguments: ["polish", "edit-selection", "ask-about-selection"])
     func noModeOffersToChangeWhatItDoes(seedId: String) throws {
-        let mode = try #require(ModeStore.templates(askAboutSelection: true).first { $0.id == seedId })
+        let mode = try #require(ModeStore.templates().first { $0.id == seedId })
         let titles = render(mode)
         for choice in ["Dictate at the cursor", "Edit selected text", "Answer about selected text"] {
             #expect(!titles.contains(choice))

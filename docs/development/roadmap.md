@@ -42,7 +42,7 @@ intentionally short. It records work with a concrete user outcome, not a running
   data clears a different mechanism.
 - Do not automatically collect visible screen text for rewrites without new evidence that changes its
   permission and privacy trade-off.
-- Prompt changes are eval-gated.
+- Prompt changes are eval-gated. Add the answering prompt to the rewrite floor check.
 - Streaming transcription was measured and retired on 2026-11-11. Over 107 real-voice clips
   (`corpus/stt`, Apple Speech) it matched batch accuracy (WER 10.5% both ways); over the 84 clips long
   enough to stream it cut release→text from 110 ms to 85 ms, below the 100 ms gain required to keep it.

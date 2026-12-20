@@ -301,11 +301,11 @@ struct VoiceCommandsSettingsModelTests {
         #expect(topic.parts.contains { $0.heading == SpokenHelp.Heading.saved && $0.phrases.isEmpty && !$0.paragraphs.isEmpty })
     }
 
-    private func modes(agentsEnabled: Bool, readsAloud: Bool) throws -> ModesSettingsModel {
+    private func modes(readsAloud: Bool) throws -> ModesSettingsModel {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("keyscribe-replies-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: dir.appendingPathComponent("modes"), withIntermediateDirectories: true)
         let model = ModesSettingsModel(
-            repository: ConfigRepository(supportDir: dir, config: ConfigCache(supportDir: dir)), agentsEnabled: agentsEnabled)
+            repository: ConfigRepository(supportDir: dir, config: ConfigCache(supportDir: dir)))
         let agents = AgentsSettingsModel(describeTerminal: { _ in nil }, agentsDir: dir.appendingPathComponent("agents"), connectors: [])
         agents.load(spokenResult: SpokenResultSettings(enabled: readsAloud))
         model.agents = agents
@@ -313,9 +313,8 @@ struct VoiceCommandsSettingsModelTests {
     }
 
     @Test func theDialogOffersReplyCommandsOnlyWhereTheRecordingHelpWould() throws {
-        #expect(try modes(agentsEnabled: true, readsAloud: true).readsAgentReplies)
-        #expect(!(try modes(agentsEnabled: false, readsAloud: true).readsAgentReplies))
-        #expect(!(try modes(agentsEnabled: true, readsAloud: false).readsAgentReplies))
+        #expect(try modes(readsAloud: true).readsAgentReplies)
+        #expect(!(try modes(readsAloud: false).readsAgentReplies))
     }
 
     @Test func anOldSidebarCommandEditsAsAPlainAppCommand() {

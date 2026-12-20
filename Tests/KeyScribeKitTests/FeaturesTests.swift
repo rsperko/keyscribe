@@ -52,6 +52,14 @@ struct FeaturesTests {
         }
     }
 
+    @Test(arguments: ["consumption_driven_restore", "agents", "ask_about_selection"])
+    func retiredClipboardAndFeatureFlagsAreDroppedOnWrite(id: String) throws {
+        let toml = "schema_version = 1\n[features]\n\(id) = true"
+        let settings = try SettingsStore.decode(from: toml)
+        #expect(SettingsStore.unknownKeys(in: toml).isEmpty)
+        #expect(try !SettingsStore.encode(settings).contains("\(id) = true"))
+    }
+
     @Test func noLiveFlagIsRetired() {
         #expect(Feature.retiredIds.isDisjoint(with: Feature.allCases.map(\.id)))
     }
@@ -80,27 +88,6 @@ struct FeaturesTests {
         #expect(s.features == Settings.Features())
         #expect(SettingsStore.unknownKeys(in: toml).isEmpty)
         #expect(try !SettingsStore.encode(s).contains("streaming_transcription"))
-    }
-
-    @Test func consumptionDrivenRestoreDefaultsOff() {
-        #expect(!Settings.defaults.features.isEnabled(.consumptionDrivenRestore))
-    }
-
-    @Test func consumptionDrivenRestoreOverridePersists() throws {
-        var s = Settings.defaults
-        s.features.setEnabled(true, for: .consumptionDrivenRestore)
-        let toml = try SettingsStore.encode(s)
-        #expect(toml.contains("consumption_driven_restore = true"))
-        let decoded = try SettingsStore.decode(from: toml)
-        #expect(decoded.features.isEnabled(.consumptionDrivenRestore))
-    }
-
-    @Test func consumptionDrivenRestoreOffIsElided() throws {
-        var s = Settings.defaults
-        s.features.setEnabled(true, for: .consumptionDrivenRestore)
-        s.features.setEnabled(false, for: .consumptionDrivenRestore)
-        #expect(s.features == Settings.Features())
-        #expect(try !SettingsStore.encode(s).contains("consumption_driven_restore"))
     }
 
     @Test func voiceCommandsDefaultsOff() {

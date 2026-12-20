@@ -49,7 +49,7 @@ LLM calls** to a service you configured, and all off unless you turn them on:
   for a mode you enabled it for. When a rewrite falls back, **Rewrite Again** in History sends that
   dictation's transcript to the mode's service once more, with no context. It is redacted if the original
   dictation was or the mode is now, so turning redaction off later never sends that dictation unredacted.
-- **Read Agent Replies Aloud**, in the experimental Agent feature. Notices that a conversation is waiting for you or
+- **Read Agent Replies Aloud**. Notices that a conversation is waiting for you or
   lost its connector are fixed sentences and send nothing, with one exception: when a Pi or omp conversation or a bb thread you
   dictated to opens a prompt, or you check on one and its prompt has no short
   question to read as it is (whoever started that turn, you typing included), the prompt's kind and title, the tool call it seems to be about (its name and up
@@ -69,7 +69,7 @@ LLM calls** to a service you configured, and all off unless you turn them on:
   redaction described below is tuned to dictated speech, so it catches less there. Choose a local service
   such as oMLX if replies must stay on your Mac. Choosing **Off — text only** as the voice changes only how an
   update or answer reaches you (shown instead of read aloud); what is sent, and when, stays the same.
-- **Answers about selected text**, in the experimental Ask About Selection feature. When you use a mode that
+- **Answers about selected text**. When you use a mode that
   answers, the text you selected and the request you spoke are sent to that mode's service, after best-effort
   redaction when the mode has it on (the starter mode does). Nothing else from your screen is sent, and the
   selected text is not changed. Values redaction hid are put back on your Mac, so the answer shown and read
@@ -206,7 +206,7 @@ on the text produced by speech recognition, so it can miss content the recognize
 normalizes, such as an email address transcribed as words. Treat it as a safety margin, not a
 boundary you can rely on for regulated or high-stakes data. If something must never reach a
 third-party provider, choose an on-device speech model and use Plain Dictation or another mode with
-LLM cleanup off that places text into an app you trust with it. The experimental Agent mode is not
+LLM cleanup off that places text into an app you trust with it. The Agent mode is not
 one: turning cleanup off does not prevent agent instructions from reaching a provider. KeyScribe sends your words unredacted to the
 agent, which uses its own provider settings.
 
@@ -249,9 +249,9 @@ in the same `Application Support` folder:
   `~/.cache/fluidaudio/Models/kokoro`, a folder other apps built on the same speech library can share.
   **Delete Voice** leaves that folder alone, because another app may be using it; delete it yourself if
   nothing else needs it.
-- **Agent connection** under `agents/`, only if you turn on the experimental Agent
-  feature: an access token the agent connectors use to reach KeyScribe on your Mac, the Claude Code
-  connector's files, the Codex plugin's files, `connectors.json`, the agent folders you connected and which connector installation
+- **Agent connection** under `agents/`: a local socket and access token for agent connectors. KeyScribe
+  looks for supported agent conversations on your Mac. Installing a connector is your choice; the
+  connector files and `connectors.json` record the agent folders you connected and which connector installation
   may connect from each, and `names.json`, the names you chose for conversations along with their agent
   session ids and the conversations you disconnected, and `recent.json`, which records, by
   conversation session id, when you last dictated to a conversation and when you last typed in it or opened or renamed

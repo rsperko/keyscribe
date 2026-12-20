@@ -333,8 +333,8 @@ Checkpoint: duplicate a starter mode instead of editing the original if you want
 
 ### Talk to an agent in a terminal
 
-The Agent mode sends what you say to a coding agent such as Claude Code, Pi, or Codex. Turn on **Talk to
-agents** in Settings > Advanced > Experimental features. Then, in Settings > Modes > Agent, give the mode a
+The Agent mode sends what you say to a coding agent such as Claude Code, Pi, or Codex. In Settings >
+Modes > Agent, give the mode a
 shortcut (it starts with none) and [connect your agent](../FAQ.md#how-do-i-connect-an-agent-conversation).
 
 A dictation that names no conversation, by name or by number, goes to the conversation in front of you. Some

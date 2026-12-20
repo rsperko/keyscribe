@@ -60,11 +60,10 @@ struct ClipboardPrefetchWiringTests {
         var settings = Settings.defaults
         settings.stt = .init(engine: "fixed", eviction: .frugal)
         settings.duringDictation = .init(otherAudio: .unchanged, keepDisplayAwake: false, sounds: false)
-        for feature in [Feature.voiceCommands, .agents] { settings.features.setEnabled(true, for: feature) }
+        settings.features.setEnabled(true, for: .voiceCommands)
         let provider = try SpeechEngineProvider(engines: [engine], activeId: "fixed")
         let config = ConfigCache(supportDir: dir)
         config.voiceCommandsEnabled = true
-        config.agentsEnabled = true
         let controller = DictationController(
             settings: settings, provider: provider, config: config,
             history: HistoryStore(supportDir: dir), hud: nil, permits: { _ in true },

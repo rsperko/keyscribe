@@ -410,7 +410,7 @@ or **Discard Dictation** button. There is no new timer, polling, animation, or d
 |---|---|---|---|
 | Ready (one-shot mode picked from the menu) | Mode name | “Next dictation” | None; replaced when recording starts |
 | Recording | Mode name + a red level circle (halo + dot; Reduce Motion: intensity-only dot) | “Listening”, or “Listening — tap [trigger] again to stop” for a latched tap-to-toggle recording | Stop if tap-to-toggle |
-| Recording (Agent mode, experimental) | The conversation in front's name (“[name], disconnected” when it is a disconnected conversation in front), or “No conversation focused”, + the level circle; VoiceOver reads “Recording to [name]”. After release the title stays that conversation until a name said in the take resolves to another, which then takes the title before anything is sent (“docs” over “Sending…”), and the receipt keeps it (“docs” over “Sent”) | “Listening” as above, then the open sessions as numbered rows (a small agent or host mark before its name only when the list mixes them, over the project, live state at the trailing edge, the conversation in front highlighted), then one short addressing example when another conversation can be named | As Recording; rows are not clickable while recording |
+| Recording (Agent mode) | The conversation in front's name (“[name], disconnected” when it is a disconnected conversation in front), or “No conversation focused”, + the level circle; VoiceOver reads “Recording to [name]”. After release the title stays that conversation until a name said in the take resolves to another, which then takes the title before anything is sent (“docs” over “Sending…”), and the receipt keeps it (“docs” over “Sent”) | “Listening” as above, then the open sessions as numbered rows (a small agent or host mark before its name only when the list mixes them, over the project, live state at the trailing edge, the conversation in front highlighted), then one short addressing example when another conversation can be named | As Recording; rows are not clickable while recording |
 | Recording, near the limit | Same, plus an orange ring around the level circle that drains to empty | “Stops in 0:SS”, counting down | As Recording |
 | Transcribing | Mode name (the conversation in the Agent mode) | “Transcribing”; “Using Apple Speech while [selected model] gets ready” when Apple Speech transcribes the take because the selected model is still being prepared (§5 Speech models getting ready) | Cancel when safe |
 | Recording with a cloud speech model | As Recording | `Cloud transcription · [host]` when upload is allowed at the press; a take refused at the press has no badge and stays on this Mac. Past the upload limit, `On this Mac — too long to send`; recording continues to the normal limit | As Recording |
@@ -1277,7 +1277,7 @@ Dictation, likewise silences the summary being read and hides the panel; that su
 rest wait. There is no countdown or
 waveform.
 
-**An answer about selected text** (`output = "speak"`, experimental) uses the same panel with the mode's name
+**An answer about selected text** (`output = "speak"`) uses the same panel with the mode's name
 in the header. Unlike a reply summary, it appears as soon as the answer arrives, with the full answer text
 already expanded, and the status reads "Getting ready to speak · Esc stops" until audio starts, then
 "Speaking · Esc stops playback". Collapsing or expanding an answer's text does not change the remembered
@@ -1480,8 +1480,8 @@ license, component index, and resolved dependencies' supplied license/notice fil
 `Contents/Resources/Legal` so the notices travel with binary distributions instead of existing only in
 the source checkout.
 
-The modes listed under `Next Dictation` are the user's enabled modes; a fresh install shows only
-**Plain Dictation** (the Direct floor, with no rewrite, on Fn) until the user adds an AI service. First AI
+The modes listed under `Next Dictation` are the user's enabled dictation modes. A fresh install shows
+**Plain Dictation** (the Direct floor, with no rewrite, on Fn) and **Agent** (no shortcut by default). First AI
 setup materializes and connects the two headline rewrite modes (Cleanup and Edit Selection); the other
 starters stay available in the Modes pane's **Add Mode…** template chooser. Templates are reusable, so
 adding one never removes it from the chooser.
@@ -2503,7 +2503,7 @@ Its sections are, in order:
    default. Its caption says History otherwise saves what was said, what ran with its input, and any error,
    which may include text from a script or shortcut.
 
-**Agent** (experimental) has one home: the Agent mode in Modes, built like every other mode editor (grouped
+**Agent** starts without a shortcut and has one home: the Agent mode in Modes, built like every other mode editor (grouped
 form, the same header, sections and shared components). There is no separate Agent pane, no tabs, and no
 master/detail conversation list. Its everyday view is, in order:
 

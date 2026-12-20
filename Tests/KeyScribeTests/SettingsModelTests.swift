@@ -132,13 +132,13 @@ struct SettingsModelTests {
         let start = try SettingsStore.decode(from: "schema_version = 1\n[features]\nnot_a_real_flag = true")
         let model = model(start) { saved.append($0) }
 
-        model.binding(for: .consumptionDrivenRestore).wrappedValue = true
+        model.binding(for: .cloudTranscription).wrappedValue = true
         model.hudAppearance = .dark
 
         let last = try #require(saved.last)
         let toml = try SettingsStore.encode(last)
         #expect(toml.contains("not_a_real_flag = true"))
-        #expect(toml.contains("consumption_driven_restore = true"))
+        #expect(toml.contains("cloud_transcription = true"))
     }
 
     @Test func loadingSettingsIntoTheModelDoesNotWriteBack() {

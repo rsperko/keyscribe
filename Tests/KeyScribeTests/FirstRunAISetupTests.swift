@@ -153,7 +153,7 @@ struct FirstRunAISetupTests {
         #expect(headline.allSatisfy { $0.enabled })
         #expect(headline.allSatisfy { $0.seedId == $0.id })
         #expect(headline.allSatisfy { $0.aiRewrite?.connection == connection.id })
-        #expect(modes.filter { ["message", "email", "code", "markdown", "shell", "ai-prompt"].contains($0.id) }.isEmpty)
+        #expect(modes.filter { ["message", "email", "code", "markdown", "shell", "ai-prompt", "ask-about-selection"].contains($0.id) }.isEmpty)
         #expect(model.step == .playground)
         let ledger = ModeStore.loadLedger(in: supportDir.appendingPathComponent("lkg", isDirectory: true))
         #expect(ledger?.entry("polish")?.fingerprint != nil)

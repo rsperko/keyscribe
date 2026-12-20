@@ -40,14 +40,6 @@ final class ConfigCache {
         didSet { if voiceCommandsEnabled != oldValue { invalidate() } }
     }
 
-    var agentsEnabled = false {
-        didSet { if agentsEnabled != oldValue { invalidate() } }
-    }
-
-    var answersEnabled = false {
-        didSet { if answersEnabled != oldValue { invalidate() } }
-    }
-
     var findsInAppsEnabled = false
 
     private let readOnly: Bool
@@ -226,7 +218,7 @@ final class ConfigCache {
             if !loadFailures.contains(issue) { loadFailures.append(issue) }
         }
         let unguarded = Mode.visible(
-            result.modes, voiceCommands: voiceCommandsEnabled, agents: agentsEnabled, answers: answersEnabled)
+            result.modes, voiceCommands: voiceCommandsEnabled)
         let visible = VoiceCommandTriggers.guarded(unguarded)
         voiceCommandsShutOutCache = VoiceCommandTriggers.isShutOut(unguarded)
         modesCache = visible

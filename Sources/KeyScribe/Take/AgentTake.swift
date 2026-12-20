@@ -87,7 +87,6 @@ protocol AgentTakeHost: AnyObject {
     var agents: AgentHub? { get }
     var spokenUpdates: SpokenResultOutput? { get }
     var lastHeardReply: (entry: String?, conversation: String)? { get }
-    var agentsEnabled: Bool { get }
     var isBusy: Bool { get }
     var takeIdentity: (any AnyObject & Sendable)? { get }
     var usageTake: UUID? { get }
@@ -219,7 +218,7 @@ final class AgentTake {
     }
 
     func freezeConversations() {
-        guard let host, let agents = host.agents, host.agentsEnabled,
+        guard let host, let agents = host.agents,
               host.eligibleModes?.contains(where: { $0.output == .agent }) == true
         else { return }
         agents.drainEvents()
@@ -799,8 +798,8 @@ final class AgentTake {
 
     func finish(routed: PhaseBResult, heard: String, mode: Mode) async {
         guard let host else { return }
-        guard let agents = host.agents, host.agentsEnabled else {
-            host.finishError("Talking to agents is turned off", action: nil, failure: .featureOff)
+        guard let agents = host.agents else {
+            host.finishError("Agent connection is unavailable", action: nil, failure: .agent)
             return
         }
         guard !routed.transcript.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
@@ -954,7 +953,7 @@ final class AgentTake {
         case .open(let id):
             let handle = agents.handle(of: id) ?? "it"
             hud.present(.transcribing(mode: handle, status: "Opening\u{2026}"))
-            let lease = host.lease(for: .agents, stopsAtPress: nil)
+            let lease = host.lease(for: nil, stopsAtPress: nil)
             let place = host.captureOrigin
             let shown = place == nil ? nil : await agents.sessionInFront { [weak self] app in
                 guard !Task.isCancelled else { return }
@@ -1087,7 +1086,7 @@ final class AgentTake {
                         facts: facts + [inFront.map { .init(label: AgentHistoryFacts.inFrontLabel, value: $0) }].compactMap { $0 }
                             + AgentHistoryFacts.pageView(pageView))
         }
-        let lease = host.lease(for: .agents, stopsAtPress: nil)
+        let lease = host.lease(for: nil, stopsAtPress: nil)
         guard lease.keepActing() else {
             host.cancelQuietly()
             return
@@ -1139,7 +1138,7 @@ final class AgentTake {
         switch query {
         case .all:
             host.agentFrontTask?.cancel()
-            guard host.lease(for: .agents, stopsAtPress: nil).keepActing() else { return stopQuietly() }
+            guard host.lease(for: nil, stopsAtPress: nil).keepActing() else { return stopQuietly() }
             func report() -> (names: [String], complete: Bool) {
                 let stale = agents.lastSeen
                 let listed = agents.seenConversations(onScreen: agents.onScreen).filter { !agents.isExcluded($0.id) }
@@ -1187,7 +1186,7 @@ final class AgentTake {
                         outcome: .failed, heard: heard, body: body, transformed: nil, rewrite: nil, transitioned: true,
                         facts: facts + AgentHistoryFacts.pageView(pageView))
         }
-        let lease = host.lease(for: .agents, stopsAtPress: nil)
+        let lease = host.lease(for: nil, stopsAtPress: nil)
         guard lease.keepActing() else { return stopQuietly() }
         guard let id = resolution.recipient else {
             if case .ask(_, let reason) = resolution, reason != .nothingFocused {
@@ -1246,8 +1245,7 @@ final class AgentTake {
         _ line: String, shown: String, conversation: String, handle: String, summary: String, heard: String, facts: [HistoryEntry.Fact],
         whileTrue stillTrue: @escaping () -> Bool
     ) {
-        let enabled = { [weak host] in host?.agentsEnabled == true }
-        _ = host?.spokenUpdates?.answer(conversation: conversation, handle: handle, line, whileTrue: { enabled() && stillTrue() })
+        _ = host?.spokenUpdates?.answer(conversation: conversation, handle: handle, line, whileTrue: stillTrue)
         finishAgent(state: .advisory(message: shown), outcome: .inserted, heard: heard, body: "", transformed: nil, rewrite: nil,
                     transitioned: true, hideAfter: 8, summary: summary, facts: facts, actedOn: conversation.isEmpty ? nil : conversation)
     }
@@ -1271,7 +1269,7 @@ final class AgentTake {
 
     private func builtInFromAgent(_ transcript: String, heard: String, facts: [HistoryEntry.Fact]) async {
         guard let host else { return }
-        let lease = host.lease(for: .agents, stopsAtPress: host.voiceCommandStopsAtPress)
+        let lease = host.lease(for: nil, stopsAtPress: host.voiceCommandStopsAtPress)
         guard lease.keepActing() else { return }
         let outcome = await voiceCommands.run(
             transcript: transcript, places: [], scripts: [], origin: host.captureOrigin,
@@ -1303,8 +1301,8 @@ final class AgentTake {
             host.finishNoSpeech()
             return
         }
-        guard let agents = host.agents, let mode = host.takeMode, host.agentsEnabled else {
-            finishAgent(state: .error(message: "Talking to agents was turned off. Nothing sent.", action: nil, heard: HeardExcerpt(heard: text)),
+        guard let agents = host.agents, let mode = host.takeMode else {
+            finishAgent(state: .error(message: "Agent connection is unavailable. Nothing sent.", action: nil, heard: HeardExcerpt(heard: text)),
                         outcome: .failed, heard: heard, body: text, transformed: transformed, rewrite: rewrite, facts: facts)
             return
         }
@@ -1316,7 +1314,7 @@ final class AgentTake {
                 outcome: .failed, heard: heard, body: text, transformed: transformed, rewrite: rewrite, facts: facts)
             return
         }
-        let lease = host.lease(for: .agents, stopsAtPress: nil)
+        let lease = host.lease(for: nil, stopsAtPress: nil)
         guard lease.keepActing() else { return }
         let disconnectedBefore = host.agentSendSince ?? agents.disconnections(of: id)
         host.rememberResult(text)

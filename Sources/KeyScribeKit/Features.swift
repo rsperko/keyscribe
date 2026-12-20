@@ -18,35 +18,17 @@ public struct Feature: CaseIterable, Hashable, Sendable {
     public let title: String
     public let summary: String
     private let requiresId: String?
-    private let namesAgents: Bool
 
-    init(id: String, title: String, summary: String, requires: Feature? = nil, namesAgents: Bool = false) {
+    init(id: String, title: String, summary: String, requires: Feature? = nil) {
         self.id = id
         self.title = title
         self.summary = summary
         self.requiresId = requires?.id
-        self.namesAgents = namesAgents
-    }
-
-    public func summary(agents: [String]) -> String {
-        guard namesAgents, !agents.isEmpty else { return summary }
-        return "\(summary) Works with \(ListFormatter.localizedString(byJoining: agents))."
     }
 
     public var requires: Feature? { Self.allCases.first { $0.id == requiresId } }
     public var dependents: [Feature] { Self.allCases.filter { $0.requiresId == id } }
     public static var topLevel: [Feature] { allCases.filter { $0.requiresId == nil } }
-
-    // Consumption-driven clipboard restore: instead of holding the dictation on the clipboard for a fixed
-    // delay, publish it as a lazy pasteboard flavor and restore as soon as the target has actually read it.
-    // Flagged until verified live: target-side paste latency (the read is fulfilled through this app's main
-    // run loop, so the target's ⌘V waits on it), a clipboard manager that ignores the concealed marker (its
-    // read is indistinguishable from the target's), and the 100 ms grace against a real Chromium paste.
-    public static let consumptionDrivenRestore = Feature(
-        id: "consumption_driven_restore",
-        title: "Restore clipboard on paste",
-        summary: "Put your clipboard back as soon as the app has taken the dictation, instead of after a fixed delay. Shortens the window where pressing ⌘V pastes the dictation again."
-    )
 
     public static let voiceCommands = Feature(
         id: "voice_commands",
@@ -65,26 +47,13 @@ public struct Feature: CaseIterable, Hashable, Sendable {
         requires: voiceCommands
     )
 
-    public static let agents = Feature(
-        id: "agents",
-        title: "Talk to agents",
-        summary: "Send what you say to an agent conversation and hear when it finishes. Requires installing the agent connector.",
-        namesAgents: true
-    )
-
-    public static let askAboutSelection = Feature(
-        id: "ask_about_selection",
-        title: "Ask about selected text",
-        summary: "Adds an Ask About Selection mode template: select text, use its shortcut, and ask a question. The selected text and your question go to the mode\u{2019}s AI service, and the answer is shown and read aloud. Your text is not changed."
-    )
-
     public static let cloudTranscription = Feature(
         id: "cloud_transcription",
         title: "Cloud transcription",
         summary: "Adds a Cloud section to Speech Models: send each dictation's audio to a cloud speech model you choose, with a model on this Mac as the backup."
     )
 
-    public static let retiredIds: Set<String> = ["streaming_transcription", "coding_agents"]
+    public static let retiredIds: Set<String> = ["streaming_transcription", "coding_agents", "consumption_driven_restore", "agents", "ask_about_selection"]
 
-    public static let allCases: [Feature] = [consumptionDrivenRestore, voiceCommands, findInApps, agents, askAboutSelection, cloudTranscription]
+    public static let allCases: [Feature] = [voiceCommands, findInApps, cloudTranscription]
 }

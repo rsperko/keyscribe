@@ -71,7 +71,7 @@ struct ModeStoreSeedTests {
         #expect(ModeStore.loadLedger(in: ledgerDir) == nil)
     }
 
-    @Test func fullFreshSequenceEverOnlyHasTheDirectMode() {
+    @Test func freshLaunchesSeedOnlyTheSystemModes() {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("keyscribe-modeseed-\(UUID().uuidString)")
         let ledgerDir = FileManager.default.temporaryDirectory.appendingPathComponent("keyscribe-modeseed-ledger-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: dir); try? FileManager.default.removeItem(at: ledgerDir) }
@@ -82,12 +82,12 @@ struct ModeStoreSeedTests {
             ModeStore.reconcileSeeds(modesDir: dir, ledgerDir: ledgerDir, settingsDir: nil)
         }
         launch()
-        #expect(ModeStore.loadAll(in: dir).map(\.id) == [Mode.directId])
+        #expect(ModeStore.loadAll(in: dir).map(\.id) == [Mode.agentModeId, Mode.directId])
         launch()
-        #expect(ModeStore.loadAll(in: dir).map(\.id) == [Mode.directId])
+        #expect(ModeStore.loadAll(in: dir).map(\.id) == [Mode.agentModeId, Mode.directId])
     }
 
-    @Test func deletedLedgerOnAFreshStyleInstallRebuildsOffersWithNoModeFiles() {
+    @Test func deletedLedgerOnAFreshStyleInstallRebuildsOffersWithoutMaterializingTemplates() {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("keyscribe-modeseed-\(UUID().uuidString)")
         let ledgerDir = FileManager.default.temporaryDirectory.appendingPathComponent("keyscribe-modeseed-ledger-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: dir); try? FileManager.default.removeItem(at: ledgerDir) }
@@ -99,7 +99,7 @@ struct ModeStoreSeedTests {
 
         // The additive step offers (never writes) unseen catalog ids; `code` has no legacy predecessor,
         // so it is the one freshly offered here rather than resurrected as a file.
-        #expect(ModeStore.loadAll(in: dir).map(\.id) == [Mode.directId])
+        #expect(ModeStore.loadAll(in: dir).map(\.id) == [Mode.agentModeId, Mode.directId])
         let ledger = ModeStore.loadLedger(in: ledgerDir)
         #expect(ledger?.contains("code") == true)
         #expect(ledger?.entry("code")?.fingerprint == nil)
@@ -197,7 +197,7 @@ struct ModeStoreSeedTests {
         var tampered = edited
         tampered.name = "Renamed by hand"
         try ModeStore.write(tampered, to: dir)
-        ModeStore.ensureSystemModes(in: dir, voiceCommands: true, agents: true)
+        ModeStore.ensureSystemModes(in: dir, voiceCommands: true)
         let file = dir.appendingPathComponent(ModeStore.fileName(for: seed.id))
         #expect(try ModeStore.decode(from: String(contentsOf: file, encoding: .utf8), id: seed.id) == edited)
 

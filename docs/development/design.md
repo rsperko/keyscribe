@@ -634,8 +634,7 @@ but it stays a configured mode, not an engine fork. The selection is read after 
 transcribed, once the trigger key is released, so the copy keystroke never fires while the user is
 still holding the trigger's modifiers.
 
-**Answering about the selection is the same capability with a different output** (`output = "speak"`,
-behind the `ask_about_selection` flag). The flow is identical up to the LLM call, which uses an
+**Answering about the selection is the same capability with a different output** (`output = "speak"`). The flow is identical up to the LLM call, which uses an
 answering system prompt (`prompt_design.md`) and an answer-sized output budget (the connection's own
 `max_tokens`, not one sized to the selection). The reply goes through the same validation gate with two
 relaxations an answer needs: a protected token may be left out or repeated, but an invented or altered
@@ -647,8 +646,7 @@ prepared (`NaturalSpeech`, `SpokenAnswerOutput`). The voice reads `SpokenResult.
 (no Markdown, code marks, or links) while the panel shows it as written. An answer interrupts an agent
 reply or notice that is playing; an interrupted notice is read again once the answer ends, and an
 interrupted reply is left for "repeat that"; a new recording or Escape stops
-the answer. While the `ask_about_selection` flag is off, a `speak` mode is left out of routing and its
-shortcut, and turning the flag off stops an answer in flight.
+the answer. Ask About Selection is offered as a template and is not seeded automatically.
 
 ### 4.4 AI rewrite context
 A mode **opts into** the context it sends to the LLM via checkboxes — **App** and **preceding text**

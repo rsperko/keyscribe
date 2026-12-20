@@ -42,15 +42,11 @@ final class ModesSettingsModel: ObservableObject {
     let voiceCommands: VoiceCommandsSettingsModel
     var agents: AgentsSettingsModel?
 
-    private(set) var agentsEnabled: Bool
-    private(set) var askAboutSelectionEnabled = false
+    var readsAgentReplies: Bool { agents?.spokenResult.enabled == true }
 
-    var readsAgentReplies: Bool { agentsEnabled && agents?.spokenResult.enabled == true }
-
-    init(repository: ConfigRepository, voiceCommandsEnabled: Bool = false, agentsEnabled: Bool = false) {
+    init(repository: ConfigRepository, voiceCommandsEnabled: Bool = false) {
         self.repository = repository
         self.voiceCommandsEnabled = voiceCommandsEnabled
-        self.agentsEnabled = agentsEnabled
         voiceCommands = VoiceCommandsSettingsModel(repository: repository)
         reload()
         // Refresh from disk on any external config write (e.g. a mode-scoped term from the correction
@@ -67,18 +63,6 @@ final class ModesSettingsModel: ObservableObject {
         reload(force: true)
     }
 
-    func setAskAboutSelectionEnabled(_ enabled: Bool) {
-        guard enabled != askAboutSelectionEnabled else { return }
-        askAboutSelectionEnabled = enabled
-        reload(force: true)
-    }
-
-    func setAgentsEnabled(_ enabled: Bool) {
-        guard enabled != agentsEnabled else { return }
-        agentsEnabled = enabled
-        reload(force: true)
-    }
-
     private func applyingLocalMutation<T>(_ body: () throws -> T) rethrows -> T {
         let previous = isApplyingLocalMutation
         isApplyingLocalMutation = true
@@ -91,9 +75,9 @@ final class ModesSettingsModel: ObservableObject {
     func reload(force: Bool = false) {
         guard force || configSignature() != loadedSignature else { return }
         let lkgModesDir = supportDir.appendingPathComponent("lkg", isDirectory: true).appendingPathComponent("modes", isDirectory: true)
-        ModeStore.ensureSystemModes(in: modesDir, voiceCommands: voiceCommandsEnabled, agents: agentsEnabled)
+        ModeStore.ensureSystemModes(in: modesDir, voiceCommands: voiceCommandsEnabled)
         let result = ModeStore.load(in: modesDir, previous: modes, lkgDir: lkgModesDir)
-        modes = Mode.visible(result.modes, voiceCommands: voiceCommandsEnabled, agents: agentsEnabled)
+        modes = Mode.visible(result.modes, voiceCommands: voiceCommandsEnabled)
         loadFailures = result.failures
         unknownKeys = loadUnknownKeys()
         connections = ConnectionStore.loadOrDefault(supportDir: supportDir).connections
@@ -185,7 +169,7 @@ final class ModesSettingsModel: ObservableObject {
     // Always the full catalog — the first instance materialized at a free catalog id is the migratable seed;
     // adding it again yields a plain suffixed copy, so a template never drops out of the chooser.
     var allTemplates: [Mode] {
-        ModeStore.templates(askAboutSelection: askAboutSelectionEnabled)
+        ModeStore.templates()
     }
 
     // The copy drops the seed identity and trigger keys, so it never clashes with the original's shortcut.

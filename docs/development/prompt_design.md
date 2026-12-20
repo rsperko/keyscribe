@@ -224,8 +224,7 @@ Brevity is deliberately the prompt's job rather than a small answer-specific cap
 reasoning against the same limit, so a tight cap would cut answers off instead of shortening them.
 App and preceding-text context are never sent with an answer.
 
-The answering prompt has not yet been through the rewrite eval's floor check (`evals/rewrite`); it ships behind the
-`ask_about_selection` flag until it has.
+The answering prompt has not yet been through the rewrite eval's floor check (`evals/rewrite`).
 
 ## Structure scope
 - The structure above is **fixed**: context chunks are appended in this stable order. User-defined

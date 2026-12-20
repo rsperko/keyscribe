@@ -162,7 +162,6 @@ are the ones that must never break; the guide explains why and what else applies
     whole act, focused or not, new conversation or not. Reading before sending is what ordinary dictation is for.
 - **Feature flags** → `docs/development/areas/feature-flags.md`.
   - Flags are `static let`s on `Feature`, opt-in only, read through `settings.features.isEnabled`.
-  - Do not delete `consumptionDrivenRestore` until its rollout debt in the guide is paid.
 
 **`DictationController` and `AppDelegate` orchestrate every area**, so no single guide covers them. The
 controller owns the state machine, the take's lease, and the diagnostics record; the per-take work lives in

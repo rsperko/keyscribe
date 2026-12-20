@@ -406,10 +406,8 @@ public struct Mode: Codable, Equatable, Sendable, Identifiable {
         return mode
     }
 
-    public static func visible(_ modes: [Mode], voiceCommands: Bool, agents: Bool = false, answers: Bool = true) -> [Mode] {
-        modes.filter {
-            (voiceCommands || $0.id != voiceCommandsId) && (agents || $0.id != agentModeId) && (answers || !$0.answersAloud)
-        }
+    public static func visible(_ modes: [Mode], voiceCommands: Bool) -> [Mode] {
+        modes.filter { voiceCommands || $0.id != voiceCommandsId }
     }
 
     public static var direct: Mode {
@@ -704,9 +702,8 @@ public enum ModeStore {
         }
     }
 
-    public static func templates(askAboutSelection: Bool = false) -> [Mode] {
-        let order = ["polish", "message", "email", "markdown", "code", "shell", "ai-prompt", "edit-selection"]
-            + (askAboutSelection ? ["ask-about-selection"] : [])
+    public static func templates() -> [Mode] {
+        let order = ["polish", "message", "email", "markdown", "code", "shell", "ai-prompt", "edit-selection", "ask-about-selection"]
         let byId = Dictionary(starterModes().map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         return order.compactMap { byId[$0] }
     }
@@ -826,14 +823,12 @@ public enum ModeStore {
     }
 
     // The Direct file also marks the completed Plain Dictation migration.
-    public static func ensureSystemModes(in dir: URL, voiceCommands: Bool = false, agents: Bool = false) {
+    public static func ensureSystemModes(in dir: URL, voiceCommands: Bool = false) {
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         if voiceCommands {
             ensureSystemMode(.voiceCommands, in: dir) { .voiceCommands }
         }
-        if agents {
-            ensureSystemMode(.agentMode, in: dir) { .agentMode }
-        }
+        ensureSystemMode(.agentMode, in: dir) { .agentMode }
         ensureSystemMode(.direct, in: dir) { migratedDirect(in: dir) }
     }
 

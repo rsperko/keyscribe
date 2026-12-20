@@ -76,7 +76,7 @@ struct AnswerModeTests {
     }
 
     @Test func theTemplateAnswersAboutTheSelectionWithRedactionOn() throws {
-        let template = try #require(ModeStore.templates(askAboutSelection: true).first { $0.id == "ask-about-selection" })
+        let template = try #require(ModeStore.templates().first { $0.id == "ask-about-selection" })
         #expect(template.name == "Ask About Selection")
         #expect(template.source == .selection)
         #expect(template.output == .speak)
@@ -86,12 +86,6 @@ struct AnswerModeTests {
         #expect(template.aiRewrite?.prompt.isEmpty == false)
         #expect(!ModeStore.templateSummary(for: "ask-about-selection").isEmpty)
         #expect(ModeStore.templateExample(for: "ask-about-selection") != nil)
-    }
-
-    @Test func theTemplateIsOfferedOnlyWhileItsFeatureIsOn() {
-        #expect(!ModeStore.templates(askAboutSelection: false).contains { $0.id == "ask-about-selection" })
-        #expect(ModeStore.templates(askAboutSelection: true).contains { $0.id == "ask-about-selection" })
-        #expect(Feature.allCases.contains(.askAboutSelection))
     }
 }
 
@@ -180,17 +174,6 @@ struct AnswerHistoryTests {
         #expect(!HistoryEntry.Outcome.answered.isCommand)
         #expect(DictationRecord.Outcome.answered.rawValue == "answered")
         #expect(DictationRecord.Stage.allCases.contains(.selection))
-    }
-}
-
-struct AnswerVisibilityTests {
-    @Test func anAnsweringModeIsLeftOutWhileItsFeatureIsOff() {
-        var ask = Mode(id: "ask", name: "Ask")
-        ask.source = .selection
-        ask.output = .speak
-        let plain = Mode(id: "plain", name: "Plain")
-        #expect(Mode.visible([ask, plain], voiceCommands: false, answers: false).map(\.id) == ["plain"])
-        #expect(Mode.visible([ask, plain], voiceCommands: false, answers: true).map(\.id) == ["ask", "plain"])
     }
 }
 
