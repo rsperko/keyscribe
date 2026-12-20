@@ -215,10 +215,11 @@ extension PaneDetailHeader where Badges == EmptyView, Trailing == EmptyView {
 struct PaneDeleteButton: View {
     let title: String
     let action: () -> Void
+    @Environment(\.isEnabled) private var isEnabled
 
     var body: some View {
         Button(role: .destructive, action: action) {
-            Label(title, systemImage: "trash").foregroundStyle(.red)
+            Label(title, systemImage: "trash").foregroundStyle(isEnabled ? Color.red : Color.red.opacity(0.4))
         }
     }
 }

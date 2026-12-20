@@ -1,18 +1,29 @@
 import SwiftUI
 import KeyScribeKit
 
+enum SpeechModelSelection: Hashable {
+    case local(String)
+    case cloud(String)
+}
+
 struct SpeechModelsView: View {
     @ObservedObject var model: SpeechModelsModel
     @ObservedObject var settings: SettingsModel
-    @State private var selectedModelID: String?
+    @State private var selection: SpeechModelSelection?
     @State private var modelBehaviorExpanded = false
     @State private var modelActionsExpanded = false
+    @State private var showingAddCloudModel = false
+    @State private var pendingCloudDelete: String?
+
+    private var cloud: CloudSpeechModelsModel? {
+        model.cloudModels.flatMap { $0.isAvailable ? $0 : nil }
+    }
 
     var body: some View {
         VStack(spacing: 0) {
             PaneNoticeBanner(notices: model.rows.compactMap { row in
                 row.errorText.map { PaneNotice(title: "\(row.info.displayName): \($0)") }
-            })
+            } + [cloud?.error.map { PaneNotice(title: $0) }].compactMap { $0 })
             HStack(spacing: 0) {
                 listColumn
                 Divider()
@@ -21,8 +32,44 @@ struct SpeechModelsView: View {
             }
         }
         .onAppear {
-            if selectedModelID == nil || !model.rows.contains(where: { $0.id == selectedModelID }) {
-                selectedModelID = activeRow?.id
+            if selectedLocalRow == nil, selectedCloudRow == nil {
+                selection = cloud?.current.map { .cloud($0.id) } ?? activeRow.map { .local($0.id) }
+            }
+        }
+        .sheet(isPresented: $showingAddCloudModel) {
+            if let cloud {
+                AddCloudModelChooser(
+                    presets: cloud.presets,
+                    existing: cloud.existingConnections,
+                    onAddPreset: { preset in
+                        if let id = cloud.addFromPreset(preset) { selection = .cloud(id) }
+                        showingAddCloudModel = false
+                    },
+                    onAddExisting: { connection in
+                        if cloud.addFromExistingConnection(connection.id) { selection = .cloud(connection.id) }
+                        showingAddCloudModel = false
+                    },
+                    onCancel: { showingAddCloudModel = false })
+            }
+        }
+        .confirmationDialog(
+            "Delete this cloud model?",
+            isPresented: Binding(
+                get: { pendingCloudDelete != nil },
+                set: { if !$0 { pendingCloudDelete = nil } }),
+            titleVisibility: .visible
+        ) {
+            Button("Delete", role: .destructive) {
+                if let id = pendingCloudDelete { cloud?.delete(id) }
+                pendingCloudDelete = nil
+                selection = cloud?.current.map { .cloud($0.id) } ?? activeRow.map { .local($0.id) }
+            }
+            .accessibilityIdentifier(AccessibilityID.Settings.Speech.Cloud.deleteConfirmConfirm)
+            Button("Cancel", role: .cancel) { pendingCloudDelete = nil }
+                .accessibilityIdentifier(AccessibilityID.Settings.Speech.Cloud.deleteConfirmCancel)
+        } message: {
+            if let id = pendingCloudDelete, let message = cloud?.deleteMessage(for: id) {
+                Text(message)
             }
         }
         .confirmationDialog(
@@ -43,6 +90,9 @@ struct SpeechModelsView: View {
 
     private var deleteMessage: String {
         let name = model.rows.first { $0.id == model.pendingDeleteId }?.info.displayName ?? "This model"
+        if let backup = model.pendingReplacementBackupName {
+            return "Deleting \(name)'s downloaded files makes \(backup) the backup on this Mac for cloud speech. This cannot be undone."
+        }
         if model.pendingDeleteLeavesNoEngine {
             return "Deleting \(name)'s downloaded files leaves no model for speech recognition. This cannot be undone."
         }
@@ -58,7 +108,32 @@ struct SpeechModelsView: View {
         VStack(spacing: 0) {
             performanceControls
             Divider()
-            List(selection: $selectedModelID) {
+            if let cloud {
+                SpeechForDictationCard(
+                    current: cloud.currentLabel,
+                    backup: cloud.current == nil ? nil : cloud.backupName,
+                    onUseOnThisMac: cloud.current == nil ? nil : { cloud.useOnThisMac() })
+                Divider()
+            }
+            List(selection: $selection) {
+                if let cloud {
+                    Section {
+                        if cloud.rows.isEmpty {
+                            Text("Hard for speech recognition to follow you? You can add a cloud model here.")
+                                .font(.callout).foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .selectionDisabled()
+                                .accessibilityIdentifier(AccessibilityID.Settings.Speech.Cloud.empty)
+                        }
+                        ForEach(cloud.rows) { cloudRow($0, in: cloud) }
+                        Button("Add Cloud Model…", systemImage: "plus") { showingAddCloudModel = true }
+                            .buttonStyle(.borderless)
+                            .selectionDisabled()
+                            .accessibilityIdentifier(AccessibilityID.Settings.Speech.Cloud.add)
+                    } header: {
+                        PaneListSectionHeader("Cloud")
+                    }
+                }
                 Section {
                     ForEach(model.onThisMacRows) { modelRow($0) }
                 } header: {
@@ -95,21 +170,62 @@ struct SpeechModelsView: View {
 
     private func modelRow(_ row: SpeechModelsModel.Row) -> some View {
         PaneListRow(title: row.info.displayName, subtitle: listSubtitle(row), status: listStatus(row))
-            .tag(row.id)
+            .tag(SpeechModelSelection.local(row.id))
             .accessibilityIdentifier(AccessibilityID.Settings.Speech.row(row.id))
+    }
+
+    private func cloudRow(_ row: CloudSpeechModelsModel.Row, in cloud: CloudSpeechModelsModel) -> some View {
+        let model = cloud.modelDraft(for: row.id)
+        let subtitle = row.isSaved ? row.choice.model : (model.isEmpty ? "No model yet" : "\(model), test to add")
+        return PaneListRow(title: row.connection.name, subtitle: subtitle, status: cloudStatus(row, in: cloud))
+            .tag(SpeechModelSelection.cloud(row.id))
+            .accessibilityIdentifier(AccessibilityID.Settings.Speech.Cloud.row(row.id))
+    }
+
+    private func cloudStatus(_ row: CloudSpeechModelsModel.Row, in cloud: CloudSpeechModelsModel) -> PaneRowStatus {
+        if cloud.isCurrent(row.id) {
+            return PaneRowStatus(text: "Current", systemImage: "checkmark.seal.fill", style: AnyShapeStyle(.tint))
+        }
+        if !row.isSaved, cloud.modelDraft(for: row.id).isEmpty, cloud.testStates[row.id] == nil {
+            return PaneRowStatus(text: "No model set", systemImage: "exclamationmark.triangle.fill", style: AnyShapeStyle(.orange))
+        }
+        let services = cloud.aiServices
+        let status = AIServiceStatus.derive(
+            connection: row.connection, testState: cloud.testStates[row.id],
+            hasKey: services.hasKey(row.connection), permits: services.permits, hasSpeechModel: true)
+        return PaneRowStatus(text: status.text, systemImage: status.icon, style: status.style)
     }
 
     private var detail: some View {
         Group {
-            if let selectedRow {
+            if let selectedLocalRow {
                 ScrollView {
-                    choiceDetail(selectedRow)
-                        .id(selectedRow.id)
+                    choiceDetail(selectedLocalRow)
+                        .id(selectedLocalRow.id)
                 }
+            } else if let cloud, let row = selectedCloudRow {
+                CloudSpeechModelEditor(
+                    cloud: cloud, row: row, backups: backupChoices,
+                    onDelete: { pendingCloudDelete = row.id })
+                    .id(row.id)
             } else {
                 ContentUnavailableView("Choose a model", systemImage: "waveform")
             }
         }
+    }
+
+    private var backupChoices: [CloudSpeechEditorContent.Backup] {
+        model.onThisMacRows.map {
+            .init(id: $0.id, label: "\($0.info.displayName) — \(SpeechModelChoiceCopy.memoryUse(for: $0.info))")
+        }
+    }
+
+    private func isCurrent(_ row: SpeechModelsModel.Row) -> Bool {
+        row.isActive && !model.cloudModelIsCurrent
+    }
+
+    private func isBackup(_ row: SpeechModelsModel.Row) -> Bool {
+        row.isActive && model.cloudModelIsCurrent
     }
 
     private func choiceDetail(_ row: SpeechModelsModel.Row) -> some View {
@@ -121,8 +237,8 @@ struct SpeechModelsView: View {
                     .accessibilityIdentifier(AccessibilityID.Settings.Speech.catalogLabel(row.id))
             }
             PaneDetailHeader(
-                systemImage: row.isActive ? "checkmark.seal.fill" : "waveform",
-                symbolStyle: row.isActive ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary),
+                systemImage: isCurrent(row) ? "checkmark.seal.fill" : "waveform",
+                symbolStyle: isCurrent(row) ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary),
                 title: row.info.displayName,
                 subtitle: SpeechModelChoiceCopy.bestFor(row.info),
                 badges: {
@@ -180,6 +296,13 @@ struct SpeechModelsView: View {
 
             Divider()
 
+            if isBackup(row), let cloudName = cloud?.current?.name {
+                Label("Backup on this Mac — transcribes when \(cloudName) can't take a dictation.", systemImage: "lifepreserver")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
             primaryAction(for: row)
 
             if hasModelActions(row) {
@@ -195,7 +318,7 @@ struct SpeechModelsView: View {
 
     @ViewBuilder private func primaryAction(for row: SpeechModelsModel.Row) -> some View {
         switch SpeechModelChoiceCopy.primaryAction(
-            isActive: row.isActive,
+            isActive: isCurrent(row),
             isUsable: row.isUsable,
             isDownloading: row.downloadFraction != nil,
             isVerifying: row.verifying,
@@ -267,10 +390,21 @@ struct SpeechModelsView: View {
                     Spacer()
                     if canDelete {
                         PaneDeleteButton(title: "Delete model") { model.requestDelete(row.id) }
+                            .disabled(model.deleteBlockReason(for: row.id) != nil)
                             .accessibilityIdentifier(AccessibilityID.Settings.Speech.delete(row.id))
                     }
                 }
                 .disabled(row.operationInFlight)
+                if canDelete, let reason = model.deleteBlockReason(for: row.id) {
+                    HStack {
+                        Spacer()
+                        Text(reason)
+                            .font(.caption).foregroundStyle(.secondary)
+                            .multilineTextAlignment(.trailing)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .accessibilityIdentifier(AccessibilityID.Settings.Speech.deleteBlocked(row.id))
+                    }
+                }
             }
         }
         .padding(.top, 4)
@@ -280,8 +414,14 @@ struct SpeechModelsView: View {
         model.rows.first(where: { $0.isActive })
     }
 
-    private var selectedRow: SpeechModelsModel.Row? {
-        model.rows.first { $0.id == selectedModelID }
+    private var selectedLocalRow: SpeechModelsModel.Row? {
+        guard case .local(let id) = selection else { return nil }
+        return model.rows.first { $0.id == id }
+    }
+
+    private var selectedCloudRow: CloudSpeechModelsModel.Row? {
+        guard case .cloud(let id) = selection else { return nil }
+        return cloud?.rows.first { $0.id == id }
     }
 
     private func recognitionBiasBinding(for row: SpeechModelsModel.Row) -> Binding<Bool> {
@@ -300,8 +440,11 @@ struct SpeechModelsView: View {
     // A row carries either a colored state line (installed/in-flight models) or a gray metadata subtitle
     // (a pristine catalog entry — "English · 466 MB", never a redundant "Download available").
     private func listStatus(_ row: SpeechModelsModel.Row) -> PaneRowStatus? {
-        if row.isActive {
+        if isCurrent(row) {
             return PaneRowStatus(text: "Current", systemImage: "checkmark.seal.fill", style: AnyShapeStyle(.tint))
+        }
+        if isBackup(row) {
+            return PaneRowStatus(text: "Backup", systemImage: "lifepreserver", style: AnyShapeStyle(.secondary))
         }
         if let fraction = row.downloadFraction {
             return PaneRowStatus(

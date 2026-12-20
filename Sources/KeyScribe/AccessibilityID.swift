@@ -61,6 +61,32 @@ enum AccessibilityID {
             static func reinstall(_ engineID: String) -> String { "settings.speech.row.\(engineID).reinstall" }
             static func delete(_ engineID: String) -> String { "settings.speech.row.\(engineID).delete" }
             static func recognitionBias(_ engineID: String) -> String { "settings.speech.row.\(engineID).recognitionBias" }
+            static func deleteBlocked(_ engineID: String) -> String { "settings.speech.row.\(engineID).deleteBlocked" }
+
+            enum Cloud {
+                static let card = "settings.speech.cloud.card"
+                static let cardCurrent = "settings.speech.cloud.card.current"
+                static let cardBackup = "settings.speech.cloud.card.backup"
+                static let useOnThisMac = "settings.speech.cloud.card.useOnThisMac"
+                static let empty = "settings.speech.cloud.empty"
+                static let add = "settings.speech.cloud.add"
+                static let chooserList = "settings.speech.cloud.chooser.list"
+                static let chooserCancel = "settings.speech.cloud.chooser.cancel"
+                static let deleteConfirmConfirm = "settings.speech.cloud.deleteConfirm.confirm"
+                static let deleteConfirmCancel = "settings.speech.cloud.deleteConfirm.cancel"
+                static func row(_ connectionID: String) -> String { "settings.speech.cloud.row.\(connectionID)" }
+                static func addPreset(_ presetID: String) -> String { "settings.speech.cloud.preview.add.\(presetID)" }
+                static func addExisting(_ connectionID: String) -> String { "settings.speech.cloud.preview.addExisting.\(connectionID)" }
+
+                enum Editor {
+                    static let model = "settings.speech.cloud.editor.model"
+                    static let use = "settings.speech.cloud.editor.use"
+                    static let useOnThisMac = "settings.speech.cloud.editor.useOnThisMac"
+                    static let backup = "settings.speech.cloud.editor.backup"
+                    static let pricing = "settings.speech.cloud.editor.pricing"
+                    static let delete = "settings.speech.cloud.editor.delete"
+                }
+            }
         }
 
         enum Vocabulary {
@@ -668,6 +694,13 @@ enum AccessibilityID {
         Settings.General.editPlainDictation,
         Settings.Speech.list, Settings.Speech.deleteConfirmConfirm, Settings.Speech.deleteConfirmCancel,
         Settings.Speech.eviction, Settings.Speech.advancedModelBehavior,
+        Settings.Speech.Cloud.card, Settings.Speech.Cloud.cardCurrent, Settings.Speech.Cloud.cardBackup,
+        Settings.Speech.Cloud.useOnThisMac, Settings.Speech.Cloud.empty, Settings.Speech.Cloud.add,
+        Settings.Speech.Cloud.chooserList, Settings.Speech.Cloud.chooserCancel,
+        Settings.Speech.Cloud.deleteConfirmConfirm, Settings.Speech.Cloud.deleteConfirmCancel,
+        Settings.Speech.Cloud.Editor.model, Settings.Speech.Cloud.Editor.use,
+        Settings.Speech.Cloud.Editor.useOnThisMac, Settings.Speech.Cloud.Editor.backup,
+        Settings.Speech.Cloud.Editor.pricing, Settings.Speech.Cloud.Editor.delete,
         Settings.Vocabulary.scopeList, Settings.Vocabulary.global,
         Settings.Vocabulary.replacementsAdded,
         Settings.HistoryReplacements.sheet, Settings.HistoryReplacements.scopeDisclosure,

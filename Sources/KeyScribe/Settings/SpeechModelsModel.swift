@@ -1,3 +1,4 @@
+import Combine
 import Foundation
 import KeyScribeKit
 
@@ -93,10 +94,15 @@ final class SpeechModelsModel: ObservableObject {
 
     @Published private var cloudIsAvailable = false
     private(set) var cloudModels: CloudSpeechModelsModel?
+    private var cloudChanges: AnyCancellable?
 
     func attachCloudModels(_ model: CloudSpeechModelsModel) {
         cloudModels = model
+        cloudChanges = model.objectWillChange.merge(with: model.aiServices.objectWillChange)
+            .sink { [weak self] in self?.objectWillChange.send() }
     }
+
+    var cloudModelIsCurrent: Bool { cloudIsAvailable && cloudModels?.current != nil }
 
     func syncCloudAvailability(_ available: Bool) {
         guard cloudIsAvailable != available else { return }

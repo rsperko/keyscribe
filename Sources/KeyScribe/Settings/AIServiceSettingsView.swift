@@ -547,6 +547,7 @@ struct AIServiceSettingsView: View {
             AIServiceEditor(
                 connection: connection, hasKey: model.hasKey(connection), permits: model.permits,
                 dependentModeNames: model.dependentModeNames(of: connection),
+                usedForSpeech: model.isCurrentSpeechModel(connection),
                 testState: model.testState(for: connection.id),
                 modelSuggestions: model.modelSuggestions(for: connection.id),
                 modelDiscoveryState: model.modelDiscoveryState(for: connection.id),
@@ -675,11 +676,14 @@ struct AIServiceStatus {
     }
 }
 
-private struct AIServiceEditor: View {
+struct AIServiceEditor: View {
+    var presentation: AIConnectionDraftEditor.Presentation = .settings
     let connection: Connection
     let hasKey: Bool
     let permits: (Connection) -> Bool
     var dependentModeNames: [String] = []
+    var usedForSpeech = false
+    var speech: CloudSpeechEditorContent? = nil
     let testState: ConnectionTestState?
     let modelSuggestions: [String]
     let modelDiscoveryState: ModelDiscoveryState?
@@ -697,10 +701,13 @@ private struct AIServiceEditor: View {
     @State private var edits = PendingEdits()
 
     init(
+        presentation: AIConnectionDraftEditor.Presentation = .settings,
         connection: Connection,
         hasKey: Bool,
         permits: @escaping (Connection) -> Bool,
         dependentModeNames: [String] = [],
+        usedForSpeech: Bool = false,
+        speech: CloudSpeechEditorContent? = nil,
         testState: ConnectionTestState?,
         modelSuggestions: [String],
         modelDiscoveryState: ModelDiscoveryState?,
@@ -714,10 +721,13 @@ private struct AIServiceEditor: View {
         onConsumeFocus: @escaping () -> Void = {},
         onDelete: @escaping () -> Void
     ) {
+        self.presentation = presentation
         self.connection = connection
         self.hasKey = hasKey
         self.permits = permits
         self.dependentModeNames = dependentModeNames
+        self.usedForSpeech = usedForSpeech
+        self.speech = speech
         self.testState = testState
         self.modelSuggestions = modelSuggestions
         self.modelDiscoveryState = modelDiscoveryState
@@ -742,11 +752,13 @@ private struct AIServiceEditor: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             AIConnectionDraftEditor(
-                presentation: .settings,
+                presentation: presentation,
                 draft: $draft,
                 hasStoredKey: hasKey,
                 permits: permits,
                 dependentModeNames: dependentModeNames,
+                usedForSpeech: usedForSpeech,
+                speech: speech,
                 testState: testState,
                 reasoningSummary: reasoningSummary,
                 autofocusName: autofocusName,

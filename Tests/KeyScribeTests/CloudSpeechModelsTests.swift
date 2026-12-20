@@ -1,4 +1,5 @@
 import AVFoundation
+import Combine
 import Foundation
 import KeyScribeKit
 import Testing
@@ -216,6 +217,138 @@ struct CloudSpeechModelsTests {
         multiple.requestDelete("parakeet")
         #expect(multiple.pendingDeleteBlockReason == nil)
         #expect(multiple.pendingReplacementBackupName == "Apple Speech")
+    }
+
+    @Test func presetsListEachProviderOnce() throws {
+        let (directory, repository) = makeRepository()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let ai = AIServiceSettingsModel(repository: repository, permits: { _ in true })
+        let cloud = CloudSpeechModelsModel(settings: enabledSettings(), aiServices: ai, uploader: Uploader(),
+                                           isLocalUsable: { _ in true }, apply: { _ in })
+        #expect(cloud.presets.map(\.id) == ["openai", "gemini", "custom"])
+    }
+
+    @Test(arguments: ["no key", "key", "custom no auth", "custom missing url", "custom http", "no local model"])
+    func setupAndUseBlockersExplainWhatIsMissing(situation: String) async throws {
+        let (directory, repository) = makeRepository()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        var service = connection(situation.hasPrefix("custom") ? .openaiCompatible : .gemini)
+        if situation == "custom no auth" || situation == "custom http" {
+            service.authMethod = .none
+            service.baseUrl = "http://192.168.1.20:8000/v1"
+        }
+        if situation == "custom missing url" { service.authMethod = .none }
+        try repository.upsertConnection(service)
+        let ai = AIServiceSettingsModel(repository: repository, permits: { _ in true },
+                                        saveAPIKey: { _, _ in true }, deleteAPIKey: { _ in true })
+        if situation == "key" || situation == "no local model" { ai.update(service, apiKey: "secret") }
+        let uploader = Uploader()
+        var settings = enabledSettings()
+        var cloud: CloudSpeechModelsModel!
+        cloud = CloudSpeechModelsModel(settings: settings, aiServices: ai, uploader: uploader, clipURL: Self.clip,
+                                       isLocalUsable: { _ in situation != "no local model" }, apply: {
+            settings.stt = $0
+            cloud.sync(settings)
+        })
+        defer { cloud = nil }
+        #expect(cloud.addFromExistingConnection(service.id))
+        let expectedSetup: String? = switch situation {
+        case "no key": "Save an API key first."
+        case "custom missing url": "Base URL is required."
+        default: nil
+        }
+        #expect(cloud.setupIssue(for: service.id) == expectedSetup)
+        if situation.hasPrefix("custom") {
+            #expect(cloud.useBlocker(for: service.id) == "Test Connection must pass before this model can be used.")
+            await cloud.test(service.id)
+            #expect(cloud.testStates[service.id] == .failed("Enter the model name, then test again."))
+            #expect(await uploader.sent.isEmpty)
+            #expect(cloud.rows.first?.usesHTTP == (situation != "custom missing url"))
+            #expect(cloud.rows.first?.providerName == nil)
+            #expect(cloud.rows.first?.pricingURL == nil)
+        } else {
+            let expectedUse: String? = switch situation {
+            case "no local model": "Download a model on this Mac first. Cloud speech needs one as its backup."
+            default: expectedSetup
+            }
+            #expect(cloud.useBlocker(for: service.id) == expectedUse)
+            #expect(cloud.rows.first?.providerName == "Gemini")
+            #expect(cloud.rows.first?.pricingURL?.host == "ai.google.dev")
+        }
+    }
+
+    @Test func setupCopyNamesTheHostAndTermsAndWarnsAboutHTTP() {
+        #expect(CloudSpeechSetupCopy.host(for: AIServiceCatalog.gemini) == "generativelanguage.googleapis.com")
+        #expect(CloudSpeechSetupCopy.host(for: AIServiceCatalog.openAI) == "api.openai.com")
+        #expect(CloudSpeechSetupCopy.host(for: AIServiceCatalog.custom) == nil)
+        #expect(CloudSpeechSetupCopy.disclosure(host: "api.openai.com", providerName: "OpenAI")
+            == "When it's your speech model, every dictation's voice goes to api.openai.com, voice commands and agent requests included. Redaction hides text only and can't apply to audio. OpenAI's retention and prices apply.")
+        #expect(CloudSpeechSetupCopy.disclosure(host: nil, providerName: nil)
+            == "When it's your speech model, every dictation's voice goes to the server at its Base URL, voice commands and agent requests included. Redaction hides text only and can't apply to audio. The server's own retention and prices apply.")
+        #expect(CloudSpeechSetupCopy.unencrypted(host: "192.168.1.20") == "Audio is not encrypted between this Mac and 192.168.1.20.")
+        #expect(CloudSpeechSetupCopy.pricingURL(for: .openai)?.host == "openai.com")
+        #expect(CloudSpeechSetupCopy.pricingURL(for: .openaiCompatible) == nil)
+    }
+
+    @Test(arguments: ["current", "saved", "shared"])
+    func deleteMessageNamesWhatIsRemovedAndTheBackup(situation: String) throws {
+        let (directory, repository) = makeRepository()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        var service = connection()
+        if situation == "shared" { service.model = "rewrite-model" }
+        try repository.upsertConnection(service)
+        let ai = AIServiceSettingsModel(repository: repository, permits: { _ in true })
+        var settings = enabledSettings()
+        var cloud: CloudSpeechModelsModel!
+        cloud = CloudSpeechModelsModel(settings: settings, aiServices: ai, uploader: Uploader(),
+                                       isLocalUsable: { _ in true }, apply: {
+            settings.stt = $0
+            cloud.sync(settings)
+        })
+        defer { cloud = nil }
+        #expect(cloud.addFromExistingConnection(service.id))
+        if situation != "saved" { cloud.use(service.id) }
+        #expect(cloud.isCurrent(service.id) == (situation != "saved"))
+        #expect(cloud.backupID == "apple")
+        let expected = switch situation {
+        case "current": "Speech switches to Apple Speech on this Mac. Its connection settings and API key will be removed. This cannot be undone."
+        case "saved": "Its connection settings and API key will be removed. This cannot be undone."
+        default: "Speech switches to Apple Speech on this Mac. Service stays in AI Services with its sign-in. This cannot be undone."
+        }
+        #expect(cloud.deleteMessage(for: service.id) == expected)
+    }
+
+    @Test func speechModelsReportCloudChangesAndWhetherCloudIsCurrent() throws {
+        let (directory, repository) = makeRepository()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let service = connection()
+        try repository.upsertConnection(service)
+        let ai = AIServiceSettingsModel(repository: repository, permits: { _ in true })
+        var settings = enabledSettings()
+        let speech = SpeechModelsModel(activeId: "apple", stt: settings.stt, download: { _, _ in }, verify: { _ in .skipped },
+                                       evictEngine: { _ in }, onActiveChange: { _ in }, onDictionaryMatchingChange: { _ in },
+                                       initialInstalledIds: [], initialFailedIds: [], removeFiles: { _ in },
+                                       markInstalled: { _ in }, markRemoved: { _ in }, modelStatus: { _ in nil })
+        var cloud: CloudSpeechModelsModel!
+        cloud = CloudSpeechModelsModel(settings: settings, aiServices: ai, uploader: Uploader(),
+                                       isLocalUsable: { _ in true }, apply: {
+            settings.stt = $0
+            cloud.sync(settings)
+            speech.syncSTT(settings.stt)
+        })
+        defer { cloud = nil }
+        speech.attachCloudModels(cloud)
+        speech.syncCloudAvailability(cloud.isAvailable)
+        var changes = 0
+        let subscription = speech.objectWillChange.sink { changes += 1 }
+        defer { subscription.cancel() }
+        #expect(cloud.addFromExistingConnection(service.id))
+        #expect(changes > 0)
+        #expect(!speech.cloudModelIsCurrent)
+        cloud.use(service.id)
+        #expect(speech.cloudModelIsCurrent)
+        cloud.useOnThisMac()
+        #expect(!speech.cloudModelIsCurrent)
     }
 
     private func makeRepository() -> (URL, ConfigRepository) {

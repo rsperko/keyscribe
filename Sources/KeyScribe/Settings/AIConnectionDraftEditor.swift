@@ -5,6 +5,7 @@ struct AIConnectionDraftEditor: View {
     enum Presentation {
         case onboarding
         case settings
+        case speech
     }
 
     let presentation: Presentation
@@ -12,6 +13,8 @@ struct AIConnectionDraftEditor: View {
     let hasStoredKey: Bool
     let permits: (Connection) -> Bool
     var dependentModeNames: [String] = []
+    var usedForSpeech = false
+    var speech: CloudSpeechEditorContent? = nil
     let testState: ConnectionTestState?
     var reasoningSummary: String? = nil
     var autofocusName = false
@@ -34,6 +37,8 @@ struct AIConnectionDraftEditor: View {
             onboardingBody
         case .settings:
             settingsBody
+        case .speech:
+            speechBody
         }
     }
 
@@ -132,12 +137,60 @@ struct AIConnectionDraftEditor: View {
         .onChange(of: draft.model) { typedModel = nil }
     }
 
+    private var speechBody: some View {
+        Form {
+            Section {
+                PaneDetailHeader(
+                    systemImage: "cloud",
+                    title: draft.name,
+                    subtitle: speechSubtitle,
+                    badges: { PaneBadge(connectionStatus.text, kind: connectionStatus.kind, systemImage: connectionStatus.icon) })
+            }
+            Section("Connection") {
+                textRow("Service name", value: draft.name, prompt: "My speech service", validation: UserInputValidation.nameIssue) { draft.name = $0 }
+                    .accessibilityIdentifier(AccessibilityID.Settings.AI.Editor.name)
+                if draft.selectedPreset.isCustom {
+                    endpointRows
+                    authenticationMechanismRow
+                }
+                credentialFields
+            }
+            if let speech {
+                CloudSpeechModelSection(content: speech, edits: edits)
+            }
+            if onTest != nil {
+                Section {
+                    connectionTest
+                }
+            }
+            if let speech {
+                CloudSpeechUseSection(content: speech)
+            }
+            Section("Used by") {
+                usedByRow
+            }
+            if let onDelete {
+                Section {
+                    HStack {
+                        Spacer()
+                        PaneDeleteButton(title: "Delete Cloud Model", action: onDelete)
+                            .accessibilityIdentifier(AccessibilityID.Settings.Speech.Cloud.Editor.delete)
+                    }
+                }
+            }
+        }
+        .formStyle(.grouped)
+        .padding(.vertical, 16)
+        .padding(.horizontal, 8)
+        .onAppear { normalizeAuthForProvider() }
+    }
+
     private var connectionTest: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 10) {
                 if let onTest {
                     Button("Test Connection", action: onTest)
-                        .disabled(testState == .testing || !shownDraft.canTestInSettings(hasStoredKey: hasStoredKey, permits: permits))
+                        .disabled(testState == .testing || !canTest)
                         .accessibilityIdentifier(AccessibilityID.Settings.AI.Editor.testConnection)
                 }
                 if testState == .testing { ProgressView().controlSize(.small) }
@@ -149,10 +202,34 @@ struct AIConnectionDraftEditor: View {
                 Text(reasoningSummary).font(.caption).foregroundStyle(.secondary)
                     .accessibilityIdentifier(AccessibilityID.Settings.AI.Editor.reasoningSummary)
             }
-            if let reason = shownDraft.testDisabledReasonInSettings(hasStoredKey: hasStoredKey, permits: permits) {
-                Text(reason).font(.caption).foregroundStyle(.secondary)
+            if let testDisabledReason {
+                Text(testDisabledReason).font(.caption).foregroundStyle(.secondary)
+            }
+            if presentation == .speech {
+                Text(CloudSpeechSetupCopy.testNote)
+                    .font(.caption).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
+    }
+
+    private var speechSubtitle: String {
+        let host = CloudSpeechRequest.endpoint(for: draft.connection(id: "draft", keyRef: "draft"))?.host
+        return host.map { "Cloud speech model · \($0)" } ?? "Cloud speech model"
+    }
+
+    private var canTest: Bool {
+        guard presentation == .speech else {
+            return shownDraft.canTestInSettings(hasStoredKey: hasStoredKey, permits: permits)
+        }
+        return testDisabledReason == nil
+    }
+
+    private var testDisabledReason: String? {
+        guard presentation == .speech else {
+            return shownDraft.testDisabledReasonInSettings(hasStoredKey: hasStoredKey, permits: permits)
+        }
+        return draft.hasUnsavedAPIKey ? "Typed key is not saved yet." : speech?.testBlocker
     }
 
     @ViewBuilder private var serviceRows: some View {
@@ -187,8 +264,9 @@ struct AIConnectionDraftEditor: View {
     }
 
     @ViewBuilder private var usedByRow: some View {
-        Text(dependentModeNames.isEmpty ? "No modes yet" : dependentModeNames.joined(separator: ", "))
-            .foregroundStyle(dependentModeNames.isEmpty ? .tertiary : .secondary)
+        let users = (usedForSpeech ? ["Speech (every dictation)"] : []) + dependentModeNames
+        Text(users.isEmpty ? (presentation == .speech ? "Not in use" : "No modes yet") : users.joined(separator: ", "))
+            .foregroundStyle(users.isEmpty ? .tertiary : .secondary)
             .frame(maxWidth: .infinity, alignment: .leading)
     }
 
@@ -196,7 +274,7 @@ struct AIConnectionDraftEditor: View {
         VStack(alignment: .leading, spacing: 4) {
             textRow("Base URL", value: draft.baseURL, prompt: "Required", validation: UserInputValidation.endpointIssue) { draft.baseURL = $0 }
                 .accessibilityIdentifier(AccessibilityID.Settings.AI.Editor.baseURL)
-            Text("Example: http://127.0.0.1:11234/v1")
+            Text(presentation == .speech ? "Example: http://192.168.1.20:8000/v1" : "Example: http://127.0.0.1:11234/v1")
                 .font(.caption).foregroundStyle(.secondary)
             if draft.baseURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 requiredLabel("Base URL is required.")
@@ -410,7 +488,7 @@ struct AIConnectionDraftEditor: View {
                     Spacer()
                     combo.frame(maxWidth: 420)
                 }
-            case .settings:
+            case .settings, .speech:
                 combo.frame(maxWidth: .infinity)
             }
         }
@@ -446,7 +524,7 @@ struct AIConnectionDraftEditor: View {
                         .textFieldStyle(.plain)
                         .frame(maxWidth: 260)
                 }
-            case .settings:
+            case .settings, .speech:
                 CommittedTextField(title, text: value, prompt: prompt, autofocus: title == "Service name" && autofocusName, validation: validation, edits: edits) { next in
                     update(next)
                     commit(nil)
@@ -494,7 +572,7 @@ struct AIConnectionDraftEditor: View {
         switch presentation {
         case .onboarding:
             draft.setupModelFetchDisabledReason
-        case .settings:
+        case .settings, .speech:
             draft.modelFetchDisabledReasonInSettings(hasStoredKey: hasStoredKey, permits: permits)
         }
     }
@@ -611,7 +689,7 @@ struct AIConnectionDraftEditor: View {
     }
 
     private func normalizeAuthForProvider() {
-        guard presentation == .settings, draft.provider != .openaiCompatible, draft.authMethod == .none else { return }
+        guard presentation != .onboarding, draft.provider != .openaiCompatible, draft.authMethod == .none else { return }
         draft.authMethod = .apiKey
         draft.tokenCommand = ""
         commit(nil)
@@ -626,12 +704,12 @@ struct AIConnectionDraftEditor: View {
     private func typed(_ model: String) {
         switch presentation {
         case .onboarding: draft.model = model
-        case .settings: typedModel = model
+        case .settings, .speech: typedModel = model
         }
     }
 
     private func commit(_ apiKey: String?) {
-        guard presentation == .settings else { return }
+        guard presentation != .onboarding else { return }
         onCommit(draft, apiKey)
     }
 }
