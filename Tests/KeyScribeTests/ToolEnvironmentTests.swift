@@ -394,6 +394,20 @@ struct SettingsShellReadTests {
         #expect(tools.backgroundRead == nil)
     }
 
+    @Test func aHostTurnedOnBeforeDiscoveryStartsSchedulesTheBackgroundReadOnceItStarts() {
+        let shell = ToolEnvironmentTests.Shell()
+        let tools = ToolEnvironment(execute: shell.execute, wait: { _ in try? await Task.sleep(for: .seconds(3600)) })
+        let host = AgentKind(id: "test-host", displayName: "Test Host", connectorName: "Test Host")
+        let model = AgentsSettingsModel(describeTerminal: { _ in nil }, agentsDir: FileManager.default.temporaryDirectory,
+                                        connectors: [], hosts: [host], tools: tools)
+        model.load(hosts: [host.id])
+        #expect(tools.backgroundRead == nil)
+        model.startToolDiscovery(keys: [])
+        #expect(tools.backgroundRead != nil)
+        model.load(hosts: [])
+        #expect(tools.backgroundRead == nil)
+    }
+
     @Test func openingSettingsNeverWaitsForTheLoginShell() async throws {
         let shell = Hanging()
         let tools = ToolEnvironment(

@@ -1422,7 +1422,7 @@ struct AgentHubTests {
     }
 
     @Test(arguments: HandOffOrdering.allCases)
-    func aNonSteeringHandOffWaitsForItsTurnOrItsOwnLimit(_ ordering: HandOffOrdering) async {
+    func aNonSteeringHandOffWaitsUntilAnyTurnStartsOrItsOwnLimit(_ ordering: HandOffOrdering) async {
         let (hub, transport, notices, sleeps) = await gated()
         let limit = Duration.seconds(60)
         let finished = Signal("receipt timer finished")
