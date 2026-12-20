@@ -160,6 +160,8 @@ struct CloudSpeechModelsTests {
             service("openai-elsewhere", .openai, baseUrl: "https://proxy.example.com/v1"),
             service("openrouter", .openaiCompatible, baseUrl: "https://openrouter.ai/api/v1"),
             service("home", .openaiCompatible, baseUrl: "http://192.168.1.20:8000/v1", auth: .none),
+            Connection(id: "gemini-no-command", name: "gemini-no-command", provider: .gemini, model: "",
+                       keyRef: "test.saved-sign-in.gemini-no-command", authMethod: .tokenCommand),
         ]
         for service in services { try repository.upsertConnection(service) }
         let ai = AIServiceSettingsModel(repository: repository, permits: { _ in true },

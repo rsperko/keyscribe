@@ -1662,7 +1662,7 @@ global **Performance** control, **Keep speech recognition ready** (the selected 
 and microphone warm-up behavior), is pinned above the list — the same "global controls above the
 list" placement History uses for its enable/retention controls.
 
-The left list has two persistent sections, after **Cloud** while cloud speech is available (below) —
+The left list has two persistent sections, followed by **Cloud** while cloud speech is available (below) —
 **On This Mac** (usable/downloaded models, including the always-usable system engine) and **Available to Download** (catalog models not yet on disk; a model
 mid-download or verifying stays here until it verifies `Ready`, then promotes). Rows show only names
 plus status; there are no radio controls, per-row actions, or bottom download menu — acquisition is
@@ -1736,8 +1736,8 @@ AI service, and the setup screens say what is sent where.
   speech, then Custom) and **Your AI Services** (saved services that can transcribe and have no cloud model yet,
   signing in with their saved credentials). When a saved service of a hosted provider points at that provider's
   endpoint, has its sign-in saved, and has no cloud model yet, the provider's preview offers that sign-in first
-  (`<service>'s saved API key`), with **A different API key** to add a separate service instead, so a key already
-  saved for rewriting is never pasted again. The read-only preview (`NEW CLOUD MODEL`) shows Endpoint, Sign-in, and
+  (`<service>'s saved API key`, or its token command), with **A different API key** to add a separate service
+  instead, so a key already saved for rewriting need not be pasted again. The read-only preview (`NEW CLOUD MODEL`) shows Endpoint, Sign-in, and
   Model, the disclosure below, a pricing link for a hosted provider, and one **Add Model** action; adding opens the
   model's editor.
 - **Disclosure**, on the preview and in the editor's **Speech for dictation** section: “When it's your speech

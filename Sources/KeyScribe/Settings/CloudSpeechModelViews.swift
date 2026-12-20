@@ -410,7 +410,7 @@ struct CloudSpeechStarterPreview: View {
 
                 Button("Add Model", action: add)
                     .buttonStyle(.borderedProminent)
-                    .accessibilityIdentifier(addID)
+                    .accessibilityIdentifier(savedSignIn.map { AccessibilityID.Settings.Speech.Cloud.addExisting($0.id) } ?? addID)
                 Text(savedSignIn.map(Self.sharedFooter) ?? footer)
                     .font(.caption).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
