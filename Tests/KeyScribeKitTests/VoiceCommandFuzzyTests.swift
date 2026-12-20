@@ -75,6 +75,27 @@ struct VoiceCommandFuzzyTests {
                         windows: .complete([window("Keyscribe")])) == .noMatch("banana"))
     }
 
+    @Test func anAppNameHeardAsTwoWordsStillReachesTheApp() {
+        let finder = App(name: "Finder", bundleId: "com.apple.finder")
+        #expect(resolve("Go to find her, please.", running: [finder]) == .action(.app(finder)))
+        #expect(resolve("switch to find her", running: [finder]) == .action(.app(finder)))
+        #expect(resolve("open find her", installed: [finder]) == .action(.app(finder)))
+        #expect(resolve("go to find out", running: [finder]) == .noMatch("find out"))
+    }
+
+    @Test func wordsThatJoinIntoAnAppNameAreNotACommandWithoutAVerb() {
+        let finder = App(name: "Finder", bundleId: "com.apple.finder")
+        let keynote = App(name: "Keynote", bundleId: "com.apple.iWork.Keynote")
+        let dropbox = App(name: "Dropbox", bundleId: "com.getdropbox.dropbox")
+        let apps = [finder, keynote, dropbox]
+        for phrase in ["I need to find her", "find her", "we had a key note today", "the drop box is full",
+                       "I took notes yesterday", "the daily report is ready", "where did I leave the calculator"] {
+            #expect(resolve(phrase, running: apps, installed: apps) == .notACommand, "\(phrase)")
+        }
+        #expect(resolve("go to key note", running: apps) == .action(.app(keynote)))
+        #expect(resolve("open drop box", installed: apps) == .action(.app(dropbox)))
+    }
+
     @Test func tabsTiedOnTitleInOneBrowserGoToTheLeftmost() {
         let first = tab("Login - oMLX Admin", tab: 1)
         let second = tab("Dashboard - oMLX Admin", tab: 2)

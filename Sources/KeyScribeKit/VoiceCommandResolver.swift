@@ -629,6 +629,7 @@ public enum VoiceCommandResolver {
         reach: VoiceCommandReach, catalog: VoiceCommandCatalog, settle: (([VoiceCommandCandidate]) -> VoiceCommandCandidate?)? = nil
     ) -> VoiceCommandResolution? {
         let spoken = VoiceCommandText.key(target)
+        let heard = [target] + joinedPairs(spoken)
         var nearest: [(candidate: VoiceCommandCandidate, snapped: String, bySite: Bool)] = []
         var nearestDistance = Int.max
         for candidate in pool {
@@ -636,13 +637,17 @@ public enum VoiceCommandResolver {
                 let names = forms(candidate, bySite ? .site(.exact) : .exact)
                 let terms = names.flatMap { [$0] + $0.split(separator: " ").map(String.init) }
                 guard !terms.isEmpty else { continue }
-                let snapped = VoiceCommandText.key(FuzzyCorrector.apply(target, prepared: FuzzyCorrector.prepare(terms)))
-                guard names.contains(where: { form in
-                    [Match.exact, .partial, .words].contains { matches(snapped, form, $0) }
-                }) else { continue }
-                let distance = FuzzyCorrector.levenshtein(VoiceCommandText.compact(spoken), VoiceCommandText.compact(snapped))
-                if distance < nearestDistance { nearest = []; nearestDistance = distance }
-                if distance == nearestDistance { nearest.append((candidate, snapped, bySite)) }
+                let prepared = FuzzyCorrector.prepare(terms)
+                for variant in heard {
+                    let snapped = VoiceCommandText.key(FuzzyCorrector.apply(variant, prepared: prepared))
+                    guard names.contains(where: { form in
+                        [Match.exact, .partial, .words].contains { matches(snapped, form, $0) }
+                    }) else { continue }
+                    let distance = FuzzyCorrector.levenshtein(VoiceCommandText.compact(spoken), VoiceCommandText.compact(snapped))
+                    if distance < nearestDistance { nearest = []; nearestDistance = distance }
+                    if distance == nearestDistance { nearest.append((candidate, snapped, bySite)) }
+                    break
+                }
             }
         }
         for (tierPool, match) in tiers {
@@ -656,6 +661,13 @@ public enum VoiceCommandResolver {
             if let result = settled(hits, target: target, reach: reach, catalog: catalog, settle: settle) { return result }
         }
         return nil
+    }
+
+    private static func joinedPairs(_ spoken: String) -> [String] {
+        let words = spoken.split(separator: " ").map(String.init)
+        return words.indices.dropLast().map { i in
+            (words[..<i] + [words[i] + words[i + 1]] + words[(i + 2)...]).joined(separator: " ")
+        }
     }
 
     private static func firstTier(
