@@ -154,20 +154,19 @@ in `transcribeAndInsert` (`:1647-1675`).
   engine contract assumes local, offline engines (`Sources/KeyScribeKit/SpeechEngine.swift:3-12`), and warm-up,
   self-test and eviction must not reach the uploader. `EngineRegistry.construct` stops on an unknown id
   (`Sources/KeyScribe/Adapters/EngineRegistry.swift:100`), so a cloud model never enters `SpeechModelCatalog`.
-- The controller holds both sources (today it holds one, built at init, `DictationController.swift:55`, `:461`) and
-  chooses one per take at the press, from the app-wide setting, so the recording HUD can show
-  the intended destination from the start.
+- The controller holds both sources and chooses one per take at the press, from the app-wide setting, so the
+  recording HUD can show the intended destination from the start.
 - `acquire` gains what the upload needs and the on-device source ignores: the release-time password-field check (today
   started at `DictationController.swift:1654` and awaited only after the transcript, `:1680-1684`), the capture sample
   rate (`:971`), and the take lease (`lease`, `:1947`; `TakeLease.stillWanted`, `Take/TakeLease.swift:20`), checked
   immediately before the request starts. `beginActing` stays for insertion. Awaiting the release-time check before
   the upload costs cloud takes one bounded AX walk, plus any snapshot adoption or mode probe still running (a browser
-  URL probe is bounded at 0.6 s), all of which on-device takes overlap with transcription. A source that
+  URL probe is bounded at 0.6 s). On-device takes overlap the AX walk with transcription, and the mode settle too when
+  the take carries no recognition bias. A source that
   uploads settles the mode and the press-time field read first (`settleModeAndTarget`) when `acquire` is called with
   `modeSettled: false`; the controller's own settle after `acquire` protects the rewrite, not the upload.
-- The controller takes both sources by injection, so a stub source can test the controller's side of the seam: a stub
-  that returns heard text without settling, while mode resolution is pending, must still see routing use the resolved
-  mode.
+- The controller builds both sources at init, with the cloud uploader injected. When a source returns heard text
+  before the mode settles, the controller settles it after `acquire`, so routing uses the resolved mode.
 - **Request shapes**, as measured (`corpus/accents/cloud.py:131-148`, parsed at `:171-181`): OpenAI-style multipart
   `POST /v1/audio/transcriptions` with `file`, `model`, `response_format=json`; Gemini's transcription model through
   `POST /v1beta/interactions` with the audio inline (base64) and `store: false`. The take's WAV is 32-bit float
