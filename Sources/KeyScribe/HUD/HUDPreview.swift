@@ -280,7 +280,7 @@ enum HUDPreview {
                 title: "Agent", focused: nil, example: "backend", readsReplies: false, canRepeat: false, stages: []))
         case "help-voice":
             .help(SpokenHelp.voiceCommands(
-                title: "Voice Commands", apps: ["Safari", "Notes"],
+                title: "Voice Commands", apps: ["Safari", "Notes"], browser: "Safari",
                 places: [
                     VoiceCommandPlace(name: "Reading list", target: .url("https://example.com/list")),
                     VoiceCommandPlace(name: "Browser", target: .tabSearch),

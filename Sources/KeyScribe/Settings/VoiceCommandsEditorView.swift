@@ -61,12 +61,9 @@ struct VoiceCommandsEditorView: View {
                 .fixedSize(horizontal: false, vertical: true)
                 SettingRow(
                     title: "Find items in apps",
-                    help: "Say “open”, then the app and what you want to find, such as “open Slack general” or “open Chrome weather”. A browser is searched by its open tabs; another app by the items shown in its sidebar, read only when you ask. Some apps, such as Slack, turn on their accessibility support to be read, which stays on until the app quits and can make it use more memory.")
-                {
-                    Toggle("", isOn: Binding(get: { model.findsInApps }, set: model.setFindsInApps))
-                        .labelsHidden()
-                        .accessibilityIdentifier(AccessibilityID.Mode.VoiceCommands.findInApps)
-                }
+                    help: "Say “open”, then the app and what you want to find, such as “open Slack general” or “open Chrome weather”. A browser is searched by its open tabs; another app by the items shown in its sidebar, read only when you ask. Some apps, such as Slack, turn on their accessibility support to be read, which stays on until the app quits and can make it use more memory.",
+                    isOn: Binding(get: { model.findsInApps }, set: model.setFindsInApps),
+                    accessibilityID: AccessibilityID.Mode.VoiceCommands.findInApps)
             }
 
             trySection
@@ -90,14 +87,11 @@ struct VoiceCommandsEditorView: View {
                     title: "Do not save this mode in history",
                     help: CloudSpeechCopy.historyHelp(
                         "When off, History saves what you said, what ran with its input, and any error, which may include text from a script or shortcut.",
-                        excluded: mode.excludeFromHistory, connection: cloudSpeechConnection))
-                {
-                    Toggle("", isOn: Binding(
+                        excluded: mode.excludeFromHistory, connection: cloudSpeechConnection),
+                    isOn: Binding(
                         get: { mode.excludeFromHistory },
-                        set: { var updated = mode; updated.excludeFromHistory = $0; onUpdate(updated) }))
-                        .labelsHidden()
-                        .accessibilityIdentifier(AccessibilityID.Mode.VoiceCommands.excludeFromHistory)
-                }
+                        set: { var updated = mode; updated.excludeFromHistory = $0; onUpdate(updated) }),
+                    accessibilityID: AccessibilityID.Mode.VoiceCommands.excludeFromHistory)
             }
         }
         .formStyle(.grouped)
@@ -209,7 +203,7 @@ struct VoiceCommandsEditorView: View {
             Spacer()
             PaneBadge(place.isTabSearch ? "Tab search" : place.isAppLink ? "App link" : place.isWebPage ? "Web page" : "App")
             Button("Edit…") { edit(place: PlaceDraft(place)) }
-                .accessibilityLabel("Edit place \(place.name)")
+                .accessibilityLabel("Edit \(place.name)")
                 .accessibilityIdentifier(AccessibilityID.Mode.VoiceCommands.placeEdit(VoiceCommandText.key(place.name).replacingOccurrences(of: " ", with: "-")))
         }
     }
@@ -243,7 +237,7 @@ struct VoiceCommandsEditorView: View {
             Button("Edit\u{2026}") {
                 if script.isShortcut { edit(shortcut: ShortcutDraft(script)) } else { edit(script: ScriptDraft(script)) }
             }
-            .accessibilityLabel("Edit action \(script.name)")
+            .accessibilityLabel("Edit \(script.name)")
             .accessibilityIdentifier(AccessibilityID.Mode.VoiceCommands.scriptEdit(VoiceCommandText.key(script.name).replacingOccurrences(of: " ", with: "-")))
         }
     }
@@ -486,6 +480,7 @@ private struct PlaceEditorSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             Text(title).font(.title2.bold())
+                .accessibilityAddTraits(.isHeader)
             Form {
                 whatShouldHappen
                 Section("What will you say?") {
@@ -757,6 +752,7 @@ private struct ScriptEditorSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             Text(draft.originalName == nil ? "Run a Script" : "Edit Command").font(.title2.bold())
+                .accessibilityAddTraits(.isHeader)
             ScrollViewReader { scroll in
                 Form {
                     if draft.originalName == nil {
@@ -1006,6 +1002,7 @@ private struct ShortcutEditorSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             Text(draft.originalName == nil ? "Run a Shortcut" : "Edit Command").font(.title2.bold())
+                .accessibilityAddTraits(.isHeader)
             Form {
                 if draft.originalName == nil {
                     Section { notice }

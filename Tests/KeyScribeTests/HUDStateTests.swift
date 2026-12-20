@@ -651,7 +651,7 @@ struct HUDStateTests {
     @Test func aQuestionIsAnnouncedOnceThenOnlyItsChanges() {
         let prompt = HUDPreview.choicePrompt
         let waiting = HUDState.choice(prompt, status: .waiting(note: nil))
-        #expect(waiting.voiceOverAnnouncement(after: .hidden)?.hasPrefix("Which one?. 1, Personal Mail, Safari") == true)
+        #expect(waiting.voiceOverAnnouncement(after: .hidden)?.hasPrefix("Which one? 1, Personal Mail, Safari") == true)
         let listening = HUDState.choice(prompt, status: .listening(latchedTrigger: nil))
         #expect(listening.voiceOverAnnouncement(after: waiting) == "Recording")
         #expect(waiting.voiceOverAnnouncement(after: listening) == nil)

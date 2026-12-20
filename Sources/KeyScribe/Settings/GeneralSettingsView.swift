@@ -134,13 +134,9 @@ struct GeneralSettingsView: View {
                     SettingRow(
                         title: "Keep other audio unchanged",
                         result: "On this output: \(output.name)",
-                        help: "Turn on only for headphones. Remembered for this output; replies and answers read aloud still lower audio."
-                    ) {
-                        Toggle("Keep other audio unchanged", isOn: model.leavesUnchanged(output))
-                            .labelsHidden()
-                            .toggleStyle(.switch)
-                            .accessibilityIdentifier(AccessibilityID.Settings.General.currentOutputAudio)
-                    }
+                        help: "Turn on only for headphones. Remembered for this output; replies and answers read aloud still lower audio.",
+                        isOn: model.leavesUnchanged(output),
+                        accessibilityID: AccessibilityID.Settings.General.currentOutputAudio)
                 }
             } header: {
                 Text("During dictation")

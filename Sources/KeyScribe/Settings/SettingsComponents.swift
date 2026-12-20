@@ -158,6 +158,7 @@ struct SettingRow<Control: View>: View {
     var reference: HelpTopic? = nil
     var dependencyReason: String? = nil
     var combinesAccessibilityChildren = true
+    var controlProvidesAccessibilityDescription = false
     var controlBelowLabel = false
     var hasError = false
     @ViewBuilder var control: () -> Control
@@ -192,6 +193,7 @@ struct SettingRow<Control: View>: View {
             if let help {
                 Text(help).font(.caption).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityHidden(controlProvidesAccessibilityDescription)
             }
             if let dependencyReason {
                 Label(dependencyReason, systemImage: "info.circle")
@@ -212,6 +214,44 @@ struct SettingRow<Control: View>: View {
         }
         .accessibilityElement(children: .combine)
         .accessibilityLabel(([title, result].compactMap { $0 } + (hasError ? ["Needs attention"] : [])).joined(separator: ", "))
+        .accessibilityHidden(controlProvidesAccessibilityDescription)
+    }
+}
+
+extension SettingRow where Control == SettingSwitch {
+    init(
+        title: String, result: String? = nil, help: String? = nil, reference: HelpTopic? = nil,
+        dependencyReason: String? = nil, isOn: Binding<Bool>, isDisabled: Bool = false, accessibilityID: String
+    ) {
+        self.init(
+            title: title, result: result, help: help, reference: reference, dependencyReason: dependencyReason,
+            combinesAccessibilityChildren: false, controlProvidesAccessibilityDescription: true
+        ) {
+            SettingSwitch(
+                title: title, hint: [result, help].compactMap { $0 }.joined(separator: " "),
+                isOn: isOn, isDisabled: isDisabled, accessibilityID: accessibilityID)
+        }
+    }
+}
+
+struct SettingSwitch: View {
+    let title: String
+    let hint: String
+    let isOn: Binding<Bool>
+    let isDisabled: Bool
+    let accessibilityID: String
+
+    var body: some View {
+        Toggle(title, isOn: isOn)
+            .labelsHidden()
+            .toggleStyle(.switch)
+            .disabled(isDisabled)
+            .accessibilityHint(hint)
+            .accessibilityAction {
+                guard !isDisabled else { return }
+                isOn.wrappedValue.toggle()
+            }
+            .accessibilityIdentifier(accessibilityID)
     }
 }
 
