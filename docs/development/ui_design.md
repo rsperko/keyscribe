@@ -1700,8 +1700,8 @@ failed and Apple Dictation stood in; the app retries in the background and switc
 When neither Apple model covers the language of the Mac (the system language Apple Speech is asked for),
 the entry leaves the list, as it does below macOS 26, once the app has checked, a moment after launch: it is
 not usable there, so it cannot be picked or become the Backup. If it was the active model, the model
-deleting the active one would pick takes over with the replaced-model notice below. When macOS lists no
-languages for either model, the entry stays and the line reads `Apple Speech isn’t available for <language>` and claims no model in use. The fallback is a valid outcome, not a problem, so it is not an
+deleting the active one would pick takes over with the replaced-model notice below, and that choice is
+saved. When macOS lists no languages for one of the two models, the entry stays and the line reads `Apple Speech isn’t available for <language>` and claims no model in use. The fallback is a valid outcome, not a problem, so it is not an
 `IssueText`. Its Languages fact reads `Languages vary by Mac`, because macOS sets that coverage and it
 differs between the two models.
 

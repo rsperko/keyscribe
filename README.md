@@ -44,7 +44,7 @@ Apple Dictation, or the input-source switcher, set the Globe action to "Do Nothi
 Settings > Keyboard, or choose `Right Option` in KeyScribe Settings.
 
 Requirements: macOS 15+ on Apple silicon. Apple Speech, the zero-download system model, requires
-macOS 26+.
+macOS 26+ and a Mac language it covers.
 
 ## Why It Is Different
 

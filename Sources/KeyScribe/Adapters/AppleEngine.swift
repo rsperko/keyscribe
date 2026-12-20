@@ -57,7 +57,7 @@ actor AppleEngine: SpeechEngine {
     static func coversLanguage(_ locale: Locale = Locale.current) async -> Bool {
         let speech = await SpeechTranscriber.supportedLocales
         let dictation = await DictationTranscriber.supportedLocales
-        guard !speech.isEmpty || !dictation.isEmpty else { return true }
+        guard !speech.isEmpty, !dictation.isEmpty else { return true }
         return await resolve(locale: locale, forced: nil).choice.model != nil
     }
 

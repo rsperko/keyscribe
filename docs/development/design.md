@@ -206,7 +206,8 @@ except the system-managed Apple engine:
   own `supportedLocale(equivalentTo:)` and counts only if that model also lists it in
   `supportedLocales` (the mapping alone accepts languages the model cannot run); when neither covers
   the Mac's language (`Locale.current`), the entry leaves the catalog once the app has checked, shortly
-  after launch, so it is never counted usable or made the Backup there. If Apple Speech's download fails, Apple
+  after launch, so from then on it is not counted usable or made the Backup there. Before the check lands
+  it behaves as before: it does not load, and Settings says so. If Apple Speech's download fails, Apple
   Dictation stands in where it covers the language, and the Apple Speech download is retried in the
   background on later dictations, switching over once it succeeds. The choice is resolved once per engine load (`AppleSpeechModelChoice`); Settings
   shows which one is in use and why. Two entries were rejected: no user should pick the older model

@@ -220,7 +220,7 @@ different tradeoff:
 - Use a larger model when accuracy matters more than latency or memory.
 - Use a smaller model when you want the fastest everyday loop.
 - Use a multilingual model when you dictate in more than English.
-- Use Apple Speech only on macOS 26 or later.
+- Use Apple Speech only on macOS 26 or later, where it covers your Mac's language.
 - Use the model self-test and the reference benchmark guide before assuming a model is better for
   your voice.
 
@@ -258,8 +258,9 @@ backup. Apple Speech can't transcribe every language: it appears in **Speech Mod
 covers your Mac's language, so where it's missing, keep a downloaded model that covers your language.
 If no backup is left, dictation stops with "Cloud speech needs a backup model on this Mac" until you
 download one. Apple Speech downloads its language files from Apple the
-first time it's used, so dictate once while online before you rely on it offline. On macOS 15, you
-can't delete the last downloaded model while cloud speech is current.
+first time it's used, so dictate once while online before you rely on it offline. On macOS 15, or
+where Apple Speech doesn't cover your language, you can't delete the last downloaded model while
+cloud speech is current.
 
 ## 6. Add optional rewrite only when you want finished text
 

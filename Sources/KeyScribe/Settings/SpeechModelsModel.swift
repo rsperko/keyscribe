@@ -198,7 +198,7 @@ final class SpeechModelsModel: ObservableObject {
         set = SpeechModelSet(catalog: catalog, installed: set.installed, activeId: previousActiveId, failed: set.failed)
         if set.replaceUnknownActive() {
             replacedActiveId = previousActiveId
-            if isEngineUsable(set.activeId) { onActiveChange(set.activeId) }
+            onActiveChange(set.activeId)
         }
         rebuild()
         Task { await refreshModelStatuses() }

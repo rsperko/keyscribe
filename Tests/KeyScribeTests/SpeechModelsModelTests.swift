@@ -228,7 +228,7 @@ final class SpeechModelsModelTests: XCTestCase {
         model.refreshCatalog(EngineRegistry.availableCatalog.filter { $0.id != "apple" })
 
         XCTAssertFalse(model.isEngineUsable("apple"))
-        XCTAssertEqual(recorder.activeChanges, [])
+        XCTAssertEqual(recorder.activeChanges, [SpeechModelCatalog.defaultEnglishId])
         XCTAssertFalse(model.activeEngineUsable)
         XCTAssertEqual(model.activeNotice, "Apple Speech isn’t available on this Mac. Download a model to keep dictating.")
     }

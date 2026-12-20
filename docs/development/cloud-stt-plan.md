@@ -330,7 +330,8 @@ configured model with Apple Speech as the automatic backup.
   system language outside both (Bulgarian or Estonian, for example) has no Apple Speech. Shortly after launch the
   app checks `Locale.current`, the language the engine asks for, against both lists
   (`EngineRegistry.withdrawAppleSpeechIfLanguageUncovered`); outside both, Apple Speech leaves the catalog, so it is
-  not usable, not offered, and not the Backup, and an active Apple Speech hands over as a deleted active model would.
+  not usable, not offered, and not the Backup, and an active Apple Speech hands over and saves the replacement as
+  launch does for a saved model this Mac can't run. If either list comes back empty, Apple Speech stays as before.
 - **macOS 15: not available.** The minimum is macOS 15 (`Package.swift`), where neither API exists and
   `EngineRegistry.availableCatalog` leaves Apple Speech out. The older `SFSpeechRecognizer` would need a new engine,
   the Speech Recognition permission (the app declares none), and on-device support that depends on Dictation
