@@ -30,6 +30,7 @@ final class FirstRunController: NSObject, NSWindowDelegate {
         testConnection: @escaping (Connection, String?) async -> ConnectionTestState = { await ConnectionTester.shared.test($0, apiKey: $1) },
         onRelaunch: @escaping () -> Void = {},
         tapActive: @escaping () -> Bool = { true },
+        offersCloudSpeechLater: Bool = false,
         onComplete: @escaping () -> Void
     ) {
         self.onComplete = onComplete
@@ -44,6 +45,7 @@ final class FirstRunController: NSObject, NSWindowDelegate {
         model.onReadyToDictate = onReadyToDictate
         model.onRelaunch = onRelaunch
         model.tapActive = tapActive
+        model.offersCloudSpeechLater = offersCloudSpeechLater
     }
 
     func noteDictation(_ completion: DictationCompletion) { model.noteDictation(completion) }
@@ -189,6 +191,7 @@ final class FirstRunModel: ObservableObject {
     var onReadyToDictate: () -> Void = {}
     var onRelaunch: () -> Void = {}
     var tapActive: () -> Bool = { true }
+    var offersCloudSpeechLater = false
     @Published var needsRelaunch = false
     @Published private(set) var relaunchFailed = false
     private(set) var pollTask: Task<Void, Never>?

@@ -112,6 +112,7 @@ final class CloudSpeechModelsModel: ObservableObject {
     }
 
     var current: Row? { savedModels.first { $0.choice == stt.cloud } }
+    var currentConnectionName: String? { current?.connection.name }
     var backupID: String { stt.engine }
     var backupName: String { SpeechModelCatalog.entry(for: stt.engine)?.displayName ?? stt.engine }
     var currentLabel: String { current?.menuTitle ?? CloudSpeechCopy.localModel(backupName) }

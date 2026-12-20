@@ -133,8 +133,25 @@ final class AIServiceSettingsModel: ObservableObject {
 
     func rewriteModelLabel(for connection: Connection) -> String? {
         guard speechModel(for: connection) != nil else { return nil }
-        let model = connection.model.trimmingCharacters(in: .whitespacesAndNewlines)
-        return "Rewrite: \(model.isEmpty ? "not set" : model)"
+        return CloudSpeechCopy.rewriteLine(model: connection.model)
+    }
+
+    func summary(for connection: Connection) -> String {
+        CloudSpeechCopy.serviceSummary(
+            service: serviceLabel(connection), rewriteModel: connection.model,
+            speechModel: speechModel(for: connection)?.model)
+    }
+
+    func deleteMessage(for connection: Connection) -> String {
+        let dependents = dependentModeNames(of: connection)
+        let list = dependents.joined(separator: ", ")
+        let modes: String? = switch dependents.count {
+        case 0: nil
+        case 1: "The \(list) mode uses this service and will stop rewriting until you point it at another service."
+        default: "\(dependents.count) modes use this service (\(list)) and will stop rewriting until you point them at another service."
+        }
+        let base = "Its connection settings and API key will be removed. This cannot be undone."
+        return [speechDeleteWarning(for: connection), modes, base].compactMap { $0 }.joined(separator: " ")
     }
 
     func canDeleteWithCloudModel(_ connection: Connection) -> Bool {
@@ -466,7 +483,7 @@ struct AIServiceSettingsView: View {
                         let status = rowStatus(connection)
                         PaneListRow(
                             title: connection.name,
-                            subtitle: "\(serviceLabel(connection)) · \(connection.model)",
+                            subtitle: model.summary(for: connection),
                             status: PaneRowStatus(text: status.text, systemImage: status.icon, style: status.style),
                             trailing: {
                                 if model.connections.count > 1, model.isUnused(connection) {
@@ -516,7 +533,7 @@ struct AIServiceSettingsView: View {
                 .accessibilityIdentifier(AccessibilityID.Settings.AI.deleteConfirmCancel)
         } message: {
             if let connection = pendingDelete {
-                Text(deleteMessage(for: connection))
+                Text(model.deleteMessage(for: connection))
             }
         }
         .confirmationDialog(
@@ -548,6 +565,7 @@ struct AIServiceSettingsView: View {
                 connection: connection, hasKey: model.hasKey(connection), permits: model.permits,
                 dependentModeNames: model.dependentModeNames(of: connection),
                 usedForSpeech: model.isCurrentSpeechModel(connection),
+                speechModel: model.speechModel(for: connection)?.model,
                 testState: model.testState(for: connection.id),
                 modelSuggestions: model.modelSuggestions(for: connection.id),
                 modelDiscoveryState: model.modelDiscoveryState(for: connection.id),
@@ -566,17 +584,6 @@ struct AIServiceSettingsView: View {
                 "No AI services", systemImage: "wand.and.stars",
                 description: Text("Add a connection to your own AI provider to use cloud rewrite in a mode."))
         }
-    }
-
-    private func deleteMessage(for connection: Connection) -> String {
-        let base = "Its connection settings and API key will be removed. This cannot be undone."
-        let dependents = model.dependentModeNames(of: connection)
-        guard !dependents.isEmpty else { return base }
-        let list = dependents.joined(separator: ", ")
-        let lead = dependents.count == 1
-            ? "The \(list) mode uses this service and will stop rewriting until you point it at another service."
-            : "\(dependents.count) modes use this service (\(list)) and will stop rewriting until you point them at another service."
-        return "\(lead) \(base)"
     }
 
     private func rowStatus(_ connection: Connection) -> AIServiceStatus {
@@ -683,6 +690,7 @@ struct AIServiceEditor: View {
     let permits: (Connection) -> Bool
     var dependentModeNames: [String] = []
     var usedForSpeech = false
+    var speechModel: String? = nil
     var speech: CloudSpeechEditorContent? = nil
     let testState: ConnectionTestState?
     let modelSuggestions: [String]
@@ -707,6 +715,7 @@ struct AIServiceEditor: View {
         permits: @escaping (Connection) -> Bool,
         dependentModeNames: [String] = [],
         usedForSpeech: Bool = false,
+        speechModel: String? = nil,
         speech: CloudSpeechEditorContent? = nil,
         testState: ConnectionTestState?,
         modelSuggestions: [String],
@@ -727,6 +736,7 @@ struct AIServiceEditor: View {
         self.permits = permits
         self.dependentModeNames = dependentModeNames
         self.usedForSpeech = usedForSpeech
+        self.speechModel = speechModel
         self.speech = speech
         self.testState = testState
         self.modelSuggestions = modelSuggestions
@@ -758,6 +768,7 @@ struct AIServiceEditor: View {
                 permits: permits,
                 dependentModeNames: dependentModeNames,
                 usedForSpeech: usedForSpeech,
+                speechModel: speechModel,
                 speech: speech,
                 testState: testState,
                 reasoningSummary: reasoningSummary,
@@ -776,10 +787,10 @@ struct AIServiceEditor: View {
         }
         .onChange(of: modelReasoning) { _, reasoning in draft.modelReasoning = reasoning }
         .onChange(of: modelDiscoveryState) { _, _ in refreshDraft(from: connection) }
-        .confirmationDialog("Change AI service?", isPresented: Binding(
+        .confirmationDialog(presentation == .speech ? "Change this server?" : "Change AI service?", isPresented: Binding(
             get: { pendingBoundaryConnection != nil },
             set: { if !$0 { cancelCredentialBoundary() } }), titleVisibility: .visible) {
-                Button("Change Service", role: .destructive) { confirmCredentialBoundary() }
+                Button(presentation == .speech ? "Change Server" : "Change Service", role: .destructive) { confirmCredentialBoundary() }
                 Button("Cancel", role: .cancel) { cancelCredentialBoundary() }
             } message: {
                 Text(credentialBoundaryMessage)
@@ -789,13 +800,14 @@ struct AIServiceEditor: View {
     // The saved key is always removed here (this dialog only fires when one existed) — the destination
     // decides whether a new one is even wanted.
     private var credentialBoundaryMessage: String {
-        switch pendingBoundaryConnection?.authMethod {
+        let subject = presentation == .speech ? "This server" : "This service"
+        return switch pendingBoundaryConnection?.authMethod {
         case .some(.tokenCommand):
-            "Continuing removes the saved API key. This service signs in with its token command instead."
+            "Continuing removes the saved API key. \(subject) signs in with its token command instead."
         case .some(.none):
-            "Continuing removes the saved API key. This service connects without a key."
+            "Continuing removes the saved API key. \(subject) connects without a key."
         case .some(.apiKey), nil:
-            "Continuing removes the saved API key. Enter a new key before this service can be used."
+            "Continuing removes the saved API key. Enter a new key before \(subject.lowercased()) can be used."
         }
     }
 

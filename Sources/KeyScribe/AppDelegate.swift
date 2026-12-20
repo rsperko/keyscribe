@@ -1409,7 +1409,8 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
             // The full onboarding wizard resumes itself after the permission relaunch; the
             // permissions-only repair flow (reached from Settings) stays a permissions-only relaunch.
             onRelaunch: { [weak self] in self?.relaunchForPermissionSetup(resumeOnboarding: !permissionsOnly) },
-            tapActive: { [weak self] in self?.hotkey?.isTapActive ?? false }
+            tapActive: { [weak self] in self?.hotkey?.isTapActive ?? false },
+            offersCloudSpeechLater: speechModels?.cloudModels?.isAvailable == true
         ) { [weak self] in
             guard let self else { return }
             UserDefaults.standard.set(true, forKey: firstRunKey)

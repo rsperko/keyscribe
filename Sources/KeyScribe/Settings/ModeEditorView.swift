@@ -21,6 +21,7 @@ struct ModeEditorView: View {
     let onDelete: () -> Void
     var agents: AgentsSettingsModel?
     var sharedVocabularyNames: [String] = []
+    var cloudSpeechConnection: String? = nil
 
     private var bind: ModeBinding { ModeBinding(mode: mode, onUpdate: onUpdate) }
     private var trigger: ModeTrigger {
@@ -48,18 +49,22 @@ struct ModeEditorView: View {
                     title: "Rewrite instructions before sending",
                     serviceTitle: "Rewrite service"),
                 hidesSensitiveText: privacyMode,
-                leavesOutOfHistory: bind.binding(\.excludeFromHistory))
+                leavesOutOfHistory: bind.binding(\.excludeFromHistory),
+                cloudSpeechConnection: cloudSpeechConnection)
         }
     }
 
     private var systemBody: some View {
         Form {
             Section {
-                PaneDetailHeader(
-                    systemImage: "square.stack.3d.up",
-                    title: mode.name,
-                    subtitle: ModeSummary.whenRuns(mode),
-                    badges: { PaneBadge("Built in") })
+                VStack(alignment: .leading, spacing: 10) {
+                    PaneDetailHeader(
+                        systemImage: "square.stack.3d.up",
+                        title: mode.name,
+                        subtitle: ModeSummary.whenRuns(mode),
+                        badges: { PaneBadge("Built in") })
+                    speechFact
+                }
             }
 
             Section("How to start Plain Dictation") {
@@ -97,7 +102,7 @@ struct ModeEditorView: View {
                 nonPasteInsertionNotice
                 SettingRow(
                     title: "Do not save this mode in history",
-                    help: "When on, Plain Dictation\u{2019}s dictations are never written to History. Other modes follow your History setting.")
+                    help: historyHelp("When on, Plain Dictation\u{2019}s dictations are never written to History. Other modes follow your History setting."))
                 {
                     Toggle("", isOn: bind.binding(\.excludeFromHistory)).labelsHidden()
                         .accessibilityIdentifier(AccessibilityID.Mode.Editor.excludeFromHistory)
@@ -167,7 +172,7 @@ struct ModeEditorView: View {
                 if !mode.answersAloud { nonPasteInsertionNotice }
                 SettingRow(
                     title: "Do not save this mode in history",
-                    help: "When on, this mode\u{2019}s dictations are never written to History. Other modes follow your History setting.")
+                    help: historyHelp("When on, this mode\u{2019}s dictations are never written to History. Other modes follow your History setting."))
                 {
                     Toggle("", isOn: bind.binding(\.excludeFromHistory)).labelsHidden()
                         .accessibilityIdentifier(AccessibilityID.Mode.Editor.excludeFromHistory)
@@ -221,26 +226,41 @@ struct ModeEditorView: View {
                     : mode.source == .selection
                     ? "Replaces the selected text using your spoken instruction"
                     : (mode.commands.liveEdits ? "Dictation with spoken edits" : "Plain dictation"))
+                speechFact
                 summaryLine("Text goes", boundarySummary)
             }
         }
         .padding(.vertical, 2)
     }
 
+    @ViewBuilder private var speechFact: some View {
+        if let cloudSpeechConnection {
+            summaryLine("Speech", CloudSpeechCopy.modeFact(connection: cloudSpeechConnection))
+                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier(AccessibilityID.Mode.Editor.speechFact)
+        }
+    }
+
     private func summaryLine(_ title: String, _ value: String) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             Text(title).font(.caption).foregroundStyle(.secondary).frame(width: 72, alignment: .leading)
-            Text(value).font(.callout)
+            Text(value).font(.callout).fixedSize(horizontal: false, vertical: true)
         }
     }
 
     private var boundarySummary: String {
-        guard let rewrite = mode.aiRewrite else { return DataBoundary.onThisMacLabel }
+        guard let rewrite = mode.aiRewrite else {
+            return DataBoundary(mode: mode, cloudSpeech: cloudSpeechConnection != nil).modeListLabel
+        }
         guard !rewrite.connection.isEmpty else { return "Needs AI service" }
         guard let name = connections.first(where: { $0.id == rewrite.connection })?.name else {
             return "AI service missing"
         }
         return DataBoundary(mode: mode).editorServiceLabel(name)
+    }
+
+    private func historyHelp(_ help: String) -> String {
+        CloudSpeechCopy.historyHelp(help, excluded: mode.excludeFromHistory, connection: cloudSpeechConnection)
     }
 
     private var modeVocabularyRow: ModeVocabularyRow {
@@ -327,7 +347,9 @@ struct ModeEditorView: View {
                 if !mode.answersAloud { contextRows }
                 SettingRow(
                     title: "Hide recognizable sensitive text",
-                    help: "Replaces recognizable sensitive text with tokens before the request and restores it on this Mac. Pattern matching can miss content, so it doesn\u{2019}t make every secret safe to send. It turns all context off.",
+                    help: CloudSpeechCopy.redactionHelp(
+                        "Replaces recognizable sensitive text with tokens before the request and restores it on this Mac. Pattern matching can miss content, so it doesn\u{2019}t make every secret safe to send. It turns all context off.",
+                        connection: cloudSpeechConnection),
                     dependencyReason: mode.commands.privacy ? "All context is off while this is on." : nil)
                 {
                     Toggle("", isOn: privacyMode).labelsHidden()
@@ -341,7 +363,7 @@ struct ModeEditorView: View {
         SettingRow(
             title: "Send app details",
             help: "Sends the front app\u{2019}s name as reference, never as commands. A browser\u{2019}s URL is never sent.",
-            dependencyReason: mode.commands.privacy ? "Off while best-effort redaction sends only the redacted dictation." : nil)
+            dependencyReason: mode.commands.privacy ? "Off while best-effort redaction sends only the redacted dictation for rewrite." : nil)
         {
             Toggle("", isOn: bind.contextBinding(\.app)).labelsHidden().disabled(mode.commands.privacy)
                 .accessibilityIdentifier(AccessibilityID.Mode.Editor.Context.app)
@@ -349,7 +371,7 @@ struct ModeEditorView: View {
         SettingRow(
             title: "Send text before the cursor",
             help: "Sends a short excerpt of the text before the cursor so the rewrite matches its voice. Native text fields only; browsers expose nothing.",
-            dependencyReason: mode.commands.privacy ? "Off while best-effort redaction sends only the redacted dictation." : nil)
+            dependencyReason: mode.commands.privacy ? "Off while best-effort redaction sends only the redacted dictation for rewrite." : nil)
         {
             Toggle("", isOn: bind.contextBinding(\.precedingText)).labelsHidden().disabled(mode.commands.privacy)
                 .accessibilityIdentifier(AccessibilityID.Mode.Editor.Context.precedingText)

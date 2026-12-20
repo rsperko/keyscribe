@@ -182,6 +182,10 @@ struct CloudSpeechModelsTests {
         #expect(ai.isCurrentSpeechModel(saved))
         #expect(ai.speechDeleteWarning(for: saved) == "Your speech model uses this service; speech switches to Apple Speech on this Mac.")
         if saved.model.isEmpty { #expect(ai.rewriteModelLabel(for: saved) == "Rewrite: not set") }
+        #expect(ai.summary(for: saved) == "Speech: gemini-transcribe-1\n\(ai.rewriteModelLabel(for: saved) ?? "")")
+        let modeWarning = situation == "mode"
+            ? " The Sample mode uses this service and will stop rewriting until you point it at another service." : ""
+        #expect(ai.deleteMessage(for: saved) == "Your speech model uses this service; speech switches to Apple Speech on this Mac.\(modeWarning) Its connection settings and API key will be removed. This cannot be undone.")
         #expect(AIServiceStatus.derive(connection: saved, testState: nil, hasKey: false, permits: { _ in true },
                                        hasSpeechModel: true).text == "No key set")
         let removesConnection = situation == "unused" || situation == "delete service"

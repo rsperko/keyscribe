@@ -11,6 +11,7 @@ struct VoiceCommandsEditorView: View {
     var onEditVocabulary: () -> Void = {}
     var sharedVocabularyNames: [String] = []
     var readsReplies = false
+    var cloudSpeechConnection: String? = nil
     @State private var editing: PlaceDraft?
     @State private var editingScript: ScriptDraft?
     @State private var editingShortcut: ShortcutDraft?
@@ -80,7 +81,9 @@ struct VoiceCommandsEditorView: View {
             Section("Result handling") {
                 SettingRow(
                     title: "Do not save this mode in history",
-                    help: "When off, History saves what you said, what ran with its input, and any error, which may include text from a script or shortcut.")
+                    help: CloudSpeechCopy.historyHelp(
+                        "When off, History saves what you said, what ran with its input, and any error, which may include text from a script or shortcut.",
+                        excluded: mode.excludeFromHistory, connection: cloudSpeechConnection))
                 {
                     Toggle("", isOn: Binding(
                         get: { mode.excludeFromHistory },

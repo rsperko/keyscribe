@@ -130,4 +130,19 @@ struct DataBoundaryTests {
         #expect(answer.modeListLabel == "Cloud answer")
         #expect(answer.badges == ["Cloud answer", "Best-effort redaction"])
     }
+
+    @Test func modesWithoutARewriteStopClaimingOnThisMacWhileSpeechGoesToTheCloud() {
+        var mode = Mode.direct
+        #expect(DataBoundary(mode: mode, cloudSpeech: false).modeListLabel == "On this Mac")
+        #expect(DataBoundary(mode: mode, cloudSpeech: true).modeListLabel == "No cloud rewrite")
+        #expect(DataBoundary(mode: mode, cloudSpeech: false).templateRunsLabel == "On this Mac")
+        #expect(DataBoundary(mode: mode, cloudSpeech: true).templateRunsLabel == "No cloud rewrite")
+        mode.output = .agent
+        #expect(DataBoundary(mode: mode, cloudSpeech: true).modeListLabel == "Sends to agent")
+        mode.aiRewrite = .init(connection: "service", prompt: "test")
+        #expect(DataBoundary(mode: mode, cloudSpeech: true).modeListLabel == "Cloud rewrite, sends to agent")
+        #expect(DataBoundary(mode: mode, cloudSpeech: true).templateRunsLabel == "Needs an AI service")
+        mode.output = .cursor
+        #expect(DataBoundary(mode: mode, cloudSpeech: true).modeListLabel == "Cloud rewrite")
+    }
 }

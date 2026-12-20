@@ -6,6 +6,8 @@ struct ModesSettingsView: View {
     @ObservedObject var model: ModesSettingsModel
     var brokenConnectionIds: Set<String> = []
     var agentHasError = false
+    var cloudSpeechConnection: String? = nil
+    var onOpenSpeechModels: () -> Void = {}
     var onEditVocabulary: (String) -> Void = { _ in }
     @EnvironmentObject private var recordingState: HotkeyRecordingState
     @State private var modePendingDelete: Mode?
@@ -39,22 +41,28 @@ struct ModesSettingsView: View {
 
     private var paneBody: some View {
         HStack(spacing: 0) {
-            List(selection: $selection) {
-                Section {
-                    ForEach(model.modes) { mode in
-                        ModeSummaryRow(mode: mode, issue: issue(for: mode))
-                            .tag(mode.id)
-                            .accessibilityIdentifier(AccessibilityID.Mode.List.row(mode.id))
-                    }
-                } header: {
-                    PaneListSectionHeader("Your Modes")
+            VStack(spacing: 0) {
+                if let cloudSpeechConnection {
+                    ModesCloudSpeechLine(connection: cloudSpeechConnection, onOpen: onOpenSpeechModels)
+                    Divider()
                 }
-            }
-            .accessibilityIdentifier(AccessibilityID.Mode.List.list)
-            .paneListActionBar {
-                Button("Add Mode…", systemImage: "plus") { showingAddMode = true }
-                    .buttonStyle(.borderless)
-                    .accessibilityIdentifier(AccessibilityID.Mode.List.add)
+                List(selection: $selection) {
+                    Section {
+                        ForEach(model.modes) { mode in
+                            ModeSummaryRow(mode: mode, issue: issue(for: mode), cloudSpeech: cloudSpeechConnection != nil)
+                                .tag(mode.id)
+                                .accessibilityIdentifier(AccessibilityID.Mode.List.row(mode.id))
+                        }
+                    } header: {
+                        PaneListSectionHeader("Your Modes")
+                    }
+                }
+                .accessibilityIdentifier(AccessibilityID.Mode.List.list)
+                .paneListActionBar {
+                    Button("Add Mode…", systemImage: "plus") { showingAddMode = true }
+                        .buttonStyle(.borderless)
+                        .accessibilityIdentifier(AccessibilityID.Mode.List.add)
+                }
             }
             .disabled(recordingState.isRecording)
             .frame(width: PaneMetrics.listWidth)
@@ -75,7 +83,8 @@ struct ModesSettingsView: View {
                                     onMoveShortcut: model.proposeMove(to:), model: model.voiceCommands,
                                     onEditVocabulary: { onEditVocabulary(mode.id) },
                                     sharedVocabularyNames: model.sharedVocabularyNames(for: mode),
-                                    readsReplies: model.readsAgentReplies)
+                                    readsReplies: model.readsAgentReplies,
+                                    cloudSpeechConnection: cloudSpeechConnection)
                             } else {
                                 ModeEditorView(
                                     mode: mode, allModes: model.modes,
@@ -93,7 +102,8 @@ struct ModesSettingsView: View {
                                     onEditVocabulary: { onEditVocabulary(mode.id) },
                                     onDelete: { modePendingDelete = mode },
                                     agents: model.agents,
-                                    sharedVocabularyNames: model.sharedVocabularyNames(for: mode))
+                                    sharedVocabularyNames: model.sharedVocabularyNames(for: mode),
+                                    cloudSpeechConnection: cloudSpeechConnection)
                             }
                         }
                         .disabled(model.loadFailure(for: mode.id) != nil)
@@ -113,6 +123,7 @@ struct ModesSettingsView: View {
         .sheet(isPresented: $showingAddMode) {
             AddModeChooser(
                 templates: model.allTemplates,
+                cloudSpeech: cloudSpeechConnection != nil,
                 onAddBlank: {
                     model.create()
                     showingAddMode = false
@@ -190,8 +201,48 @@ struct ModesSettingsView: View {
     }
 }
 
+private struct ModesCloudSpeechLine: View {
+    let connection: String
+    let onOpen: () -> Void
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
+            Image(systemName: "cloud").foregroundStyle(.secondary)
+                .accessibilityHidden(true)
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .firstTextBaseline, spacing: 4) {
+                    fact.fixedSize()
+                    Text("·").foregroundStyle(.tertiary).accessibilityHidden(true)
+                    link
+                }
+                VStack(alignment: .leading, spacing: 2) {
+                    fact.fixedSize(horizontal: false, vertical: true)
+                    link
+                }
+            }
+            Spacer(minLength: 0)
+        }
+        .font(.callout)
+        .padding(10)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier(AccessibilityID.Mode.List.cloudSpeech)
+    }
+
+    private var fact: some View {
+        Text(CloudSpeechCopy.everyMode(connection: connection)).foregroundStyle(.secondary)
+    }
+
+    private var link: some View {
+        Button("Speech Models", action: onOpen)
+            .buttonStyle(.link)
+            .fixedSize()
+            .accessibilityIdentifier(AccessibilityID.Mode.List.cloudSpeechOpen)
+    }
+}
+
 private struct AddModeChooser: View {
     let templates: [Mode]
+    let cloudSpeech: Bool
     let onAddBlank: () -> Void
     let onAddTemplate: (Mode) -> Void
     let onCancel: () -> Void
@@ -217,7 +268,7 @@ private struct AddModeChooser: View {
                 .frame(width: 220)
 
                 if let template = selectedTemplate {
-                    ModeStarterPreview(template: template) { onAddTemplate(template) }
+                    ModeStarterPreview(template: template, cloudSpeech: cloudSpeech) { onAddTemplate(template) }
                 } else {
                     ContentUnavailableView("No templates available", systemImage: "square.stack.3d.up")
                 }
@@ -239,6 +290,7 @@ private struct AddModeChooser: View {
 
 private struct ModeStarterPreview: View {
     let template: Mode
+    let cloudSpeech: Bool
     let onAdd: () -> Void
 
     var body: some View {
@@ -259,7 +311,7 @@ private struct ModeStarterPreview: View {
                     }
                     GridRow {
                         Text("Runs").foregroundStyle(.secondary)
-                        Text(DataBoundary(mode: template).templateRunsLabel)
+                        Text(DataBoundary(mode: template, cloudSpeech: cloudSpeech).templateRunsLabel)
                     }
                 }
                 .font(.callout)
@@ -361,6 +413,7 @@ private struct ModeFileNotice: View {
 private struct ModeSummaryRow: View {
     let mode: Mode
     var issue: ModeSummaryIssue?
+    var cloudSpeech = false
 
     var body: some View {
         PaneListRow(title: mode.name, subtitle: summary, badges: {
@@ -381,7 +434,7 @@ private struct ModeSummaryRow: View {
     }
 
     private var destination: String {
-        DataBoundary(mode: mode).modeListLabel
+        DataBoundary(mode: mode, cloudSpeech: cloudSpeech).modeListLabel
     }
 }
 

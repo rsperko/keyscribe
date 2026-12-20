@@ -216,18 +216,18 @@ struct AddCloudModelChooser: View {
             HStack(alignment: .top, spacing: 16) {
                 List(selection: $selection) {
                     Section("Providers") {
-                        ForEach(presets) { preset in
-                            Text(preset.pickerLabel).tag(Choice.preset(preset.id))
+                        ForEach(presets, id: \.presetChoice) { preset in
+                            Text(preset.pickerLabel).tag(preset.presetChoice)
                         }
                     }
                     if !existing.isEmpty {
                         Section("Your AI Services") {
-                            ForEach(existing) { connection in
+                            ForEach(existing, id: \.existingChoice) { connection in
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(connection.name)
                                     Text(serviceLabel(connection)).font(.caption).foregroundStyle(.secondary)
                                 }
-                                .tag(Choice.existing(connection.id))
+                                .tag(connection.existingChoice)
                             }
                         }
                     }
@@ -264,6 +264,14 @@ struct AddCloudModelChooser: View {
             EmptyView()
         }
     }
+}
+
+private extension ConnectionPreset {
+    var presetChoice: AddCloudModelChooser.Choice { .preset(id) }
+}
+
+private extension Connection {
+    var existingChoice: AddCloudModelChooser.Choice { .existing(id) }
 }
 
 struct CloudSpeechStarterPreview: View {

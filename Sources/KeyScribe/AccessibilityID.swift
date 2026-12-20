@@ -217,6 +217,7 @@ enum AccessibilityID {
                 static let replaceKey = "settings.ai.editor.replaceKey"
                 static let tokenCommand = "settings.ai.editor.tokenCommand"
                 static let model = "settings.ai.editor.model"
+                static let speechModel = "settings.ai.editor.speechModel"
                 static let fetchModels = "settings.ai.editor.fetchModels"
                 static let foundModel = "settings.ai.editor.foundModel"
                 static let getKeyLink = "settings.ai.editor.getKeyLink"
@@ -266,6 +267,8 @@ enum AccessibilityID {
             static let moveShortcutConfirm = "mode.list.moveShortcut.confirm"
             static let moveShortcutCancel = "mode.list.moveShortcut.cancel"
             static let moveShortcutUndo = "mode.list.moveShortcut.undo"
+            static let cloudSpeech = "mode.list.cloudSpeech"
+            static let cloudSpeechOpen = "mode.list.cloudSpeech.open"
             static func row(_ modeID: String) -> String { "mode.list.row.\(modeID)" }
             static func starterRow(_ seedID: String) -> String { "mode.list.starter.\(seedID)" }
         }
@@ -468,6 +471,7 @@ enum AccessibilityID {
             static let fragmentReveal = "mode.editor.fragmentReveal"
             static let fragmentDone = "mode.editor.fragmentDone"
             static let privacy = "mode.editor.privacy"
+            static let speechFact = "mode.editor.speechFact"
             static let excludeFromHistory = "mode.editor.excludeFromHistory"
             static let trimTrailingPunctuation = "mode.editor.trimTrailingPunctuation"
             static let numbersAsDigits = "mode.editor.numbersAsDigits"
@@ -518,6 +522,7 @@ enum AccessibilityID {
             static let enginePicker = "firstrun.model.enginePicker"
             static let progress = "firstrun.model.progress"
             static let download = "firstrun.model.download"
+            static let cloudLater = "firstrun.model.cloudLater"
         }
 
         enum Permissions {
@@ -735,7 +740,7 @@ enum AccessibilityID {
         Settings.AI.deleteConfirmCancel, Settings.AI.connectOfferConnect, Settings.AI.connectOfferDismiss,
         Settings.AI.Editor.name, Settings.AI.Editor.provider, Settings.AI.Editor.baseURL,
         Settings.AI.Editor.auth, Settings.AI.Editor.apiKey, Settings.AI.Editor.saveKey, Settings.AI.Editor.replaceKey,
-        Settings.AI.Editor.tokenCommand, Settings.AI.Editor.model, Settings.AI.Editor.fetchModels,
+        Settings.AI.Editor.tokenCommand, Settings.AI.Editor.model, Settings.AI.Editor.speechModel, Settings.AI.Editor.fetchModels,
         Settings.AI.Editor.foundModel, Settings.AI.Editor.getKeyLink, Settings.AI.Editor.connectionOptions,
         Settings.AI.Editor.rewriteSettings,
         Settings.AI.Editor.reasoning, Settings.AI.Editor.outputRoom,
@@ -763,6 +768,7 @@ enum AccessibilityID {
         Mode.Agents.aboutReadingReplies, Mode.Agents.spokenResultCustomization, Mode.Agents.search,
         Mode.Agents.conversationDetail, Mode.Agents.example, Mode.Agents.conversationDetails,
         Mode.List.list, Mode.List.add, Mode.List.addBlank, Mode.List.chooserCancel,
+        Mode.List.cloudSpeech, Mode.List.cloudSpeechOpen, Mode.Editor.speechFact,
         Mode.List.deleteConfirmConfirm, Mode.List.deleteConfirmCancel,
         Mode.List.moveShortcutConfirm, Mode.List.moveShortcutCancel, Mode.List.moveShortcutUndo,
         Mode.Editor.name, Mode.Editor.enabled, Mode.Editor.shortcutWell, Mode.Editor.pressStyle, Mode.Editor.usePressStyleDefault,
@@ -787,7 +793,7 @@ enum AccessibilityID {
         Mode.Editor.Recognition.editVocabulary,
         FirstRun.Intro.getStarted,
         FirstRun.Model.advancedDisclosure, FirstRun.Model.enginePicker, FirstRun.Model.progress,
-        FirstRun.Model.download,
+        FirstRun.Model.download, FirstRun.Model.cloudLater,
         FirstRun.Permissions.skip, FirstRun.Permissions.done, FirstRun.Permissions.relaunch,
         FirstRun.Permissions.relaunchFailed, FirstRun.Permissions.continue,
         FirstRun.TryIt.field, FirstRun.TryIt.skip, FirstRun.TryIt.done,

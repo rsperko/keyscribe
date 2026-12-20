@@ -62,6 +62,34 @@ struct CloudSpeechTests {
         #expect(CloudSpeechCopy.localModel("Apple Speech") == "Apple Speech (on this Mac)")
     }
 
+    @Test func speechCopyNamesTheServiceTheVoiceGoesTo() {
+        #expect(CloudSpeechCopy.everyMode(connection: "Gemini") == "Speech: Gemini (cloud), every mode")
+        #expect(CloudSpeechCopy.modeFact(connection: "Gemini") == "Your voice is sent to Gemini to transcribe")
+        #expect(CloudSpeechCopy.redactionNote == "This hides text only; your voice is sent as audio.")
+        #expect(CloudSpeechCopy.keptOutOfHistory(connection: "Gemini")
+            == "Your voice still goes to Gemini, so the HUD is then the only record of where it went.")
+    }
+
+    @Test(arguments: [(false, nil), (true, nil), (false, "Gemini"), (true, "Gemini")] as [(Bool, String?)])
+    func historyAndRedactionCaptionsMentionTheVoiceOnlyWhileItGoesToTheCloud(excluded: Bool, connection: String?) {
+        let history = CloudSpeechCopy.historyHelp("Never written.", excluded: excluded, connection: connection)
+        #expect(history == (excluded && connection != nil
+            ? "Never written. Your voice still goes to Gemini, so the HUD is then the only record of where it went."
+            : "Never written."))
+        let redaction = CloudSpeechCopy.redactionHelp("Hides text.", connection: connection)
+        #expect(redaction == (connection != nil ? "Hides text. This hides text only; your voice is sent as audio." : "Hides text."))
+    }
+
+    @Test(arguments: [
+        ("gemini-2.5-flash", nil, "Gemini · gemini-2.5-flash"),
+        ("", "gemini-transcribe-1", "Speech: gemini-transcribe-1\nRewrite: not set"),
+        ("  ", "gemini-transcribe-1", "Speech: gemini-transcribe-1\nRewrite: not set"),
+        ("gemini-2.5-flash", "gemini-transcribe-1", "Speech: gemini-transcribe-1\nRewrite: gemini-2.5-flash"),
+    ] as [(String, String?, String)])
+    func serviceSummaryListsSpeechBesideRewrite(rewrite: String, speech: String?, summary: String) {
+        #expect(CloudSpeechCopy.serviceSummary(service: "Gemini", rewriteModel: rewrite, speechModel: speech) == summary)
+    }
+
     @Test func cloudChoiceRoundTripsAlongsideTheLocalEngine() throws {
         let toml = """
         schema_version = 1

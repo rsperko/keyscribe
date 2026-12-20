@@ -558,7 +558,11 @@ struct SettingsRootView: View {
             case .aiServices:
                 AIServiceSettingsView(model: aiServices)
             case .modes:
-                ModesSettingsView(model: modes, brokenConnectionIds: aiServices.failedTestIds, agentHasError: problems.agentHasError) { modeID in
+                ModesSettingsView(
+                    model: modes, brokenConnectionIds: aiServices.failedTestIds, agentHasError: problems.agentHasError,
+                    cloudSpeechConnection: speechModels.cloudModels?.currentConnectionName,
+                    onOpenSpeechModels: { navigation.destination = .speechModels }
+                ) { modeID in
                     navigation.openVocabulary(for: modeID)
                 }
             case .history:

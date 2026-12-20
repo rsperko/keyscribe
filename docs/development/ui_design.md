@@ -69,7 +69,10 @@ The sequence is short, and each step states its purpose in plain language:
    separate shortcut, and every choice states its accuracy label; the selected model's card adds its processing speed. The picker opens on the recommended
    model unless the active model is one the user already downloaded and setup still offers — never on
    the built-in model just because it is active. Downloading is required — nothing can be
-   transcribed without it. Progress attaches to the choice, not a separate screen.
+   transcribed without it. Progress attaches to the choice, not a separate screen. First run never
+   offers cloud speech: while cloud speech is available in the build (§7 Speech Models), the step adds
+   one quiet line above its action, “Hard for speech recognition to follow you? You can add a cloud
+   model later in Speech Models.”, and nothing else; without it the step shows no such line.
 3. **Grant Microphone, then Accessibility — in that order, each explained beside its request and
    asked just before it is first needed:** Microphone to hear you, Accessibility to detect a
    modifier-key trigger and place text. State what still works if one is declined. (A key+modifier
@@ -86,7 +89,8 @@ The sequence is short, and each step states its purpose in plain language:
    setup is a supported, not a blocked, state.
 5. **Optional: make rough dictation clear (BYOK).** A slim opt-in card shows a tiny rough-to-polished
    example, an **Add AI cleanup…** action, and a one-click **Finish**. Choosing to connect reveals the compact
-   connection form in place. Speech stays local; only a rewrite leaves the machine. Connecting the
+   connection form in place. Speech set up in first run stays on this Mac, so only a rewrite leaves the
+   machine here. Connecting the
    first service auto-enables and links the everyday rewrite modes, then lands on a short
    **playground** that shows exactly what the service does: the two headline rewrite demos —
    Cleanup and Edit Selection — each naming its real trigger and showing the user's own
@@ -168,7 +172,8 @@ The visual system distinguishes three kinds of information:
 
 - **Action:** neutral controls and standard macOS accent treatment.
 - **State:** recording, processing, success, fallback, or error.
-- **Data boundary:** local-only, cloud rewrite, best-effort redaction, or context shared.
+- **Data boundary:** local-only, cloud transcription, cloud rewrite, best-effort redaction, or
+  context shared.
 
 Data-boundary signals are semantic labels plus icons. Color may reinforce them but may never be
 the only signal.
@@ -1424,19 +1429,26 @@ hidden behind other apps, and would leave a relaunch running two copies.
 The first row is a single status line that answers "ready?", "what mode?", and "which model?" at once.
 When ready it reads **`<next mode> · <model>`** — the mode being the pending **one-shot override** if one
 is set, otherwise the mode that Automatic resolves to (never the literal word "Automatic"); the model
-is the active STT engine. When something needs attention it is **replaced** by a short, clickable
+is the active STT engine, or `<service> (cloud)` while a cloud speech model is current
+(`Plain Dictation · Gemini (cloud)`). When something needs attention it is **replaced** by a short, clickable
 summary that opens the Settings pane where it is fixed — `Settings file needs attention…` /
 `A config file needs attention…` / `N config files need attention…` (Advanced), a missing permission,
 or `Relaunch to finish setup…` (Permissions), in that precedence. While the selected model is being prepared
 in the background (§5 Speech models getting ready) and nothing needs attention, it reads
-**`Getting <model> ready…`** instead, not clickable. It stays the menu's normal width and
+**`Getting <model> ready…`** instead, not clickable; while a cloud speech model is current it keeps the
+cloud status instead, since takes go to the cloud model. It stays the menu's normal width and
 color; the detail lives in the pane, and the red badge marks it. A config advisory never appears here. There is no
 separate "Next dictation" row — selecting a one-shot mode is reflected here, in the `Next Dictation`
 checkmark, and in the HUD acknowledgement.
 
-`Speech Model ▸` lists the **usable** (installed or system-managed) engines with the active one
-checkmarked; selecting one switches the active STT engine (and starts loading + warming it). `Manage
-Speech Models…` opens the full Speech Models settings pane for installs, deletes, and self-tests.
+`Speech Model ▸` lists the **usable** (installed or system-managed) engines; selecting one switches the
+active STT engine (and starts loading + warming it). While cloud speech is available (§7 Speech Models),
+a separator follows the local models, then the saved cloud models, each titled
+`<service> · <model> (cloud)`, then the disabled caption **Used for every dictation until you change
+it**. Exactly one item is checkmarked: the current cloud model when there is one, otherwise the active
+local model. Picking a cloud model makes it current; picking a local model makes that model current, as
+**Use On This Mac** does. `Manage Speech Models…` opens the full Speech Models settings pane for
+installs, deletes, cloud models, and self-tests.
 
 The menu leads with actions around the next or most recent dictation. Vocabulary follows as an
 in-the-moment correction tool. Speech model selection and History are occasional management tasks,
@@ -1469,7 +1481,7 @@ license, component index, and resolved dependencies' supplied license/notice fil
 the source checkout.
 
 The modes listed under `Next Dictation` are the user's enabled modes; a fresh install shows only
-**Plain Dictation** (the on-device Direct floor, on Fn) until the user adds an AI service. First AI
+**Plain Dictation** (the Direct floor, with no rewrite, on Fn) until the user adds an AI service. First AI
 setup materializes and connects the two headline rewrite modes (Cleanup and Edit Selection); the other
 starters stay available in the Modes pane's **Add Mode…** template chooser. Templates are reusable, so
 adding one never removes it from the chooser.
@@ -1540,8 +1552,10 @@ capabilities. The panes are whatever `SettingsDestination` defines, and their si
 fixed — a new pane takes its place in this progression rather than being appended:
 
 1. **General** — startup, feedback, and model memory behavior.
-2. **Speech Models** — active local engine, language capability, download/prepare/select/delete
-   (any per-engine preparation step, such as a model conversion, is named for what it does).
+2. **Speech Models** — the speech model every dictation uses: local models with their language
+   capability and download/prepare/select/delete (any per-engine preparation step, such as a model
+   conversion, is named for what it does), and, while cloud speech is available, cloud models with
+   their Backup on this Mac.
 3. **Vocabulary** — global recognition terms and automatic corrections.
 4. **AI Services** — named BYOK connections; hosted-provider keys live in Keychain.
 5. **Modes** — automatic rules and per-mode behavior.
@@ -1551,8 +1565,10 @@ fixed — a new pane takes its place in this progression rather than being appen
 8. **Advanced** — configuration, diagnostics, interface repair, experimental features, beta updates, and
    reset.
 
-General, Speech Models, Vocabulary, and Advanced stand on the local-only product. AI Services, and
-the rewrite-related parts of Modes, govern the optional cloud rewrite.
+General, Vocabulary, and Advanced never send speech or text off this Mac. Speech Models decides where speech is
+recognized: on this Mac unless the user picks a cloud speech model, which then receives every
+dictation's audio. AI Services, and the rewrite-related parts of Modes, govern the optional cloud
+rewrite and hold the connections a cloud speech model signs in with.
 
 **Where a failure appears.** A failed operation (save, add, delete) and a config file the pane can't
 read appear in a **pane notice** above the pane's scrolling content, so scrolling can never hide them.
@@ -1646,8 +1662,8 @@ global **Performance** control, **Keep speech recognition ready** (the selected 
 and microphone warm-up behavior), is pinned above the list — the same "global controls above the
 list" placement History uses for its enable/retention controls.
 
-The left list has two persistent sections — **On This Mac** (usable/downloaded models, including the
-always-usable system engine) and **Available to Download** (catalog models not yet on disk; a model
+The left list has two persistent sections, after **Cloud** while cloud speech is available (below) —
+**On This Mac** (usable/downloaded models, including the always-usable system engine) and **Available to Download** (catalog models not yet on disk; a model
 mid-download or verifying stays here until it verifies `Ready`, then promotes). Rows show only names
 plus status; there are no radio controls, per-row actions, or bottom download menu — acquisition is
 the selected model's own **Download** button. Selecting a model fills the right detail pane, under the
@@ -1694,6 +1710,49 @@ longer included in KeyScribe. Now using Apple Speech.* — or, when nothing usab
 download. The notice clears when the user selects a model. It does not return after a relaunch, because
 the replacement is already saved. A saved model that is known but merely not installed is never
 rewritten; dictation shows the not-installed error with **Speech Models…**.
+
+### Cloud speech models
+
+Cloud speech is reached only while the build sets its seam and the Experimental cloud transcription flag
+is on; otherwise Speech Models, the menu, AI Services, Modes, and first run show none of what follows.
+There is no consent step: adding a cloud model and pressing **Use This Model** is the agreement, as with an
+AI service, and the setup screens say what is sent where.
+
+- **Speech for dictation** card, pinned between **Keep speech recognition ready** and the list: **Current**
+  (`<service> · <model> (cloud)` or `<model> (on this Mac)`), and while a cloud model is current, **Backup on
+  this Mac** and **Use On This Mac**, which makes the Backup current.
+- **Cloud** is the list's first section: the user's cloud models, then an **Add Cloud Model…** row. With
+  none, the section says “Hard for speech recognition to follow you? You can add a cloud model here.” A
+  row shows the service name, its model (or `No model yet`, `<model>, test to add`) and one status:
+  `Current`, `No model set`, or the AI service status words. While a cloud model is current, the local model
+  it falls back to shows `Backup` and its detail says “Backup on this Mac — transcribes when <cloud model> can't
+  take a dictation.”; exactly one model reads `Current`.
+- **Add Cloud Model…** opens a chooser shaped like Add AI Service: **Providers** (the hosted providers that
+  offer speech, then Custom) and **Your AI Services** (saved services that can transcribe and have no
+  cloud model yet, signing in with their saved credentials). The two sections select independently, even
+  where a provider and a saved service share a name. The read-only preview (`NEW CLOUD MODEL`) shows
+  Endpoint, Sign-in, and Model, the disclosure below, a pricing link for a hosted provider, and one
+  **Add Model** action; adding opens the model's editor.
+- **Disclosure**, on the preview and in the editor's **Speech for dictation** section: “When it's your speech
+  model, every dictation's voice goes to <host>, voice commands and agent requests included. Redaction hides
+  text only and can't apply to audio. <Provider>'s retention and prices apply.” An `http` endpoint adds the
+  advisory “Audio is not encrypted between this Mac and <host>.”
+- **Editor**: the AI service editor in its speech form. Its header reads `Cloud speech model · <host>`;
+  **Connection** holds the name and sign-in, and for a custom server its Base URL and sign-in method;
+  **Model** is a picker of the models tested with the app for a hosted provider, or a typed model name for a
+  custom server, saved only once **Test Connection** passes. **Test Connection** sends a short speech clip and
+  a short silent clip that ship with the app, never the user's voice, and says the provider may bill for it;
+  it passes when the speech clip returns text and the silent clip returns nothing. **Speech for dictation**
+  holds the disclosure, then **Use This Model** (with the reason it is unavailable beneath it), or, for the
+  current model, `Current — used for every dictation`, **Use On This Mac**, and the **Backup on this Mac**
+  picker, whose choices name their memory use. **Used by** and **Delete Cloud Model** follow. Changing a
+  custom server's Base URL or sign-in while a key is saved asks “Change this server?”, with **Change
+  Server** and **Cancel**, and says the saved key is removed.
+- **Delete Cloud Model** confirms with what happens: speech switching to the Backup when this model is
+  current, and whether the AI service and its key are removed or stay in AI Services because a rewrite still
+  uses them. While a cloud model is current, deleting the last usable local model is blocked, and its delete
+  action says so: “Cloud speech needs a model on this Mac as its backup. A small one, such as Apple Speech,
+  is enough.”
 
 ### Dictionary and Replacements
 
@@ -1989,8 +2048,11 @@ currently used by any mode.** The
 ### AI Services
 
 An AI service is a named connection, not a global provider choice. The persistent list is **Your
-Services** only: each row shows its name, health, and provider · model. **Unused** appears only as a
-subdued advisory when multiple saved services make it useful. The bottom **Add AI Service…** action
+Services** only: each row shows its name, health, and provider · model. A service a cloud speech model
+uses shows two lines instead, `Speech: <model>` and `Rewrite: <model>` (`Rewrite: not set` when it has
+none); a service used only for speech is not incomplete, so its status follows its sign-in, never
+`No model set`. **Unused** appears only as a subdued advisory when multiple saved services make it useful,
+and a service a cloud speech model uses is never unused. The bottom **Add AI Service…** action
 opens a compact provider chooser for hosted providers and **Custom (OpenAI-compatible)**; it previews
 the selected provider before adding a seeded service and opening that service’s editor. The chooser has
 a visible **Cancel** action as well as the Escape shortcut.
@@ -2013,6 +2075,16 @@ The editor answers the ready path first: its header shows the service name, prov
 **Connection** holds credentials, then **Model** leads directly to **Test Connection** and its result.
 **Connection options** and **Rewrite settings** follow, then **Used by** and the separate delete action.
 The latest test result remains in the header and beside the test action.
+
+For a service a cloud speech model uses, **Model** becomes **Models**: **Speech** names its model, with
+“Used for every dictation. Change or test it in Speech Models.” (or “Saved in Speech Models, not in use.
+Change or test it there.”), then **Rewrite** holds the model field. An empty rewrite model is a neutral
+caption, “Not set. Choose a model to use this service for a mode's rewrite.”, not the required-field
+advisory, and the disabled test says “Tests rewrite. Choose a rewrite model first; speech is tested in
+Speech Models.” **Used by** lists `Speech (every dictation)` first while it is the current speech model, and
+its caption then says every dictation's voice goes to the provider while it is the speech model. Deleting
+such a service warns first: “Your speech model uses this service; speech switches to <Backup> on this
+Mac.”, or, when its cloud model is not current, that the cloud model is removed too.
 
 - Known providers keep their type, endpoint, and authentication mechanism out of the first scan.
   **Connection options** reveals changing the service type; Custom then exposes the endpoint and
@@ -2072,7 +2144,9 @@ The Modes list shows the user-visible summary of each mode:
 
 - name and enabled state (a disabled mode reads "Disabled");
 - one routing fact and one processing fact, such as `Right-⌥ · On this Mac`, `Safari · Cloud rewrite`,
-  or `Say “as an email” · Cloud rewrite`. The Agent mode's processing fact names where its words go, `Sends to
+  or `Say “as an email” · Cloud rewrite`. While a cloud speech model is current, a mode without a rewrite
+  reads `No cloud rewrite` instead of `On this Mac` (also in the Add Mode preview's **Runs**), since its
+  audio leaves the Mac. The Agent mode's processing fact names where its words go, `Sends to
   agent` (or `Cloud rewrite, sends to agent`), never `On this Mac`, since the agent passes them to its own
   provider. Wherever a mode's shortcuts are shown, several are joined
   with “or” (`Fn (Globe) or Mouse Button 4 · On this Mac`), and a shortcut that repeats an earlier
@@ -2085,6 +2159,12 @@ read is named in an advisory above the editor, with a suggestion when it is clos
 editing it has no effect. Saving from the editor is refused until that key is fixed or removed in the
 file, since the save would otherwise delete it; every other in-app save to such a file is refused the same
 way, with a notice naming the file and key, and a sheet that refused keeps its draft open.
+
+While a cloud speech model is current, a line above **Your Modes** reads “Speech: <service> (cloud), every
+mode” with a **Speech Models** link that opens that pane, and every mode's summary card, Plain Dictation's
+included, gains a **Speech** fact: “Your voice is sent to <service> to transcribe”. Its **Text goes** fact
+then reads `No cloud rewrite` for a mode without a rewrite. With an on-device model current, none of this
+shows and every surface reads as before.
 
 The editor presents a short **Mode summary** at the top. The editor is divided into progressive
 sections:
@@ -2141,9 +2221,14 @@ sections:
    choice: with no service it says no text is sent for rewriting (or, for an answer mode, that nothing is
    sent and a service is needed to answer).
 6. **Data sent with AI** — visible only after AI rewrite is enabled. Privacy and context are
-   mutually exclusive by design; the UI makes the tradeoff explicit before allowing either.
+   mutually exclusive by design; the UI makes the tradeoff explicit before allowing either. While a cloud
+   speech model is current, the redaction switch's caption adds “This hides text only; your voice is sent
+   as audio.” (the Agent mode's switch too).
 7. **Result handling** — history exclusion, trim trailing punctuation, ending spacing, and read-only
-   notes when TOML-only behavior such as a custom insertion method or submit key is active.
+   notes when TOML-only behavior such as a custom insertion method or submit key is active. While a cloud
+   speech model is current and the mode is kept out of History, the exclusion's caption adds “Your voice
+   still goes to <service>, so the HUD is then the only record of where it went.” (every mode's exclusion,
+   Plain Dictation, Agent, and Voice Commands included).
 
 Plain Dictation stays deliberately small: the same header card as other modes (name, **Built in**, its
 shortcut), then **How to start Plain Dictation**, **What it does**, and **Result handling**.
@@ -2917,8 +3002,9 @@ conversation list and the recording list are ordered differently. Renaming or op
 retargets a take already recording: its list and the conversation captured at its press stay frozen.
 
 When privacy is enabled, context controls remain visible but disabled with the exact reason:
-`Privacy mode sends only the redacted dictation. Context is off.` The user should not have to
-wonder why a selection/context option disappeared.
+`Off while best-effort redaction sends only the redacted dictation for rewrite.` The user should not have to
+wonder why a selection/context option disappeared. Redaction governs the rewrite request only; the audio a
+cloud speech model receives is never redacted, and the redaction caption says so while one is current.
 
 ### Permissions
 
@@ -3062,6 +3148,10 @@ Details reveal the exact connection/model when used, where its reasoning setting
 used (a connection, cloud involvement, redaction, or context sent — older entries may lack the connection), whether
 best-effort redaction was enabled and which context categories were sent; an entry with none of these says **AI
 rewrite**: None — local only when audio did not leave, or None when audio was sent or may have been received.
+Every entry's details show **Audio** (`On this Mac`, or, for a take a cloud speech model could take,
+`Sent to <host> · 12 s`, `May have been received by <host>`, or `Not sent — <reason>`) and **Text from** (the
+cloud model, `<model> (on this Mac)`, or No text), both from the take's one audio record, which also gives the
+entry its `Cloud transcription` badge when the audio was sent or may have been received.
 A speech record says **Text from**: No text only when neither speech model produced text. An older entry that
 recorded cloud use but not the connection says an AI service was used and that which one was not recorded, never
 "local only". Then the raw cloud exchange

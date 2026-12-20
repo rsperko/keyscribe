@@ -32,7 +32,7 @@ data-boundary summaries, not every row.
 | `state.warning` | Best-effort privacy, focus fallback, or user attention |
 | `state.error` | Actionable failure |
 | `boundary.local` | Entire operation remains on the Mac |
-| `boundary.cloud` | A named cloud connection processes text |
+| `boundary.cloud` | A named cloud connection processes text, or, for cloud transcription, the dictation's audio |
 | `boundary.redaction` | Cloud rewrite with best-effort redaction |
 | `boundary.context` | A named context category is shared |
 
@@ -49,7 +49,7 @@ it as a shared type — never a one-off inline pattern. (Anatomy, behavior, and 
 | Setting row with help | Every non-obvious, consequential, advanced, permission-gated, or privacy-relevant setting — label, one-line result, control, a visible caption with the brief explanation (one or two short sentences: effect, limit, data boundary), and, when reference is needed, a named help-dialog link under it. Never an expandable `Learn more`. A wide control may sit below its label to preserve both in narrow panes. An error marks the label with the shared red dot. The label and result are grouped for accessibility without replacing child action names. No hover-only tooltip for anything affecting data/privacy/output. |
 | Help dialog | Instructions, examples, command lists, troubleshooting, and detailed data flow opened on demand (`HelpLink` → `HelpDialog`, `SettingsComponents.swift`; content as a `HelpTopic` or `HelpSection`s, spoken phrases as `HelpPhraseRow`s): a link naming what it opens (**What can I say?**, **How {agent} connects**, **About reading replies aloud**, **What History keeps**), then a sheet with a clear title, short headed sections of selectable text that scroll when long, and **Done** (Return or Escape). It never holds a setting and never sends the reader to another closed dialog. |
 | Advanced disclosure | Advanced/rare config, collapsed by default. Full header row is the toggle target, chevron trailing; the label names the capability, not the mechanism. |
-| Data boundary badge | HUD (cloud rewrite only), mode list, History, connection summaries. Categories stay separate badges, never a vague `Context shared`. |
+| Data boundary badge | HUD (cloud rewrite, and `Cloud transcription · <host>` while a take may upload its audio), mode list, History (`Cloud transcription` when audio was sent or may have been received), connection summaries. Categories stay separate badges, never a vague `Context shared`. |
 | Recording level indicator | The HUD recording icon — a level-driven `state.recording` halo + dot. |
 | HUD foregrounds | `HUDContentForeground` in `HUD/HUDAppearanceStyle.swift`: shared opaque primary, secondary, hint, and warning colors for cards, plates, and drawers. Secondary text and neutral icons keep the same readable contrast in every state; shortcut hints use a quieter gray. Increase Contrast uses the primary color for secondary text and hints. Warning text is dark amber on light surfaces and light amber on dark surfaces. Surface tints constrain background variation, and shadows affect the background only. |
 | HUD header | Every HUD state and the speaking panel: a 30 pt indicator column, a title in `HUDState.titleFont` that wraps and never truncates (except the speaking panel's, below), and a status line in `HUDState.statusFont`. The title is the mode while an ordinary take runs and the outcome when it ends; in the Agent mode it is the conversation the take goes to, through recording, sending and the receipt; in the speaking panel, the conversation being read. The title carries no icon, except the speaking panel's up-right arrow when the title opens its source, and the HUD never names the app an ordinary take types into. The speaking panel's title takes at most two lines, shortening a longer name in the middle so its end stays readable, keeps its arrow on the name's last line, and carries the whole name in its tooltip and VoiceOver label. Its slot above the agent session list grows with a long name (`HUDState.listHeaderSlot`). |
@@ -58,10 +58,11 @@ it as a shared type — never a one-off inline pattern. (Anatomy, behavior, and 
 | Spoken help | The HUD's “What you can say” state: neutral `info.circle`, the mode name, a HUD list of phrase rows (the phrase, then what it does and any note as its detail) in headed groups (Commands, Saved commands, Spoken edits, Replacements, End your dictation with; an empty group hidden), and Close in the footer. Rows come only from `SpokenHelp`, which Settings' “What can I say?” dialogs share. |
 | Speaking panel | A spoken reply being read (`SpeakingHUDController`, `HUD/SpeakingHUDController.swift`): the HUD card at the dictation HUD's normal width in both states, its text in a HUD list drawer, with a steady rounded-square stop button on a filled rounded-square halo that pulses in opacity only (static under Reduce Motion), the conversation name, "Speaking · Esc stops playback" ("Text only · Esc closes", with close and copy buttons and the text expanded, when the shared voice is Off — text only), and a trailing chevron (tooltip and label "Show spoken text" / "Hide spoken text") that adds the exact spoken text. When KeyScribe can open the reply's conversation the title is a plain button with a secondary `arrow.up.right` after the name (`SpeakingSource`), opening it as the voice command "open" does, without touching playback; its progress and outcome use the status line. The text changes only the height and opens away from the anchored edge, so the stop button never moves (`SpeakingHUDLayout.placement`). Never key; Escape is claimed only while it shows. |
 | HUD position picker | **Move HUD…** (`HUDPositionPickerController`, `HUD/HUDPositionPicker.swift`): a light dim on the HUD's display only, with one compact rounded button per `HUDAnchor` at the frame `HUDPositionPickerLayout` gives it, named by `HUDAnchor.positionName`. A marker has a material fill, a visible border and a `content.primary` label at rest; hover strengthens fill and border, a press fills with the accent color, keyboard focus adds an outer accent ring, and the saved position adds a checkmark, an accent border and tint, and the selected trait. The centered instructions are plain white text with a shadow over a soft dark gradient that extends past the text and has no edge, never a card or a button. No animation. |
-| Mode summary | Mode editor header, list rows, one-shot HUD ack, menu resolution label — name, state, when it runs, boundary summary. Spoken-phrase modes show their actual first phrase. |
+| Mode summary | Mode editor header, list rows, one-shot HUD ack, menu resolution label — name, state, when it runs, boundary summary. Spoken-phrase modes show their actual first phrase. While a cloud speech model is current, the editor's card adds a **Speech** fact naming the service the voice goes to. |
 | Settings list pane | The master/detail scaffold shared by Speech Models, Vocabulary, AI Services, Modes, and History (`PaneLayout.swift`): a fixed-width (`PaneMetrics.listWidth`) list column of `PaneListRow`s with `PaneBadge` status pills, then a divider and a detail column led by `PaneDetailHeader` and closed by a trailing-red `PaneDeleteButton` where deletion applies. Vocabulary uses Global, shared vocabularies, enabled modes, and disabled modes as scopes. Speech Models keeps its available-download catalog in the pane; AI Services and Modes keep persistent lists focused on **Your Services** and **Your Modes** and move provider/template discovery into compact add choosers from the bottom `ListActionBar`. History keeps its own transcript row plus its search/stats chrome; the rest share the row. |
 | Example card | "You say / You get" quoted pair on a quaternary rounded background (`ExampleCard`, `ModesSettingsView.swift`), used by the starter-mode preview; the result label can be renamed. |
-| Speech model choice | The Speech Models pane: inspect-only list + a detail pane with one primary lifecycle action; testing/reinstall/delete/dictionary-tuning behind its Advanced disclosure. |
+| Speech model choice | The Speech Models pane: inspect-only list + a detail pane with one primary lifecycle action; testing/reinstall/delete/dictionary-tuning behind its Advanced disclosure. While cloud speech is available, the list opens with a **Cloud** section and **Add Cloud Model…**, whose chooser and read-only preview mirror Add AI Service; a cloud model's detail is the AI service editor in its speech form (`CloudSpeechModelViews.swift`). |
+| Speech for dictation card | Pinned above the Speech Models list while cloud speech is available (`SpeechForDictationCard`): **Current** (`<service> · <model> (cloud)` or `<model> (on this Mac)`), and, while a cloud model is current, **Backup on this Mac** and **Use On This Mac**. |
 | Processing status | HUD/status states: listening, transcribing, rewriting, inserted, copied instead, fallback, no-speech, error. Never show a raw transcript while a rewrite is pending. |
 | Action confirmation | A secondary caption confirming what a button just did (copied, saved, exported), cleared after a few seconds. It sits in the pane's bottom footer, leading the trailing actions, in a slot that always reserves its lines, so appearing and clearing moves nothing. Never inside a button row, where it squeezes the buttons into truncated labels, and never on a line that appears with it, which shifts the whole pane. |
 | Correction action | History + global correction panel: `Add to Dictionary`, `Create Replacement` — pre-filled, showing the resulting rule and its scope. |
@@ -112,10 +113,12 @@ it as a shared type — never a one-off inline pattern. (Anatomy, behavior, and 
 
 ### Philosophy
 
-1. **Disclose the boundary where there is a real choice; stay silent where there is not.** Recording and
-   transcribing are always on-device with no alternative destination — say `Listening` and `Transcribing`,
-   not "Listening locally". Spend the data-boundary signal where data genuinely could leave: the rewrite
-   step, mode summaries, History.
+1. **Disclose the boundary where data can leave; stay silent where it cannot.** A take transcribed on this
+   Mac carries no location word — say `Listening` and `Transcribing`, not "Listening locally". A take whose
+   audio may go to a cloud speech model always names where: `Cloud transcription · <host>` while recording,
+   `Sending audio to <host>…` and `Transcribing with <service>` after release, and History's **Audio** row.
+   Spend the data-boundary signal where data genuinely could leave: cloud speech, the rewrite step, mode
+   summaries, History.
 2. **One concrete phrase per concept.** `On this Mac` is the canonical data-location phrase. *Exceptions:*
    `on-device` in speech-model metadata, `local-first` in product positioning.
 3. **Name things by result, in plain words.** Avoid implementation jargon (BYOK, engine, nonce) in user copy.
@@ -128,7 +131,12 @@ it as a shared type — never a one-off inline pattern. (Anatomy, behavior, and 
 | Prefer | Avoid |
 |---|---|
 | `On this Mac` | offline-only, private, secure |
-| `Listening` / `Transcribing` (no location word) | listening locally, transcribing locally |
+| `Listening` / `Transcribing` (no location word, for a take transcribed on this Mac) | listening locally, transcribing locally |
+| `Cloud transcription · <host>`, `Sending audio to <host>…`, `Transcribing with <service>` (a take a cloud speech model takes) | uploading, cloud mode, online dictation |
+| `<service> (cloud)` / `<service> · <model> (cloud)` (a cloud speech model in the menu and status line) | remote model, online model |
+| `Backup` / `Backup on this Mac` (the local model that transcribes when the cloud model can't) | fallback model, secondary, offline model |
+| `Use On This Mac` (stop using the cloud speech model) | go offline, disable cloud |
+| `Speech: <model>` / `Rewrite: <model>`, `Rewrite: not set` (what an AI service is used for) | No model set (for a service used only for speech) |
 | `On-device speech` (idle status) | local transcription |
 | `Rewriting with {name}` | Polishing, processing |
 | `Answering with {name}` | Thinking, asking |
@@ -140,7 +148,7 @@ it as a shared type — never a one-off inline pattern. (Anatomy, behavior, and 
 | `Cloud answer` (a mode that answers about selected text) | Cloud rewrite (for an answer), AI reply |
 | `Reply summary` (an agent reply a service summarized, spoken or shown) | AI voice, cloud reply, spoken summary |
 | `reply`, `notice` (what Read Agent Replies Aloud gives: an agent's reply or its summary, and a short notice that a conversation needs the user) | update, message, alert |
-| `No cloud rewrite` (rewrite off) | off, don't use AI |
+| `No cloud rewrite` (rewrite off; also a mode's processing fact while a cloud speech model is current) | off, don't use AI, On this Mac (for a mode whose audio leaves) |
 | `Best-effort redaction` | protected, anonymized, safe |
 | `Insert without rewriting` | local transcript (implies raw STT), bypass, raw fallback |
 | `Copied instead of inserted` | failed paste |

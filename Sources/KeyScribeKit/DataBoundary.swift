@@ -17,6 +17,7 @@ public struct DataBoundary: Sendable {
 
     private static let localDevice = "this Mac"
     public static let onThisMacLabel = "On \(localDevice)"
+    public static let noCloudRewriteLabel = "No cloud rewrite"
     public static let redactionLabel = "Best-effort redaction"
     public static let cloudTranscriptionLabel = "Cloud transcription"
     public static let audioTitle = "Audio"
@@ -47,6 +48,7 @@ public struct DataBoundary: Sendable {
     private let sendsToAgent: Bool
     public let textFromLabel: String
     private let speechAudio: SpeechAudio?
+    private let cloudSpeech: Bool
 
     private var audioMayHaveLeft: Bool { speechAudio?.mayHaveLeft == true }
 
@@ -57,6 +59,7 @@ public struct DataBoundary: Sendable {
         replySummary = entry.spokenReply?.connection != nil
         sendsToAgent = false
         speechAudio = entry.speechAudio
+        cloudSpeech = false
         let onDevice = entry.engine.map { "\($0) (on \(Self.localDevice))" } ?? Self.onThisMacLabel
         if let audio = entry.speechAudio {
             textFromLabel = switch audio.textSource {
@@ -77,9 +80,10 @@ public struct DataBoundary: Sendable {
         sendsToAgent = false
         textFromLabel = Self.onThisMacLabel
         speechAudio = nil
+        cloudSpeech = false
     }
 
-    public init(mode: Mode) {
+    public init(mode: Mode, cloudSpeech: Bool = false) {
         text = mode.aiRewrite == nil ? .onThisMac : (mode.answersAloud ? .cloudAnswer : .cloudRewrite)
         redaction = mode.commands.privacy
         contextCategories = []
@@ -87,6 +91,7 @@ public struct DataBoundary: Sendable {
         sendsToAgent = mode.output == .agent
         textFromLabel = Self.onThisMacLabel
         speechAudio = nil
+        self.cloudSpeech = cloudSpeech
     }
 
     public var contextLabels: [String] {
@@ -114,13 +119,17 @@ public struct DataBoundary: Sendable {
         return labels.isEmpty ? [Self.onThisMacLabel] : labels
     }
 
+    private var modeTextLabel: String {
+        text == .onThisMac && cloudSpeech ? Self.noCloudRewriteLabel : text.label
+    }
+
     public var modeListLabel: String {
-        guard sendsToAgent else { return text.label }
+        guard sendsToAgent else { return modeTextLabel }
         return text == .onThisMac ? "Sends to agent" : "\(text.label), sends to agent"
     }
 
     public var templateRunsLabel: String {
-        text == .onThisMac ? text.label : "Needs an AI service"
+        text == .onThisMac ? modeTextLabel : "Needs an AI service"
     }
 
     public func editorServiceLabel(_ name: String) -> String {

@@ -105,6 +105,12 @@ struct FirstRunView: View {
                 IssueText(error, font: .callout)
             }
             Spacer()
+            if model.offersCloudSpeechLater {
+                Text("Hard for speech recognition to follow you? You can add a cloud model later in Speech Models.")
+                    .font(.caption).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier(AccessibilityID.FirstRun.Model.cloudLater)
+            }
             HStack {
                 Spacer()
                 Button(model.downloading ? "Downloading…" : modelPrimaryActionTitle) {

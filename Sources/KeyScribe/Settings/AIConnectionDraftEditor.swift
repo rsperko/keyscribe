@@ -14,6 +14,7 @@ struct AIConnectionDraftEditor: View {
     let permits: (Connection) -> Bool
     var dependentModeNames: [String] = []
     var usedForSpeech = false
+    var speechModel: String? = nil
     var speech: CloudSpeechEditorContent? = nil
     let testState: ConnectionTestState?
     var reasoningSummary: String? = nil
@@ -73,8 +74,18 @@ struct AIConnectionDraftEditor: View {
                     .accessibilityIdentifier(AccessibilityID.Settings.AI.Editor.name)
                 credentialFields
             }
-            Section("Model") {
-                modelRows
+            if let speechModel {
+                Section("Models") {
+                    speechModelRow(speechModel)
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("Rewrite")
+                        modelRows
+                    }
+                }
+            } else {
+                Section("Model") {
+                    modelRows
+                }
             }
             if onTest != nil {
                 Section {
@@ -114,8 +125,11 @@ struct AIConnectionDraftEditor: View {
             }
             Section("Used by") {
                 usedByRow
-                Text("Cloud rewrite sends text to this named provider only when a mode explicitly selects it.")
+                Text(usedForSpeech
+                     ? "Every dictation's voice goes to this provider while it is your speech model. Cloud rewrite sends text to it only when a mode explicitly selects it."
+                     : "Cloud rewrite sends text to this named provider only when a mode explicitly selects it.")
                     .font(.caption).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             if let onDelete {
                 Section {
@@ -185,6 +199,23 @@ struct AIConnectionDraftEditor: View {
         .onAppear { normalizeAuthForProvider() }
     }
 
+    private func speechModelRow(_ model: String) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(alignment: .firstTextBaseline) {
+                Text("Speech")
+                Spacer()
+                Text(model).foregroundStyle(.secondary).textSelection(.enabled)
+            }
+            Text(usedForSpeech
+                 ? "Used for every dictation. Change or test it in Speech Models."
+                 : "Saved in Speech Models, not in use. Change or test it there.")
+                .font(.caption).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier(AccessibilityID.Settings.AI.Editor.speechModel)
+    }
+
     private var connectionTest: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 10) {
@@ -227,7 +258,11 @@ struct AIConnectionDraftEditor: View {
 
     private var testDisabledReason: String? {
         guard presentation == .speech else {
-            return shownDraft.testDisabledReasonInSettings(hasStoredKey: hasStoredKey, permits: permits)
+            let reason = shownDraft.testDisabledReasonInSettings(hasStoredKey: hasStoredKey, permits: permits)
+            if speechModel != nil, reason != nil, shownDraft.model.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                return "Tests rewrite. Choose a rewrite model first; speech is tested in Speech Models."
+            }
+            return reason
         }
         return draft.hasUnsavedAPIKey ? "Typed key is not saved yet." : speech?.testBlocker
     }
@@ -450,7 +485,12 @@ struct AIConnectionDraftEditor: View {
             if let modelInputIssue {
                 IssueText(modelInputIssue.message)
             } else if shownDraft.model.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                requiredLabel("Model ID is required.")
+                if speechModel != nil {
+                    Text("Not set. Choose a model to use this service for a mode's rewrite.")
+                        .font(.caption).foregroundStyle(.secondary)
+                } else {
+                    requiredLabel("Model ID is required.")
+                }
             } else if let issue = shownDraft.modelIssue {
                 IssueText(issue.message)
             }

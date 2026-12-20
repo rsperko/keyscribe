@@ -11,6 +11,7 @@ struct AgentModeEditor: View {
     let rewrite: ModeAISection
     let hidesSensitiveText: Binding<Bool>
     let leavesOutOfHistory: Binding<Bool>
+    var cloudSpeechConnection: String? = nil
     @State private var advancedExpanded = false
     @State private var showingPhrases = false
 
@@ -55,7 +56,9 @@ struct AgentModeEditor: View {
                     Section("Data sent with AI") {
                         SettingRow(
                             title: "Hide recognizable sensitive text",
-                            help: "Replaces recognizable sensitive text with tokens in the rewrite request and restores it on this Mac. Pattern matching can miss content. The agent still receives your words in full.")
+                            help: CloudSpeechCopy.redactionHelp(
+                                "Replaces recognizable sensitive text with tokens in the rewrite request and restores it on this Mac. Pattern matching can miss content. The agent still receives your words in full.",
+                                connection: cloudSpeechConnection))
                         {
                             Toggle("", isOn: hidesSensitiveText).labelsHidden()
                                 .accessibilityIdentifier(AccessibilityID.Mode.Editor.privacy)
@@ -65,7 +68,9 @@ struct AgentModeEditor: View {
                 Section("History") {
                     SettingRow(
                         title: "Do not save this mode in history",
-                        help: "When on, what you send to agents is never written to History. Other modes follow your History setting.")
+                        help: CloudSpeechCopy.historyHelp(
+                            "When on, what you send to agents is never written to History. Other modes follow your History setting.",
+                            excluded: leavesOutOfHistory.wrappedValue, connection: cloudSpeechConnection))
                     {
                         Toggle("", isOn: leavesOutOfHistory).labelsHidden()
                             .accessibilityIdentifier(AccessibilityID.Mode.Editor.excludeFromHistory)

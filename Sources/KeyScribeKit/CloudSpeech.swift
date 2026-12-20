@@ -144,6 +144,28 @@ public enum CloudSpeechCopy {
     public static func cloudModel(connection: String, model: String) -> String { "\(name(connection: connection, model: model)) (cloud)" }
     public static func status(connection: String) -> String { "\(connection) (cloud)" }
     public static func localModel(_ model: String) -> String { "\(model) (on this Mac)" }
+    public static func everyMode(connection: String) -> String { "Speech: \(status(connection: connection)), every mode" }
+    public static func modeFact(connection: String) -> String { "Your voice is sent to \(connection) to transcribe" }
+    public static let redactionNote = "This hides text only; your voice is sent as audio."
+    public static func keptOutOfHistory(connection: String) -> String {
+        "Your voice still goes to \(connection), so the HUD is then the only record of where it went."
+    }
+    public static func historyHelp(_ help: String, excluded: Bool, connection: String?) -> String {
+        guard excluded, let connection else { return help }
+        return "\(help) \(keptOutOfHistory(connection: connection))"
+    }
+    public static func redactionHelp(_ help: String, connection: String?) -> String {
+        connection == nil ? help : "\(help) \(redactionNote)"
+    }
+    public static func speechLine(model: String) -> String { "Speech: \(model)" }
+    public static func rewriteLine(model: String) -> String {
+        let model = model.trimmingCharacters(in: .whitespacesAndNewlines)
+        return "Rewrite: \(model.isEmpty ? "not set" : model)"
+    }
+    public static func serviceSummary(service: String, rewriteModel: String, speechModel: String?) -> String {
+        guard let speechModel else { return "\(service) · \(rewriteModel)" }
+        return "\(speechLine(model: speechModel))\n\(rewriteLine(model: rewriteModel))"
+    }
 }
 
 public enum CloudSpeechTest {
