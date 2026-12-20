@@ -54,6 +54,10 @@ struct CloudTranscriptTests {
             self.observeHUD = observeHUD
         }
 
+        nonisolated let monitorStarts = Mutex(0)
+
+        nonisolated func startNetworkMonitor() { monitorStarts.withLock { $0 += 1 } }
+
         func credential(for connection: Connection) async throws -> String? {
             credentialLookups += 1
             await credentialGate?.pause()
@@ -283,6 +287,12 @@ struct CloudTranscriptTests {
             gate.resume()
             try? FileManager.default.removeItem(at: directory)
         }
+    }
+
+    @Test func theControllerStartsTheNetworkMonitorOfTheUploaderItIsGiven() throws {
+        let fixture = try Fixture()
+        defer { fixture.clean() }
+        #expect(fixture.cloud.monitorStarts.withLock { $0 } == 1)
     }
 
     @Test(arguments: RefusalCase.allCases)

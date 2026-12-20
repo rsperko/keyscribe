@@ -5,6 +5,7 @@ import Synchronization
 
 protocol CloudSpeechTranscribing: Sendable {
     var isOnline: Bool { get }
+    func startNetworkMonitor()
     func credential(for connection: Connection) async throws -> String?
     func transcribe(wav: Data, connection: Connection, model: String, credential: String?, deadline: Duration) async throws -> String
 }
@@ -144,7 +145,7 @@ final class CloudSpeechPathStatus: Sendable {
     func update(_ value: NWPath.Status) { status.withLock { $0 = value } }
 }
 
-private final class CloudSpeechAttempt: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
+final class CloudSpeechAttempt: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
     private let lock = NSLock()
     private weak var task: URLSessionTask?
     private var bodyStarted = false

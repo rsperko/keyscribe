@@ -164,6 +164,20 @@ struct CloudSpeechUploaderTests {
         #expect(await waitFor { SpeechStubProtocol.stops == 1 })
     }
 
+    @Test func aStartedBodyOutlivesTheConnectWatchdogButNotTheDeadline() throws {
+        let attempt = CloudSpeechAttempt()
+        let session = URLSession(configuration: .ephemeral)
+        let task = session.dataTask(with: try #require(URL(string: "https://speech.test/v1")))
+        attempt.urlSession(session, didCreateTask: task)
+        attempt.urlSession(session, task: task, didSendBodyData: 10, totalBytesSent: 10, totalBytesExpectedToSend: 100)
+        attempt.stop(.unreachable, onlyBeforeBody: true)
+        #expect(attempt.deadlineFailure == nil)
+        #expect(task.state == .suspended)
+        attempt.stop(.timedOut)
+        #expect(attempt.deadlineFailure == CloudSpeechFailure(kind: .timedOut, bodyStarted: true))
+        #expect(task.state == .canceling || task.state == .completed)
+    }
+
     @Test func cancellingTheCallerStopsTheURLSessionRequest() async throws {
         SpeechStubProtocol.reset(status: nil)
         let client = uploader()

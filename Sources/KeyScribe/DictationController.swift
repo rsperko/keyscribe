@@ -468,6 +468,7 @@ final class DictationController {
         self.onDeviceTranscript = onDeviceTranscript
         let hudChannel = self.hud
         self.cloudTranscript = cloudSpeech.map { CloudTranscript(backup: onDeviceTranscript, uploader: $0, hud: hudChannel) }
+        cloudSpeech?.startNetworkMonitor()
         engines.isReady = modelReady
         engines.isUsable = activeEngineUsable
         self.audio.setPreferredInputUID(settings.audio.inputDeviceUID)

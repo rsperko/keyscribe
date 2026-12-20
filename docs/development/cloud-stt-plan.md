@@ -229,7 +229,8 @@ Where S1 differs from the sections above, this list wins.
   Confirmed silence still ends before either source runs.
 - **Uploader:** one attempt, every redirect refused, a 3 s connect watchdog and an overall deadline of
   20 s + half the audio length, errors that carry only a kind, a status and whether the body started. The path monitor
-  starts at app launch, only in the app process, and a take before its first update counts as offline (Backup). The reported "body started" lags the socket (it comes from `didSendBodyData`), so S2
+  starts when the controller is given the uploader (only in the app process), and a take before its first update
+  counts as offline (Backup). The reported "body started" lags the socket (it comes from `didSendBodyData`), so S2
   must not use it alone to say "Not sent".
 - **Size caps:** 25 MiB for the OpenAI-style file and a 20 MB inline Gemini request, less 64 KiB headroom, over 16-bit
   PCM at the capture rate (base64 for Gemini).
