@@ -64,7 +64,7 @@ more concise" or "turn this into bullet points." Requires a rewrite service.
 
 ## Move around & run commands
 
-Use the **Voice Commands shortcut** (Settings > Advanced > Experimental features turns it on).
+Use the **Voice Commands shortcut** (set it in Settings > Modes > Voice Commands).
 Say one command per recording. A saved command's name works only after its verb.
 
 | Say | Works in | What happens |
@@ -74,7 +74,7 @@ Say one command per recording. A saved command's name works only after its verb.
 | `open [saved place]`<br>Example: `open reading list` | Saved app or link | Opens that destination, reusing a matching web tab when possible. |
 | `run [saved action] [input]`<br>Example: `run new note buy milk` | Saved script or Shortcut | Runs that action, passing the words after its name if it takes them. |
 | `open [tab search] [title or site]`<br>Example: `open browser inbox` | Saved **Find a Browser Tab** | Finds the open tab that best matches. |
-| `open [app] [item]`<br>Example: `open Slack general` | **Find items in apps by voice** on | Finds what you name in that app: a browser tab, a window, or a sidebar item. |
+| `open [app] [item]`<br>Example: `open Slack general` | **Find items in apps** on (default) | Finds what you name in that app: a browser tab, a window, or a sidebar item. |
 | `go back` | After a switch | Returns to the window or app you were in before. |
 | `repeat that` | Replies read aloud | Replays the last spoken reply. |
 | `read the whole reply` | Replies read aloud | Reads the last reply in full. |

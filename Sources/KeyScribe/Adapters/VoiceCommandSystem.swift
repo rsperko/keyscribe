@@ -922,7 +922,7 @@ final class VoiceCommandRunner: VoiceCommandRunning {
     }
 
     nonisolated static let sidebarTurnedOffMessage =
-        "Opening sidebar items is turned off. Turn on \u{201C}\(Feature.findInApps.title)\u{201D} under Experimental features in Settings."
+        "Opening sidebar items is turned off. Turn on \u{201C}Find items in apps\u{201D} in Settings ▸ Modes ▸ Voice Commands."
 
     nonisolated static func sidebarWindowUnknownMessage(_ app: String) -> String {
         "\(app)\u{2019}s front window could not be identified, so nothing was opened."

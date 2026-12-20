@@ -3,6 +3,21 @@ import Testing
 @testable import KeyScribeKit
 
 struct SettingsTests {
+    @Test(arguments: ["", "\n[voice_commands]"])
+    func findingItemsInAppsDefaultsOn(_ section: String) throws {
+        #expect(try SettingsStore.decode(from: "schema_version = 1" + section).voiceCommands.findInApps)
+    }
+
+    @Test func findingItemsInAppsCanBeTurnedOffAndRoundTrips() throws {
+        var settings = Settings.defaults
+        settings.voiceCommands.findInApps = false
+        let toml = try SettingsStore.encode(settings)
+        #expect(toml.contains("[voice_commands]"))
+        #expect(toml.contains("find_in_apps = false"))
+        #expect(SettingsStore.unknownKeys(in: toml).isEmpty)
+        #expect(try SettingsStore.decode(from: toml) == settings)
+    }
+
     let full = """
     schema_version = 1
     load_on_login = true

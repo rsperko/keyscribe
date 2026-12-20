@@ -5,27 +5,24 @@ import Testing
 
 @MainActor
 struct VoiceCommandCLITests {
-    private func supportDir(voiceCommandsOn: Bool) throws -> URL {
+    private func supportDir() throws -> URL {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("keyscribe-cli-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        var settings = Settings.defaults
-        settings.features.setEnabled(voiceCommandsOn, for: .voiceCommands)
-        try SettingsStore.write(settings, to: dir)
         let note = VoiceCommandScript(name: "note", run: ["/bin/echo", "{text}"])
         try VoiceCommandStore.write(VoiceCommandConfig(scripts: [note]), to: dir)
         return dir
     }
 
-    @Test func theCommandLineNeverRunsAScriptEvenWithVoiceCommandsOn() async throws {
+    @Test func theCommandLineNeverRunsAScript() async throws {
         let system = VoiceCommandRunnerTests.FakeSystem()
         let status = await VoiceCommandCLI.run(
-            transcript: "run note hello", supportDir: try supportDir(voiceCommandsOn: true), system: system)
+            transcript: "run note hello", supportDir: try supportDir(), system: system)
         #expect(status == 0)
         #expect(system.scriptRuns.isEmpty)
     }
 
     @Test func previewingWritesNothingToTheConfigFolder() async throws {
-        let dir = try supportDir(voiceCommandsOn: true)
+        let dir = try supportDir()
         let modes = dir.appendingPathComponent("modes")
         try FileManager.default.createDirectory(at: modes, withIntermediateDirectories: true)
         try "schema_version = 2\nname = \"Notes\"\n".write(
@@ -41,22 +38,38 @@ struct VoiceCommandCLITests {
         let system = VoiceCommandRunnerTests.FakeSystem()
         system.installed = [.init(name: "Mail", bundleId: "com.apple.mail")]
         let status = await VoiceCommandCLI.run(
-            transcript: "open mail", supportDir: try supportDir(voiceCommandsOn: true), system: system)
+            transcript: "open mail", supportDir: try supportDir(), system: system)
         #expect(status == 0)
         #expect(system.opened.isEmpty)
         #expect(system.activatedPids.isEmpty)
     }
 
-    @Test func aPhraseStillResolvesWhileVoiceCommandsIsOff() async throws {
+    @Test func theDryRunUsesTheAppScopeOnlyWhenFindingItemsIsOn() async throws {
+        let dir = try supportDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
         let system = VoiceCommandRunnerTests.FakeSystem()
-        let status = await VoiceCommandCLI.run(
-            transcript: "run note hello", supportDir: try supportDir(voiceCommandsOn: false), system: system)
-        #expect(status == 0)
-        #expect(system.scriptRuns.isEmpty)
+        let chrome = "com.google.Chrome"
+        system.running = [.init(name: "Google Chrome", bundleId: chrome, spokenNames: ["Google Chrome", "Chrome"])]
+        system.tabBrowserIds = [chrome]
+        system.tabs = [.init(browserBundleId: chrome, window: 1, tab: 1, url: "https://example.com", title: "Weather")]
+
+        let found = await VoiceCommandCLI.run(
+            transcript: "open chrome weather", supportDir: dir, system: system, output: { _ in })
+        #expect(found == 0)
+        #expect(system.tabReads == [chrome])
+
+        var settings = Settings.defaults
+        settings.voiceCommands.findInApps = false
+        try SettingsStore.write(settings, to: dir)
+        let skipped = await VoiceCommandCLI.run(
+            transcript: "open chrome weather", supportDir: dir, system: system, output: { _ in })
+        #expect(skipped != 0)
+        #expect(system.tabReads == [chrome, nil])
+        #expect(system.focused.isEmpty && system.opened.isEmpty)
     }
 
     @Test func theDryRunNamesRulesThatNeverRunAndSkipsOtherModesFiles() async throws {
-        let dir = try supportDir(voiceCommandsOn: true)
+        let dir = try supportDir()
         try """
         schema_version = 1
         [[rules]]
@@ -78,7 +91,7 @@ struct VoiceCommandCLITests {
     }
 
     @Test func theDryRunNamesARuleInTheVoiceCommandsModeThatNeverRuns() async throws {
-        let dir = try supportDir(voiceCommandsOn: true)
+        let dir = try supportDir()
         let modesDir = dir.appendingPathComponent("modes", isDirectory: true)
         try FileManager.default.createDirectory(at: modesDir, withIntermediateDirectories: true)
         var mode = Mode(id: Mode.voiceCommandsId, name: "Voice Commands")

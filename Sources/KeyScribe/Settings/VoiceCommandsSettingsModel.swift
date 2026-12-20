@@ -245,7 +245,18 @@ final class VoiceCommandsSettingsModel: ObservableObject {
         }
     }
 
-    var findsInApps: Bool { repository.findsInAppsEnabled }
+    @Published private(set) var findsInApps = Settings.defaults.voiceCommands.findInApps
+    var onFindsInAppsChanged: (Bool) -> Void = { _ in }
+
+    func load(findsInApps: Bool) {
+        guard self.findsInApps != findsInApps else { return }
+        self.findsInApps = findsInApps
+        if !lastTried.isEmpty { tryIt(lastTried) }
+    }
+
+    func setFindsInApps(_ value: Bool) {
+        onFindsInAppsChanged(value)
+    }
 
     func appName(_ bundleId: String) -> String {
         system.appName(forBundleId: bundleId) ?? bundleId
@@ -258,7 +269,7 @@ final class VoiceCommandsSettingsModel: ObservableObject {
         guard !heard.isEmpty else { tryResult = nil; return }
         let places = places
         let scripts = scripts
-        let findsInApps = repository.findsInAppsEnabled
+        let findsInApps = findsInApps
         tryTask = Task { [weak self, system] in
             try? await Task.sleep(for: .milliseconds(250))
             guard !Task.isCancelled, let readAs = self?.readAs(heard) else { return }

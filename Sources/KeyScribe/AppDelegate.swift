@@ -231,9 +231,8 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
             onUnreadableFile: { aside in
                 Log.config.error("replacement usage file was unreadable; moved to \(aside.lastPathComponent, privacy: .public) and started fresh")
             })
-        config.voiceCommandsEnabled = settings.features.isEnabled(.voiceCommands)
         config.agentsEnabled = settings.features.isEnabled(.agents)
-        config.findsInAppsEnabled = settings.features.isEnabled(.findInApps)
+        config.findsInAppsEnabled = settings.voiceCommands.findInApps
         config.answersEnabled = settings.features.isEnabled(.askAboutSelection)
         configRepository = ConfigRepository(
             supportDir: KeyScribePaths.supportDir, config: config, selfWriteGate: selfWriteGate,
@@ -1319,7 +1318,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func ensureSystemModes() {
         ModeStore.ensureSystemModes(
-            in: KeyScribePaths.modesDir, voiceCommands: settings.features.isEnabled(.voiceCommands),
+            in: KeyScribePaths.modesDir,
             agents: settings.features.isEnabled(.agents))
     }
 
@@ -1328,7 +1327,6 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
     // so an externally-changed field isn't round-tripped and clobbered).
     private func applySettingsEffects(_ updated: Settings) {
         let previousHistory = settings.history
-        let voiceCommandsChanged = updated.features.isEnabled(.voiceCommands) != settings.features.isEnabled(.voiceCommands)
         let agentsChanged = updated.features.isEnabled(.agents) != settings.features.isEnabled(.agents)
         let previousAudio = settings.audio
         let previousUpdates = settings.updates
@@ -1354,13 +1352,12 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
             CaptureArchive.publish(updated.audio)
             CaptureArchive.applyRetention()
         }
-        if voiceCommandsChanged || agentsChanged {
+        if agentsChanged {
             ensureSystemModes()
             selfWriteGate.adopt(ConfigTreeSnapshot.capture(supportDir: KeyScribePaths.supportDir))
-            config.voiceCommandsEnabled = updated.features.isEnabled(.voiceCommands)
             config.agentsEnabled = updated.features.isEnabled(.agents)
         }
-        config.findsInAppsEnabled = updated.features.isEnabled(.findInApps)
+        config.findsInAppsEnabled = updated.voiceCommands.findInApps
         config.answersEnabled = updated.features.isEnabled(.askAboutSelection)
         if !config.answersEnabled { answers?.close() }
         controller.updateSettings(updated)

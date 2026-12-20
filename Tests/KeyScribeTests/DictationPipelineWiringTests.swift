@@ -1393,7 +1393,6 @@ struct DictationPipelineWiringTests {
         var settings = Settings.defaults
         settings.history.enabled = true
         settings.features.setEnabled(true, for: .agents)
-        settings.features.setEnabled(true, for: .voiceCommands)
         settings.duringDictation = .init(otherAudio: .mute, keepDisplayAwake: true, sounds: true)
         let provider = try SpeechEngineProvider(engines: [FixedEngine(text: "draft a memo")], activeId: "fixed")
         let capture = ScriptedCapture(FakeAudio(url: clip))
@@ -1410,7 +1409,6 @@ struct DictationPipelineWiringTests {
             loadStartCueSound: { NSSound(named: "Pop") }, playSound: { _, _ in cues += 1 })
         let config = ConfigCache(supportDir: supportDir)
         config.agentsEnabled = true
-        config.voiceCommandsEnabled = true
         let transport = ScriptedAgentTransport()
         let hub = AgentHub(transport: transport, discovery: [], accessibilityTrusted: { false })
         let controller = DictationController(

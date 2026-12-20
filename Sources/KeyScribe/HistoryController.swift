@@ -667,9 +667,8 @@ final class HistoryPaneModel: ObservableObject {
         flash("Report copied. It includes what you said, any AI request, and any agent reply — check it before sending.")
     }
 
-    var voiceCommandsEnabled: () -> Bool = { true }
     var correctsCommands: Bool { selected?.outcome.isCommand == true }
-    var canCorrect: Bool { selected?.isSpokenReplyOnly != true && (!correctsCommands || voiceCommandsEnabled()) }
+    var canCorrect: Bool { selected?.isSpokenReplyOnly != true }
     var correctionAudience: String {
         correctsCommands ? "future voice commands in the Voice Commands mode" : "future dictations in every mode that uses replacements"
     }

@@ -422,12 +422,11 @@ struct ConfigRepositoryTests {
         #expect(repo.dictionaryWords() == ["Redis"])
     }
 
-    @Test func turningVoiceCommandsOffAndOnKeepsTheUseOfItsReplacements() throws {
+    @Test func relaunchKeepsTheUseOfVoiceCommandReplacements() throws {
         let dir = tempDir()
         defer { try? FileManager.default.removeItem(at: dir) }
         let usage = ReplacementUsageStore(supportDir: dir)
         let config = ConfigCache(supportDir: dir)
-        config.voiceCommandsEnabled = true
         let repo = ConfigRepository(supportDir: dir, config: config, replacementUsage: usage)
         var commands = Mode.voiceCommands
         commands.replacements.rules = [.init(heard: "male", replace: "mail", regex: false)]
@@ -438,13 +437,7 @@ struct ConfigRepositoryTests {
         let tracked = try #require(usage.snapshot().rules[key])
         #expect(tracked.count == 1)
 
-        config.voiceCommandsEnabled = false
-        repo.reconcileReplacementUsage()
-        usage.flush()
-        #expect(usage.snapshot().rules[key] == tracked)
-
         let relaunched = ReplacementUsageStore(supportDir: dir)
-        config.voiceCommandsEnabled = true
         ConfigRepository(supportDir: dir, config: config, replacementUsage: relaunched).reconcileReplacementUsage()
         relaunched.flush()
         #expect(relaunched.snapshot().rules[key] == tracked)

@@ -406,9 +406,9 @@ public struct Mode: Codable, Equatable, Sendable, Identifiable {
         return mode
     }
 
-    public static func visible(_ modes: [Mode], voiceCommands: Bool, agents: Bool = false, answers: Bool = true) -> [Mode] {
+    public static func visible(_ modes: [Mode], agents: Bool = false, answers: Bool = true) -> [Mode] {
         modes.filter {
-            (voiceCommands || $0.id != voiceCommandsId) && (agents || $0.id != agentModeId) && (answers || !$0.answersAloud)
+            (agents || $0.id != agentModeId) && (answers || !$0.answersAloud)
         }
     }
 
@@ -826,11 +826,9 @@ public enum ModeStore {
     }
 
     // The Direct file also marks the completed Plain Dictation migration.
-    public static func ensureSystemModes(in dir: URL, voiceCommands: Bool = false, agents: Bool = false) {
+    public static func ensureSystemModes(in dir: URL, agents: Bool = false) {
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        if voiceCommands {
-            ensureSystemMode(.voiceCommands, in: dir) { .voiceCommands }
-        }
+        ensureSystemMode(.voiceCommands, in: dir) { .voiceCommands }
         if agents {
             ensureSystemMode(.agentMode, in: dir) { .agentMode }
         }

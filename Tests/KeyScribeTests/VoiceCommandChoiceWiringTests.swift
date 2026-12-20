@@ -122,10 +122,8 @@ struct VoiceCommandChoiceWiringTests {
             settings.stt = .init(engine: "fixed", eviction: .frugal)
             settings.duringDictation = .init(otherAudio: .unchanged, keepDisplayAwake: false, sounds: false)
             settings.history = .init(enabled: historyEnabled, retentionDays: 7)
-            settings.features.setEnabled(true, for: .voiceCommands)
 
             config = ConfigCache(supportDir: supportDir)
-            config.voiceCommandsEnabled = true
             history = HistoryStore(supportDir: supportDir)
             usage = ReplacementUsageStore(supportDir: supportDir)
             system.running = [
@@ -495,7 +493,7 @@ struct VoiceCommandChoiceWiringTests {
         #expect(h.hud.last == newer)
     }
 
-    enum ClickStop: CaseIterable, Sendable { case voiceCommandsTurnedOff, screenLocked, systemSleeping }
+    enum ClickStop: CaseIterable, Sendable { case screenLocked, systemSleeping }
 
     @Test(arguments: ClickStop.allCases)
     func aClickedRowThatIsStillLookingUpTabsStopsWhenVoiceCommandsCanNoLongerRun(_ stop: ClickStop) async throws {
@@ -508,10 +506,6 @@ struct VoiceCommandChoiceWiringTests {
         await waitFor { gate.entered }
         #expect(gate.entered)
         switch stop {
-        case .voiceCommandsTurnedOff:
-            var settings = Settings.defaults
-            settings.stt = .init(engine: "fixed", eviction: .frugal)
-            h.controller.updateSettings(settings)
         case .screenLocked:
             h.controller.handleScreenLocked()
         case .systemSleeping:
@@ -742,24 +736,11 @@ struct VoiceCommandChoiceWiringTests {
         #expect(accepted.ok)
     }
 
-    enum ScriptStop: CaseIterable { case turnOff, lockScreen }
-
-    private func stop(_ stop: ScriptStop, _ h: Harness) {
-        switch stop {
-        case .turnOff:
-            var settings = h.controller.settings
-            settings.features.setEnabled(false, for: .voiceCommands)
-            h.controller.updateSettings(settings)
-        case .lockScreen:
-            h.controller.handleScreenLocked()
-        }
-    }
-
-    @Test(arguments: ScriptStop.allCases)
-    func optionsAreNotOfferedWhenVoiceCommandsStopWhileTheScriptRuns(_ how: ScriptStop) async throws {
+    @Test
+    func optionsAreNotOfferedWhenVoiceCommandsStopWhileTheScriptRuns() async throws {
         let h = try Harness(places: [], scripts: [channel])
         h.system.scriptResult = offering("#general", "#random")
-        h.system.whileRunningScript = { [h] in stop(how, h) }
+        h.system.whileRunningScript = { [h] in h.controller.handleScreenLocked() }
         await h.dictate("run channel gen")
         await h.settle { h.prompt == nil && h.runner.pendingChoice == nil && waiting(h.hud.last) == nil }
         #expect(h.prompt == nil)
@@ -767,14 +748,14 @@ struct VoiceCommandChoiceWiringTests {
         #expect(waiting(h.hud.last) == nil)
     }
 
-    @Test(arguments: ScriptStop.allCases)
-    func aClickedRerunDoesNotAskAgainWhenVoiceCommandsStopWhileItRuns(_ how: ScriptStop) async throws {
+    @Test
+    func aClickedRerunDoesNotAskAgainWhenVoiceCommandsStopWhileItRuns() async throws {
         let h = try Harness(places: [], scripts: [channel])
         h.system.scriptResult = offering("#general", "#random")
         await h.dictate("run channel gen")
         let first = try #require(h.prompt)
         h.system.scriptResult = offering("#random-dev", "#random-ops")
-        h.system.whileRunningScript = { [h] in stop(how, h) }
+        h.system.whileRunningScript = { [h] in h.controller.handleScreenLocked() }
         h.controller.chooseVoiceCommand(choice: first.id, candidate: first.rows[1].identity)
         await h.settle { h.system.scriptChoices == [nil, "C2"] && h.prompt == nil && waiting(h.hud.last) == nil }
         #expect(h.system.scriptChoices == [nil, "C2"])
@@ -914,7 +895,6 @@ struct VoiceCommandChoiceWiringTests {
 
     private func findRow(tabBrowsers: Set<String>) async throws -> SpokenHelp.Row? {
         let h = try Harness(places: [], findsInApps: true)
-        h.config.findsInAppsEnabled = true
         h.system.tabBrowserIds = tabBrowsers
         await h.dictate("what can I say")
         return try #require(help(h.hud.last)).rows.first { $0.said.hasSuffix("\u{2026}") }

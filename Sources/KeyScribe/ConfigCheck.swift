@@ -15,7 +15,6 @@ enum ConfigCheck {
         var problems: [String] = []
         switch SettingsStore.load(supportDir: supportDir) {
         case .loaded(let settings):
-            config.voiceCommandsEnabled = settings.features.isEnabled(.voiceCommands)
             config.agentsEnabled = settings.features.isEnabled(.agents)
             config.answersEnabled = settings.features.isEnabled(.askAboutSelection)
         case .failed(let error):

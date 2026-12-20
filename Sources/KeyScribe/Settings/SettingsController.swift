@@ -171,7 +171,6 @@ final class SettingsController: NSObject, NSWindowDelegate {
             settings: settings, onChange: onChange, onReload: onReload,
             onResetHUDPosition: onResetHUDPosition, onPreviewSound: onPreviewSound,
             onEraseAllData: onEraseAllData,
-            voiceCommandNotices: VoiceCommandNotices(supportDir: repository.supportDir),
             agentNames: agentIntegrations.names,
             hasCloudSpeech: speechModels.cloudModels?.hasSpeechUploader == true)
         self.speechModels = speechModels
@@ -180,9 +179,11 @@ final class SettingsController: NSObject, NSWindowDelegate {
         replacements = ReplacementsSettingsModel(repository: repository)
         shared = SharedVocabulariesModel(repository: repository)
         modes = ModesSettingsModel(
-            repository: repository, voiceCommandsEnabled: settings.features.isEnabled(.voiceCommands),
+            repository: repository,
             agentsEnabled: settings.features.isEnabled(.agents))
         modes.setAskAboutSelectionEnabled(settings.features.isEnabled(.askAboutSelection))
+        modes.voiceCommands.load(findsInApps: settings.voiceCommands.findInApps)
+        modes.voiceCommands.onFindsInAppsChanged = model.setFindsInApps
         let agentsDir = AgentRuntime.bridgeDirectory(supportDir: repository.supportDir)
         agents = AgentsSettingsModel(
             describeTerminal: { TerminalDescription.describe(pid: $0, surfaces: surfaces) },
@@ -254,7 +255,6 @@ final class SettingsController: NSObject, NSWindowDelegate {
         }
         history.openSettings = { [weak self] destination in self?.navigation.destination = destination }
         agents.onOpenAIServices = { [weak self] in self?.navigation.destination = .aiServices }
-        history.voiceCommandsEnabled = { repository.voiceCommandsEnabled }
         modes.voiceCommands.previousApp = { [weak self] in self?.historyPreviousApp }
         history.copyText = { TextInserter.copyToClipboard($0) }
         aiServices.onCreateModeWithConnection = { [weak self] connectionId in
@@ -290,7 +290,7 @@ final class SettingsController: NSObject, NSWindowDelegate {
         model.apply(settings)
         agents.load(spokenResult: settings.agents.spokenResult)
         agents.load(hosts: settings.agents.hosts)
-        modes.setVoiceCommandsEnabled(settings.features.isEnabled(.voiceCommands))
+        modes.voiceCommands.load(findsInApps: settings.voiceCommands.findInApps)
         modes.setAgentsEnabled(settings.features.isEnabled(.agents))
         modes.setAskAboutSelectionEnabled(settings.features.isEnabled(.askAboutSelection))
         speechModels.syncActive(settings.stt.engine)
@@ -685,23 +685,10 @@ private struct AdvancedSettingsView: View {
                 Section("Experimental features") {
                     ForEach(model.experimentalFeatures, id: \.self) { feature in
                         featureToggle(feature)
-                        ForEach(feature.dependents, id: \.self) { dependent in
-                            featureToggle(dependent)
-                                .padding(.leading, 20)
-                                .disabled(!model.isEnabled(feature))
-                        }
                     }
                     Text("Opt in to features still under development. They default off and may change or be removed.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
-                }
-                .alert(VoiceCommandNotices.Kind.apps.title, isPresented: $model.confirmingVoiceCommands) {
-                    Button("Enable Voice Commands") { model.confirmVoiceCommands() }
-                        .accessibilityIdentifier(AccessibilityID.Mode.VoiceCommands.appNoticeConfirm)
-                    Button("Cancel", role: .cancel) {}
-                        .accessibilityIdentifier(AccessibilityID.Mode.VoiceCommands.appNoticeCancel)
-                } message: {
-                    Text(VoiceCommandNotices.Kind.apps.message)
                 }
             }
             if let betaOption {
@@ -784,8 +771,6 @@ final class SettingsModel: ObservableObject {
     @Published var pasteLastShortcut: String { didSet { persist() } }
     // Feature-flag enabled state, keyed by Feature.id, populated for every Feature.allCases. One toggle each.
     @Published var featureStates: [String: Bool] { didSet { persist() } }
-    @Published var confirmingVoiceCommands = false
-    let voiceCommandNotices: VoiceCommandNotices
     let agentNames: [String]
     @Published private(set) var diagnosticsStatus: String?
     @Published var configIssues: [ConfigFileIssue] = []
@@ -900,18 +885,16 @@ final class SettingsModel: ObservableObject {
         onReload: @escaping () -> Void, onResetHUDPosition: @escaping () -> Void,
         onPreviewSound: @escaping (Int) -> Void = { _ in },
         onEraseAllData: @escaping () -> Void = {},
-        voiceCommandNotices: VoiceCommandNotices? = nil,
         agentNames: [String] = [],
         hasCloudSpeech: Bool = false,
         currentOutput: @escaping () -> CurrentOutput? = SettingsModel.systemCurrentOutput,
         watchOutput: @escaping @MainActor (@escaping @MainActor () -> Void) -> Void = SystemOutputAudio.watchCurrentRoute
     ) {
         self.settings = settings
-        experimentalFeatures = Feature.topLevel.filter { hasCloudSpeech || $0 != .cloudTranscription }
+        experimentalFeatures = Feature.allCases.filter { hasCloudSpeech || $0 != .cloudTranscription }
         self.readCurrentOutput = currentOutput
         self.watchOutput = watchOutput
         self.agentNames = agentNames
-        self.voiceCommandNotices = voiceCommandNotices ?? VoiceCommandNotices(supportDir: KeyScribePaths.supportDir)
         self.onChange = onChange
         self.onReload = onReload
         self.onResetHUDPosition = onResetHUDPosition
@@ -943,27 +926,19 @@ final class SettingsModel: ObservableObject {
     }
 
     static func featureStates(from features: Settings.Features) -> [String: Bool] {
-        Dictionary(uniqueKeysWithValues: Feature.allCases.map { ($0.id, features.isSwitchedOn($0)) })
+        Dictionary(uniqueKeysWithValues: Feature.allCases.map { ($0.id, features.isEnabled($0)) })
     }
 
     func binding(for feature: Feature) -> Binding<Bool> {
         Binding(
             get: { self.featureStates[feature.id] ?? false },
-            set: { enabled in
-                if enabled, feature == .voiceCommands, self.voiceCommandNotices.needsAcknowledgment(.apps) {
-                    self.confirmingVoiceCommands = true
-                } else {
-                    self.featureStates[feature.id] = enabled
-                }
-            })
+            set: { self.featureStates[feature.id] = $0 })
     }
 
-    func isEnabled(_ feature: Feature) -> Bool { featureStates[feature.id] ?? false }
-
-    func confirmVoiceCommands() {
-        voiceCommandNotices.acknowledge(.apps)
-        confirmingVoiceCommands = false
-        featureStates[Feature.voiceCommands.id] = true
+    func setFindsInApps(_ value: Bool) {
+        guard settings.voiceCommands.findInApps != value else { return }
+        settings.voiceCommands.findInApps = value
+        onChange(settings)
     }
 
     func apply(_ settings: Settings) {

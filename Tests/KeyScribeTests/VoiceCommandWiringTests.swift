@@ -95,7 +95,7 @@ struct VoiceCommandWiringTests {
         var cancellableDuringLookup = false
     }
 
-    private enum DuringLookup { case nothing, escape, lockScreen, turnOff }
+    private enum DuringLookup { case nothing, escape, lockScreen }
 
     private final class UsageEvents: UsageSink {
         let events = Mutex<[UsageEvent]>([])
@@ -106,7 +106,7 @@ struct VoiceCommandWiringTests {
     private func run(
         transcript: String, outcome: VoiceCommandOutcome = .done(summary: "Ghostty", command: "Brings Ghostty to the front, opening it if needed."),
         places: [VoiceCommandPlace] = [], scripts: [VoiceCommandScript] = [], otherModes: [Mode] = [], useVoiceCommands: Bool = true,
-        flagOn: Bool = true, historyEnabled: Bool = true, secureField: Bool = false, focusMoves: Bool = false,
+        historyEnabled: Bool = true, secureField: Bool = false, focusMoves: Bool = false,
         loss: Loss = .none, late: VoiceCommandOutcome? = nil, nextMode: String? = nil,
         duringLookup: DuringLookup = .nothing, choiceWaiting: Int? = nil, usage: UsageEvents? = nil,
         vocabulary: (inout Mode) -> Void = { _ in }
@@ -128,10 +128,8 @@ struct VoiceCommandWiringTests {
         settings.stt = .init(engine: "fixed", eviction: .frugal)
         settings.duringDictation = .init(otherAudio: .unchanged, keepDisplayAwake: false, sounds: false)
         settings.history = .init(enabled: historyEnabled, retentionDays: 7)
-        settings.features.setEnabled(flagOn, for: .voiceCommands)
 
         let config = ConfigCache(supportDir: supportDir)
-        config.voiceCommandsEnabled = true
         let history = HistoryStore(supportDir: supportDir)
         let hud = HUDSpy()
         let runner = RunnerSpy()
@@ -166,10 +164,6 @@ struct VoiceCommandWiringTests {
                 case .nothing: break
                 case .escape: controller.cancel()
                 case .lockScreen: controller.handleScreenLocked()
-                case .turnOff:
-                    var settings = controller.settings
-                    settings.features.setEnabled(false, for: .voiceCommands)
-                    controller.updateSettings(settings)
                 }
             }
         }
@@ -444,14 +438,6 @@ struct VoiceCommandWiringTests {
         #expect(result.inserted == nil)
     }
 
-    @Test func aCommandModeDoesNothingWhileTheFlagIsOff() async throws {
-        let result = try await run(transcript: "switch to chrome", flagOn: false)
-        #expect(result.runner.calls.isEmpty)
-        #expect(result.history.isEmpty)
-        #expect(result.inserted == nil)
-        #expect(result.hud.states.last == .error(message: "Voice commands are turned off.", action: nil))
-    }
-
     @Test func aTakeWhoseMicrophoneDiedRunsNoCommand() async throws {
         let result = try await run(transcript: "switch to gmail", loss: .beforeRelease)
         #expect(result.runner.calls.isEmpty)
@@ -477,7 +463,7 @@ struct VoiceCommandWiringTests {
         #expect(result.nextModeAfter == "polish")
     }
 
-    @Test(arguments: [DuringLookup.escape, .lockScreen, .turnOff])
+    @Test(arguments: [DuringLookup.escape, .lockScreen])
     private func aCommandStoppedWhileItIsLookedUpDoesNothing(_ stop: DuringLookup) async throws {
         let result = try await run(transcript: "switch to ghostty", duringLookup: stop)
         #expect(result.cancellableDuringLookup)

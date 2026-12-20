@@ -17,14 +17,12 @@ public struct Feature: CaseIterable, Hashable, Sendable {
     public let id: String
     public let title: String
     public let summary: String
-    private let requiresId: String?
     private let namesAgents: Bool
 
-    init(id: String, title: String, summary: String, requires: Feature? = nil, namesAgents: Bool = false) {
+    init(id: String, title: String, summary: String, namesAgents: Bool = false) {
         self.id = id
         self.title = title
         self.summary = summary
-        self.requiresId = requires?.id
         self.namesAgents = namesAgents
     }
 
@@ -32,10 +30,6 @@ public struct Feature: CaseIterable, Hashable, Sendable {
         guard namesAgents, !agents.isEmpty else { return summary }
         return "\(summary) Works with \(ListFormatter.localizedString(byJoining: agents))."
     }
-
-    public var requires: Feature? { Self.allCases.first { $0.id == requiresId } }
-    public var dependents: [Feature] { Self.allCases.filter { $0.requiresId == id } }
-    public static var topLevel: [Feature] { allCases.filter { $0.requiresId == nil } }
 
     // Consumption-driven clipboard restore: instead of holding the dictation on the clipboard for a fixed
     // delay, publish it as a lazy pasteboard flavor and restore as soon as the target has actually read it.
@@ -46,23 +40,6 @@ public struct Feature: CaseIterable, Hashable, Sendable {
         id: "consumption_driven_restore",
         title: "Restore clipboard on paste",
         summary: "Put your clipboard back as soon as the app has taken the dictation, instead of after a fixed delay. Shortens the window where pressing ⌘V pastes the dictation again."
-    )
-
-    public static let voiceCommands = Feature(
-        id: "voice_commands",
-        title: "Voice Commands",
-        summary: "Adds a built-in Voice Commands mode: give it a shortcut, then \(VoiceCommandPhrase.guidance). Speech on that shortcut is never typed."
-    )
-
-    // Finding items in apps: an app name followed by more words opens a browser tab or an entry in the app's
-    // sidebar, read through Accessibility. Flagged because sidebars depend on each app's outline shape; measured
-    // only in a few apps, and not yet exercised through unread changes, rearranged rows, multiple windows, or
-    // account switches.
-    public static let findInApps = Feature(
-        id: "voice_command_sidebars",
-        title: "Find items in apps by voice",
-        summary: "Say \u{201C}open\u{201D}, then the app and what you want to find, such as \u{201C}open Slack general\u{201D} or \u{201C}open Chrome weather\u{201D}. A browser is searched by its open tabs; another app by the items shown in its sidebar, read only when you ask. Some apps, such as Slack, turn on their accessibility support to be read, which stays on until the app quits and can make it use more memory.",
-        requires: voiceCommands
     )
 
     public static let agents = Feature(
@@ -84,7 +61,7 @@ public struct Feature: CaseIterable, Hashable, Sendable {
         summary: "Adds a Cloud section to Speech Models: send each dictation's audio to a cloud speech model you choose, with a model on this Mac as the backup."
     )
 
-    public static let retiredIds: Set<String> = ["streaming_transcription", "coding_agents"]
+    public static let retiredIds: Set<String> = ["streaming_transcription", "coding_agents", "voice_commands", "voice_command_sidebars"]
 
-    public static let allCases: [Feature] = [consumptionDrivenRestore, voiceCommands, findInApps, agents, askAboutSelection, cloudTranscription]
+    public static let allCases: [Feature] = [consumptionDrivenRestore, agents, askAboutSelection, cloudTranscription]
 }
