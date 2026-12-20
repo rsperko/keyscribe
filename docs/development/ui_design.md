@@ -1738,9 +1738,9 @@ AI service, and the setup screens say what is sent where.
   signing in with their saved credentials). When a saved service of a hosted provider points at that provider's
   endpoint, has its sign-in saved, and has no cloud model yet, the provider's preview offers that sign-in first
   (`<service>'s saved API key`, or its token command), with **A different API key** to add a separate service
-  instead, so a key already saved for rewriting need not be pasted again. The read-only preview (`NEW CLOUD MODEL`) shows Endpoint, Sign-in, and
-  Model, the disclosure below, a pricing link for a hosted provider, and one **Add Model** action; adding opens the
-  model's editor.
+  instead, so a key already saved for rewriting need not be pasted again. The preview (`NEW CLOUD MODEL`) shows
+  Endpoint, Sign-in (with that choice, where offered), and Model, the disclosure below, a pricing link for a hosted
+  provider, and one **Add Model** action; adding opens the model's editor.
 - **Disclosure**, on the preview and in the editor's **Speech for dictation** section: “When it's your speech
   model, every dictation's voice goes to <host>, voice commands and agent requests included. Redaction hides
   text only and can't apply to audio. <Provider>'s retention and prices apply.” An `http` endpoint adds the

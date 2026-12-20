@@ -51,7 +51,7 @@ These came from the project owner and are not reopened by step 2:
   `Backup`. Exactly one model is Current.
 - **Menu.** `Speech Model ▸` lists local models, a separator, then cloud models suffixed "(cloud)", and a disabled
   caption "Used for every dictation until you change it". Picking a cloud model switches to it.
-- **Add Cloud Model** uses the Add AI Service chooser, read-only preview with one **Add** action, and editor order:
+- **Add Cloud Model** uses the Add AI Service chooser, a preview with one **Add** action, and editor order:
   Connection, Model, Test, Used by, Delete, with the same status words. It differs only where it must: the setup screen
   says the dictation audio is sent to the host it names, and the test sends a short speech clip built into the app and, if it returns text, a generated silent clip
   (never the user's voice). For Gemini and OpenAI the model comes from a short tested list (G6) rather than free entry and
