@@ -249,6 +249,26 @@ Where S1 differs from the sections above, this list wins.
 - **Still open for S2:** History and the diagnostics record name the local engine for a cloud take; the recording HUD
   does not yet name the host.
 
+## S2 as built (2026-12-20)
+
+Where S2 differs from the sections above, this list wins.
+
+- **One record per take:** `SpeechAudio` (fate, host, seconds of audio, reason, service, model, which source wrote the
+  text) on `HistoryEntry` and `DictationRecord`; a take whose speech model is not cloud has none. Every label it
+  produces, and every cloud-speech line on the HUD, comes from `DataBoundary`.
+- **The press decides:** the static policy runs at the press. A take it refuses shows no badge and never uploads, even
+  if the cause clears before release; one past the size cap while recording keeps "On this Mac — too long to send".
+- **Receipts:** the History write marks the take as recorded; when a take whose audio was sent or may have been
+  received ends without an entry, `finish` writes an audio-only one (no text), its outcome taken from how the take
+  ended. Every cancel after the request started shows the cancel receipt.
+- **Wait threshold** (answers the open question): 3 s plus the request body bytes over 425,000 B/s, the same for
+  dictation, voice commands and agent takes. 3 s is the speed bar's p90 cap and about 4 times the offered models'
+  measured p90 (`cloud_speech_findings.md`); the byte term assumes an uplink of about 3.4 Mbps at any capture rate.
+- **Live check, 2026-12-20:** `gemini-transcribe-1` returned "The quick brown fox jumps over the lazy dog." for
+  `Resources/model-selftest.wav` through the branch's uploader.
+- **Left for S3:** the menu status line, idle status, mode rows and summary card wording listed under "During and
+  after a take".
+
 ## Guardrails as checks
 
 - **G1. One pure policy, table-tested.** `CloudTranscriptionPolicy.allows(...)` denies the upload when any of these
@@ -309,7 +329,7 @@ Each phase lands on its own and keeps the app shippable; the flag stays off unti
 | Phase | Work | Lines (estimate) |
 |---|---|---|
 | S1 Core (built) | Policy (G1); uploader with both request shapes, one attempt, size cap, status-only errors; `CloudTranscript` with Backup fallback and the release-time check before upload; `Settings.STT` speech choice; seam and flag; source pins (G3); no-send spy tests (G2); the dev check `--cloud-transcribe` | ~800 code, ~930 test (as built) |
-| S2 Take experience | HUD destination on recording (the sending state exists from S1); Transcribe on this Mac; upload cap during recording; cancel receipt; History audio record through `DataBoundary` (G4) and the model the text came from; "may have been received" measured from the request start, not from `didSendBodyData`; speech-host preconnect | ~600 code, ~400 test |
+| S2 Take experience (built) | HUD destination on recording (the sending state exists from S1); Transcribe on this Mac; upload cap during recording; cancel receipt; History audio record through `DataBoundary` (G4) and the model the text came from; "may have been received" measured from the request start, not from `didSendBodyData`; speech-host preconnect | ~910 code, ~830 test (as built) |
 | S3 Settings | Speech for dictation card and Cloud section; Add Cloud Model mirroring Add AI Service; Send Test Clip (calls the uploader the way `--cloud-transcribe` does); the setup screen's disclosure; menu entries and caption; AI Services speech lines, Used by, Unused, delete warning; Backup delete block; first-run line; downstream notices; list the flag in `Feature.allCases` | ~700 code, ~200 test |
 | S4 Docs | The invariants, user docs and site pages, and specs in Touch points; config_schema; catalog contract (G5) | ~400 |
 
