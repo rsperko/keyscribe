@@ -254,20 +254,24 @@ Where S1 differs from the sections above, this list wins.
 Where S2 differs from the sections above, this list wins.
 
 - **One record per take:** `SpeechAudio` (fate, host, seconds of audio, reason, service, model, which source wrote the
-  text) on `HistoryEntry` and `DictationRecord`; a take whose speech model is not cloud has none. Every label it
-  produces, and every cloud-speech line on the HUD, comes from `DataBoundary`.
+  text) on `HistoryEntry` and `DictationRecord`; a take whose speech model is not cloud has none. Every user-facing
+  label it produces, and every cloud-speech line on the HUD, comes from `DataBoundary`; the History rows are
+  `audioLabel` and `textFromLabel`, replacing S1's `speechLabel`.
 - **The press decides:** the static policy runs at the press. A take it refuses shows no badge and never uploads, even
   if the cause clears before release; one past the size cap while recording keeps "On this Mac — too long to send".
 - **Receipts:** the History write marks the take as recorded; when a take whose audio was sent or may have been
   received ends without an entry, `finish` writes an audio-only one (no text), its outcome taken from how the take
-  ended. Every cancel after the request started shows the cancel receipt.
-- **Wait threshold** (answers the open question): 3 s plus the request body bytes over 425,000 B/s, the same for
-  dictation, voice commands and agent takes. 3 s is the speed bar's p90 cap and about 4 times the offered models'
-  measured p90 (`cloud_speech_findings.md`); the byte term assumes an uplink of about 3.4 Mbps at any capture rate.
+  ended, under the same rules as any entry: History on, the mode not excluded, no password field. Every cancel after the request started shows the cancel receipt.
+- **Wait threshold** (answers the open question on the wait before **Transcribe on this Mac** for commands and agent
+  requests): 3 s plus the request body bytes over 425,000 B/s, the same for dictation, voice commands and agent takes.
+  3 s is the speed bar's p90 cap and about 4 times the offered models' p90 as measured 2026-12-18
+  (`cloud_speech_findings.md`); the byte term assumes an uplink of about 3.4 Mbps at any capture rate.
 - **Live check, 2026-12-20:** `gemini-transcribe-1` returned "The quick brown fox jumps over the lazy dog." for
-  `Resources/model-selftest.wav` through the branch's uploader.
-- **Left for S3:** the menu status line, idle status, mode rows and summary card wording listed under "During and
-  after a take".
+  `Resources/model-selftest.wav` through the uploader as built in S2. `gpt-transcribe` is still unchecked live (the
+  stored OpenAI key is refused by OpenAI).
+- **Left for S3:** everything under "Status words" and "Modes" in "During and after a take": the menu status line,
+  idle status, mode rows, the speech line above Your Modes, the summary card's Speech fact, the redaction caption, and
+  the mode editor's History caption.
 
 ## Guardrails as checks
 
@@ -285,7 +289,8 @@ Where S2 differs from the sections above, this list wins.
   the composition root; `multipart/form-data` only in the uploader; no `URLSession` speech request outside it.
 - **G4. Disclosure tests.** No take whose record says sent renders "On this Mac" in the HUD or History; an entry with no
   audio record still renders "On this Mac". `DataBoundary` (`Sources/KeyScribeKit/DataBoundary.swift:27-34,64-77`)
-  and its `speechLabel` (`:93-96`, read by `HistoryController.swift:1622`) take the audio record as their one source.
+  and its `audioLabel` and `textFromLabel` (read by the History detail rows, `HistoryController.swift:1623-1624`) take
+  the audio record as their one source.
 - **G5. Catalog contract.** `make check-catalog-contract` asserts that under the restrictive stand-in a speech
   connection off the proxy origin is refused at send.
 - **G6. Logs and model checks.** Request bodies, audio and provider error bodies are never logged; the
@@ -312,7 +317,7 @@ Where S2 differs from the sections above, this list wins.
 | Speech Models pane | `Settings/SpeechModelsView.swift:44-53` (delete message), `:62-71` (sections), `:81-82` (Keep speech recognition ready), `:205`, `:304` (Current) |
 | Menu | `MenuBarController.setSpeechModels`, `MenuBarController.swift:262-280`; pick at `:428-431`, wired at `AppDelegate.swift:399` |
 | AI Services | `Settings/AIServiceSettingsView.swift:4` (`ConnectionTester`), `:319` (save in place), `:422` (Unused), `:434` (Add AI Service…), `:456-470` (delete dialog), `:537` (`AddAIServiceChooser`), `:804` (`AIServiceStarterPreview`); `Settings/AIConnectionDraftEditor.swift:110` (Used by), `:140` (Test) |
-| Data boundary and History | `KeyScribeKit/DataBoundary.swift:27-34`, `:64-77`, `:93-96`; `HistoryEntry.dataBoundaryLabels`, `KeyScribeKit/HistoryEntry.swift:317`; `HistoryController.swift:1622` |
+| Data boundary and History | `KeyScribeKit/DataBoundary.swift` (`badges`, `audioLabel`, `textFromLabel`); `HistoryEntry.dataBoundaryLabels`, `KeyScribeKit/HistoryEntry.swift:317`; `HistoryController.swift:1623-1624` |
 | Mode editor and rows | `Settings/ModeEditorView.swift:315-337` (Data sent with AI); `Settings/ModesSettingsView.swift:262`, `:384` |
 | First run | `FirstRun/FirstRunView.swift:80` (model step) |
 | Settings schema | `KeyScribeKit/Settings.swift:98-99` |
@@ -330,13 +335,15 @@ Each phase lands on its own and keeps the app shippable; the flag stays off unti
 |---|---|---|
 | S1 Core (built) | Policy (G1); uploader with both request shapes, one attempt, size cap, status-only errors; `CloudTranscript` with Backup fallback and the release-time check before upload; `Settings.STT` speech choice; seam and flag; source pins (G3); no-send spy tests (G2); the dev check `--cloud-transcribe` | ~800 code, ~930 test (as built) |
 | S2 Take experience (built) | HUD destination on recording (the sending state exists from S1); Transcribe on this Mac; upload cap during recording; cancel receipt; History audio record through `DataBoundary` (G4) and the model the text came from; "may have been received" measured from the request start, not from `didSendBodyData`; speech-host preconnect | ~910 code, ~830 test (as built) |
-| S3 Settings | Speech for dictation card and Cloud section; Add Cloud Model mirroring Add AI Service; Send Test Clip (calls the uploader the way `--cloud-transcribe` does); the setup screen's disclosure; menu entries and caption; AI Services speech lines, Used by, Unused, delete warning; Backup delete block; first-run line; downstream notices; list the flag in `Feature.allCases` | ~700 code, ~200 test |
+| S3 Settings | Speech for dictation card and Cloud section; Add Cloud Model mirroring Add AI Service; Send Test Clip (calls the uploader the way `--cloud-transcribe` does); the setup screen's disclosure; menu entries and caption; AI Services speech lines, Used by, Unused, delete warning; Backup delete block; first-run line; downstream notices; the status words and mode wording left from S2 (S2 as built); list the flag in `Feature.allCases` | ~800 code, ~400 test |
 | S4 Docs | The invariants, user docs and site pages, and specs in Touch points; config_schema; catalog contract (G5) | ~400 |
 
-**Remaining after S1: about 2,300 changed lines** (S2 to S4), about 600 of them tests. Treat it as ±15%: the Add
+**Remaining after S2: about 1,600 changed lines** (S3 and S4), about 400 of them tests. Treat it as ±25%: the Add
 Cloud Model sheet may reuse more of the AI service editor than assumed. S1 came in at about 1,730 changed lines of
 code and tests against an estimate of about 1,650; its tests outgrew the code because the no-send tests cover every
-ordering of cancel and microphone loss across the take's stages.
+ordering of cancel and microphone loss across the take's stages. S2 came in at about 1,740 against about 1,000: its
+tests doubled for the same reason (every ending crossed with every audio fate), and the History receipt needed two
+review rounds before its facts came from where they happen.
 
 ## Open questions
 
