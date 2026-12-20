@@ -122,13 +122,6 @@ struct SpeechModelsView: View {
                 } header: {
                     PaneListSectionHeader("On This Mac")
                 }
-                if !model.availableRows.isEmpty {
-                    Section {
-                        ForEach(model.availableRows) { modelRow($0) }
-                    } header: {
-                        PaneListSectionHeader("Available to Download")
-                    }
-                }
                 if let cloud {
                     Section {
                         if cloud.rows.isEmpty {
@@ -145,6 +138,13 @@ struct SpeechModelsView: View {
                             .accessibilityIdentifier(AccessibilityID.Settings.Speech.Cloud.add)
                     } header: {
                         PaneListSectionHeader("Cloud")
+                    }
+                }
+                if !model.availableRows.isEmpty {
+                    Section {
+                        ForEach(model.availableRows) { modelRow($0) }
+                    } header: {
+                        PaneListSectionHeader("Available to Download")
                     }
                 }
             }

@@ -1662,7 +1662,7 @@ global **Performance** control, **Keep speech recognition ready** (the selected 
 and microphone warm-up behavior), is pinned above the list — the same "global controls above the
 list" placement History uses for its enable/retention controls.
 
-The left list has two persistent sections, followed by **Cloud** while cloud speech is available (below) —
+The left list has two persistent sections, with **Cloud** between them while cloud speech is available (below) —
 **On This Mac** (usable/downloaded models, including the always-usable system engine) and **Available to Download** (catalog models not yet on disk; a model
 mid-download or verifying stays here until it verifies `Ready`, then promotes). Rows show only names
 plus status; there are no radio controls, per-row actions, or bottom download menu — acquisition is
@@ -1726,12 +1726,13 @@ AI service, and the setup screens say what is sent where.
 - **Speech for dictation** card, pinned between **Keep speech recognition ready** and the list: **Current**
   (`<service> · <model> (cloud)` or `<model> (on this Mac)`), and while a cloud model is current, **Backup on
   this Mac** and **Use On This Mac**, which makes the Backup current.
-- **Cloud** is the list's last section, after **On This Mac** and **Available to Download**: the user's cloud
-  models, then an **Add Cloud Model…** row. With none, the section says “Hard for speech recognition to follow you?
-  You can add a cloud model here.” A row shows the service name, its model (or `No model yet`,
-  `<model>, test to add`) and one status: `Current`, `No model set`, or the AI service status words. While a cloud model is current,
-  the local model it falls back to shows `Backup` and its detail says “Backup on this Mac — transcribes when <cloud
-  model> can't take a dictation.”; exactly one model reads `Current`.
+- **Cloud** follows **On This Mac** and comes before **Available to Download**, so it stays below the models on the
+  Mac without sinking under the download catalog: the user's cloud models, then an **Add Cloud Model…** row. With
+  none, the section says “Hard for speech recognition to follow you? You can add a cloud model here.” A row shows
+  the service name, its model (or `No model yet`, `<model>, test to add`) and one status: `Current`, `No model set`,
+  or the AI service status words. While a cloud model is current, the local model it falls back to shows `Backup`
+  and its detail says “Backup on this Mac — transcribes when <cloud model> can't take a dictation.”; exactly one
+  model reads `Current`.
 - **Add Cloud Model…** opens a chooser shaped like Add AI Service: **Providers** (the hosted providers that offer
   speech, then Custom) and **Your AI Services** (saved services that can transcribe and have no cloud model yet,
   signing in with their saved credentials). When a saved service of a hosted provider points at that provider's
