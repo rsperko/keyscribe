@@ -14,17 +14,28 @@ enum AutomationConsent {
 
     static let checkDeadline: TimeInterval = 0.5
     static let answerDeadline: TimeInterval = 60
-    private static let consentQueue = DeadlineQueue(label: "com.keyscribe.voice-commands.automation-consent")
+    private static let consentLock = NSLock()
+    nonisolated(unsafe) private static var consentQueues: [String: DeadlineQueue] = [:]
     static let promptQueue = DeadlineQueue(label: "com.keyscribe.voice-commands.automation-prompt")
 
+    private static func consentQueue(for bundleId: String) -> DeadlineQueue {
+        consentLock.withLock {
+            if let queue = consentQueues[bundleId] { return queue }
+            let queue = DeadlineQueue(label: "com.keyscribe.voice-commands.automation-consent.\(bundleId)")
+            consentQueues[bundleId] = queue
+            return queue
+        }
+    }
+
     static func settle(
-        _ bundleIds: [String], queue: DeadlineQueue = consentQueue, checkWithin: TimeInterval = checkDeadline,
+        _ bundleIds: [String], queue: DeadlineQueue? = nil, checkWithin: TimeInterval = checkDeadline,
         answerWithin: TimeInterval = answerDeadline, mayAsk: Bool = true,
         verdict: @escaping @Sendable (String, Bool) -> AutomationVerdict = AutomationConsent.verdict(of:asking:),
         willAsk: @Sendable (String) async -> Void = { _ in }
     ) async -> Settled {
         var settled = Settled()
         for bundleId in bundleIds {
+            let queue = queue ?? consentQueue(for: bundleId)
             var answer = await queue.run(within: checkWithin) { verdict(bundleId, false) }
             if mayAsk, case .finished(.needsAsking) = answer {
                 await willAsk(bundleId)

@@ -8,6 +8,12 @@ struct SettingsTests {
         #expect(try SettingsStore.decode(from: "schema_version = 1" + section).voiceCommands.findInApps)
     }
 
+    @Test func defaultSettingsOmitTheVoiceCommandsTable() throws {
+        let toml = try SettingsStore.encode(.defaults)
+        #expect(!toml.contains("voice_commands"))
+        #expect(try SettingsStore.decode(from: toml) == .defaults)
+    }
+
     @Test func findingItemsInAppsCanBeTurnedOffAndRoundTrips() throws {
         var settings = Settings.defaults
         settings.voiceCommands.findInApps = false

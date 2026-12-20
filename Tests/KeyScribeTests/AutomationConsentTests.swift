@@ -71,6 +71,27 @@ struct AutomationConsentTests {
         #expect(announced.log == ["b"])
     }
 
+    @Test func oneAppsPendingPromptDoesNotBlockAnotherAppsConsentCheck() async {
+        let (started, signal) = AsyncStream<Void>.makeStream()
+        let release = DispatchSemaphore(value: 0)
+        let pending = Task {
+            defer { signal.finish() }
+            return await AutomationConsent.settle(["test.pending"], checkWithin: 5, answerWithin: 90, verdict: { _, asking in
+                guard asking else { return .needsAsking }
+                signal.yield()
+                release.wait()
+                return .allowed
+            })
+        }
+        var prompt = started.makeAsyncIterator()
+        let didStart = await prompt.next() != nil
+        #expect(didStart)
+        let other = await AutomationConsent.settle(["test.allowed"], checkWithin: 5, verdict: { _, _ in .allowed })
+        #expect(other == .init(readable: ["test.allowed"]))
+        release.signal()
+        #expect(await pending.value == .init(readable: ["test.pending"]))
+    }
+
     @Test func aPromptLeftUnansweredIsNotRead() async {
         let verdicts = Verdicts(checked: ["a": .needsAsking], answered: ["a": .allowed], holding: ["a"])
         let settled = await settle(["a"], verdicts, answerWithin: 0.05)

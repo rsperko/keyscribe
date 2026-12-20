@@ -32,7 +32,6 @@ struct VoiceCommandsEditorView: View {
                     subtitle: ModeSummary.whenRuns(mode),
                     badges: {
                         PaneBadge("Built in")
-                        PaneBadge("Experimental")
                     })
             }
 

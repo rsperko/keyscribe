@@ -94,6 +94,13 @@ public struct Settings: Codable, Equatable, Sendable {
             let c = try decoder.container(keyedBy: CodingKeys.self)
             findInApps = try c.decodeIfPresent(Bool.self, forKey: .findInApps) ?? VoiceCommands().findInApps
         }
+
+        public func encode(to encoder: Encoder) throws {
+            var c = encoder.container(keyedBy: CodingKeys.self)
+            if findInApps != VoiceCommands().findInApps {
+                try c.encode(findInApps, forKey: .findInApps)
+            }
+        }
     }
 
     public struct Agents: Codable, Equatable, Sendable {

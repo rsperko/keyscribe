@@ -1803,8 +1803,8 @@ paste_last_dictation = ""                        # canonical chord; "" = off (de
 # keep_captures = false                          # debug: retain a copy of each committed capture WAV
 # keep_captures_max_mb = 500                     # soft budget for the archive; oldest pruned first
 
-[voice_commands]                       # Settings ▸ Modes ▸ Voice Commands
-find_in_apps = true                    # default; look up tabs and sidebar items on request
+# [voice_commands]                     # Settings ▸ Modes ▸ Voice Commands; omitted at the default
+# find_in_apps = false                  # turn off Find items in apps; absent = on
 
 [agents]                              # Settings ▸ Modes ▸ Agent
 # hosts = ["bb"]                                 # ids of the agent hosts the user turned on (an AgentKind id

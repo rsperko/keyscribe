@@ -171,7 +171,7 @@ struct VoiceCommandSwitchRunnerTests {
         expectNothingStarted(system)
     }
 
-    @Test(arguments: ["open google chrome inbox", "open gmail", "switch to gmail", "open tab inbox"])
+    @Test(arguments: ["open google chrome inbox", "open gmail", "switch to gmail"])
     func aBrowserWaitingForPermissionDoesNotLookUnreadable(transcript: String) async {
         let (runner, system) = make(findsInApps: true)
         system.tabBrowserIds = [chrome.bundleId]
@@ -180,6 +180,26 @@ struct VoiceCommandSwitchRunnerTests {
                 == .failed(message: "Google Chrome is waiting for you to allow \(Branding.appName) to control it. Answer the prompt, then try again."))
         expectNothingStarted(system)
         #expect(system.focused.isEmpty)
+    }
+
+    @Test func anUnmatchedTargetStaysUnmatchedWhenABrowserRefusesControl() async {
+        let (runner, system) = make(findsInApps: true)
+        system.refused = [chrome.bundleId]
+        #expect(await runner.resolve("open kiwi", places: []) == .noMatch("kiwi"))
+        #expect(await runner.run(transcript: "open kiwi", places: [], origin: nil)
+                == .failed(message: VoiceCommandRunner.noMatchMessage("kiwi"), kind: .nothingMatched))
+        #expect(!system.tabReads.isEmpty)
+        expectNothingStarted(system)
+    }
+
+    @Test func anUnscopedTabMissStaysUnmatchedWhileABrowserWaitsForPermission() async {
+        let (runner, system) = make(findsInApps: true)
+        system.tabBrowserIds = [chrome.bundleId]
+        system.unanswered = [chrome.bundleId]
+        let tab = VoiceCommandPlace(name: "Tab", target: .tabSearch)
+        #expect(await runner.resolve("open tab inbox", places: [tab]) == .noTabMatch("inbox", browser: nil))
+        #expect(system.tabReads == [nil])
+        expectNothingStarted(system)
     }
 
     @Test func switchingToAnAppLinkOpensNothing() async {

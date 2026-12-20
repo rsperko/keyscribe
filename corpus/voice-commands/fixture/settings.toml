@@ -1,8 +1,4 @@
 schema_version = 1
 
-[features]
-voice_commands = true
-voice_command_sidebars = false
-
 [voice_commands]
 find_in_apps = false
