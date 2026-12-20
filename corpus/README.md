@@ -18,7 +18,8 @@ flat and are organized by **semantic id prefix**, not subfolders. A clip needed 
 |--------|---------|----------|--------|
 | `stt/` | Engine accuracy (WER / term recall / RTF) | `manifest.json` | `KeyScribe --benchmark corpus/stt` — ranked by `compare.sh` |
 | `bias/` | Recognition-bias stress + streaming-vs-batch + engine onboarding (ContextASR-Bench derived) | `manifest.json` | `KeyScribe --benchmark corpus/bias [--streaming] [--raw]` — build via `bias/build.py` |
-| `commands/` | Spoken-command regression on real transcripts | `manifest.json` | `KeyScribe --commands-check corpus/commands` |
+| `commands/` | Dictation editing and formatting commands on real transcripts | `manifest.json` | `KeyScribe --commands-check corpus/commands` |
+| `voice-commands/` | macOS Voice Commands resolution from recorded speech (preview only) | `manifest.json` | `bash corpus/voice-commands/check.sh` |
 | `voices/` | Multi-voice TTS/human studies of command phrasing | `manifest.json` | `KeyScribe --benchmark corpus/voices --raw` |
 | `silence-lead/` | Leading-silence empty-transcript regression (derived clips via `silence-lead/gen.sh` + real repro takes) | `manifest.json` | `KeyScribe --benchmark corpus/silence-lead --raw` |
 | `aliases/` | Held-out real-voice clips for the History phrase finder (dictionary-word mishearings, sound-alike distractors, controls) | `manifest.json` | `KeyScribe --alias-discovery corpus/aliases` |
@@ -39,7 +40,7 @@ contains a phrase.
 ```jsonc
 {
   "schemaVersion": 1,
-  "corpus": "commands",                 // stt | commands | voices
+  "corpus": "commands",                 // sub-corpus name
   "description": "…",                   // optional, manifest-level
   "context": {                          // optional, manifest-wide run context (commands)
     "clipboard": "agent_notes/foo/",
@@ -59,6 +60,7 @@ contains a phrase.
         "stt":     { "biasTerms": ["Kubernetes"], "tier": "T2" },
         "command": { "contains": ["…"], "absent": ["…"], "equals": "…",
                      "noLeadingPunct": "…", "kind": "command", "expectTerminator": "yes" },
+        "voiceCommand": { "expect": "Notes — App" },  // substring from the preview resolution
         "vad":     { "presence": "speech" }   // "speech" | "noSpeech" — asserted by --vad-probe
       }
     }
@@ -86,12 +88,14 @@ re-run any time — existing clips are skipped; explicit ids overwrite):
 ```bash
 bash corpus/record.sh                 # STT engine corpus (stt/) — all un-recorded clips
 bash corpus/record.sh --tier T2       #   just the ranking-grade tier
-bash corpus/record.sh --commands      # spoken-command cases (commands/)
+bash corpus/record.sh --commands      # dictation command cases (commands/)
+bash corpus/record.sh --voice-commands  # macOS Voice Commands phrases (voice-commands/)
 bash corpus/record.sh --commands vb01 np_period   # (re)record specific command ids in real voice
 ```
 
 Then replay: `bash corpus/compare.sh` (ranks engines over `stt/`) or
-`KeyScribe --commands-check corpus/commands`.
+`KeyScribe --commands-check corpus/commands`. For macOS Voice Commands, see the
+[recording and replay guide](voice-commands/README.md).
 
 For one speaker's folder, `python3 corpus/speaker-report.py <folder>` reads its `manifest.json` and
 `results.json` and prints a report: engines ranked, WER by section, the word substitutions the engines

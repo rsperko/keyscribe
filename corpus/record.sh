@@ -17,6 +17,7 @@
 #   bash corpus/record.sh 14 c27 c82               # (re)record specific ids, overwriting them
 #   bash corpus/record.sh --commands [--status]    # command-case corpus (progress / record)
 #   bash corpus/record.sh --commands vb01 np_period # (re)record specific command ids
+#   bash corpus/record.sh --voice-commands [--status] # macOS Voice Commands regression
 #   bash corpus/record.sh --voices [--status]      # your human takes for the voice study
 #   bash corpus/record.sh --aliases [--status]     # held-out clips for the History phrase finder
 #
@@ -28,6 +29,7 @@ DEVICE=""   # empty = auto-resolve to the system default input mic BY NAME (see 
 TIER=""
 STATUS_ONLY=0
 COMMANDS=0
+VOICE_COMMANDS=0
 VOICES=0
 ALIASES=0
 WANT=()   # explicit ids to (re)record; non-empty = overwrite those, ignore tier/skip
@@ -36,6 +38,7 @@ while [ $# -gt 0 ]; do
   case "$1" in
     --status)   STATUS_ONLY=1; shift ;;
     --commands) COMMANDS=1; shift ;;
+    --voice-commands) VOICE_COMMANDS=1; shift ;;
     --voices)   VOICES=1; shift ;;
     --aliases)  ALIASES=1; shift ;;
     --tier)     TIER="$2"; shift 2 ;;
@@ -52,6 +55,8 @@ done
 # flow through both the extraction and the --status readouts below.
 if [ "$COMMANDS" -eq 1 ]; then
   MODE="commands"; MANIFEST="commands/manifest.json"; OUTDIR="commands"
+elif [ "$VOICE_COMMANDS" -eq 1 ]; then
+  MODE="voice-commands"; MANIFEST="voice-commands/manifest.json"; OUTDIR="voice-commands"
 elif [ "$VOICES" -eq 1 ]; then
   MODE="voices"; MANIFEST="voices/manifest.json"; OUTDIR="voices"
 elif [ "$ALIASES" -eq 1 ]; then
@@ -92,7 +97,7 @@ for c in json.load(open(manifest))["clips"]:
     if mode == "voices" and c.get("source") != "human":
         continue
     stt = (c.get("checks") or {}).get("stt") or {}
-    group = stt.get("tier", "cmd" if mode == "commands" else ("voice" if mode == "voices" else "?"))
+    group = stt.get("tier", "cmd" if mode in ("commands", "voice-commands") else ("voice" if mode == "voices" else "?"))
     if mode == "stt" and want_tier and group != want_tier:
         continue
     tags = ",".join(c.get("tags", []))
@@ -207,6 +212,10 @@ case "$MODE" in
     echo "Progress: bash corpus/record.sh --commands --status"
     echo "Then replay the command cases through the real no-LLM pipeline:"
     echo "  KeyScribe --commands-check corpus/commands" ;;
+  voice-commands)
+    echo "Progress: bash corpus/record.sh --voice-commands --status"
+    echo "Then preview the voice commands from the recordings:"
+    echo "  bash corpus/voice-commands/check.sh" ;;
   aliases)
     echo "Progress: bash corpus/record.sh --aliases --status"
     echo "Then measure the History phrase finder over these recordings:"
