@@ -82,9 +82,9 @@ struct ModeStoreSeedTests {
             ModeStore.reconcileSeeds(modesDir: dir, ledgerDir: ledgerDir, settingsDir: nil)
         }
         launch()
-        #expect(ModeStore.loadAll(in: dir).map(\.id) == [Mode.agentModeId, Mode.directId])
+        #expect(ModeStore.loadAll(in: dir).map(\.id) == [Mode.agentModeId, Mode.directId, Mode.voiceCommandsId])
         launch()
-        #expect(ModeStore.loadAll(in: dir).map(\.id) == [Mode.agentModeId, Mode.directId])
+        #expect(ModeStore.loadAll(in: dir).map(\.id) == [Mode.agentModeId, Mode.directId, Mode.voiceCommandsId])
     }
 
     @Test func deletedLedgerOnAFreshStyleInstallRebuildsOffersWithoutMaterializingTemplates() {
@@ -99,7 +99,7 @@ struct ModeStoreSeedTests {
 
         // The additive step offers (never writes) unseen catalog ids; `code` has no legacy predecessor,
         // so it is the one freshly offered here rather than resurrected as a file.
-        #expect(ModeStore.loadAll(in: dir).map(\.id) == [Mode.agentModeId, Mode.directId])
+        #expect(ModeStore.loadAll(in: dir).map(\.id) == [Mode.agentModeId, Mode.directId, Mode.voiceCommandsId])
         let ledger = ModeStore.loadLedger(in: ledgerDir)
         #expect(ledger?.contains("code") == true)
         #expect(ledger?.entry("code")?.fingerprint == nil)
@@ -197,7 +197,7 @@ struct ModeStoreSeedTests {
         var tampered = edited
         tampered.name = "Renamed by hand"
         try ModeStore.write(tampered, to: dir)
-        ModeStore.ensureSystemModes(in: dir, voiceCommands: true)
+        ModeStore.ensureSystemModes(in: dir)
         let file = dir.appendingPathComponent(ModeStore.fileName(for: seed.id))
         #expect(try ModeStore.decode(from: String(contentsOf: file, encoding: .utf8), id: seed.id) == edited)
 

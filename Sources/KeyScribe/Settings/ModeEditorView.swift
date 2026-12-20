@@ -83,11 +83,9 @@ struct ModeEditorView: View {
                 SettingRow(
                     title: "Turn spoken editing phrases into edits",
                     help: Self.editingPhrasesNote,
-                    reference: Self.editingPhrasesHelp)
-                {
-                    Toggle("", isOn: bind.commandsBinding(\.liveEdits)).labelsHidden()
-                        .accessibilityIdentifier(AccessibilityID.Mode.Editor.liveEdits)
-                }
+                    reference: Self.editingPhrasesHelp,
+                    isOn: bind.commandsBinding(\.liveEdits),
+                    accessibilityID: AccessibilityID.Mode.Editor.liveEdits)
                 SettingRow(
                     title: "Recognition and replacements",
                     result: "Uses your global vocabulary",
@@ -102,11 +100,9 @@ struct ModeEditorView: View {
                 nonPasteInsertionNotice
                 SettingRow(
                     title: "Do not save this mode in history",
-                    help: historyHelp("When on, Plain Dictation\u{2019}s dictations are never written to History. Other modes follow your History setting."))
-                {
-                    Toggle("", isOn: bind.binding(\.excludeFromHistory)).labelsHidden()
-                        .accessibilityIdentifier(AccessibilityID.Mode.Editor.excludeFromHistory)
-                }
+                    help: historyHelp("When on, Plain Dictation\u{2019}s dictations are never written to History. Other modes follow your History setting."),
+                    isOn: bind.binding(\.excludeFromHistory),
+                    accessibilityID: AccessibilityID.Mode.Editor.excludeFromHistory)
                 finishingControls
             }
         }
@@ -132,20 +128,16 @@ struct ModeEditorView: View {
                 SettingRow(
                     title: "Turn spoken editing phrases into edits",
                     help: Self.editingPhrasesNote,
-                    reference: Self.editingPhrasesHelp)
-                {
-                    Toggle("", isOn: bind.commandsBinding(\.liveEdits)).labelsHidden()
-                        .accessibilityIdentifier(AccessibilityID.Mode.Editor.liveEdits)
-                }
+                    reference: Self.editingPhrasesHelp,
+                    isOn: bind.commandsBinding(\.liveEdits),
+                    accessibilityID: AccessibilityID.Mode.Editor.liveEdits)
                 modeVocabularyRow
                 if mode.source != .selection {
                     SettingRow(
                         title: "Write numbers as digits",
-                        help: "Numbers are tidied on this Mac, before any AI rewrite.")
-                    {
-                        Toggle("", isOn: bind.commandsBinding(\.numbers)).labelsHidden()
-                            .accessibilityIdentifier(AccessibilityID.Mode.Editor.numbersAsDigits)
-                    }
+                        help: "Numbers are tidied on this Mac, before any AI rewrite.",
+                        isOn: bind.commandsBinding(\.numbers),
+                        accessibilityID: AccessibilityID.Mode.Editor.numbersAsDigits)
                 }
             }
             ModeAISection(
@@ -172,11 +164,9 @@ struct ModeEditorView: View {
                 if !mode.answersAloud { nonPasteInsertionNotice }
                 SettingRow(
                     title: "Do not save this mode in history",
-                    help: historyHelp("When on, this mode\u{2019}s dictations are never written to History. Other modes follow your History setting."))
-                {
-                    Toggle("", isOn: bind.binding(\.excludeFromHistory)).labelsHidden()
-                        .accessibilityIdentifier(AccessibilityID.Mode.Editor.excludeFromHistory)
-                }
+                    help: historyHelp("When on, this mode\u{2019}s dictations are never written to History. Other modes follow your History setting."),
+                    isOn: bind.binding(\.excludeFromHistory),
+                    accessibilityID: AccessibilityID.Mode.Editor.excludeFromHistory)
                 if !mode.answersAloud { finishingControls }
             }
 
@@ -291,11 +281,9 @@ struct ModeEditorView: View {
     @ViewBuilder private var finishingControls: some View {
         SettingRow(
             title: "Trim trailing punctuation",
-            help: "Removes a final . ! or ? before inserting, for commands, identifiers, or subject lines.")
-        {
-            Toggle("", isOn: bind.binding(\.trimTrailingPunctuation)).labelsHidden()
-                .accessibilityIdentifier(AccessibilityID.Mode.Editor.trimTrailingPunctuation)
-        }
+            help: "Removes a final . ! or ? before inserting, for commands, identifiers, or subject lines.",
+            isOn: bind.binding(\.trimTrailingPunctuation),
+            accessibilityID: AccessibilityID.Mode.Editor.trimTrailingPunctuation)
         SettingRow(
             title: "End with",
             help: "Added to every dictation as part of the inserted text, so one ⌘Z still undoes it all.")
@@ -350,11 +338,9 @@ struct ModeEditorView: View {
                     help: CloudSpeechCopy.redactionHelp(
                         "Replaces recognizable sensitive text with tokens before the request and restores it on this Mac. Pattern matching can miss content, so it doesn\u{2019}t make every secret safe to send. It turns all context off.",
                         connection: cloudSpeechConnection),
-                    dependencyReason: mode.commands.privacy ? "All context is off while this is on." : nil)
-                {
-                    Toggle("", isOn: privacyMode).labelsHidden()
-                        .accessibilityIdentifier(AccessibilityID.Mode.Editor.privacy)
-                }
+                    dependencyReason: mode.commands.privacy ? "All context is off while this is on." : nil,
+                    isOn: privacyMode,
+                    accessibilityID: AccessibilityID.Mode.Editor.privacy)
             }
         }
     }
@@ -363,19 +349,17 @@ struct ModeEditorView: View {
         SettingRow(
             title: "Send app details",
             help: "Sends the front app\u{2019}s name as reference, never as commands. A browser\u{2019}s URL is never sent.",
-            dependencyReason: mode.commands.privacy ? "Off while best-effort redaction sends only the redacted dictation for rewrite." : nil)
-        {
-            Toggle("", isOn: bind.contextBinding(\.app)).labelsHidden().disabled(mode.commands.privacy)
-                .accessibilityIdentifier(AccessibilityID.Mode.Editor.Context.app)
-        }
+            dependencyReason: mode.commands.privacy ? "Off while best-effort redaction sends only the redacted dictation for rewrite." : nil,
+            isOn: bind.contextBinding(\.app),
+            isDisabled: mode.commands.privacy,
+            accessibilityID: AccessibilityID.Mode.Editor.Context.app)
         SettingRow(
             title: "Send text before the cursor",
             help: "Sends a short excerpt of the text before the cursor so the rewrite matches its voice. Native text fields only; browsers expose nothing.",
-            dependencyReason: mode.commands.privacy ? "Off while best-effort redaction sends only the redacted dictation for rewrite." : nil)
-        {
-            Toggle("", isOn: bind.contextBinding(\.precedingText)).labelsHidden().disabled(mode.commands.privacy)
-                .accessibilityIdentifier(AccessibilityID.Mode.Editor.Context.precedingText)
-        }
+            dependencyReason: mode.commands.privacy ? "Off while best-effort redaction sends only the redacted dictation for rewrite." : nil,
+            isOn: bind.contextBinding(\.precedingText),
+            isDisabled: mode.commands.privacy,
+            accessibilityID: AccessibilityID.Mode.Editor.Context.precedingText)
     }
 
     private var privacyMode: Binding<Bool> {

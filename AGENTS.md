@@ -257,6 +257,7 @@ keyscribe/
   verifying insertion is a **clipboard-marker probe**: `printf MARKER | pbcopy`, dictate, then
   `pbpaste` — untouched marker + nothing inserted ⇒ AX false-`.success` data loss; marker replaced ⇒
   the clipboard-fallback path ran; text inserted + marker intact ⇒ the paste path (saves/restores).
+  The clipboard is the user's: save everything on it (every type) before the probe and restore it after.
 
 ---
 

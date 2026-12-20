@@ -12,14 +12,13 @@ enum VoiceCommandCLI {
     ) async -> Int32 {
         let findsInApps: Bool
         if case .loaded(let settings) = SettingsStore.load(supportDir: supportDir) {
-            findsInApps = settings.features.isEnabled(.findInApps)
+            findsInApps = settings.voiceCommands.findInApps
         } else {
-            findsInApps = false
+            findsInApps = Settings.defaults.voiceCommands.findInApps
         }
         let runner = VoiceCommandRunner(system: system, findsInApps: { findsInApps }, isPreview: true)
         let commands = VoiceCommandStore.loadOrDefault(supportDir: supportDir)
         let config = ConfigCache(supportDir: supportDir, readOnly: true)
-        config.voiceCommandsEnabled = true
         let readAs = config.resolved.voiceCommandText(heard: transcript, places: commands.places, scripts: commands.scripts)
         let resolution = await runner.resolve(readAs, places: commands.places, scripts: commands.scripts)
         output("heard:      \(transcript)")
@@ -64,6 +63,8 @@ enum VoiceCommandCLI {
             return "could not read \(system.appName(forBundleId: app) ?? app)\u{2019}s sidebar (\(problem))"
         case .noSidebarMatch(let target, let app):
             return VoiceCommandRunner.noSidebarMatchMessage(target, app: system.appName(forBundleId: app) ?? app)
+        case .browserAwaitingPermission(let browser):
+            return VoiceCommandRunner.awaitingPermissionMessage(browser: system.appName(forBundleId: browser) ?? browser)
         case .browserNotAllowed(let browser): return "not allowed to control \(browser)"
         case .scriptNeedsText(let name): return "\(name) needs words after its name"
         case .takesNoText(let name): return VoiceCommandRunner.takesNoTextMessage(name)

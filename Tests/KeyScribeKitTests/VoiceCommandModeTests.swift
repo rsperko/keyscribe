@@ -96,29 +96,30 @@ struct VoiceCommandModeTests {
         #expect(Mode(id: "m", name: "M").hasOwnVocabulary)
     }
 
-    @Test func seedingIsOptInAndIdempotent() throws {
+    @Test func seedingIsUnconditionalAndIdempotent() throws {
         let dir = tempDir()
         defer { try? FileManager.default.removeItem(at: dir) }
 
         ModeStore.ensureSystemModes(in: dir)
-        #expect(!ModeStore.loadAll(in: dir).contains { $0.id == Mode.voiceCommandsId })
-
-        ModeStore.ensureSystemModes(in: dir, voiceCommands: true)
-        ModeStore.ensureSystemModes(in: dir, voiceCommands: true)
+        ModeStore.ensureSystemModes(in: dir)
         let seeded = ModeStore.loadAll(in: dir).filter { $0.id == Mode.voiceCommandsId }
         #expect(seeded == [Mode.voiceCommands])
     }
 
-    @Test func turningTheFlagOffLeavesTheFileAndItsShortcut() throws {
+    @Test func seedingLeavesTheExistingModeAndShortcutUntouched() throws {
         let dir = tempDir()
         defer { try? FileManager.default.removeItem(at: dir) }
         var mode = Mode.voiceCommands
         mode.triggerKeys = [.init(key: "right_command")]
+        mode.excludeFromHistory = true
         try ModeStore.write(mode, to: dir)
+        let url = dir.appendingPathComponent("\(Mode.voiceCommandsId).toml")
+        let before = try Data(contentsOf: url)
 
-        ModeStore.ensureSystemModes(in: dir, voiceCommands: false)
+        ModeStore.ensureSystemModes(in: dir)
+        #expect(try Data(contentsOf: url) == before)
         let kept = try #require(ModeStore.loadAll(in: dir).first { $0.id == Mode.voiceCommandsId })
-        #expect(kept.triggerKeys == [.init(key: "right_command")])
+        #expect(kept == mode)
     }
 
     @Test func seedingHealsATamperedFileOnDisk() throws {
@@ -129,7 +130,7 @@ struct VoiceCommandModeTests {
         tampered.aiRewrite = Mode.AIRewrite(connection: "x", prompt: "leak")
         try ModeStore.write(tampered, to: dir)
 
-        ModeStore.ensureSystemModes(in: dir, voiceCommands: true)
+        ModeStore.ensureSystemModes(in: dir)
         let toml = try String(contentsOf: dir.appendingPathComponent("\(Mode.voiceCommandsId).toml"), encoding: .utf8)
         let healed = try ModeStore.decode(from: toml, id: Mode.voiceCommandsId)
         #expect(healed.aiRewrite == nil)
@@ -144,7 +145,7 @@ struct VoiceCommandModeTests {
         let broken = "trigger_keys = [{ key = \"right_command\" }\n"
         try broken.write(to: url, atomically: true, encoding: .utf8)
 
-        ModeStore.ensureSystemModes(in: dir, voiceCommands: true)
+        ModeStore.ensureSystemModes(in: dir)
         #expect(try String(contentsOf: url, encoding: .utf8) == broken)
     }
 
@@ -156,29 +157,23 @@ struct VoiceCommandModeTests {
         let notUTF8 = Data([0x6E, 0x61, 0x6D, 0x65, 0x20, 0x3D, 0x20, 0xFF, 0xFE, 0x0A])
         try notUTF8.write(to: url)
 
-        ModeStore.ensureSystemModes(in: dir, voiceCommands: true)
+        ModeStore.ensureSystemModes(in: dir)
         #expect(try Data(contentsOf: url) == notUTF8)
     }
 
     @Test func seedingDoesNotTakeAShortcutFromDirect() throws {
         let dir = tempDir()
         defer { try? FileManager.default.removeItem(at: dir) }
-        ModeStore.ensureSystemModes(in: dir, voiceCommands: true)
+        ModeStore.ensureSystemModes(in: dir)
         let modes = ModeStore.loadAll(in: dir)
         #expect(modes.first { $0.id == Mode.directId }?.triggerKeys == [.init(key: "fn")])
         #expect(modes.first { $0.id == Mode.voiceCommandsId }?.triggerKeys.isEmpty == true)
     }
 
-    @Test func hiddenWhenTheFlagIsOff() {
-        let modes = [Mode.direct, Mode.voiceCommands, Mode(id: "m", name: "M")]
-        #expect(Mode.visible(modes, voiceCommands: false).map(\.id) == [Mode.directId, "m"])
-        #expect(Mode.visible(modes, voiceCommands: true).map(\.id) == [Mode.directId, Mode.voiceCommandsId, "m"])
-    }
-
     @Test func deleteRefusesBothSystemModes() throws {
         let dir = tempDir()
         defer { try? FileManager.default.removeItem(at: dir) }
-        ModeStore.ensureSystemModes(in: dir, voiceCommands: true)
+        ModeStore.ensureSystemModes(in: dir)
         try ModeStore.delete(.voiceCommands, from: dir)
         #expect(ModeStore.loadAll(in: dir).contains { $0.id == Mode.voiceCommandsId })
     }

@@ -88,7 +88,7 @@ struct AgentModeTests {
         #expect(mode.commands == .init(liveEdits: true, privacy: false, numbers: true))
 
         let all = ModeStore.loadAll(in: dir)
-        #expect(Mode.visible(all, voiceCommands: false).contains { $0.id == Mode.agentModeId })
+        #expect(all.contains { $0.id == Mode.agentModeId })
     }
 
     @Test func theBuiltInModeKeepsOnlyWhatTheUserMayChange() {

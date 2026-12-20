@@ -38,15 +38,13 @@ final class ModesSettingsModel: ObservableObject {
     // External writes run with this false and do reload.
     private var isApplyingLocalMutation = false
 
-    private(set) var voiceCommandsEnabled: Bool
     let voiceCommands: VoiceCommandsSettingsModel
     var agents: AgentsSettingsModel?
 
     var readsAgentReplies: Bool { agents?.spokenResult.enabled == true }
 
-    init(repository: ConfigRepository, voiceCommandsEnabled: Bool = false) {
+    init(repository: ConfigRepository) {
         self.repository = repository
-        self.voiceCommandsEnabled = voiceCommandsEnabled
         voiceCommands = VoiceCommandsSettingsModel(repository: repository)
         reload()
         // Refresh from disk on any external config write (e.g. a mode-scoped term from the correction
@@ -55,12 +53,6 @@ final class ModesSettingsModel: ObservableObject {
             guard let self, !self.isApplyingLocalMutation else { return }
             self.reload()
         }
-    }
-
-    func setVoiceCommandsEnabled(_ enabled: Bool) {
-        guard enabled != voiceCommandsEnabled else { return }
-        voiceCommandsEnabled = enabled
-        reload(force: true)
     }
 
     private func applyingLocalMutation<T>(_ body: () throws -> T) rethrows -> T {
@@ -75,9 +67,9 @@ final class ModesSettingsModel: ObservableObject {
     func reload(force: Bool = false) {
         guard force || configSignature() != loadedSignature else { return }
         let lkgModesDir = supportDir.appendingPathComponent("lkg", isDirectory: true).appendingPathComponent("modes", isDirectory: true)
-        ModeStore.ensureSystemModes(in: modesDir, voiceCommands: voiceCommandsEnabled)
+        ModeStore.ensureSystemModes(in: modesDir)
         let result = ModeStore.load(in: modesDir, previous: modes, lkgDir: lkgModesDir)
-        modes = Mode.visible(result.modes, voiceCommands: voiceCommandsEnabled)
+        modes = result.modes
         loadFailures = result.failures
         unknownKeys = loadUnknownKeys()
         connections = ConnectionStore.loadOrDefault(supportDir: supportDir).connections

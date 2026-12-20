@@ -319,7 +319,6 @@ struct CloudTranscriptTests {
             settings.stt = .init(engine: backup.id, eviction: .frugal)
             settings.stt.cloud = .init(connection: refusal == .missingConnection ? "missing" : connection.id, model: chosenModel)
             settings.features.setEnabled(refusal != .flagOff, for: .cloudTranscription)
-            settings.features.setEnabled(output == .voiceCommand, for: .voiceCommands)
             settings.history.enabled = historyEnabled
             settings.duringDictation = .init(otherAudio: .unchanged, keepDisplayAwake: false, sounds: sounds)
             history = HistoryStore(supportDir: directory)
@@ -345,7 +344,6 @@ struct CloudTranscriptTests {
             }
             let uploader: (any CloudSpeechTranscribing)? = refusal == .noSeam ? nil : uploadOverride ?? cloud
             let config = ConfigCache(supportDir: directory)
-            config.voiceCommandsEnabled = output == .voiceCommand
             try #require(config.modes.first { $0.id == mode.id }?.output == output)
             let detector = Detector(modelUsed: refusal != .vadDidNotRun, presence: noSpeech ? .noSpeech : .speech,
                                     gate: stall == .vad ? gate : nil, completed: { observations.vadCompleted = true })

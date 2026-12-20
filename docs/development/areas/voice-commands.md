@@ -46,6 +46,10 @@ review keeps finding the same few of them.
 
 ## Spoken grammar
 
+- **Find items in apps is on by default.** The Voice Commands editor saves that choice in global settings;
+  command execution, the editor preview, and the CLI honor it. Lookups read tabs or sidebars on demand,
+  never as a background scan.
+
 - **A saved name acts only after its verb.** A place, link, or tab search follows a focus verb; a script or
   shortcut follows `run`. A saved name said alone acts on nothing and answers
   with the phrase to say, which is what keeps a saved name from ever taking over a built-in command or

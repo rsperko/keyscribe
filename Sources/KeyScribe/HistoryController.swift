@@ -667,9 +667,8 @@ final class HistoryPaneModel: ObservableObject {
         flash("Report copied. It includes what you said, any AI request, and any agent reply — check it before sending.")
     }
 
-    var voiceCommandsEnabled: () -> Bool = { true }
     var correctsCommands: Bool { selected?.outcome.isCommand == true }
-    var canCorrect: Bool { selected?.isSpokenReplyOnly != true && (!correctsCommands || voiceCommandsEnabled()) }
+    var canCorrect: Bool { selected?.isSpokenReplyOnly != true }
     var correctionAudience: String {
         correctsCommands ? "future voice commands in the Voice Commands mode" : "future dictations in every mode that uses replacements"
     }
@@ -874,11 +873,8 @@ struct HistoryPaneView: View {
                         "Choose a shorter period under Keep for, or turn on Do not save this mode in history in a mode\u{2019}s Result handling.",
                     ]),
                 ]),
-                combinesAccessibilityChildren: false)
-            {
-                Toggle("Keep history on this Mac", isOn: $settings.historyEnabled).labelsHidden()
-                    .accessibilityIdentifier(AccessibilityID.Settings.General.historyEnabled)
-            }
+                isOn: $settings.historyEnabled,
+                accessibilityID: AccessibilityID.Settings.General.historyEnabled)
             if settings.historyEnabled {
                 LabeledContent("Keep for") {
                     Picker("Keep for", selection: retentionSelection) {

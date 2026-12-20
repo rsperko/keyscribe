@@ -11,12 +11,9 @@ struct SpokenResultSection: View {
             SettingRow(
                 title: "Read Agent Replies Aloud",
                 result: model.spokenResult.enabled ? currentSummary : "Get replies to messages you dictate or ask the agent to report, and know when it needs you.",
-                reference: aboutReadingReplies)
-            {
-                Toggle("", isOn: enabled)
-                    .labelsHidden().toggleStyle(.switch)
-                    .accessibilityIdentifier(AccessibilityID.Mode.Agents.spokenResultEnabled)
-            }
+                reference: aboutReadingReplies,
+                isOn: enabled,
+                accessibilityID: AccessibilityID.Mode.Agents.spokenResultEnabled)
             if model.spokenResult.enabled {
                 serviceRows
                 if let voice = model.voice {
@@ -26,12 +23,9 @@ struct SpokenResultSection: View {
                 }
                 SettingRow(
                     title: "Say when a long turn is still working",
-                    result: "After a minute, then every five minutes, unless the conversation is in front.")
-                {
-                    Toggle("", isOn: stillWorking)
-                        .labelsHidden().toggleStyle(.switch)
-                        .accessibilityIdentifier(AccessibilityID.Mode.Agents.spokenResultStillWorking)
-                }
+                    result: "After a minute, then every five minutes, unless the conversation is in front.",
+                    isOn: stillWorking,
+                    accessibilityID: AccessibilityID.Mode.Agents.spokenResultStillWorking)
                 if let voice = model.voice {
                     ObservingVoice(voice: voice) { customization(voiceFiles: $0 ? voice : nil) }
                 } else {

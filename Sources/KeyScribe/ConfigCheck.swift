@@ -14,11 +14,9 @@ enum ConfigCheck {
         let config = ConfigCache(supportDir: supportDir, readOnly: true)
         var problems: [String] = []
         switch SettingsStore.load(supportDir: supportDir) {
-        case .loaded(let settings):
-            config.voiceCommandsEnabled = settings.features.isEnabled(.voiceCommands)
         case .failed(let error):
             problems.append(line(.unreadable(SettingsStore.fileName, error: error, recovery: .defaults)))
-        case .absent:
+        case .loaded, .absent:
             break
         }
         problems += (config.fileFailures + config.fileWarnings).map(line)

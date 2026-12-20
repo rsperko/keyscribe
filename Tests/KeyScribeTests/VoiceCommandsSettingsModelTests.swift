@@ -127,7 +127,6 @@ struct VoiceCommandsSettingsModelTests {
         commands.dictionary.words = ["herdr"]
         try ModeStore.write(commands, to: modesDir)
         let config = ConfigCache(supportDir: dir)
-        config.voiceCommandsEnabled = true
         let model = isolatedModel(ConfigRepository(supportDir: dir, config: config))
         _ = config.resolved
 
@@ -140,7 +139,6 @@ struct VoiceCommandsSettingsModelTests {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("keyscribe-vcsettings-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: dir) }
         let config = ConfigCache(supportDir: dir)
-        config.voiceCommandsEnabled = true
         let repository = ConfigRepository(supportDir: dir, config: config)
         var commands = Mode.voiceCommands
         commands.replacements.rules = [.init(heard: "inbox", replace: "switch to inbox", regex: false)]
@@ -155,7 +153,6 @@ struct VoiceCommandsSettingsModelTests {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("keyscribe-vcsettings-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: dir) }
         let config = ConfigCache(supportDir: dir)
-        config.voiceCommandsEnabled = true
         let repository = ConfigRepository(supportDir: dir, config: config)
         var commands = Mode.voiceCommands
         commands.replacements.rules = [.init(heard: "inbox", replace: "switch to inbox", regex: false)]
@@ -175,7 +172,6 @@ struct VoiceCommandsSettingsModelTests {
         defer { try? FileManager.default.removeItem(at: dir) }
         let usage = ReplacementUsageStore(supportDir: dir)
         let config = ConfigCache(supportDir: dir)
-        config.voiceCommandsEnabled = true
         let repository = ConfigRepository(supportDir: dir, config: config, replacementUsage: usage)
         var commands = Mode.voiceCommands
         commands.replacements.rules = [.init(heard: "male", replace: "mail", regex: false)]

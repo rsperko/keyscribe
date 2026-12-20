@@ -19,6 +19,9 @@ intentionally short. It records work with a concrete user outcome, not a running
   promising Stop or Stop and correct for a Codex conversation, check `CodexHost` for them; they were not built when
   Codex was added. Recheck the app server's control socket and the `thread-id` title item after each
   Codex update, since dictation and the conversation in front depend on them.
+- Record `corpus/voice-commands` in a real voice and run its check on the recommended speech model; so far
+  it has run only on synthetic speech. Check saved web places live in each browser that can list tabs,
+  including a denied Automation grant and the first command after install, which waits on the prompt.
 
 ### Make the writing loop better
 
@@ -47,21 +50,9 @@ intentionally short. It records work with a concrete user outcome, not a running
   (`corpus/stt`, Apple Speech) it matched batch accuracy (WER 10.5% both ways); over the 84 clips long
   enough to stream it cut release→text from 110 ms to 85 ms, below the 100 ms gain required to keep it.
   Batch with the press-time prewarm is the only path; reopen only with a measured gain past that bar.
-- Voice commands ship behind the experimental `voice_commands` toggle. Remove the flag only when:
-  - Recorded voice-command phrases ("switch to …", "open …", "run …", "go back") resolve correctly
-    on the recommended speech model. No corpus covers these phrases yet, so record one first.
-  - The Voice Commands editor, command preview, the choice list, and the HUD outcomes have had a hands-on
-    review against [`ui_design.md`](ui_design.md) §7, including keyboard and VoiceOver.
-  - Saved web places work in each browser that can list tabs, including a denied grant and the first
-    command after install, which waits on the Automation prompt and then reads the tabs. A command
-    given while that prompt is still unanswered says the browser is waiting for permission, not that it
-    could not list its tabs.
-  - A hung browser has been measured against the next command, and its stall on the shared
-    AppleScript queue is either accepted or removed by giving each browser its own queue.
-  - Rolling out makes every gate unconditional. Find them by searching for `.voiceCommands` and
-    `voiceCommandsEnabled`; the system mode must then be seeded and shown for every user.
-  The grammar stays English-only, with replacements as the escape hatch. The rule that Voice Commands
-  needs its own shortcut can be relaxed later by splitting tap and hold on one key.
+- Voice Commands, including finding items in apps, is a normal feature. Its grammar stays English-only, with
+  replacements as the escape hatch. The rule that Voice Commands needs its own shortcut can be relaxed later by
+  splitting tap and hold on one key.
 
 ## Later, only with a demonstrated need
 

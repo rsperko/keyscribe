@@ -23,7 +23,6 @@ struct VoiceCommandOutputTests {
         var isArming = false
         var takeStarts = 0
         var answeringChoiceId: Int?
-        var voiceCommandsEnabled = true
         var voiceCommandsAvailable = true
         var savedCommands = VoiceCommandConfig()
         var voiceCommandShortcut: KeyDescriptor?

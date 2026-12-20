@@ -563,7 +563,6 @@ final class DictationController {
         let previousDuringDictation = self.settings.duringDictation
         self.settings = settings
         if settings.duringDictation != previousDuringDictation { effects.duringDictationChanged(settings.duringDictation) }
-        if !settings.features.isEnabled(.voiceCommands) { stopVoiceCommandChoice() }
         audio.setPreferredInputUID(settings.audio.inputDeviceUID)
         engines.rescheduleIdleEviction()
         if settings.stt.eviction != previousEviction { reconcileCaptureWarmth() }
@@ -1257,10 +1256,6 @@ final class DictationController {
     }
 
     private func finishVoiceCommand(heard: String) async {
-        guard settings.features.isEnabled(.voiceCommands) else {
-            finishError("Voice commands are turned off.", failure: .featureOff)
-            return
-        }
         if captureWasLost {
             finishCommandCaptureLost()
             return
@@ -1280,7 +1275,7 @@ final class DictationController {
         late.take = usageTake
         let stopsAtStart = session?.voiceCommandStopsAtPress
         // Lookup stays cancellable (still transcribing); the first check that passes is where acting begins.
-        let lease = lease(for: .voiceCommands, stopsAtPress: stopsAtStart)
+        let lease = lease(stopsAtPress: stopsAtStart)
         let stillWanted: @MainActor () -> Bool = { lease.keepActing() }
         let onLateResult: @MainActor (VoiceCommandOutcome) -> Void = { [weak self] outcome in
             late.outcome = outcome
@@ -1392,7 +1387,7 @@ final class DictationController {
 
     private func claimOrDismissVoiceCommandChoice() {
         guard voiceCommands.pendingChoice != nil else { return }
-        guard activeMode?.runsVoiceCommands == true, settings.features.isEnabled(.voiceCommands) else {
+        guard activeMode?.runsVoiceCommands == true else {
             dismissVoiceCommandChoice()
             return
         }
@@ -3016,9 +3011,8 @@ extension DictationController: VoiceCommandHost {
     var isArming: Bool { machine.state == .arming }
     var takeStarts: Int { dictationStarts }
     var answeringChoiceId: Int? { session?.choiceId }
-    var voiceCommandsEnabled: Bool { settings.features.isEnabled(.voiceCommands) }
     var voiceCommandsAvailable: Bool {
-        voiceCommandsEnabled && config.modes.contains { $0.runsVoiceCommands && $0.enabled }
+        config.modes.contains { $0.runsVoiceCommands && $0.enabled }
     }
     var savedCommands: VoiceCommandConfig { config.voiceCommands }
     var voiceCommandShortcut: KeyDescriptor? {

@@ -230,8 +230,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
             onUnreadableFile: { aside in
                 Log.config.error("replacement usage file was unreadable; moved to \(aside.lastPathComponent, privacy: .public) and started fresh")
             })
-        config.voiceCommandsEnabled = settings.features.isEnabled(.voiceCommands)
-        config.findsInAppsEnabled = settings.features.isEnabled(.findInApps)
+        config.findsInAppsEnabled = settings.voiceCommands.findInApps
         configRepository = ConfigRepository(
             supportDir: KeyScribePaths.supportDir, config: config, selfWriteGate: selfWriteGate,
             replacementUsage: replacementUsage)
@@ -1283,8 +1282,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func ensureSystemModes() {
-        ModeStore.ensureSystemModes(
-            in: KeyScribePaths.modesDir, voiceCommands: settings.features.isEnabled(.voiceCommands))
+        ModeStore.ensureSystemModes(in: KeyScribePaths.modesDir)
     }
 
     // Apply the runtime consequences of a settings change WITHOUT writing to disk. `applySettings` persists
@@ -1292,7 +1290,6 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
     // so an externally-changed field isn't round-tripped and clobbered).
     private func applySettingsEffects(_ updated: Settings) {
         let previousHistory = settings.history
-        let voiceCommandsChanged = updated.features.isEnabled(.voiceCommands) != settings.features.isEnabled(.voiceCommands)
         let previousAudio = settings.audio
         let previousUpdates = settings.updates
         let hostsChanged = updated.agents.hosts != settings.agents.hosts
@@ -1317,12 +1314,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
             CaptureArchive.publish(updated.audio)
             CaptureArchive.applyRetention()
         }
-        if voiceCommandsChanged {
-            ensureSystemModes()
-            selfWriteGate.adopt(ConfigTreeSnapshot.capture(supportDir: KeyScribePaths.supportDir))
-            config.voiceCommandsEnabled = updated.features.isEnabled(.voiceCommands)
-        }
-        config.findsInAppsEnabled = updated.features.isEnabled(.findInApps)
+        config.findsInAppsEnabled = updated.voiceCommands.findInApps
         controller.updateSettings(updated)
         applyAgents()
         hud.appearance = updated.hud.appearance

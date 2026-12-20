@@ -145,7 +145,7 @@ There is no background phone-home or license check.
 
 ## Programs and shortcuts you run by voice
 
-With the experimental voice commands you can name a script or a macOS shortcut that KeyScribe runs
+With Voice Commands you can name a script or a macOS shortcut that KeyScribe runs
 when you say **run** and its name, and pass it the words you say after the name. It runs whenever what
 you say starts with "run" and one of its names, including a mishearing of something else. A name said
 without "run" never runs one, and neither does "switch to" or "open". KeyScribe starts a script on your Mac and hands it those words
@@ -167,14 +167,14 @@ features read is described below.
 Every Run a Script and Run a Shortcut sheet explains these consequences before saving, each in its own
 words, and every Open an App, Open a Link, and Find a Browser Tab sheet explains that it can bring an app's
 windows forward. Separately,
-a notice before first enabling Voice Commands explains that recognition mistakes can bring an unintended
+a notice when you first give Voice Commands a shortcut explains that recognition mistakes can bring an unintended
 window into view or start an unintended saved action. It also explains that scripts and Shortcuts run by
 voice may act without asking for confirmation and can change files, send messages, or share information.
 
 To find a window you name, Voice Commands reads the titles of your open windows on this Mac, only when
 no app or place matched what you said. The titles are not sent anywhere or written to diagnostic logs.
 
-With finding items in apps turned on (an experimental feature, off unless you turn it on), saying an app's
+With **Find items in apps** on (the default in **Settings ▸ Modes ▸ Voice Commands**), saying an app's
 name followed by more words, such as "open Slack general", reads that app only: a browser's open tab titles
 and addresses, or the names listed in another app's sidebar, such as channels, people, or mailboxes. Nothing
 is read in the background. After "open", an app that is not open is opened first; "switch to" never opens one. These

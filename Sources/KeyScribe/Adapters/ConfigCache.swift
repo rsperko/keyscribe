@@ -36,11 +36,7 @@ final class ConfigCache {
     private(set) var loadFailures: [ConfigFileIssue] = []
     private var fileWarningsCache: [ConfigFileIssue]?
 
-    var voiceCommandsEnabled = false {
-        didSet { if voiceCommandsEnabled != oldValue { invalidate() } }
-    }
-
-    var findsInAppsEnabled = false
+    var findsInAppsEnabled = Settings.defaults.voiceCommands.findInApps
 
     private let readOnly: Bool
 
@@ -70,7 +66,7 @@ final class ConfigCache {
 
     var fileFailures: [ConfigFileIssue] {
         _ = dictionary; _ = replacements; _ = connections; _ = modes; _ = shared
-        if voiceCommandsEnabled { _ = voiceCommands }
+        _ = voiceCommands
         return loadFailures
     }
 
@@ -91,8 +87,7 @@ final class ConfigCache {
             warning(DictionaryStore.fileName, in: supportDir, DictionaryStore.unknownKeys(in:)),
             warning(ReplacementsStore.fileName, in: supportDir, ReplacementsStore.unknownKeys(in:)),
             warning(ConnectionStore.fileName, in: supportDir, ConnectionStore.unknownKeys(in:)),
-            voiceCommandsEnabled
-                ? warning(VoiceCommandStore.fileName, in: supportDir, VoiceCommandStore.unknownKeys(in:)) : nil,
+            warning(VoiceCommandStore.fileName, in: supportDir, VoiceCommandStore.unknownKeys(in:)),
         ] + modeFiles.map { warning($0, in: modesDir, ModeStore.unknownKeys(in:)) }
             + sharedFiles.map { warning($0, in: sharedDir, SharedVocabularyStore.unknownKeys(in:)) }).compactMap { $0 }
             + ([inactiveRules(ReplacementsStore.fileName, in: supportDir) { try ReplacementsStore.decode(from: $0).toRules() }]
@@ -217,8 +212,7 @@ final class ConfigCache {
                 error: failure.error, recovery: failure.usedLastKnownGood ? .previousVersion : .ignored)
             if !loadFailures.contains(issue) { loadFailures.append(issue) }
         }
-        let unguarded = Mode.visible(
-            result.modes, voiceCommands: voiceCommandsEnabled)
+        let unguarded = result.modes
         let visible = VoiceCommandTriggers.guarded(unguarded)
         voiceCommandsShutOutCache = VoiceCommandTriggers.isShutOut(unguarded)
         modesCache = visible

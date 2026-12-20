@@ -17,6 +17,7 @@ struct VoiceCommandRunnerTests {
         var tabsUnreadable = false
         var refused: [String] = []
         var unavailable: [String] = []
+        var unanswered: [String] = []
         var defaultBrowsers: [String: String] = ["https": "com.google.Chrome"]
         private(set) var defaultBrowserQueries: [String] = []
         private(set) var opened: [String] = []
@@ -44,7 +45,8 @@ struct VoiceCommandRunnerTests {
             if let browser, opened.contains(browser), let tabsOnceOpened { return TabRead(tabs: tabsOnceOpened) }
             return TabRead(tabs: tabs.filter { browser == nil || $0.browserBundleId == browser },
                            refused: refused.filter { browser == nil || $0 == browser },
-                           unavailable: unavailable.filter { browser == nil || $0 == browser })
+                           unavailable: unavailable.filter { browser == nil || $0 == browser },
+                           unanswered: unanswered.filter { browser == nil || $0 == browser })
         }
         func defaultBrowserId(for url: String) -> String? {
             defaultBrowserQueries.append(url)
@@ -668,23 +670,52 @@ struct VoiceCommandRunnerTests {
         #expect(!LiveVoiceCommandSystem.hasScriptableTabs(unscriptable))
     }
 
-    @Test func aTabReadStopsAskingOnceItIsNoLongerWanted() {
-        var current = true
-        var asked: [String] = []
-        let read = LiveVoiceCommandSystem.collectTabs(from: ["a", "b", "c"], isCurrent: { current }) { id in
-            asked.append(id)
-            current = false
-            return .tabs([])
+    @Test func aHungBrowserDoesNotHoldBackAnotherBrowser() async {
+        let tab = VoiceCommandCatalog.Tab(browserBundleId: "b", window: 1, tab: 1, url: "https://b.example/", title: "B")
+        let system = LiveVoiceCommandSystem(roots: [], handlers: { [] })
+        let (started, signal) = AsyncStream<Void>.makeStream()
+        let release = DispatchSemaphore(value: 0)
+        defer { release.signal() }
+        let reply: @Sendable (String, () -> Bool) -> BrowserTabsReply = { browser, _ in
+            if browser == "a" {
+                signal.yield()
+                signal.finish()
+                release.wait()
+                return .tabs([])
+            }
+            return .tabs([tab])
         }
-        #expect(asked == ["a"])
-        #expect(read == TabRead(tabs: []))
+        let any = Task { await system.collectTabs(.init(readable: ["a", "b"]), read: reply) }
+        for await _ in started { break }
+        let b = await system.collectTabs(.init(readable: ["b"]), read: reply)
+        #expect(b == TabRead(tabs: [tab]))
+        #expect(await any.value == TabRead(tabs: [tab], unavailable: ["a"]))
     }
 
-    @Test func eachBrowserKeepsItsOwnReadOutcome() {
+    @Test func eachBrowserKeepsItsOwnReadOutcomeAfterConsent() async {
         let tab = VoiceCommandCatalog.Tab(browserBundleId: "a", window: 1, tab: 1, url: "https://a.example/", title: "A")
-        let replies: [String: BrowserTabsReply] = ["a": .tabs([tab]), "b": .refused, "c": .unavailable]
-        let read = LiveVoiceCommandSystem.collectTabs(from: ["a", "b", "c"], isCurrent: { true }) { replies[$0]! }
-        #expect(read == TabRead(tabs: [tab], refused: ["b"], unavailable: ["c"]))
+        let consent = await AutomationConsent.settle(
+            ["a", "b", "c", "d", "e"], queue: DeadlineQueue(label: "test.browser-consent"),
+            verdict: { browser, asking in
+                switch browser {
+                case "a": asking ? .allowed : .needsAsking
+                case "d": .denied
+                case "e": .needsAsking
+                default: .allowed
+                }
+            })
+        let system = LiveVoiceCommandSystem(roots: [], handlers: { [] })
+        let read = await system.collectTabs(consent) { browser, _ in
+            switch browser {
+            case "a": return .tabs([tab])
+            case "b": return .refused
+            case "c": return .unavailable
+            default:
+                Issue.record("Read tabs without consent from \(browser)")
+                return .tabs([])
+            }
+        }
+        #expect(read == TabRead(tabs: [tab], refused: ["b", "d"], unavailable: ["c"], unanswered: ["e"]))
     }
 
     @Test func eitherNameOfAnAppReachesItRunningOrNotWithoutReadingWindows() async {

@@ -7,7 +7,6 @@ protocol VoiceCommandHost: AnyObject {
     var isArming: Bool { get }
     var takeStarts: Int { get }
     var answeringChoiceId: Int? { get }
-    var voiceCommandsEnabled: Bool { get }
     var voiceCommandsAvailable: Bool { get }
     var savedCommands: VoiceCommandConfig { get }
     var voiceCommandShortcut: KeyDescriptor? { get }
@@ -137,7 +136,7 @@ final class VoiceCommandOutput {
     }
 
     func choose(choice id: Int, candidate identity: String) {
-        guard let host, host.voiceCommandsEnabled, let pending = runner.takeChoice(id) else { return }
+        guard let host, let pending = runner.takeChoice(id) else { return }
         let wasAnswering = host.answeringChoiceId == id
         let entry = entry
         let asker = asker
@@ -159,7 +158,6 @@ final class VoiceCommandOutput {
             let stillWanted: @MainActor () -> Bool = { [weak self] in
                 guard let self, let host = self.host else { return false }
                 return !Task.isCancelled && host.takeStarts == startsAtClick && self.stops == stopsAtClick
-                    && host.voiceCommandsEnabled
             }
             guard let selection = await self.runner.runChoice(
                 pending, candidate: identity, places: commands.places, scripts: commands.scripts,
