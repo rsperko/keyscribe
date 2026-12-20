@@ -25,7 +25,7 @@ struct DataBoundaryTests {
 
     @Test func historyDistinguishesAudioDeliveryFromTheModelThatWroteTheText() {
         var entry = HistoryEntry(timestamp: Date(timeIntervalSince1970: 0), modeName: "Test", engine: "Local model",
-            heard: "", result: "", outcome: .inserted, cloudInvolved: false, redaction: false, contextCategories: [])
+            heard: "Heard words", result: "Result words", outcome: .inserted, cloudInvolved: false, redaction: false, contextCategories: [])
         let service = "Gemini"
         let model = "gemini-transcribe-1"
         let host = "api.example.com"
@@ -58,6 +58,16 @@ struct DataBoundaryTests {
         entry.speechAudio = nil
         entry.engine = nil
         #expect(DataBoundary(history: entry).textFromLabel == "On this Mac")
+    }
+
+    @Test(arguments: [SpeechAudio.Fate.notSent, .sent, .mayHaveBeenReceived], [false, true])
+    func historyWithASpeechRecordButNoTextDoesNotCreditAModel(fate: SpeechAudio.Fate, cloudText: Bool) {
+        var entry = HistoryEntry(timestamp: Date(timeIntervalSince1970: 0), modeName: "Test", engine: "Backup",
+            heard: "", result: "", outcome: .cancelled, cloudInvolved: false, redaction: false, contextCategories: [])
+        entry.speechAudio = .init(fate: fate, service: "Speech", model: "Cloud model", textFromCloud: cloudText)
+        #expect(DataBoundary(history: entry).textFromLabel == "No text")
+        entry.result = "Kept words"
+        #expect(DataBoundary(history: entry).textFromLabel == (cloudText ? "Cloud model" : "Backup (on this Mac)"))
     }
 
     @Test func cloudSpeechHUDDisclosesTheDestinationAndDistinguishesFallbackFromCancellation() {

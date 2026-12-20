@@ -95,6 +95,11 @@ public enum CloudSpeechRequest {
         }
     }
 
+    public static func bodyByteCount(shape: CloudSpeechShape, model: String, wavByteCount: Int, boundary: String) -> Int {
+        let overhead = body(shape: shape, model: model, wav: Data(), boundary: boundary).body.count
+        return overhead + (shape == .geminiInteractions ? 4 * ((wavByteCount + 2) / 3) : wavByteCount)
+    }
+
     public static func transcript(shape: CloudSpeechShape, from data: Data) throws -> String {
         guard let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else {
             throw ReplyError.malformed

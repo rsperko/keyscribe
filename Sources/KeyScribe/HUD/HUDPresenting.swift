@@ -484,11 +484,11 @@ extension HUDState {
         case .hidden, .ready:
             return nil
         case .recording(_, _, _, let countdown?, _, _):
-            return "Recording stops in \(countdown.secondsLeft) seconds"
+            return (["Recording stops in \(countdown.secondsLeft) seconds"] + dataBoundaryBadges).joined(separator: ". ")
         case .recording(_, _, _, nil, let agents?, _):
             let sessions = agents.rows.count == 1 ? "1 session" : "\(agents.rows.count) sessions"
             let to = agents.targetName.map { "Recording to \($0)" } ?? "Recording. \(AgentRecipient.nothingFocused)"
-            return "\(to). \(sessions)"
+            return ([to, sessions] + dataBoundaryBadges).joined(separator: ". ")
         case .recording:
             return (["Recording"] + dataBoundaryBadges).joined(separator: ". ")
         case .loadingModel(_, let line):

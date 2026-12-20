@@ -90,13 +90,15 @@ During a take the HUD names the host, and History records what was sent.
 
 ### During and after a take
 
-- **Recording:** the badge `Cloud transcription · <host>`, unless a password field was already confirmed at the press.
+- **Recording:** the badge `Cloud transcription · <host>` when upload is allowed at the press, also announced by VoiceOver.
+  A take refused at the press stays local even if the refusal clears before release.
   Past the upload size cap, recording continues up to the local limit and the HUD says "On this Mac — too long to send".
 - **After release:** the upload waits for the release-time password-field check, then shows "Sending audio to
   <host>…" and "Transcribing with <service>", or "Kept on this Mac — password field". Nothing is uploaded before a HUD
   state naming the destination has been shown.
 - **Past the wait threshold:** a **Transcribe on this Mac** button cancels the request, discards any later reply, runs
-  the Backup once on the same audio, and continues the take exactly once. The dictation shortcut does not take this
+  the Backup once on the same audio, and continues the take exactly once. The threshold is 3 s plus the encoded request
+  body size divided by 425,000 bytes/s, including base64 where used. The dictation shortcut does not take this
   meaning; a press gets the busy cue.
 - **Fallback note:** "Not sent — <reason>; transcribed on this Mac" or "Sent — may have been received; transcribed on
   this Mac", always closing with "<service> is still your speech model".
@@ -104,7 +106,8 @@ During a take the HUD names the host, and History records what was sent.
   <host>" (or "may have been received") for a few seconds, and History, when on, keeps the entry without text but with
   its audio record.
 - **History** reports two facts per take: **Audio** (Sent to <host> · 12 s / May have been received / Not sent —
-  <reason>) and **Text from** (<cloud model>, or <Backup> on this Mac). The `Cloud transcription` badge appears only
+  <reason>) and **Text from** (<cloud model>, <Backup> on this Mac, or No text). A take whose audio was sent or may
+  have been received keeps its audio receipt even if no other History entry is written. The `Cloud transcription` badge appears only
   when audio was sent or may have been received. Badges and the Speech row come from one audio record. When a take is
   kept out of History, the HUD is the only disclosure, and the mode editor caption says so.
 - **Status words:** the menu status line reads "Plain Dictation · Gemini (cloud)", idle status "Cloud speech ·
@@ -318,4 +321,3 @@ ordering of cancel and microphone loss across the take's stages.
 ## Open questions
 
 - Does the proxy a downstream build uses accept audio uploads?
-- What wait threshold shows **Transcribe on this Mac** for commands and agent requests?

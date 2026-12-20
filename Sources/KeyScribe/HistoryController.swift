@@ -1696,7 +1696,7 @@ func showsServiceDetails(_ entry: HistoryEntry) -> Bool {
 
 func serviceSummary(_ entry: HistoryEntry) -> String {
     guard let connection = entry.connection else {
-        guard showsServiceDetails(entry) else { return "None \u{2014} local only" }
+        guard showsServiceDetails(entry) else { return DataBoundary(history: entry).noRewriteLabel }
         return entry.cloudInvolved ? "An AI service \u{00B7} cloud (not recorded which)" : "An AI service (not recorded which)"
     }
     return connection + (entry.model.map { " \u{00B7} \($0)" } ?? "") + " \u{00B7} \(entry.cloudInvolved ? "cloud" : "local")"

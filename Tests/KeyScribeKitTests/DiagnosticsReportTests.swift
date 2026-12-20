@@ -82,6 +82,23 @@ private func report(
         }
     }
 
+    @Test func speechDeliveryAppearsOnTheDictationLineWithoutTranscriptContent() {
+        var entry = contentBearingEntry()
+        let audio = SpeechAudio(fate: .mayHaveBeenReceived, host: "speech.example", seconds: 12,
+                                reason: "timed out", service: "Speech", model: "cloud-model", textFromCloud: false)
+        entry.speechAudio = audio
+        let line = DiagnosticsReport.DictationLine(entry)
+        let rendered = report(dictations: [line]).render()
+        #expect(rendered.contains("speech=may_have_been_received host=speech.example 12.0s reason=timed out text=local"))
+        for sentinel in sentinels {
+            #expect(!rendered.contains(sentinel))
+        }
+        entry.heard = ""
+        entry.result = ""
+        let noText = report(dictations: [.init(entry)]).render()
+        #expect(noText.contains("speech=may_have_been_received host=speech.example 12.0s reason=timed out text=none"))
+    }
+
     @Test func dictationLineKeepsTheDiagnosticFields() {
         let line = DiagnosticsReport.DictationLine(contentBearingEntry(outcome: .localFallback))
         #expect(line.mode == "Direct")

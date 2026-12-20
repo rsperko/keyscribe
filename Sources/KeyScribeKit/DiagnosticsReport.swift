@@ -88,6 +88,7 @@ public struct DiagnosticsReport: Sendable {
         public var fallbackReason: String?
         public var reasoning: String?
         public var rewriteSkippedMs: Int?
+        public var speechAudio: String?
 
         public init(_ entry: HistoryEntry) {
             self.timestamp = DiagnosticsReport.isoTimestamp(entry.timestamp)
@@ -103,6 +104,7 @@ public struct DiagnosticsReport: Sendable {
             self.fallbackReason = entry.fallbackReason
             self.reasoning = entry.reasoning
             self.rewriteSkippedMs = entry.rewriteSkippedMs
+            self.speechAudio = entry.speechAudio?.diagnosticSummary(hasText: entry.hasText)
         }
     }
 
@@ -236,6 +238,7 @@ public struct DiagnosticsReport: Sendable {
             if d.redaction { parts.append("redaction=yes") }
             if let connection = d.connection { parts.append("connection=\(connection)") }
             if let model = d.model { parts.append("model=\(model)") }
+            if let speechAudio = d.speechAudio { parts.append(speechAudio) }
             out.append("  \(d.timestamp)  \(parts.joined(separator: "  "))")
             if let reason = d.fallbackReason {
                 out.append("    fallback: \(reason)")

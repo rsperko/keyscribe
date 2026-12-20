@@ -21,6 +21,7 @@ public struct DataBoundary: Sendable {
     public static let cloudTranscriptionLabel = "Cloud transcription"
     public static let audioTitle = "Audio"
     public static let textFromTitle = "Text from"
+    public static let noTextLabel = "No text"
 
     private static let passwordFieldReason = "password field"
     private static let tooLongReason = "too long to send"
@@ -44,15 +45,10 @@ public struct DataBoundary: Sendable {
     private let contextCategories: [String]
     private let replySummary: Bool
     private let sendsToAgent: Bool
-    private let speechModel: String?
+    public let textFromLabel: String
     private let speechAudio: SpeechAudio?
 
-    private var audioMayHaveLeft: Bool {
-        switch speechAudio?.fate {
-        case .sent, .mayHaveBeenReceived: true
-        case .notSent, nil: false
-        }
-    }
+    private var audioMayHaveLeft: Bool { speechAudio?.mayHaveLeft == true }
 
     public init(history entry: HistoryEntry) {
         text = entry.cloudInvolved ? (entry.outcome == .answered ? .cloudAnswer : .cloudRewrite) : .onThisMac
@@ -60,8 +56,16 @@ public struct DataBoundary: Sendable {
         contextCategories = entry.contextCategories
         replySummary = entry.spokenReply?.connection != nil
         sendsToAgent = false
-        speechModel = entry.engine
         speechAudio = entry.speechAudio
+        if entry.speechAudio != nil, !entry.hasText {
+            textFromLabel = Self.noTextLabel
+        } else if let audio = entry.speechAudio, audio.textFromCloud {
+            textFromLabel = audio.model
+        } else if let engine = entry.engine {
+            textFromLabel = "\(engine) (on \(Self.localDevice))"
+        } else {
+            textFromLabel = entry.speechAudio?.mayHaveLeft == true ? "—" : Self.onThisMacLabel
+        }
     }
 
     public init(answering: Bool, redacted: Bool, contextCategories: [String]) {
@@ -70,7 +74,7 @@ public struct DataBoundary: Sendable {
         self.contextCategories = contextCategories
         replySummary = false
         sendsToAgent = false
-        speechModel = nil
+        textFromLabel = Self.onThisMacLabel
         speechAudio = nil
     }
 
@@ -80,7 +84,7 @@ public struct DataBoundary: Sendable {
         contextCategories = []
         replySummary = false
         sendsToAgent = mode.output == .agent
-        speechModel = nil
+        textFromLabel = Self.onThisMacLabel
         speechAudio = nil
     }
 
@@ -140,11 +144,7 @@ public struct DataBoundary: Sendable {
         return label
     }
 
-    public var textFromLabel: String {
-        if let speechAudio, speechAudio.textFromCloud { return speechAudio.model }
-        if let speechModel { return "\(speechModel) (on \(Self.localDevice))" }
-        return audioMayHaveLeft ? "—" : Self.onThisMacLabel
-    }
+    public var noRewriteLabel: String { audioMayHaveLeft ? "None" : "None — local only" }
 
     public var historyComparisonLabel: String { audioMayHaveLeft ? "Before rewrite" : Self.onThisMacLabel }
 

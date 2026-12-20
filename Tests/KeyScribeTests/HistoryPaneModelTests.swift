@@ -361,6 +361,13 @@ struct HistoryPaneModelTests {
         #expect(serviceSummary(take) == "An AI service (not recorded which)")
     }
 
+    @Test(arguments: [SpeechAudio.Fate.sent, .mayHaveBeenReceived, .notSent])
+    func aTakeWithoutRewriteSaysOnlyNoneIfAudioMayHaveLeft(fate: SpeechAudio.Fate) {
+        var take = entry("hello")
+        take.speechAudio = .init(fate: fate, service: "Speech", model: "cloud-model", textFromCloud: false)
+        #expect(serviceSummary(take) == (fate == .notSent ? "None — local only" : "None"))
+    }
+
     @Test func aReplyIsDeletedAsAReply() {
         let reply = AgentHistoryFacts.spokenReplyEntry(
             id: "r1", mode: "Agent",

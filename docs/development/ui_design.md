@@ -408,7 +408,7 @@ or **Discard Dictation** button. There is no new timer, polling, animation, or d
 | Recording (Agent mode, experimental) | The conversation in front's name (“[name], disconnected” when it is a disconnected conversation in front), or “No conversation focused”, + the level circle; VoiceOver reads “Recording to [name]”. After release the title stays that conversation until a name said in the take resolves to another, which then takes the title before anything is sent (“docs” over “Sending…”), and the receipt keeps it (“docs” over “Sent”) | “Listening” as above, then the open sessions as numbered rows (a small agent or host mark before its name only when the list mixes them, over the project, live state at the trailing edge, the conversation in front highlighted), then one short addressing example when another conversation can be named | As Recording; rows are not clickable while recording |
 | Recording, near the limit | Same, plus an orange ring around the level circle that drains to empty | “Stops in 0:SS”, counting down | As Recording |
 | Transcribing | Mode name (the conversation in the Agent mode) | “Transcribing”; “Using Apple Speech while [selected model] gets ready” when Apple Speech transcribes the take because the selected model is still being prepared (§5 Speech models getting ready) | Cancel when safe |
-| Recording with a cloud speech model | As Recording | `Cloud transcription · [host]` when the take can upload; no badge when a password field is confirmed. Past the upload limit, `On this Mac — too long to send`; recording continues to the normal limit | As Recording |
+| Recording with a cloud speech model | As Recording | `Cloud transcription · [host]` when upload is allowed at the press; a take refused at the press has no badge and stays on this Mac. Past the upload limit, `On this Mac — too long to send`; recording continues to the normal limit | As Recording |
 | Sending audio / transcribing with a cloud service | As Transcribing | “Sending audio to [host]…” before the request starts, then “Transcribing with [service]” once the request body is sent. A confirmed password field keeps the take local and says “Kept on this Mac — password field” | Cancel, or **Transcribe on this Mac** after the wait threshold. The button cancels just the upload and continues the same take with the Backup; the dictation shortcut still gives the busy cue |
 | Loading the speech model (a load takes more than a second) | Mode name | “Loading speech model…”; “Using Apple Speech while [selected model] gets ready” while Apple Speech loads; “Getting [model] ready…” while the take waits for the selected model's preparation | Cancel, as Transcribing |
 | Waiting for Check Audio (a dictation committed while a check the user started in History holds the speech model) | Mode name | “Waiting for Check Audio to finish…” with the **Esc to discard** hint. After 10 seconds it turns to the error triangle and says Check Audio is taking longer than expected, the recording is held until the check ends, and quitting the app discards it (quitting cancels the take) | **Discard Dictation**; Escape does the same from any app (claimed without taking key focus, so typing elsewhere is not swallowed). Transcription resumes on its own when the check ends |
@@ -439,7 +439,9 @@ or **Discard Dictation** button. There is no new timer, polling, animation, or d
 it may have been received, when the Backup transcribes instead. A known password field shows the keep-local
 status during transcription, not a fallback notice afterwards. Cancelling after the request started says where
 the audio was sent or may have been received; when the take can appear in History, its audio receipt stays there
-without any transcript. Cancelling earlier still dismisses the HUD.
+without any transcript. Cancelling earlier still dismisses the HUD. A take that sent or may have sent audio
+and has no other History entry keeps its audio receipt without text. VoiceOver announces the recording badge
+on entry for all modes.
 
 **Config problems.** The HUD names only problems just introduced — each new unreadable file, unread key, or
 settings file that couldn't be saved once, never during a dictation: one that arises during a dictation is named
@@ -3059,7 +3061,8 @@ Details reveal the exact connection/model when used, where its reasoning setting
 (**Reasoning**, the same words as the connection test), and, when any field the entry recorded shows an AI service was
 used (a connection, cloud involvement, redaction, or context sent — older entries may lack the connection), whether
 best-effort redaction was enabled and which context categories were sent; an entry with none of these says **AI
-rewrite**: None — local only, and nothing more about what left the Mac, since nothing did. An older entry that
+rewrite**: None — local only when audio did not leave, or None when audio was sent or may have been received.
+A speech record with no heard or result text says **Text from**: No text. An older entry that
 recorded cloud use but not the connection says an AI service was used and that which one was not recorded, never
 "local only". Then the raw cloud exchange
 as sibling disclosures:

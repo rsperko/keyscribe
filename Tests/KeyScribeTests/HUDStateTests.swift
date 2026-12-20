@@ -588,6 +588,15 @@ struct HUDStateTests {
         #expect(HUDState.recording(mode: "Polish", level: 0.1, latchedTrigger: nil).voiceOverAnnouncement == "Recording")
         #expect(HUDState.recording(mode: "Polish", level: 0.9, latchedTrigger: "Right-⌥").voiceOverAnnouncement == "Recording")
     }
+    @Test(arguments: [false, true], [DataBoundary.speechRecordingLabel(host: "speech.test"), DataBoundary.speechTooLongLabel])
+    func enteringRecordingAnnouncesTheSpeechBadge(agent: Bool, badge: String) {
+        let conversations = HUDPreview.agentConversations
+        let agents = agent ? AgentRoster(frozen: conversations, live: conversations, focused: "b") : nil
+        let state = HUDState.recording(mode: "Dictation", level: 0, latchedTrigger: nil, agents: agents, speechBadge: badge)
+        #expect(state.voiceOverAnnouncement(after: .hidden)?.hasSuffix(". " + badge) == true)
+        #expect(state.voiceOverAnnouncement(after: state) == nil)
+    }
+
     @Test func recordingInTheFinalStretchSaysWhenItStops() {
         let countdown = RecordingCountdown(secondsLeft: 25, totalSeconds: 30)
         let state = HUDState.recording(mode: "Plain Dictation", level: 0.4, latchedTrigger: "Right-⌥", countdown: countdown)

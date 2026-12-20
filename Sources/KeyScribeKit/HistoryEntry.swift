@@ -129,6 +129,7 @@ public struct HistoryEntry: Codable, Equatable, Sendable {
     // as durable proof the local pipeline ran. nil only on older entries.
     public var transformed: String?
     public var result: String
+    var hasText: Bool { !heard.isEmpty || !result.isEmpty }
     public var outcome: Outcome
     public var cloudInvolved: Bool
     public var redaction: Bool

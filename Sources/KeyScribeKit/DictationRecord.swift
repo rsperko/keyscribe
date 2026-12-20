@@ -127,7 +127,7 @@ public struct DictationRecord: Codable, Equatable, Sendable {
             if redaction { cloud += " redaction" }
             parts.append(cloud)
         } else {
-            parts.append("local")
+            parts.append(speechAudio?.mayHaveLeft == true ? "rewrite=none" : "local")
         }
 
         if let targetBundleId { parts.append("target=\(targetBundleId)") }
@@ -136,12 +136,7 @@ public struct DictationRecord: Codable, Equatable, Sendable {
         if let error { parts.append("error=\(error)") }
 
         if let speechAudio {
-            var speech = "speech=\(speechAudio.fate.rawValue)"
-            if let host = speechAudio.host { speech += " host=\(host)" }
-            if let seconds = speechAudio.seconds { speech += String(format: " %.1fs", seconds) }
-            if let reason = speechAudio.reason { speech += " reason=\(reason)" }
-            speech += speechAudio.textFromCloud ? " text=cloud" : " text=local"
-            parts.append(speech)
+            parts.append(speechAudio.diagnosticSummary(hasText: (fingerprints[.raw]?.chars ?? 0) > 0))
         }
 
         return parts.joined(separator: " · ")

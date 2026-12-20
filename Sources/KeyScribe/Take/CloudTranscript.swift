@@ -7,10 +7,12 @@ protocol CloudTranscriptHost: OnDeviceTranscriptHost {
     var cloudSpeechEnabled: Bool { get }
     var cloudSpeechIsRealTake: Bool { get }
     var cloudSpeechTooLong: Bool { get }
+    var cloudSpeechPressRefusal: CloudTranscriptionPolicy.Refusal? { get }
     var targetMayHoldSecureText: Bool { get }
     var hudTitle: String { get }
     func cloudSpeechConnection(id: String) -> Connection?
     func permitsCloudSpeech(_ connection: Connection) -> Bool
+    func confirmSecureTarget()
     func noteSpeechAudio(_ audio: SpeechAudio)
 }
 
@@ -35,7 +37,15 @@ final class CloudTranscript: TranscriptSource {
         init(_ presentation: HUDState) { self.presentation = presentation }
     }
 
-    static func escapeDelay(audioSeconds: Double) -> Duration { .seconds(3 + 0.1 * audioSeconds) }
+    enum RecordingAdmission {
+        case allowed(connection: Connection, host: String, cap: Double)
+        case refused(CloudTranscriptionPolicy.Refusal)
+    }
+
+    static func escapeDelay(shape: CloudSpeechShape, model: String, wavByteCount: Int) -> Duration {
+        let bytes = CloudSpeechRequest.bodyByteCount(shape: shape, model: model, wavByteCount: wavByteCount, boundary: UUID().uuidString)
+        return .seconds(3 + Double(bytes) / 425_000)
+    }
 
     init(backup: OnDeviceTranscript, uploader: any CloudSpeechTranscribing, hud: HUDChannel) {
         self.backup = backup
@@ -56,12 +66,13 @@ final class CloudTranscript: TranscriptSource {
             realTake: host?.cloudSpeechIsRealTake == true, credentialReady: true)
     }
 
-    func recordingDestination(sampleRate: Int) -> (connection: Connection, host: String, cap: Double)? {
+    func recordingAdmission(sampleRate: Int) -> RecordingAdmission {
         let facts = facts(sampleRate: sampleRate)
-        guard CloudTranscriptionPolicy.refusal(facts) == nil, let connection = facts.connection,
+        if let refusal = CloudTranscriptionPolicy.refusal(facts) { return .refused(refusal) }
+        guard let connection = facts.connection,
               let host = CloudSpeechRequest.endpoint(for: connection)?.host,
-              let shape = CloudSpeechModels.shape(for: connection.provider) else { return nil }
-        return (connection, host, CloudSpeechRequest.maxAudioSeconds(shape: shape, sampleRate: sampleRate))
+              let shape = CloudSpeechModels.shape(for: connection.provider) else { return .refused(.connectionIssue) }
+        return .allowed(connection: connection, host: host, cap: CloudSpeechRequest.maxAudioSeconds(shape: shape, sampleRate: sampleRate))
     }
 
     func preconnect(connection: Connection) async { await uploader.preconnect(connection: connection) }
@@ -81,6 +92,7 @@ final class CloudTranscript: TranscriptSource {
         guard release.isCurrent() else { return abandon() }
         let passwordFieldAtRelease = await release.passwordFieldAtRelease.value
         guard release.isCurrent() else { return abandon() }
+        if passwordFieldAtRelease { host.confirmSecureTarget() }
         var facts = facts(sampleRate: audio.sampleRate, audioSeconds: host.cloudSpeechTooLong ? nil : audio.audioSeconds,
                           speechConfirmed: audio.reading?.modelUsed == true && audio.reading?.presence == .speech,
                           passwordFieldAtRelease: passwordFieldAtRelease)
@@ -95,11 +107,11 @@ final class CloudTranscript: TranscriptSource {
             hud.present(host.transcribingHUD)
             return await backup.acquire(audio, modeSettled: true, release: release)
         }
-        if let refusal = CloudTranscriptionPolicy.refusal(facts) {
+        if let refusal = host.cloudSpeechPressRefusal ?? CloudTranscriptionPolicy.refusal(facts) {
             return await useBackup(reason: DataBoundary.speechRefusalReason(refusal, service: service))
         }
         guard release.lease.stillWanted() else { return await useBackup(reason: DataBoundary.speechMicrophoneStoppedReason) }
-        guard let connection = facts.connection, let destination else {
+        guard let connection = facts.connection, let destination, let shape = CloudSpeechModels.shape(for: connection.provider) else {
             return await useBackup(reason: DataBoundary.speechRefusalReason(.connectionIssue, service: service))
         }
 
@@ -122,9 +134,9 @@ final class CloudTranscript: TranscriptSource {
         do {
             let samples = try audio.samples ?? AudioDecoder.pcmMono(audio.url, sampleRate: audio.sampleRate)
             seconds = Double(samples.count) / Double(audio.sampleRate)
-            guard let shape = CloudSpeechModels.shape(for: connection.provider),
-                  seconds <= CloudSpeechRequest.maxAudioSeconds(shape: shape, sampleRate: audio.sampleRate)
-            else { return await useBackup(reason: DataBoundary.speechRefusalReason(.tooLong, service: service)) }
+            guard seconds <= CloudSpeechRequest.maxAudioSeconds(shape: shape, sampleRate: audio.sampleRate) else {
+                return await useBackup(reason: DataBoundary.speechRefusalReason(.tooLong, service: service))
+            }
             wav = WAVEncoding.pcm16(samples, sampleRate: audio.sampleRate)
         } catch {
             return await useBackup(reason: DataBoundary.speechAudioPreparationReason)
@@ -160,7 +172,7 @@ final class CloudTranscript: TranscriptSource {
             else { refusal = nil }
             if let refusal { record(.notSent, reason: refusal); resolve(.backup); return }
 
-            let offerAt = ContinuousClock.now + (escapeDelayOverride ?? Self.escapeDelay(audioSeconds: seconds))
+            let offerAt = ContinuousClock.now + (escapeDelayOverride ?? Self.escapeDelay(shape: shape, model: choice.model, wavByteCount: wav.count))
             let offer = Task { @MainActor in
                 try? await Task.sleep(until: offerAt)
                 guard !Task.isCancelled, release.isCurrent() else { return }

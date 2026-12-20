@@ -100,6 +100,14 @@ struct DictationRecordTests {
         }
     }
 
+    @Test(arguments: [SpeechAudio.Fate.sent, .mayHaveBeenReceived])
+    func aTakeWithoutRewriteDoesNotSayLocalWhenAudioMayHaveLeft(fate: SpeechAudio.Fate) {
+        var record = DictationRecord(modeName: "Direct")
+        #expect(record.humanSummary().hasSuffix(" · local"))
+        record.speechAudio = .init(fate: fate, service: "Speech", model: "cloud-model", textFromCloud: false)
+        #expect(record.humanSummary().hasSuffix(" · rewrite=none · speech=\(fate.rawValue) text=none"))
+    }
+
     @Test func humanSummaryReportsHashesTimingsAndMetadata() {
         let r = sampleRecord()
         let summary = r.humanSummary()
