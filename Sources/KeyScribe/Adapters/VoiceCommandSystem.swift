@@ -360,7 +360,7 @@ final class VoiceCommandRunner: VoiceCommandRunning {
                     return .uncheckedUntilOpened(app: browser, find: text)
                 }
                 switch resolution {
-                case .closed(.link(_, checkedTabs: true)):
+                case .closed(.link(_, checkedTabs: true)), .noTabMatch(_, nil):
                     return tabRead?.problem(in: nil) ?? resolution
                 default:
                     return resolution

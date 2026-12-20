@@ -192,12 +192,12 @@ struct VoiceCommandSwitchRunnerTests {
         expectNothingStarted(system)
     }
 
-    @Test func anUnscopedTabMissStaysUnmatchedWhileABrowserWaitsForPermission() async {
+    @Test func anUnscopedTabMissNamesABrowserThatWaitsForPermission() async {
         let (runner, system) = make(findsInApps: true)
         system.tabBrowserIds = [chrome.bundleId]
         system.unanswered = [chrome.bundleId]
         let tab = VoiceCommandPlace(name: "Tab", target: .tabSearch)
-        #expect(await runner.resolve("open tab inbox", places: [tab]) == .noTabMatch("inbox", browser: nil))
+        #expect(await runner.resolve("open tab inbox", places: [tab]) == .browserAwaitingPermission(chrome.bundleId))
         #expect(system.tabReads == [nil])
         expectNothingStarted(system)
     }
