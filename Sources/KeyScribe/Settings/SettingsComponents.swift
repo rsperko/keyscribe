@@ -228,7 +228,7 @@ extension SettingRow where Control == SettingSwitch {
             combinesAccessibilityChildren: false, controlProvidesAccessibilityDescription: true
         ) {
             SettingSwitch(
-                title: title, hint: [result, help].compactMap { $0 }.joined(separator: " "),
+                title: [title, result].compactMap { $0 }.joined(separator: ", "), hint: help ?? "",
                 isOn: isOn, isDisabled: isDisabled, accessibilityID: accessibilityID)
         }
     }

@@ -873,11 +873,8 @@ struct HistoryPaneView: View {
                         "Choose a shorter period under Keep for, or turn on Do not save this mode in history in a mode\u{2019}s Result handling.",
                     ]),
                 ]),
-                combinesAccessibilityChildren: false)
-            {
-                Toggle("Keep history on this Mac", isOn: $settings.historyEnabled).labelsHidden()
-                    .accessibilityIdentifier(AccessibilityID.Settings.General.historyEnabled)
-            }
+                isOn: $settings.historyEnabled,
+                accessibilityID: AccessibilityID.Settings.General.historyEnabled)
             if settings.historyEnabled {
                 LabeledContent("Keep for") {
                     Picker("Keep for", selection: retentionSelection) {
