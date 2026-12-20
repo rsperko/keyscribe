@@ -453,6 +453,12 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
             },
             replacedActiveId: launchEngineId == settings.stt.engine ? nil : settings.stt.engine)
         Self.wireSpeechSelection(speechModels) { [weak self] in self?.selectSpeechEngine($0, $1) }
+        Task { @MainActor [weak self] in
+            guard await EngineRegistry.withdrawAppleSpeechIfLanguageUncovered(), let self else { return }
+            self.speechModels.refreshCatalog()
+            self.firstRun?.refreshCatalog()
+            self.refreshStatus()
+        }
         Task { [speechModels] in await speechModels?.retestChangedRoutes() }
         controller.onModelPreparationChange = { [weak self] in self?.refreshStatus() }
         controller.onModelPreparationFailed = { [weak self] id in self?.speechModels.test(id) }

@@ -1697,14 +1697,18 @@ name never changes. Its detail shows which model is in play as a plain secondary
 `Using Apple Speech`, or `Using Apple Dictation (compatibility mode) — Apple Speech isn’t available
 on this Mac` (or `… for <language>`, or `… Apple Speech couldn’t be downloaded yet` when its download
 failed and Apple Dictation stood in; the app retries in the background and switches back once it lands).
-When neither Apple model covers the user's language, the line
-reads `Apple Speech isn’t available for <language>` and claims no model in use. The fallback is a valid outcome, not a problem, so it is not an
+When neither Apple model covers the language of the Mac (the system language Apple Speech is asked for),
+the entry leaves the list, as it does below macOS 26, once the app has checked, a moment after launch: it is
+not usable there, so it cannot be picked or become the Backup. If it was the active model, the model
+deleting the active one would pick takes over with the replaced-model notice below. When macOS lists no
+languages for either model, the entry stays and the line reads `Apple Speech isn’t available for <language>` and claims no model in use. The fallback is a valid outcome, not a problem, so it is not an
 `IssueText`. Its Languages fact reads `Languages vary by Mac`, because macOS sets that coverage and it
 differs between the two models.
 
 When the saved model can no longer run here — it was retired, or it needs a newer macOS — launch picks
 the model deleting the active one would (the default English model if it is usable, otherwise a downloaded
-model the user already has — legacy included — and only then Apple Speech on macOS 26+) and saves that choice. The new active model's detail
+model the user already has — legacy included — and only then Apple Speech on macOS 26+ where it covers the
+Mac's language) and saves that choice. The new active model's detail
 then shows an advisory `IssueText` naming what changed — for example *Moonshine Base (English) is no
 longer included in KeyScribe. Now using Apple Speech.* — or, when nothing usable is installed, asks for a
 download. The notice clears when the user selects a model. It does not return after a relaunch, because
@@ -1751,9 +1755,11 @@ AI service, and the setup screens say what is sent where.
 - **Delete Cloud Model** confirms with what happens: speech switching to the Backup when this model is
   current, and whether the AI service and its key are removed or stay in AI Services because a rewrite still
   uses them. While a cloud model is current, deleting the last usable local model is blocked, and its delete
-  action says so: “Cloud speech needs a downloaded model on this Mac as its backup.” On macOS 26 and later
-  Apple Speech counts as usable, so deleting the last downloaded model makes it the Backup and the delete
-  message names it. While cloud speech is unavailable, no cloud model is current and a saved choice blocks
+  action says so: “Cloud speech needs a downloaded model on this Mac as its backup.” On macOS 26 and later,
+  where Apple Speech covers the Mac's language, it counts as usable, so deleting the last downloaded model
+  makes it the Backup and the delete message names it. A press while a cloud model is current and its Backup
+  is not usable is refused before recording with “Cloud speech needs a backup model on this Mac” and
+  **Speech Models…**. While cloud speech is unavailable, no cloud model is current and a saved choice blocks
   nothing: the delete uses the on-device wording, and the saved choice stays for when the feature is back.
 - **Saved choices outside the cloud screens:** picking a local model, in Speech Models or the menu, clears the
   current cloud choice and keeps the model in the Cloud list. Changing a connection's service type or Base URL

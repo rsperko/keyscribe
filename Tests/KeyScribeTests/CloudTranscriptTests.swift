@@ -803,7 +803,7 @@ struct CloudTranscriptTests {
         fixture.controller.handleStart()
         await fixture.controller.captureBringUpTask?.value
         #expect(fixture.controller.hud.lastPresented == .error(
-            message: "The selected speech model is not installed", action: .openSpeechModels))
+            message: "Cloud speech needs a backup model on this Mac", action: .openSpeechModels))
         #expect(await fixture.cloud.preconnected.isEmpty)
         #expect(await fixture.cloud.credentialLookups == 0)
         #expect(await fixture.cloud.requests == 0)

@@ -903,7 +903,9 @@ final class DictationController {
             }
             engine = engineForTake(provider)
             guard activeEngineUsable(engine) else {
-                finishError("The selected speech model is not installed", action: .openSpeechModels, failure: .speechModel)
+                let message = cloudSpeechChoice == nil
+                    ? "The selected speech model is not installed" : "Cloud speech needs a backup model on this Mac"
+                finishError(message, action: .openSpeechModels, failure: .speechModel)
                 return
             }
             session?.usesTemporaryEngine = scriptedModeId != nil && engine.id != provider.active.id

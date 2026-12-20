@@ -52,6 +52,8 @@ final class FirstRunController: NSObject, NSWindowDelegate {
 
     func noteRelaunchFailed() { model.noteRelaunchFailed() }
 
+    func refreshCatalog() { model.refreshCatalog() }
+
     func present() {
         let hosting = NSHostingController(
             rootView: FirstRunView(model: model).environmentObject(recordingState))
@@ -168,7 +170,7 @@ final class FirstRunModel: ObservableObject {
     @Published private(set) var triggerSaveError: String?
     private var rememberedTrigger: Mode.TriggerKey?
 
-    let catalog = EngineRegistry.availableCatalog
+    @Published private(set) var catalog = EngineRegistry.availableCatalog
     var setupModels: [SpeechModelInfo] { catalog.filter { !$0.isLegacy } }
     let permissionsOnly: Bool
     private let download: (String, @escaping @Sendable (ModelLoadProgress) -> Void) async throws -> Void
@@ -303,6 +305,12 @@ final class FirstRunModel: ObservableObject {
     }
 
     var selectedInfo: SpeechModelInfo? { SpeechModelCatalog.entry(for: selectedEngineId) }
+
+    func refreshCatalog() {
+        catalog = EngineRegistry.availableCatalog
+        guard !setupModels.contains(where: { $0.id == selectedEngineId }) else { return }
+        selectedEngineId = SpeechModelCatalog.defaultEnglishId
+    }
 
     func confirmModelChoice() {
         guard selectedInfo?.systemManaged == true else { return beginDownload() }

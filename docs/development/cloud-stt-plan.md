@@ -77,8 +77,9 @@ detail, and each choice shows its memory fact so a low-memory Mac can pick Apple
 Picking a local model while a cloud model is current makes that local model Current, exactly as **Use On This Mac**
 does. Deleting the Backup while other usable local models remain moves the Backup to the next one by today's rule, and
 the delete message names the new Backup. While a cloud model is current, deleting the last usable local model is
-blocked, and the delete action says why. On macOS 26 and later Apple Speech counts as usable, so this block only
-applies on macOS 15 or when Apple Speech failed its self-test. Press-time warm-up and the
+blocked, and the delete action says why. On macOS 26 and later Apple Speech counts as usable where it covers the
+Mac's language, so this block only applies on macOS 15, on a language Apple Speech does not cover, or when Apple
+Speech failed its self-test. Press-time warm-up and the
 Apple Speech stand-in stay as they are, so the Backup is ready.
 
 ### Disclosure
@@ -294,8 +295,9 @@ Where S3 and S4 differ from the sections above, this list wins.
 - **Local selection and Backup protection:** picking a local model clears the saved cloud choice. While a cloud model is
   current, the last usable Backup cannot be deleted. While the feature is unavailable, nothing is current, so that
   delete goes ahead with the on-device wording and the saved choice stays. A press whose Backup is not usable is
-  refused before recording ("The selected speech model is not installed"), whether or not a cloud model is current,
-  so no state of the saved choice sends audio without a Backup.
+  refused before recording, whether or not a cloud model is current ("Cloud speech needs a backup model on this Mac"
+  while one is, "The selected speech model is not installed" otherwise), so no state of the saved choice sends audio
+  without a Backup.
 - **Delete Cloud Model** also removes its sign-in only when no mode uses it and it has no rewrite model.
 - **Menu:** cloud items whose setup is incomplete are disabled; the menu and the Settings button share one check.
 - **Without the seam** nothing cloud shows, the Experimental toggle included, and the usage settings snapshot omits the
@@ -320,13 +322,15 @@ configured model with Apple Speech as the automatic backup.
 - **macOS 26 and later: already so.** The Apple Speech engine uses `SpeechAnalyzer` with `SpeechTranscriber`, falling
   back to `DictationTranscriber` (`Adapters/AppleEngine.swift`); both exist only on macOS 26. Its catalog entry is
   system-managed, so `SpeechModelSet` counts it as usable without a download and never as the last deletable model,
-  whatever the system language.
+  where it covers the system language (below).
   Deleting the last downloaded Backup while cloud is current therefore makes Apple Speech the Backup, and the delete
   message names it. Its language files install from Apple's servers through `AssetInventory`, in the background;
   a take whose Backup still lacks them while offline fails as "Could not load the speech model".
 - **Locales (macOS 27.0.1, this Mac):** `SpeechTranscriber` covers 45 locales and `DictationTranscriber` 54. A
-  system language outside both (Bulgarian or Estonian, for example) has no Apple Speech, yet the catalog still counts
-  it usable, so there the Backup can become an engine that fails to load.
+  system language outside both (Bulgarian or Estonian, for example) has no Apple Speech. Shortly after launch the
+  app checks `Locale.current`, the language the engine asks for, against both lists
+  (`EngineRegistry.withdrawAppleSpeechIfLanguageUncovered`); outside both, Apple Speech leaves the catalog, so it is
+  not usable, not offered, and not the Backup, and an active Apple Speech hands over as a deleted active model would.
 - **macOS 15: not available.** The minimum is macOS 15 (`Package.swift`), where neither API exists and
   `EngineRegistry.availableCatalog` leaves Apple Speech out. The older `SFSpeechRecognizer` would need a new engine,
   the Speech Recognition permission (the app declares none), and on-device support that depends on Dictation

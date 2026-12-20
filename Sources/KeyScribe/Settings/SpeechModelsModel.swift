@@ -193,9 +193,20 @@ final class SpeechModelsModel: ObservableObject {
         Task { await refreshModelStatuses() }
     }
 
+    func refreshCatalog(_ catalog: [SpeechModelInfo] = EngineRegistry.availableCatalog) {
+        let previousActiveId = set.activeId
+        set = SpeechModelSet(catalog: catalog, installed: set.installed, activeId: previousActiveId, failed: set.failed)
+        if set.replaceUnknownActive() {
+            replacedActiveId = previousActiveId
+            if isEngineUsable(set.activeId) { onActiveChange(set.activeId) }
+        }
+        rebuild()
+        Task { await refreshModelStatuses() }
+    }
+
     func refreshModelStatuses() async {
         var statuses: [String: String] = [:]
-        for info in EngineRegistry.availableCatalog {
+        for info in set.catalog {
             statuses[info.id] = await resolveModelStatus(info.id)
         }
         modelStatuses = statuses
@@ -206,7 +217,7 @@ final class SpeechModelsModel: ObservableObject {
     private func refreshSizes() {
         sizeRefreshGeneration &+= 1
         let generation = sizeRefreshGeneration
-        let ids = EngineRegistry.availableCatalog
+        let ids = set.catalog
             .filter { !$0.systemManaged && (set.isUsable($0.id) || set.isFailed($0.id)) }
             .map(\.id)
         Task.detached(priority: .utility) { [weak self] in
@@ -571,7 +582,7 @@ final class SpeechModelsModel: ObservableObject {
     }
 
     private func rebuild() {
-        rows = EngineRegistry.availableCatalog.map(makeRow)
+        rows = set.catalog.map(makeRow)
     }
 
     // Rebuild only the changed row: a download-progress tick fires many times/sec, and reconstructing

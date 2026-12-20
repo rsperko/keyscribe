@@ -208,6 +208,31 @@ final class SpeechModelsModelTests: XCTestCase {
         XCTAssertNil(makeModel(recorder: Recorder(), activeId: "parakeet").activeNotice)
     }
 
+    func testAppleSpeechOutsideTheMacsLanguageHandsTheActiveSlotToADownloadedModel() {
+        let recorder = Recorder()
+        let model = makeModel(recorder: recorder, activeId: "apple", installedIds: ["parakeet-tdt-ctc-110m"])
+
+        model.refreshCatalog(EngineRegistry.availableCatalog.filter { $0.id != "apple" })
+
+        XCTAssertFalse(model.rows.contains { $0.id == "apple" })
+        XCTAssertFalse(model.isEngineUsable("apple"))
+        XCTAssertEqual(recorder.activeChanges, ["parakeet-tdt-ctc-110m"])
+        XCTAssertTrue(model.activeEngineUsable)
+        XCTAssertEqual(model.activeNotice, "Apple Speech isn’t available on this Mac. Now using Parakeet TDT-CTC 110M.")
+    }
+
+    func testAppleSpeechOutsideTheMacsLanguageWithNothingDownloadedAsksForADownload() {
+        let recorder = Recorder()
+        let model = makeModel(recorder: recorder, activeId: "apple", installedIds: [])
+
+        model.refreshCatalog(EngineRegistry.availableCatalog.filter { $0.id != "apple" })
+
+        XCTAssertFalse(model.isEngineUsable("apple"))
+        XCTAssertEqual(recorder.activeChanges, [])
+        XCTAssertFalse(model.activeEngineUsable)
+        XCTAssertEqual(model.activeNotice, "Apple Speech isn’t available on this Mac. Download a model to keep dictating.")
+    }
+
     func testSavedModelThisMacCannotRunIsNamedAsUnavailable() {
         XCTAssertEqual(
             SpeechModelChoiceCopy.replacedActiveNotice(

@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 import KeyScribeKit
 
 // Single source of truth pairing each catalog entry with how to construct its adapter. The provider,
@@ -12,11 +13,20 @@ enum EngineRegistry {
     }
 
     // The Apple Speech engine is built on SpeechAnalyzer, which exists only on
-    // macOS 26+. On older systems it is absent from the catalog the UI and download path derive from.
+    // macOS 26+. On older systems, or once the Mac's language proves outside what it covers, it is absent
+    // from the catalog the UI and download path derive from.
     static func isAvailable(_ id: String) -> Bool {
         if id == "apple" {
-            if #available(macOS 26, *) { return true } else { return false }
+            if #available(macOS 26, *) { return !appleSpeechLanguageUncovered.withLock { $0 } } else { return false }
         }
+        return true
+    }
+
+    private static let appleSpeechLanguageUncovered = Mutex(false)
+
+    @MainActor static func withdrawAppleSpeechIfLanguageUncovered() async -> Bool {
+        guard #available(macOS 26, *), !(await AppleEngine.coversLanguage()) else { return false }
+        appleSpeechLanguageUncovered.withLock { $0 = true }
         return true
     }
 

@@ -227,7 +227,7 @@ struct CloudSpeechModelsTests {
         #expect(keysRemoved == (removesConnection ? [saved.keyRef] : []))
     }
 
-    @Test(arguments: [true, false], ["only downloaded model", "apple speech usable"])
+    @Test(arguments: [true, false], ["only downloaded model", "apple speech usable", "apple speech language uncovered"])
     func lastBackupDeleteIsBlockedOnlyWhileCloudSpeechIsAvailable(available: Bool, situation: String) async throws {
         let (directory, repository) = makeRepository()
         defer { try? FileManager.default.removeItem(at: directory) }
@@ -245,9 +245,13 @@ struct CloudSpeechModelsTests {
         let appleUsable = situation == "apple speech usable"
         let local = SpeechModelsModel(activeId: "parakeet", stt: settings.stt, download: { _, _ in }, verify: { _ in .skipped },
                                       evictEngine: { _ in }, onDictionaryMatchingChange: { _ in },
-                                      initialInstalledIds: ["parakeet"], initialFailedIds: appleUsable ? [] : ["apple"],
+                                      initialInstalledIds: ["parakeet"],
+                                      initialFailedIds: situation == "only downloaded model" ? ["apple"] : [],
                                       removeFiles: { _ in }, markInstalled: { _ in }, markRemoved: { _ in },
                                       markFailed: { _ in }, clearFailed: { _ in }, modelStatus: { _ in nil })
+        if situation == "apple speech language uncovered" {
+            local.refreshCatalog(EngineRegistry.availableCatalog.filter { $0.id != "apple" })
+        }
         local.attachCloudModels(cloud)
         AppDelegate.wireSpeechSelection(local, select: AppDelegate.speechEngineSelection(
             read: { settings.stt }, apply: { settings.stt = $0; cloud.sync(settings); local.syncSTT(settings.stt) }))
