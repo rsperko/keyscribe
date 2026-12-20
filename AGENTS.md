@@ -1,9 +1,9 @@
 # KeyScribe — Agent Orientation
 
 KeyScribe is a **privacy-first, local-first voice dictation app for macOS** (Superwhisper/
-MacWhisper class). Speech recognition is **always on-device**; an **optional, user-keyed (BYOK)
-LLM rewrite** is the only thing that may ever leave the machine, and only after sensitive spans
-are tokenized out. Native Swift/SwiftUI menu-bar app. Open source, GPLv3.
+MacWhisper class). Speech recognition is **on-device** unless the user picks a cloud speech model;
+that dictation audio and an **optional, user-keyed (BYOK) LLM rewrite** are the only content that may
+ever leave the machine, the rewrite only after sensitive spans are tokenized out. Native Swift/SwiftUI menu-bar app. Open source, GPLv3.
 
 This file is the entry point and stays short on purpose: it holds the rules that apply to every
 change. Rules for one area live in that area's guide under `docs/development/areas/` — open the guide
@@ -13,13 +13,18 @@ before you edit code in its area.
 
 ## Hard invariants (never violate)
 
-- **STT is always on-device. There is no cloud STT, ever.**
+- **STT is on-device unless the user picks a cloud speech model.** Cloud transcription is one app-wide choice the
+  user makes (`docs/development/cloud-stt-plan.md`); an on-device model is always installed as its Backup, and a take
+  the cloud model may not or cannot take (a confirmed password field, a refused or failed upload) is transcribed on
+  this Mac. First run never offers cloud. The audio leaves only through `CloudSpeechUploader`, gated by
+  `CloudTranscriptionPolicy`.
 - **Exactly one STT engine is active globally** (user-selected). Multiple named *LLMs* are
   allowed; the STT engine is singular. Resolve it through one provider (seam for per-mode later,
   not built — YAGNI). One exception: while the selected engine gets ready, a take may go to Apple Speech
   instead, and the HUD says so (`docs/development/areas/stt-engines.md`).
-- **The only outbound network calls that carry content are explicit BYOK LLM calls**, each over a redacted
-  payload and each to a connection the user chose for that purpose: a mode's rewrite of the transcript (or of
+- **The only outbound network calls that carry content are explicit BYOK calls**, each to a connection the user
+  chose for that purpose: the dictation's audio to the cloud speech model the user picked (never sent from a confirmed
+  password field), and LLM calls, each over a redacted payload: a mode's rewrite of the transcript (or of
   the selected text by spoken instruction), a mode's answer to a spoken request about the selected text, and,
   when the user turns on the Agent mode's Read Agent Replies Aloud and chooses a service, the summary of an agent's final reply to the user's
   own dictation (sent with that dictation when the reply came right after it), or to a turn the user asked from
