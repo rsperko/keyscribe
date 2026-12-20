@@ -1515,8 +1515,9 @@ link, or tab, and a *script* one that runs a program or shortcut.
   window titles, and tab titles and sites, and a name or title also matches when it contains every spoken word in
   any order ("strava run" → `Afternoon Run | Run | Strava`). The fuzzy step runs the tiers above in the
   same order, so a fuzzy hit on a place still beats an equally close one on an app, window, or tab.
-  Last, a target of exactly two words that, joined, is at most one letter from an app's name and sounds the
-  same ("find her" → Finder) reaches that app: running apps first, then installed apps after an opening verb.
+  Last, a target of exactly two words of at least three letters each that, joined, is at most one letter from
+  an app's name of at least five letters, sounds the same and carries the same digits ("find her" → Finder)
+  reaches that app: running apps first, then installed apps after an opening verb.
   After a switching verb, installed apps that are not running, places for them, and saved links with no
   matching open tab (an app link always) are left out of the partial, any-order, and near-miss steps; a
   saved link that partly matches is checked against the open tabs before it can take part.

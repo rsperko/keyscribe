@@ -91,10 +91,13 @@ struct VoiceCommandFuzzyTests {
         let apps = [
             App(name: "OneNote", bundleId: "com.microsoft.onenote.mac"), App(name: "Steam", bundleId: "com.valvesoftware.steam"),
             App(name: "FaceTime", bundleId: "com.apple.FaceTime"), App(name: "Weather", bundleId: "com.apple.weather"),
+            App(name: "Preview", bundleId: "com.apple.Preview"), App(name: "Stocks", bundleId: "com.apple.stocks"),
+            App(name: "iTerm", bundleId: "com.googlecode.iterm2"),
         ]
         let dashboard = tab("Sales Dashboard")
         for (phrase, target) in [("open new note", "new note"), ("switch to his team", "his team"), ("go to page time", "page time"),
-                                 ("go to what here", "what here"), ("switch to task board", "task board")] {
+                                 ("go to what here", "what here"), ("switch to task board", "task board"),
+                                 ("go to pr review", "pr review"), ("go to stock x", "stock x"), ("open a term", "a term")] {
             #expect(resolve(phrase, running: apps, installed: apps, tabs: [dashboard]) == .noMatch(target), "\(phrase)")
         }
     }

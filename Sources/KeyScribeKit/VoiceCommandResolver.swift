@@ -576,7 +576,9 @@ public enum VoiceCommandResolver {
         _ target: String, tiers: [[VoiceCommandCandidate]], reach: VoiceCommandReach, catalog: VoiceCommandCatalog
     ) -> VoiceCommandResolution? {
         let words = VoiceCommandText.key(target).split(separator: " ")
-        guard words.count == 2, let heard = FuzzyCorrector.latinized(words.joined()) else { return nil }
+        guard words.count == 2, words.allSatisfy({ $0.count >= 3 }), let heard = FuzzyCorrector.latinized(words.joined()) else {
+            return nil
+        }
         for tier in tiers {
             var seen = Set<String>()
             let hits = tier.filter { candidate in
