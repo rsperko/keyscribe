@@ -253,8 +253,8 @@ There is no per-mode setting. Choose **Use On This Mac** or pick an on-device mo
 The on-device model you were using becomes the backup. It transcribes when macOS confirms a password
 field, your Mac has no network connection, a recording is too long to upload, or a request is refused,
 fails, or times out. For a slow reply, click **Transcribe on this Mac** to use the backup for just
-that recording. On macOS 26 and later, deleting your last downloaded model makes Apple Speech the
-backup. Apple Speech can't transcribe every language: it appears in **Speech Models** only when it
+that recording. On macOS 26 and later, where Apple Speech covers your language, deleting your last
+downloaded model makes it the backup. Apple Speech can't transcribe every language: it appears in **Speech Models** only when it
 covers your Mac's language, so where it's missing, keep a downloaded model that covers your language.
 If no backup is left, dictation stops with "Cloud speech needs a backup model on this Mac" until you
 download one. Apple Speech downloads its language files from Apple the
