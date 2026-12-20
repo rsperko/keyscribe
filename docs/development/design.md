@@ -493,7 +493,8 @@ A saved name matches in whole words right after the verb; the longest wins, and 
 accepts, so a failed check explains instead of falling back to a shorter name. **Run** resolves only against
 the user's configured scripts and shortcuts; focus verbs resolve only against apps, the user's places, open windows, and open browser tabs (window
 titles are read over Accessibility on this Mac and tab titles over Apple Events, each only when nothing
-before it matched), with a near-miss snapped against all of them, and **go back**
+before it matched), with a near-miss snapped against all of them and, last, an app's name heard as two words
+("find her" → Finder) joined back, and **go back**
 returns to the previous window or app (`config_schema.md` "`voice_commands.toml`"). File order never decides
 between `note` and `note work`; equally long names ask. Saved commands are one ordered list, each with a
 stable `id` that renames and edits keep, so anything that refers to a command (a pending choice today)

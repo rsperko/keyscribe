@@ -310,7 +310,9 @@ that saying it will ask you to choose. If your answer is consistently misheard �
 
 Some command-word mishearings work automatically: `which to Mail` and `witch to Mail` are understood
 as “switch to Mail”. The word `to` can also arrive as `two` or `too` after `switch`, `which`, `witch`,
-or `go`. These alternatives work in **Preview a command**, too, and leave the original words in History.
+or `go`. An app's name heard as two words that sound like it, such as `go to find her` for Finder, still
+finds the app when nothing else matches. These alternatives work in **Preview a command**, too, and leave the
+original words in History.
 
 When KeyScribe does not recognize a command, finds nothing by the name you said, or does not understand
 an answer to “Which one?”, it briefly shows what it heard, such as **Heard “stitch to Mail”**. That is what

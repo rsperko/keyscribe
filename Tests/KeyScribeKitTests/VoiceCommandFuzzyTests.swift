@@ -81,6 +81,22 @@ struct VoiceCommandFuzzyTests {
         #expect(resolve("switch to find her", running: [finder]) == .action(.app(finder)))
         #expect(resolve("open find her", installed: [finder]) == .action(.app(finder)))
         #expect(resolve("go to find out", running: [finder]) == .noMatch("find out"))
+        #expect(resolve("switch to find her", installed: [finder]) == .noMatch("find her"))
+        #expect(resolve("go to find her now", running: [finder]) == .noMatch("find her now"))
+        let weather = App(name: "Weather", bundleId: "com.apple.weather")
+        #expect(resolve("go to what her", running: [weather]) == .action(.app(weather)))
+    }
+
+    @Test func twoShortWordsDoNotJoinIntoAnAppNameTheyOnlyLookLike() {
+        let apps = [
+            App(name: "OneNote", bundleId: "com.microsoft.onenote.mac"), App(name: "Steam", bundleId: "com.valvesoftware.steam"),
+            App(name: "FaceTime", bundleId: "com.apple.FaceTime"), App(name: "Weather", bundleId: "com.apple.weather"),
+        ]
+        let dashboard = tab("Sales Dashboard")
+        for (phrase, target) in [("open new note", "new note"), ("switch to his team", "his team"), ("go to page time", "page time"),
+                                 ("go to what here", "what here"), ("switch to task board", "task board")] {
+            #expect(resolve(phrase, running: apps, installed: apps, tabs: [dashboard]) == .noMatch(target), "\(phrase)")
+        }
     }
 
     @Test func wordsThatJoinIntoAnAppNameAreNotACommandWithoutAVerb() {

@@ -568,7 +568,31 @@ public enum VoiceCommandResolver {
         return nearestMiss(
             target, among: open + running + guessed + windows + tabs, tiers: exhaustive + unordered, reach: reach,
             catalog: catalog, settle: settle)
+            ?? appNameHeardAsTwoWords(target, tiers: [running, guessed], reach: reach, catalog: catalog)
             ?? .noMatch(target)
+    }
+
+    private static func appNameHeardAsTwoWords(
+        _ target: String, tiers: [[VoiceCommandCandidate]], reach: VoiceCommandReach, catalog: VoiceCommandCatalog
+    ) -> VoiceCommandResolution? {
+        let words = VoiceCommandText.key(target).split(separator: " ")
+        guard words.count == 2, let heard = FuzzyCorrector.latinized(words.joined()) else { return nil }
+        for tier in tiers {
+            var seen = Set<String>()
+            let hits = tier.filter { candidate in
+                candidate.spokenForms.contains { soundsAlike(heard, VoiceCommandText.compact($0)) }
+                    && seen.insert(candidate.identity).inserted
+            }
+            if let result = settled(hits, target: target, reach: reach, catalog: catalog, settle: nil) { return result }
+        }
+        return nil
+    }
+
+    private static func soundsAlike(_ heard: String, _ name: String) -> Bool {
+        guard let spelled = FuzzyCorrector.latinized(name), min(heard.count, spelled.count) >= 5 else { return false }
+        return FuzzyCorrector.levenshtein(heard, spelled) <= 1
+            && FuzzyCorrector.phoneticKey(heard) == FuzzyCorrector.phoneticKey(spelled)
+            && heard.filter(\.isNumber) == spelled.filter(\.isNumber)
     }
 
     private static func isOpen(_ place: VoiceCommandPlace, runningIds: Set<String>, tabs: [VoiceCommandCatalog.Tab]) -> Bool {
@@ -629,7 +653,6 @@ public enum VoiceCommandResolver {
         reach: VoiceCommandReach, catalog: VoiceCommandCatalog, settle: (([VoiceCommandCandidate]) -> VoiceCommandCandidate?)? = nil
     ) -> VoiceCommandResolution? {
         let spoken = VoiceCommandText.key(target)
-        let heard = [target] + joinedPairs(spoken)
         var nearest: [(candidate: VoiceCommandCandidate, snapped: String, bySite: Bool)] = []
         var nearestDistance = Int.max
         for candidate in pool {
@@ -637,17 +660,13 @@ public enum VoiceCommandResolver {
                 let names = forms(candidate, bySite ? .site(.exact) : .exact)
                 let terms = names.flatMap { [$0] + $0.split(separator: " ").map(String.init) }
                 guard !terms.isEmpty else { continue }
-                let prepared = FuzzyCorrector.prepare(terms)
-                for variant in heard {
-                    let snapped = VoiceCommandText.key(FuzzyCorrector.apply(variant, prepared: prepared))
-                    guard names.contains(where: { form in
-                        [Match.exact, .partial, .words].contains { matches(snapped, form, $0) }
-                    }) else { continue }
-                    let distance = FuzzyCorrector.levenshtein(VoiceCommandText.compact(spoken), VoiceCommandText.compact(snapped))
-                    if distance < nearestDistance { nearest = []; nearestDistance = distance }
-                    if distance == nearestDistance { nearest.append((candidate, snapped, bySite)) }
-                    break
-                }
+                let snapped = VoiceCommandText.key(FuzzyCorrector.apply(target, prepared: FuzzyCorrector.prepare(terms)))
+                guard names.contains(where: { form in
+                    [Match.exact, .partial, .words].contains { matches(snapped, form, $0) }
+                }) else { continue }
+                let distance = FuzzyCorrector.levenshtein(VoiceCommandText.compact(spoken), VoiceCommandText.compact(snapped))
+                if distance < nearestDistance { nearest = []; nearestDistance = distance }
+                if distance == nearestDistance { nearest.append((candidate, snapped, bySite)) }
             }
         }
         for (tierPool, match) in tiers {
@@ -661,13 +680,6 @@ public enum VoiceCommandResolver {
             if let result = settled(hits, target: target, reach: reach, catalog: catalog, settle: settle) { return result }
         }
         return nil
-    }
-
-    private static func joinedPairs(_ spoken: String) -> [String] {
-        let words = spoken.split(separator: " ").map(String.init)
-        return words.indices.dropLast().map { i in
-            (words[..<i] + [words[i] + words[i + 1]] + words[(i + 2)...]).joined(separator: " ")
-        }
     }
 
     private static func firstTier(
