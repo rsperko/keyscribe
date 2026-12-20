@@ -155,15 +155,15 @@ enum HUDPreview {
         case "cloud-not-sent":
             .complete(outcome: .inserted, mode: "Plain Dictation", notice: DataBoundary.speechFallbackNote(
                 SpeechAudio(fate: .notSent, reason: DataBoundary.speechRefusalReason(.offline, service: "Speech Service"),
-                            service: "Speech Service", model: "speech-model", textFromCloud: false)))
+                            service: "Speech Service", model: "speech-model", textSource: .backup)))
         case "cloud-may-have-been-received":
             .complete(outcome: .inserted, mode: "Plain Dictation", notice: DataBoundary.speechFallbackNote(
                 SpeechAudio(fate: .mayHaveBeenReceived, host: cloudHost, seconds: 4, reason: DataBoundary.speechTimedOutReason,
-                            service: "Speech Service", model: "speech-model", textFromCloud: false)))
+                            service: "Speech Service", model: "speech-model", textSource: .backup)))
         case "cloud-cancelled":
             .advisory(message: DataBoundary.speechCancelReceipt(
                 SpeechAudio(fate: .mayHaveBeenReceived, host: cloudHost, seconds: 4,
-                            service: "Speech Service", model: "speech-model", textFromCloud: false)) ?? "")
+                            service: "Speech Service", model: "speech-model", textSource: .none)) ?? "")
         case "waiting-front":
             .waitingForFront(mode: "Agent", host: "Example Agents")
         case "waiting-check":

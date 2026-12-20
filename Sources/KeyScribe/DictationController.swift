@@ -89,6 +89,8 @@ final class DictationController {
         var cloudSpeechChoice: CloudSpeechChoice?
         var recordingSpeechDestination: (host: String, cap: Double)?
         var cloudSpeechPressRefusal: CloudTranscriptionPolicy.Refusal?
+        var speechDecisionPending = false
+        var historyRecorded = false
         var cloudPreconnect: Task<Void, Never>?
         var captureReadyAt: DispatchTime?
         var usesTemporaryEngine = false
@@ -924,10 +926,12 @@ final class DictationController {
             }
             let connection = cloudSpeechConnection(id: choice.connection)
             let service = connection?.name ?? choice.model
+            let pressRefusal = cloudSpeechPressRefusal
             noteSpeechAudio(.init(
                 fate: .notSent, host: connection.flatMap { CloudSpeechRequest.endpoint(for: $0)?.host },
-                reason: DataBoundary.speechRefusalReason(cloudSpeechPressRefusal ?? .speechNotConfirmed, service: service),
-                service: service, model: choice.model, textFromCloud: false))
+                reason: DataBoundary.speechRefusalReason(pressRefusal ?? .speechNotConfirmed, service: service),
+                service: service, model: choice.model, textSource: .none))
+            session?.speechDecisionPending = pressRefusal == nil
         }
         session?.replacementUsageEpoch = reporter.usageEpoch()
         let transcribing = activeEngine
@@ -987,6 +991,7 @@ final class DictationController {
                 of: full, capturedBundle: capturedBundle, capturedPid: capturedPid,
                 capturedSecure: self.capturedSnapshot?.isSecureField ?? false) {
                 self.capturedSnapshot = adopted
+                if adopted.isSecureField { self.confirmSecureTarget() }
                 self.building.targetBundleId = adopted.bundleId
             }
             self.activeMode = self.securePolicyApplied(self.activeMode)
@@ -1305,7 +1310,7 @@ final class DictationController {
             finishCommand(selection.outcome, heard: heard, transcript: transcript, late: late,
                           resultPrefix: VoiceCommandOutput.selectionPrefix(selection))
         case .cancelled(let request):
-            finish(machine: .finish(.inserted), cue: .cancel, state: .hidden, record: .command,
+            finish(machine: .finish(.inserted), cue: .cancel, state: .hidden, record: .cancelled,
                    history: HistoryWrite(heard: heard, transformed: transcript,
                                          result: "Cancelled the choice for \u{201C}\(request)\u{201D}.", insertion: .inserted,
                                          rewrite: nil, outcome: .commandCancelled))
@@ -1356,7 +1361,7 @@ final class DictationController {
             break
         case .cancelled:
             finish(machine: .finish(.noSpeech), cue: .cancel, state: .advisory(message: VoiceCommandRunner.cancelledMessage),
-                   hideAfter: 2, record: .noSpeech,
+                   hideAfter: 2, record: .cancelled,
                    history: HistoryWrite(heard: heard, transformed: transcript, result: "", insertion: .inserted, rewrite: nil,
                                          outcome: .commandCancelled, summary: VoiceCommandRunner.cancelledMessage))
         case .abandoned:
@@ -1456,7 +1461,7 @@ final class DictationController {
             outcome: .noSpeech, modeId: activeMode?.id, heard: "", finalText: "")
         finish(machine: .finish(.noSpeech), cue: .cancel,
                state: .advisory(message: message),
-               hideAfter: 2, record: .noSpeech,
+               hideAfter: 2, record: .cancelled,
                history: HistoryWrite(heard: heard, transformed: nil, result: "", insertion: .inserted, rewrite: nil,
                                      outcome: commands ? .commandCancelled : .cancelled, summary: message, facts: facts),
                completion: completion)
@@ -1858,7 +1863,7 @@ final class DictationController {
                 rewrite = details
                 switch final {
                 case .insert(let result, _, _): text = result
-                case .abort(let message, _, let failure, _):
+                case .abort(let message, _, let failure):
                     finish(machine: .finish(.failed), cue: nil, state: nil, record: .failed(failure, message))
                     return
                 }
@@ -1884,12 +1889,12 @@ final class DictationController {
         _ final: FinalText, to destination: Destination, heard: String, transformed: String?, rewrite: RewriteDetails?
     ) async {
         switch (final, destination) {
-        case (.abort(let message, let action, let failure, let historyAlreadyWritten), _):
+        case (.abort(let message, let action, let failure), _):
             // A selection rewrite that failed (or had nothing to do) leaves the target untouched —
             // a destructive op must never overwrite the user's text on failure.
             log.info("aborted: \(message, privacy: .public)")
             clearRewriteEscapeHatch()
-            finishError(message, action: action, failure: failure, historyAlreadyWritten: historyAlreadyWritten)
+            finishError(message, action: action, failure: failure)
         case (.insert(let text, _, _), .agent(let id, let facts)):
             await agentTake.deliver(id, text: text, heard: heard, transformed: transformed, rewrite: rewrite, facts: facts)
         case (.insert(let text, _, _), .speak):
@@ -2227,7 +2232,10 @@ final class DictationController {
         guard reporter.keepsHistory else { return false }
         onRecorded?(entry)
         let written = reporter.append(entry, retentionDays: deletableHistoryDays(settings.history.retentionDays), confirm: confirmWrite)
-        if written { lastHistoryEntry = entry.id }
+        if written {
+            session?.historyRecorded = true
+            lastHistoryEntry = entry.id
+        }
         return written
     }
 
@@ -2236,7 +2244,7 @@ final class DictationController {
         // is a `<CR>`-requested Return that overrides the mode's submit for this insert only.
         case insert(String, bare: Bool, submit: Mode.Submit?)
         // leave the target untouched; surface this message, optionally with a repair action
-        case abort(String, HUDErrorAction?, UsageFailure, historyAlreadyWritten: Bool = false)
+        case abort(String, HUDErrorAction?, UsageFailure)
     }
 
     // Defense-in-depth before insert (design.md §4.2): after the LIFO restore pass, no ISSUED nonce should
@@ -2267,7 +2275,7 @@ final class DictationController {
                     heard: routed.transcript, transformed: nil, result: "", insertion: .failed, rewrite: nil,
                     confirmWrite: true)
                 let message = "Stopped at the \(limitPhrase) limit — selection unchanged"
-                return (.abort(kept ? message + ". What you said is in History." : message, nil, .recordingLimit, historyAlreadyWritten: kept), nil, nil)
+                return (.abort(kept ? message + ". What you said is in History." : message, nil, .recordingLimit), nil, nil)
             }
             if mode?.answersAloud == true, !settings.features.isEnabled(.askAboutSelection) {
                 return (.abort(Self.answersOff, nil, .featureOff), nil, nil)
@@ -2638,7 +2646,7 @@ final class DictationController {
         dictationTask?.cancel()
         clearRewriteEscapeHatch()
         let final = guardedInsert(transcript, issuedTokens: issuedTokens)
-        if case .abort(let message, let action, let failure, _) = final { return finishError(message, action: action, failure: failure) }
+        if case .abort(let message, let action, let failure) = final { return finishError(message, action: action, failure: failure) }
         let destination: Destination
         if activeMode?.output == .agent {
             guard let id = session?.agentDestination else { return finishError("The conversation was lost. Nothing sent.", failure: .agent) }
@@ -2715,6 +2723,18 @@ final class DictationController {
             case .answered: .answered
             case .cancelled: .cancelled
             case .failed: .failed
+            }
+        }
+
+        func historyOutcome(isCommand: Bool) -> HistoryEntry.Outcome {
+            switch self {
+            case .inserted: .inserted
+            case .copied: .copied
+            case .localFallback: .localFallback
+            case .noSpeech, .failed: isCommand ? .commandFailed : .failed
+            case .command: .command
+            case .answered: .answered
+            case .cancelled: isCommand ? .commandCancelled : .cancelled
             }
         }
 
@@ -2814,7 +2834,6 @@ final class DictationController {
         hideAfter: Double? = nil,
         record: TakeEnd? = nil,
         history: HistoryWrite? = nil,
-        historyAlreadyWritten: Bool = false,
         completion: DictationCompletion? = nil
     ) {
         let isDryRun = dryRun
@@ -2831,23 +2850,16 @@ final class DictationController {
         var state = state
         var hideAfter = hideAfter
         var record = record
-        var history = history
+        let sentAudio = building.speechAudio.flatMap { $0.mayHaveLeft ? $0 : nil }
         var cancelReceipt: String?
-        if let audio = building.speechAudio, audio.mayHaveLeft {
-            if case .cancel = terminal {
-                cancelReceipt = DataBoundary.speechCancelReceipt(audio)
-                record = record ?? .cancelled
-                if let cancelReceipt, state == .hidden {
+        if let sentAudio {
+            if case .cancel = terminal { record = record ?? .cancelled }
+            if case .cancelled = record {
+                cancelReceipt = DataBoundary.speechCancelReceipt(sentAudio)
+                if let cancelReceipt {
                     state = .advisory(message: cancelReceipt)
                     hideAfter = 5
                 }
-            }
-            if history == nil, !historyAlreadyWritten {
-                let endingReason = state?.spokenHelp != nil ? state?.secondaryText : state?.primaryText
-                let failureReason = cancelReceipt == nil ? endingReason ?? record?.error : nil
-                history = HistoryWrite(heard: "", transformed: nil, result: "", insertion: .failed, rewrite: nil,
-                                       failureReason: failureReason, outcome: cancelReceipt == nil ? .failed : .cancelled,
-                                       summary: cancelReceipt)
             }
         }
         var clipboardFact: HistoryEntry.Fact?
@@ -2887,6 +2899,13 @@ final class DictationController {
                           facts: clipboardFact.map { (history.facts ?? []) + [$0] } ?? history.facts,
                           onRecorded: history.onRecorded)
         }
+        if !isDryRun, sentAudio != nil, session?.historyRecorded == false,
+           history?.insertion != .copied(.secureField), let record {
+            recordHistory(heard: "", transformed: nil, result: "", insertion: .failed, rewrite: nil,
+                          failureReason: record.error,
+                          outcome: record.historyOutcome(isCommand: activeMode?.runsVoiceCommands == true),
+                          summary: cancelReceipt, facts: clipboardFact.map { [$0] })
+        }
         if !isDryRun {
             reportUsage(ended: record, command: history?.outcome)
             if activeMode?.answersAloud == true { answers?.takeEnded() }
@@ -2902,13 +2921,9 @@ final class DictationController {
     // `lastResult` so the user can still paste it deliberately, and reports the loss rather than dressing a
     // partial take up as a completed dictation.
     func finishTruncatedCapture(transcript: String) {
-        finishTruncatedCapture(transcript: transcript, historyAlreadyWritten: false)
-    }
-
-    private func finishTruncatedCapture(transcript: String, historyAlreadyWritten: Bool) {
-        if let audio = building.speechAudio, audio.fate == .notSent, cloudSpeechPressRefusal == nil, !speechKeptForPassword {
-            noteSpeechAudio(.init(fate: .notSent, host: audio.host, reason: DataBoundary.speechMicrophoneStoppedReason,
-                                  service: audio.service, model: audio.model, textFromCloud: false))
+        if session?.speechDecisionPending == true, var audio = building.speechAudio {
+            audio.reason = DataBoundary.speechMicrophoneStoppedReason
+            noteSpeechAudio(audio)
         }
         if !dryRun, !transcript.isEmpty { lastResult = transcript }
         let message = transcript.isEmpty
@@ -2916,25 +2931,21 @@ final class DictationController {
             : "The microphone stopped, so this dictation is incomplete. Use “Paste last dictation” to insert what was captured."
         log.error("capture lost mid-recording — dictation truncated, nothing inserted")
         finish(machine: .finish(.failed), cue: .error, state: .error(message: message, action: nil),
-               hideAfter: 8, record: .failed(.captureLost, "capture lost mid-recording"), historyAlreadyWritten: historyAlreadyWritten)
+               hideAfter: 8, record: .failed(.captureLost, "capture lost mid-recording"))
     }
 
     func finishError(_ message: String, action: HUDErrorAction? = nil, failure: UsageFailure) {
-        finishError(message, action: action, failure: failure, historyAlreadyWritten: false)
-    }
-
-    private func finishError(_ message: String, action: HUDErrorAction?, failure: UsageFailure, historyAlreadyWritten: Bool) {
         // A take whose microphone died can also fail downstream — empty transcript, timeout, engine error.
         // The mic is the cause the user can act on, so it wins over the symptom.
         if captureWasLost {
-            finishTruncatedCapture(transcript: lastResult ?? "", historyAlreadyWritten: historyAlreadyWritten)
+            finishTruncatedCapture(transcript: lastResult ?? "")
             return
         }
         // Eviction awaits any abandoned transcribe's settlement via SerializedEngine, so releasing the
         // press-time-warmed model here can't race the in-flight call; without it a transcribe failure/
         // timeout would pin the model resident until quit (no other terminal re-arms the idle check).
         finish(machine: .finish(.failed), cue: .error, state: .error(message: message, action: action),
-               hideAfter: action == nil ? 2 : 8, record: .failed(failure, message), historyAlreadyWritten: historyAlreadyWritten)
+               hideAfter: action == nil ? 2 : 8, record: .failed(failure, message))
     }
 
     private func finishHelp(mode: Mode?, keptWords: Bool) async {
@@ -3019,19 +3030,30 @@ extension DictationController: VoiceCommandHost {
 extension DictationController: CloudTranscriptHost {
     var cloudSpeechChoice: CloudSpeechChoice? { session?.cloudSpeechChoice }
     var cloudSpeechPressRefusal: CloudTranscriptionPolicy.Refusal? { session?.cloudSpeechPressRefusal }
-    func confirmSecureTarget() { capturedSnapshot?.isSecureField = true }
-    func noteSpeechAudio(_ audio: SpeechAudio) { building.speechAudio = audio }
+    func confirmSecureTarget() {
+        capturedSnapshot?.isSecureField = true
+        if var audio = building.speechAudio, audio.fate == .notSent {
+            audio.reason = DataBoundary.speechRefusalReason(.passwordField, service: audio.service)
+            noteSpeechAudio(audio)
+        }
+    }
+
+    func noteSpeechAudio(_ audio: SpeechAudio) {
+        session?.speechDecisionPending = false
+        building.speechAudio = audio
+    }
+
+    func noteBackupSpeechText() { building.speechAudio?.textSource = .backup }
 
     private var transcriptEngineName: String {
-        if let audio = building.speechAudio, audio.textFromCloud { return audio.model }
+        if let audio = building.speechAudio, audio.textSource == .cloud { return audio.model }
         return activeEngine.displayName
     }
 
     private var speechFallbackNote: String? {
         guard let audio = building.speechAudio, !targetMayHoldSecureText else { return nil }
-        let hasText = (building.fingerprints[.raw]?.chars ?? 0) > 0
-        guard hasText || audio.fate != .notSent else { return nil }
-        return DataBoundary.speechFallbackNote(audio, backupProducedText: hasText)
+        guard audio.textSource == .backup || audio.mayHaveLeft else { return nil }
+        return DataBoundary.speechFallbackNote(audio)
     }
     var cloudSpeechEnabled: Bool {
         cloudTranscript != nil && session?.cloudSpeechChoice != nil && settings.features.isEnabled(.cloudTranscription)

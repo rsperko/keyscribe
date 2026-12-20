@@ -14,6 +14,7 @@ protocol CloudTranscriptHost: OnDeviceTranscriptHost {
     func permitsCloudSpeech(_ connection: Connection) -> Bool
     func confirmSecureTarget()
     func noteSpeechAudio(_ audio: SpeechAudio)
+    func noteBackupSpeechText()
 }
 
 @MainActor
@@ -68,6 +69,7 @@ final class CloudTranscript: TranscriptSource {
 
     func recordingAdmission(sampleRate: Int) -> RecordingAdmission {
         let facts = facts(sampleRate: sampleRate)
+        if facts.passwordFieldAtPress { return .refused(.passwordField) }
         if let refusal = CloudTranscriptionPolicy.refusal(facts) { return .refused(refusal) }
         guard let connection = facts.connection,
               let host = CloudSpeechRequest.endpoint(for: connection)?.host,
@@ -102,10 +104,17 @@ final class CloudTranscript: TranscriptSource {
             guard release.isCurrent() else { return abandon() }
             if let reason {
                 host.noteSpeechAudio(.init(fate: .notSent, host: destination, reason: reason,
-                                           service: service, model: choice.model, textFromCloud: false))
+                                           service: service, model: choice.model, textSource: .none))
             }
             hud.present(host.transcribingHUD)
-            return await backup.acquire(audio, modeSettled: true, release: release)
+            let outcome = await backup.acquire(audio, modeSettled: true, release: release)
+            if release.isCurrent(), case .heard(let raw) = outcome, raw.contains(where: { !$0.isWhitespace }) {
+                host.noteBackupSpeechText()
+            }
+            return outcome
+        }
+        if facts.passwordFieldAtPress || facts.passwordFieldAtRelease {
+            return await useBackup(reason: DataBoundary.speechRefusalReason(.passwordField, service: service))
         }
         if let refusal = host.cloudSpeechPressRefusal ?? CloudTranscriptionPolicy.refusal(facts) {
             return await useBackup(reason: DataBoundary.speechRefusalReason(refusal, service: service))
@@ -147,9 +156,9 @@ final class CloudTranscript: TranscriptSource {
         let wait = UploadWait(sending)
         let (replies, continuation) = AsyncStream<UploadResult>.makeStream()
         waiting = wait
-        func record(_ fate: SpeechAudio.Fate, reason: String? = nil, cloudText: Bool = false) {
+        func record(_ fate: SpeechAudio.Fate, reason: String? = nil, textSource: SpeechAudio.TextSource = .none) {
             host.noteSpeechAudio(.init(fate: fate, host: destination, seconds: fate == .notSent ? nil : seconds,
-                                       reason: reason, service: service, model: choice.model, textFromCloud: cloudText))
+                                       reason: reason, service: service, model: choice.model, textSource: textSource))
         }
         func resolve(_ result: UploadResult) {
             waiting = nil
@@ -192,7 +201,7 @@ final class CloudTranscript: TranscriptSource {
                 guard waiting === wait, release.isCurrent() else { return }
                 let raw = OutputCleanup.strippingBoundaryAnnotation(OutputCleanup.blankingNonSpeechAnnotation(reply))
                 let hasText = !raw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                record(.sent, reason: hasText ? nil : DataBoundary.speechEmptyReplyReason(service: service), cloudText: hasText)
+                record(.sent, reason: hasText ? nil : DataBoundary.speechEmptyReplyReason(service: service), textSource: hasText ? .cloud : .none)
                 resolve(hasText ? .heard(raw) : .backup)
             } catch {
                 guard waiting === wait, release.isCurrent() else { return }

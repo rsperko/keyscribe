@@ -104,7 +104,7 @@ public struct DiagnosticsReport: Sendable {
             self.fallbackReason = entry.fallbackReason
             self.reasoning = entry.reasoning
             self.rewriteSkippedMs = entry.rewriteSkippedMs
-            self.speechAudio = entry.speechAudio?.diagnosticSummary(hasText: entry.hasText)
+            self.speechAudio = entry.speechAudio?.diagnosticSummary()
         }
     }
 

@@ -7,13 +7,17 @@ public struct SpeechAudio: Codable, Equatable, Sendable {
         case notSent = "not_sent"
     }
 
+    public enum TextSource: String, Codable, Sendable {
+        case cloud, backup, none
+    }
+
     public let fate: Fate
     public let host: String?
     public let seconds: Double?
-    public let reason: String?
+    public var reason: String?
     public let service: String
     public let model: String
-    public let textFromCloud: Bool
+    public var textSource: TextSource
 
     public var mayHaveLeft: Bool {
         switch fate {
@@ -22,23 +26,22 @@ public struct SpeechAudio: Codable, Equatable, Sendable {
         }
     }
 
-    func diagnosticSummary(hasText: Bool) -> String {
+    func diagnosticSummary() -> String {
         var summary = "speech=\(fate.rawValue)"
         if let host { summary += " host=\(host)" }
         if let seconds { summary += String(format: " %.1fs", seconds) }
         if let reason { summary += " reason=\(reason)" }
-        let textSource = hasText ? (textFromCloud ? "cloud" : "local") : "none"
-        return summary + " text=\(textSource)"
+        return summary + " text=\(textSource == .backup ? "local" : textSource.rawValue)"
     }
 
     enum CodingKeys: String, CodingKey {
         case fate, host, seconds, reason, service, model
-        case textFromCloud = "text_from_cloud"
+        case textSource = "text_source"
     }
 
     public init(
         fate: Fate, host: String? = nil, seconds: Double? = nil, reason: String? = nil,
-        service: String, model: String, textFromCloud: Bool
+        service: String, model: String, textSource: TextSource
     ) {
         self.fate = fate
         self.host = host
@@ -46,6 +49,6 @@ public struct SpeechAudio: Codable, Equatable, Sendable {
         self.reason = reason
         self.service = service
         self.model = model
-        self.textFromCloud = textFromCloud
+        self.textSource = textSource
     }
 }

@@ -28,7 +28,7 @@ struct HistoryEntryCodecTests {
         var entry = sampleEntry()
         entry.engine = "Local model"
         entry.speechAudio = .init(fate: .mayHaveBeenReceived, host: "api.example.com", seconds: 2.5, reason: "timed out",
-            service: "Speech service", model: "speech-model", textFromCloud: false)
+            service: "Speech service", model: "speech-model", textSource: .backup)
         let line = try entry.jsonLine()
         #expect(line.contains("\"speech_audio\":"))
         #expect(line.contains("\"fate\":\"may_have_been_received\""))

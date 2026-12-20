@@ -84,10 +84,10 @@ struct DictationRecordTests {
         let original = r.humanSummary()
         let cases: [(SpeechAudio, String)] = [
             (.init(fate: .sent, host: "api.example.com", seconds: 12, service: "Speech service", model: "speech-model",
-                textFromCloud: true), "speech=sent host=api.example.com 12.0s text=cloud"),
+                textSource: .cloud), "speech=sent host=api.example.com 12.0s text=cloud"),
             (.init(fate: .mayHaveBeenReceived, host: "api.example.com", reason: "timed out", service: "Speech service",
-                model: "speech-model", textFromCloud: false), "speech=may_have_been_received host=api.example.com reason=timed out text=local"),
-            (.init(fate: .notSent, reason: "password field", service: "Speech service", model: "speech-model", textFromCloud: false),
+                model: "speech-model", textSource: .backup), "speech=may_have_been_received host=api.example.com reason=timed out text=local"),
+            (.init(fate: .notSent, reason: "password field", service: "Speech service", model: "speech-model", textSource: .backup),
                 "speech=not_sent reason=password field text=local"),
         ]
         for (audio, expected) in cases {
@@ -104,7 +104,7 @@ struct DictationRecordTests {
     func aTakeWithoutRewriteDoesNotSayLocalWhenAudioMayHaveLeft(fate: SpeechAudio.Fate) {
         var record = DictationRecord(modeName: "Direct")
         #expect(record.humanSummary().hasSuffix(" · local"))
-        record.speechAudio = .init(fate: fate, service: "Speech", model: "cloud-model", textFromCloud: false)
+        record.speechAudio = .init(fate: fate, service: "Speech", model: "cloud-model", textSource: .none)
         #expect(record.humanSummary().hasSuffix(" · rewrite=none · speech=\(fate.rawValue) text=none"))
     }
 

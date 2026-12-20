@@ -85,7 +85,7 @@ private func report(
     @Test func speechDeliveryAppearsOnTheDictationLineWithoutTranscriptContent() {
         var entry = contentBearingEntry()
         let audio = SpeechAudio(fate: .mayHaveBeenReceived, host: "speech.example", seconds: 12,
-                                reason: "timed out", service: "Speech", model: "cloud-model", textFromCloud: false)
+                                reason: "timed out", service: "Speech", model: "cloud-model", textSource: .backup)
         entry.speechAudio = audio
         let line = DiagnosticsReport.DictationLine(entry)
         let rendered = report(dictations: [line]).render()
@@ -95,6 +95,9 @@ private func report(
         }
         entry.heard = ""
         entry.result = ""
+        let noStoredText = report(dictations: [.init(entry)]).render()
+        #expect(noStoredText.contains("speech=may_have_been_received host=speech.example 12.0s reason=timed out text=local"))
+        entry.speechAudio?.textSource = .none
         let noText = report(dictations: [.init(entry)]).render()
         #expect(noText.contains("speech=may_have_been_received host=speech.example 12.0s reason=timed out text=none"))
     }

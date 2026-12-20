@@ -364,7 +364,7 @@ struct HistoryPaneModelTests {
     @Test(arguments: [SpeechAudio.Fate.sent, .mayHaveBeenReceived, .notSent])
     func aTakeWithoutRewriteSaysOnlyNoneIfAudioMayHaveLeft(fate: SpeechAudio.Fate) {
         var take = entry("hello")
-        take.speechAudio = .init(fate: fate, service: "Speech", model: "cloud-model", textFromCloud: false)
+        take.speechAudio = .init(fate: fate, service: "Speech", model: "cloud-model", textSource: .backup)
         #expect(serviceSummary(take) == (fate == .notSent ? "None — local only" : "None"))
     }
 

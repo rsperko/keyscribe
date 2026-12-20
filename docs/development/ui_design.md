@@ -3062,7 +3062,7 @@ Details reveal the exact connection/model when used, where its reasoning setting
 used (a connection, cloud involvement, redaction, or context sent — older entries may lack the connection), whether
 best-effort redaction was enabled and which context categories were sent; an entry with none of these says **AI
 rewrite**: None — local only when audio did not leave, or None when audio was sent or may have been received.
-A speech record with no heard or result text says **Text from**: No text. An older entry that
+A speech record says **Text from**: No text only when neither speech model produced text. An older entry that
 recorded cloud use but not the connection says an AI service was used and that which one was not recorded, never
 "local only". Then the raw cloud exchange
 as sibling disclosures:

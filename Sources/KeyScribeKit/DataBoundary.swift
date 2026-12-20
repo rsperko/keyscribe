@@ -57,14 +57,15 @@ public struct DataBoundary: Sendable {
         replySummary = entry.spokenReply?.connection != nil
         sendsToAgent = false
         speechAudio = entry.speechAudio
-        if entry.speechAudio != nil, !entry.hasText {
-            textFromLabel = Self.noTextLabel
-        } else if let audio = entry.speechAudio, audio.textFromCloud {
-            textFromLabel = audio.model
-        } else if let engine = entry.engine {
-            textFromLabel = "\(engine) (on \(Self.localDevice))"
+        let onDevice = entry.engine.map { "\($0) (on \(Self.localDevice))" } ?? Self.onThisMacLabel
+        if let audio = entry.speechAudio {
+            textFromLabel = switch audio.textSource {
+            case .cloud: audio.model
+            case .backup: onDevice
+            case .none: Self.noTextLabel
+            }
         } else {
-            textFromLabel = entry.speechAudio?.mayHaveLeft == true ? "—" : Self.onThisMacLabel
+            textFromLabel = onDevice
         }
     }
 
@@ -178,15 +179,15 @@ public struct DataBoundary: Sendable {
         "\(service) returned no text"
     }
 
-    public static func speechFallbackNote(_ audio: SpeechAudio, backupProducedText: Bool = true) -> String? {
-        guard !audio.textFromCloud else { return nil }
+    public static func speechFallbackNote(_ audio: SpeechAudio) -> String? {
+        guard audio.textSource != .cloud else { return nil }
         let delivery: String
         switch audio.fate {
         case .sent: delivery = "Sent — \(speechEmptyReplyReason(service: audio.service))"
         case .mayHaveBeenReceived: delivery = "Sent — may have been received"
         case .notSent: delivery = audio.reason.map { "Not sent — \($0)" } ?? "Not sent"
         }
-        let result = backupProducedText ? "transcribed on \(localDevice)" : "no text from the Backup"
+        let result = audio.textSource == .backup ? "transcribed on \(localDevice)" : "no text from the Backup"
         return "\(delivery); \(result). \(audio.service) is still your speech model."
     }
 

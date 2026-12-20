@@ -136,7 +136,7 @@ public struct DictationRecord: Codable, Equatable, Sendable {
         if let error { parts.append("error=\(error)") }
 
         if let speechAudio {
-            parts.append(speechAudio.diagnosticSummary(hasText: (fingerprints[.raw]?.chars ?? 0) > 0))
+            parts.append(speechAudio.diagnosticSummary())
         }
 
         return parts.joined(separator: " · ")
