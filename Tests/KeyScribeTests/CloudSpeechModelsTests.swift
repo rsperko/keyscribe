@@ -392,6 +392,10 @@ struct CloudSpeechModelsTests {
         let cloud = CloudSpeechModelsModel(settings: enabledSettings(), aiServices: ai, uploader: Uploader(),
                                            lineup: Self.lineup, isLocalUsable: { _ in true }, apply: { _ in })
         #expect(cloud.presets.map(\.id) == ["openai", "gemini", AIServiceCatalog.custom.id])
+        let shipped = CloudSpeechModelsModel(settings: enabledSettings(), aiServices: ai, uploader: Uploader(),
+                                             isLocalUsable: { _ in true }, apply: { _ in })
+        #expect(shipped.presets.contains(AIServiceCatalog.custom))
+        #expect(shipped.presets.allSatisfy { AIServiceCatalog.all.contains($0) || $0 == AIServiceCatalog.custom })
     }
 
     @Test(arguments: ["no key", "key", "custom no auth", "custom missing url", "custom http", "no local model"])
