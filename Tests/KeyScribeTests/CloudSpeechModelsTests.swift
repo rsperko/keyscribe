@@ -146,6 +146,47 @@ struct CloudSpeechModelsTests {
         }
     }
 
+    @Test func providerOffersSavedSignInsOfTheSameServiceSoNoKeyIsPastedTwice() throws {
+        let (directory, repository) = makeRepository()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        func service(_ id: String, _ provider: Connection.Provider, baseUrl: String? = nil,
+                     auth: Connection.AuthMethod = .apiKey) -> Connection {
+            Connection(id: id, name: id, provider: provider, model: "", keyRef: "test.saved-sign-in.\(id)",
+                       baseUrl: baseUrl, authMethod: auth, tokenCommand: auth == .tokenCommand ? "print-token" : nil)
+        }
+        let services = [
+            service("gemini-keyed", .gemini), service("gemini-bare", .gemini), service("gemini-listed", .gemini),
+            service("gemini-command", .gemini, auth: .tokenCommand), service("openai-keyed", .openai),
+            service("openai-elsewhere", .openai, baseUrl: "https://proxy.example.com/v1"),
+            service("openrouter", .openaiCompatible, baseUrl: "https://openrouter.ai/api/v1"),
+            service("home", .openaiCompatible, baseUrl: "http://192.168.1.20:8000/v1", auth: .none),
+        ]
+        for service in services { try repository.upsertConnection(service) }
+        let ai = AIServiceSettingsModel(repository: repository, permits: { _ in true },
+                                        saveAPIKey: { _, _ in true }, deleteAPIKey: { _ in true })
+        for service in services where service.id.hasSuffix("keyed") || service.id.hasSuffix("listed")
+            || service.id == "openai-elsewhere" || service.id == "openrouter" {
+            #expect(ai.update(service, apiKey: "stub"))
+        }
+        var settings = enabledSettings()
+        settings.stt.saveCloudModel(.init(connection: "gemini-listed", model: "gemini-transcribe-1"))
+        var cloud: CloudSpeechModelsModel!
+        cloud = CloudSpeechModelsModel(settings: settings, aiServices: ai, uploader: Uploader(),
+                                       isLocalUsable: { _ in true }, apply: {
+            settings.stt = $0
+            cloud.sync(settings)
+        })
+        defer { cloud = nil }
+        #expect(cloud.presets.map(\.id) == ["openai", "gemini", "custom"])
+        #expect(cloud.existingConnections.map(\.id).contains("openrouter"))
+        #expect(cloud.savedSignIns(for: AIServiceCatalog.gemini).map(\.id).sorted() == ["gemini-command", "gemini-keyed"])
+        #expect(cloud.savedSignIns(for: AIServiceCatalog.openAI).map(\.id) == ["openai-keyed"])
+        #expect(cloud.savedSignIns(for: AIServiceCatalog.custom).isEmpty)
+        #expect(cloud.addFromExistingConnection("gemini-keyed"))
+        #expect(ai.connections.count == services.count)
+        #expect(cloud.savedSignIns(for: AIServiceCatalog.gemini).map(\.id).sorted() == ["gemini-command"])
+    }
+
     @Test(arguments: [false, true])
     func typedModelIsSavedOnlyAfterItQualifies(passes: Bool) async throws {
         let (directory, repository) = makeRepository()

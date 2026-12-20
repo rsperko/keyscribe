@@ -72,6 +72,7 @@ enum AccessibilityID {
                 static let add = "settings.speech.cloud.add"
                 static let chooserList = "settings.speech.cloud.chooser.list"
                 static let chooserCancel = "settings.speech.cloud.chooser.cancel"
+                static let signInChoice = "settings.speech.cloud.preview.signIn"
                 static let deleteConfirmConfirm = "settings.speech.cloud.deleteConfirm.confirm"
                 static let deleteConfirmCancel = "settings.speech.cloud.deleteConfirm.cancel"
                 static func row(_ connectionID: String) -> String { "settings.speech.cloud.row.\(connectionID)" }
@@ -701,7 +702,7 @@ enum AccessibilityID {
         Settings.Speech.eviction, Settings.Speech.advancedModelBehavior,
         Settings.Speech.Cloud.card, Settings.Speech.Cloud.cardCurrent, Settings.Speech.Cloud.cardBackup,
         Settings.Speech.Cloud.useOnThisMac, Settings.Speech.Cloud.empty, Settings.Speech.Cloud.add,
-        Settings.Speech.Cloud.chooserList, Settings.Speech.Cloud.chooserCancel,
+        Settings.Speech.Cloud.chooserList, Settings.Speech.Cloud.chooserCancel, Settings.Speech.Cloud.signInChoice,
         Settings.Speech.Cloud.deleteConfirmConfirm, Settings.Speech.Cloud.deleteConfirmCancel,
         Settings.Speech.Cloud.Editor.model, Settings.Speech.Cloud.Editor.use,
         Settings.Speech.Cloud.Editor.useOnThisMac, Settings.Speech.Cloud.Editor.backup,

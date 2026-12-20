@@ -1726,18 +1726,20 @@ AI service, and the setup screens say what is sent where.
 - **Speech for dictation** card, pinned between **Keep speech recognition ready** and the list: **Current**
   (`<service> · <model> (cloud)` or `<model> (on this Mac)`), and while a cloud model is current, **Backup on
   this Mac** and **Use On This Mac**, which makes the Backup current.
-- **Cloud** is the list's first section: the user's cloud models, then an **Add Cloud Model…** row. With
-  none, the section says “Hard for speech recognition to follow you? You can add a cloud model here.” A
-  row shows the service name, its model (or `No model yet`, `<model>, test to add`) and one status:
-  `Current`, `No model set`, or the AI service status words. While a cloud model is current, the local model
-  it falls back to shows `Backup` and its detail says “Backup on this Mac — transcribes when <cloud model> can't
-  take a dictation.”; exactly one model reads `Current`.
-- **Add Cloud Model…** opens a chooser shaped like Add AI Service: **Providers** (the hosted providers that
-  offer speech, then Custom) and **Your AI Services** (saved services that can transcribe and have no
-  cloud model yet, signing in with their saved credentials). The two sections select independently, even
-  where a provider and a saved service share a name. The read-only preview (`NEW CLOUD MODEL`) shows
-  Endpoint, Sign-in, and Model, the disclosure below, a pricing link for a hosted provider, and one
-  **Add Model** action; adding opens the model's editor.
+- **Cloud** is the list's last section, after **On This Mac** and **Available to Download**: the user's cloud
+  models, then an **Add Cloud Model…** row. With none, the section says “Hard for speech recognition to follow you?
+  You can add a cloud model here.” A row shows the service name, its model (or `No model yet`,
+  `<model>, test to add`) and one status: `Current`, `No model set`, or the AI service status words. While a cloud model is current,
+  the local model it falls back to shows `Backup` and its detail says “Backup on this Mac — transcribes when <cloud
+  model> can't take a dictation.”; exactly one model reads `Current`.
+- **Add Cloud Model…** opens a chooser shaped like Add AI Service: **Providers** (the hosted providers that offer
+  speech, then Custom) and **Your AI Services** (saved services that can transcribe and have no cloud model yet,
+  signing in with their saved credentials). When a saved service of a hosted provider points at that provider's
+  endpoint, has its sign-in saved, and has no cloud model yet, the provider's preview offers that sign-in first
+  (`<service>'s saved API key`), with **A different API key** to add a separate service instead, so a key already
+  saved for rewriting is never pasted again. The read-only preview (`NEW CLOUD MODEL`) shows Endpoint, Sign-in, and
+  Model, the disclosure below, a pricing link for a hosted provider, and one **Add Model** action; adding opens the
+  model's editor.
 - **Disclosure**, on the preview and in the editor's **Speech for dictation** section: “When it's your speech
   model, every dictation's voice goes to <host>, voice commands and agent requests included. Redaction hides
   text only and can't apply to audio. <Provider>'s retention and prices apply.” An `http` endpoint adds the

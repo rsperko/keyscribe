@@ -106,6 +106,14 @@ final class CloudSpeechModelsModel: ObservableObject {
         return connections.filter { CloudSpeechModels.shape(for: $0.provider) != nil && !listed.contains($0.id) }
     }
 
+    func savedSignIns(for preset: ConnectionPreset) -> [Connection] {
+        guard !preset.isCustom, let host = CloudSpeechSetupCopy.host(for: preset) else { return [] }
+        return existingConnections.filter {
+            $0.provider == preset.provider && CloudSpeechRequest.endpoint(for: $0)?.host == host
+                && ($0.authMethod != .apiKey || aiServices.hasKey($0))
+        }
+    }
+
     var savedModels: [Row] {
         return stt.cloudModels.compactMap { choice in
             guard let connection = connection(choice.connection) else { return nil }

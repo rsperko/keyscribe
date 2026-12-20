@@ -205,6 +205,7 @@ struct AddCloudModelChooser: View {
 
     let presets: [ConnectionPreset]
     let existing: [Connection]
+    let savedSignIns: (ConnectionPreset) -> [Connection]
     let onAddPreset: (ConnectionPreset) -> Void
     let onAddExisting: (Connection) -> Void
     let onCancel: () -> Void
@@ -254,7 +255,9 @@ struct AddCloudModelChooser: View {
         switch selection {
         case .preset(let id):
             if let preset = presets.first(where: { $0.id == id }) {
-                CloudSpeechStarterPreview(preset: preset) { onAddPreset(preset) }
+                CloudSpeechStarterPreview(
+                    preset: preset, savedSignIns: savedSignIns(preset),
+                    onAddSaved: onAddExisting) { onAddPreset(preset) }
                     .id(id)
             }
         case .existing(let id):
@@ -288,9 +291,15 @@ struct CloudSpeechStarterPreview: View {
     let pricingURL: URL?
     let footer: String
     let addID: String
+    let savedSignIns: [Connection]
+    let onAddSaved: (Connection) -> Void
     let onAdd: () -> Void
+    @State private var savedSignInID: String?
 
-    init(preset: ConnectionPreset, onAdd: @escaping () -> Void) {
+    init(
+        preset: ConnectionPreset, savedSignIns: [Connection] = [], onAddSaved: @escaping (Connection) -> Void = { _ in },
+        onAdd: @escaping () -> Void
+    ) {
         let host = CloudSpeechSetupCopy.host(for: preset)
         title = preset.pickerLabel
         subtitle = preset.isCustom
@@ -307,7 +316,10 @@ struct CloudSpeechStarterPreview: View {
             ? "Adds it to Cloud. Enter the server's URL and model name, then test it there."
             : "Adds \(preset.name) to Cloud. Paste your key and test it there."
         addID = AccessibilityID.Settings.Speech.Cloud.addPreset(preset.id)
+        self.savedSignIns = savedSignIns
+        self.onAddSaved = onAddSaved
         self.onAdd = onAdd
+        _savedSignInID = State(initialValue: savedSignIns.first?.id)
     }
 
     init(connection: Connection, onAdd: @escaping () -> Void) {
@@ -320,14 +332,36 @@ struct CloudSpeechStarterPreview: View {
         case .tokenCommand: "Its token command"
         case .apiKey: "Its saved API key"
         }
+        savedSignIns = []
+        onAddSaved = { _ in }
         model = Self.modelDescription(for: connection.provider)
         host = endpoint?.host
         providerName = CloudSpeechSetupCopy.providerName(for: connection)
         usesHTTP = endpoint?.scheme == "http"
         pricingURL = CloudSpeechSetupCopy.pricingURL(for: connection.provider)
-        footer = "Adds a cloud model that shares \(connection.name)'s sign-in. Test it there."
+        footer = Self.sharedFooter(connection)
         addID = AccessibilityID.Settings.Speech.Cloud.addExisting(connection.id)
         self.onAdd = onAdd
+    }
+
+    private static func sharedFooter(_ connection: Connection) -> String {
+        "Adds a cloud model that shares \(connection.name)'s sign-in. Test it there."
+    }
+
+    private static func savedSignInLabel(_ connection: Connection) -> String {
+        switch connection.authMethod {
+        case .none: "\(connection.name), no sign-in needed"
+        case .tokenCommand: "\(connection.name)'s token command"
+        case .apiKey: "\(connection.name)'s saved API key"
+        }
+    }
+
+    private var savedSignIn: Connection? {
+        savedSignIns.first { $0.id == savedSignInID }
+    }
+
+    private func add() {
+        if let savedSignIn { onAddSaved(savedSignIn) } else { onAdd() }
     }
 
     private static func modelDescription(for provider: Connection.Provider) -> String {
@@ -351,7 +385,17 @@ struct CloudSpeechStarterPreview: View {
                     }
                     GridRow {
                         Text("Sign-in").foregroundStyle(.secondary)
-                        Text(signIn)
+                        if savedSignIns.isEmpty {
+                            Text(signIn)
+                        } else {
+                            Picker("Sign-in", selection: $savedSignInID) {
+                                ForEach(savedSignIns) { Text(Self.savedSignInLabel($0)).tag(Optional($0.id)) }
+                                Text("A different API key").tag(String?.none)
+                            }
+                            .pickerStyle(.radioGroup)
+                            .labelsHidden()
+                            .accessibilityIdentifier(AccessibilityID.Settings.Speech.Cloud.signInChoice)
+                        }
                     }
                     GridRow {
                         Text("Model").foregroundStyle(.secondary)
@@ -364,10 +408,10 @@ struct CloudSpeechStarterPreview: View {
 
                 Divider()
 
-                Button("Add Model", action: onAdd)
+                Button("Add Model", action: add)
                     .buttonStyle(.borderedProminent)
                     .accessibilityIdentifier(addID)
-                Text(footer)
+                Text(savedSignIn.map(Self.sharedFooter) ?? footer)
                     .font(.caption).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }

@@ -46,8 +46,8 @@ These came from the project owner and are not reopened by step 2:
 - **Speech Models** gets a pinned **Speech for dictation** card above the model list. It shows the current model
   ("Gemini · <model> (cloud)" or "<model> (on this Mac)"), the **Backup on this Mac**, and **Use On This Mac** whenever
   cloud is current.
-- The list gains a **Cloud** section first, holding the user's cloud models and an **Add Cloud Model…** row; **On This
-  Mac** and **Available to Download** follow. While cloud is current, the local model in use shows the status
+- The list gains a **Cloud** section last, after **On This Mac** and **Available to Download**, holding the user's cloud
+  models and an **Add Cloud Model…** row. While cloud is current, the local model in use shows the status
   `Backup`. Exactly one model is Current.
 - **Menu.** `Speech Model ▸` lists local models, a separator, then cloud models suffixed "(cloud)", and a disabled
   caption "Used for every dictation until you change it". Picking a cloud model switches to it.

@@ -41,6 +41,7 @@ struct SpeechModelsView: View {
                 AddCloudModelChooser(
                     presets: cloud.presets,
                     existing: cloud.existingConnections,
+                    savedSignIns: cloud.savedSignIns(for:),
                     onAddPreset: { preset in
                         if let id = cloud.addFromPreset(preset) { selection = .cloud(id) }
                         showingAddCloudModel = false
@@ -116,6 +117,18 @@ struct SpeechModelsView: View {
                 Divider()
             }
             List(selection: $selection) {
+                Section {
+                    ForEach(model.onThisMacRows) { modelRow($0) }
+                } header: {
+                    PaneListSectionHeader("On This Mac")
+                }
+                if !model.availableRows.isEmpty {
+                    Section {
+                        ForEach(model.availableRows) { modelRow($0) }
+                    } header: {
+                        PaneListSectionHeader("Available to Download")
+                    }
+                }
                 if let cloud {
                     Section {
                         if cloud.rows.isEmpty {
@@ -132,18 +145,6 @@ struct SpeechModelsView: View {
                             .accessibilityIdentifier(AccessibilityID.Settings.Speech.Cloud.add)
                     } header: {
                         PaneListSectionHeader("Cloud")
-                    }
-                }
-                Section {
-                    ForEach(model.onThisMacRows) { modelRow($0) }
-                } header: {
-                    PaneListSectionHeader("On This Mac")
-                }
-                if !model.availableRows.isEmpty {
-                    Section {
-                        ForEach(model.availableRows) { modelRow($0) }
-                    } header: {
-                        PaneListSectionHeader("Available to Download")
                     }
                 }
             }
