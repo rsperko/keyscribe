@@ -2,7 +2,8 @@
 
 The plan for opt-in cloud transcription: the user picks a cloud speech model, and every dictation's audio goes to it,
 with an on-device model as the backup. Step 1 moved "acquire the raw transcript" out of `DictationController` behind
-a seam; this file is the plan for step 2, the feature itself. `docs/development/roadmap.md` says what has landed.
+a seam; this file is the plan for step 2, the feature itself. All four phases are built (2026-12-20); the feature ships
+behind the `cloud_transcription` flag, off by default. `docs/development/roadmap.md` says what has landed.
 
 Read with it: `docs/reference/cloud_speech_findings.md` (what was measured) and `docs/development/principles.md`.
 
@@ -201,9 +202,9 @@ in `transcribeAndInsert` (`:1647-1675`).
   `AIServiceCatalog.permits` pins a proxy's provider and origin (`scripts/catalog-contract/AIServiceCatalog.swift:29-32`),
   and the speech send checks `permits` itself, since `Connection.configIssue(permits:)` (`Connections.swift:172-173`)
   is only called where a caller chooses to.
-- **Feature flag:** `Feature.cloudTranscription` (`cloud_transcription`), off by default and left out of
-  `Feature.allCases` until S3 adds the Settings UI, so no toggle that does nothing shows in Experimental features;
-  retired after release as `docs/development/areas/feature-flags.md` describes.
+- **Feature flag:** `Feature.cloudTranscription` (`cloud_transcription`), off by default, listed in `Feature.allCases`
+  since S3 and shown in Experimental features only when the seam is set; retired after release as
+  `docs/development/areas/feature-flags.md` describes.
 - **No recognition bias** to a cloud model in v1: dictionary terms would be a new kind of content leaving the Mac. The
   local dictionary text stage still runs.
 
@@ -273,6 +274,36 @@ Where S2 differs from the sections above, this list wins.
   idle status, mode rows, the speech line above Your Modes, the summary card's Speech fact, the redaction caption, and
   the mode editor's History caption.
 
+## S3 and S4 as built (2026-12-20)
+
+Where S3 and S4 differ from the sections above, this list wins.
+
+- **Storage:** `[stt] cloud_models` lists the user's cloud models, one per AI-service connection, beside S1's current
+  choice `[stt] cloud`; a current choice missing from the list counts as listed. Decoded additively, no
+  `schema_version` bump.
+- **Typed models qualify by test:** an OpenAI-compatible model name is an in-memory draft until Test Connection passes
+  (the bundled speech clip returns text, then a generated two-second silent clip returns nothing); only then is it
+  saved. The silent clip is not sent when the speech clip fails. Offered models save directly.
+- **The destination is the edit:** an in-app edit that changes a connection's provider or Base URL removes its cloud
+  model and, if current, switches speech to the Backup; a typed model's name stays as the draft for a new test. A
+  name-only or key-only edit keeps it. Deleting a connection removes its cloud model whether or not the feature is
+  available. No tested endpoint is stored.
+- **Delete Cloud Model** also removes its sign-in only when no mode uses it and it has no rewrite model.
+- **Menu:** cloud items whose setup is incomplete are disabled; the menu and the Settings button share one check.
+- **Without the seam** nothing cloud shows, the Experimental toggle included, and the usage settings snapshot omits the
+  flag. The plan's "isn't available in this build" notice for a copied config was dropped: a build without the seam
+  shows nothing.
+- **Usage schema:** `UsageEvent.schemaVersion` 5, since the settings snapshot can now report the new feature id.
+- **Wording added beyond the plan:** the Speech fact also appears on Plain Dictation's header card, and the redaction
+  and History captions also appear in the Agent and Voice Commands editors, since those takes use the cloud choice too.
+- **S2 follow-ups:** an audio-only History entry gives a user-facing reason (diagnostics keep theirs); a help card after
+  an upload is summarized as "Help shown"; cancelled voice commands stay recorded as cancelled, since the runner
+  reports "Cancelled. Nothing ran."
+- **Catalog contract (G5):** the stand-in catalog test refuses cloud speech for Gemini, OpenAI and an off-proxy
+  OpenAI-compatible server, both in `CloudTranscriptionPolicy` and in `speechConfigIssue`.
+- **Live check, 2026-12-20:** in KeyScribeDev, Test Connection on `gemini-transcribe-1` returned "Connection works".
+  `gpt-transcribe` is still unchecked live.
+
 ## Guardrails as checks
 
 - **G1. One pure policy, table-tested.** `CloudTranscriptionPolicy.allows(...)` denies the upload when any of these
@@ -335,15 +366,13 @@ Each phase lands on its own and keeps the app shippable; the flag stays off unti
 |---|---|---|
 | S1 Core (built) | Policy (G1); uploader with both request shapes, one attempt, size cap, status-only errors; `CloudTranscript` with Backup fallback and the release-time check before upload; `Settings.STT` speech choice; seam and flag; source pins (G3); no-send spy tests (G2); the dev check `--cloud-transcribe` | ~800 code, ~930 test (as built) |
 | S2 Take experience (built) | HUD destination on recording (the sending state exists from S1); Transcribe on this Mac; upload cap during recording; cancel receipt; History audio record through `DataBoundary` (G4) and the model the text came from; "may have been received" measured from the request start, not from `didSendBodyData`; speech-host preconnect | ~910 code, ~830 test (as built) |
-| S3 Settings | Speech for dictation card and Cloud section; Add Cloud Model mirroring Add AI Service; Send Test Clip (calls the uploader the way `--cloud-transcribe` does); the setup screen's disclosure; menu entries and caption; AI Services speech lines, Used by, Unused, delete warning; Backup delete block; first-run line; downstream notices; the status words and mode wording left from S2 (S2 as built); list the flag in `Feature.allCases` | ~800 code, ~400 test |
-| S4 Docs | The invariants, user docs and site pages, and specs in Touch points; config_schema; catalog contract (G5) | ~400 |
+| S3 Settings (built) | Speech for dictation card and Cloud section; Add Cloud Model mirroring Add AI Service; Send Test Clip (calls the uploader the way `--cloud-transcribe` does); the setup screen's disclosure; menu entries and caption; AI Services speech lines, Used by, Unused, delete warning; Backup delete block; first-run line; downstream notices; the status words and mode wording left from S2 (S2 as built); list the flag in `Feature.allCases` | ~1,870 code, ~710 test (as built) |
+| S4 Docs (built) | The invariants, user docs and site pages, and specs in Touch points; config_schema; catalog contract (G5) | ~480 (as built) |
 
-**Remaining after S2: about 1,600 changed lines** (S3 and S4), about 400 of them tests. Treat it as ±25%: the Add
-Cloud Model sheet may reuse more of the AI service editor than assumed. S1 came in at about 1,730 changed lines of
-code and tests against an estimate of about 1,650; its tests outgrew the code because the no-send tests cover every
-ordering of cancel and microphone loss across the take's stages. S2 came in at about 1,740 against about 1,000: its
-tests doubled for the same reason (every ending crossed with every audio fate), and the History receipt needed two
-review rounds before its facts came from where they happen.
+S3 and S4 came in at about 3,060 changed lines against about 1,600 estimated. The Add Cloud Model editor reused
+the AI service editor through a speech presentation, AI Services needed separate speech and rewrite lines and status,
+and the first review found that a saved cloud choice outlived edits and deletes of its connection, whose fix and tests
+added about 440 lines. As with S1 and S2, the tests grew with the orderings they cover.
 
 ## Open questions
 
