@@ -362,6 +362,9 @@ final class VoiceCommandsSettingsModel: ObservableObject {
         case .noSidebarMatch(let target, let app):
             return TryResult(heard: heard, summary: "No matching entry",
                              detail: VoiceCommandRunner.noSidebarMatchMessage(target, app: appName(app) ?? app), resolved: false)
+        case .browserAwaitingPermission(let browser):
+            return TryResult(heard: heard, summary: "Waiting for permission",
+                             detail: VoiceCommandRunner.awaitingPermissionMessage(browser: appName(browser) ?? browser), resolved: false)
         case .browserNotAllowed(let browser):
             return TryResult(heard: heard, summary: "Not allowed to control the browser",
                              detail: VoiceCommandRunner.notAllowedMessage(browser: appName(browser) ?? browser), resolved: false)

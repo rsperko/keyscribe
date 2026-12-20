@@ -91,6 +91,14 @@ struct TabRead: Equatable, Sendable {
     var tabs: [VoiceCommandCatalog.Tab]
     var refused: [String] = []
     var unavailable: [String] = []
+    var unanswered: [String] = []
+
+    func problem(in browser: String?) -> VoiceCommandResolution? {
+        if let refused = refused.first(where: { browser == nil || $0 == browser }) { return .browserNotAllowed(refused) }
+        if let unanswered = unanswered.first(where: { browser == nil || $0 == browser }) { return .browserAwaitingPermission(unanswered) }
+        if let unavailable = unavailable.first(where: { browser == nil || $0 == browser }) { return .needsTabs(browser: unavailable) }
+        return nil
+    }
 }
 
 enum BrowserTabsReply: Equatable, Sendable {
@@ -334,8 +342,7 @@ final class VoiceCommandRunner: VoiceCommandRunning {
             case .needsTabs(let browser) where catalog.tabs == nil:
                 if let browser, isPreview, wouldStart(browser, reach: reach) { unopened = browser }
                 guard let read = await tabs(in: browser, reach: reach, stillWanted: stillWanted) else { return resolution }
-                if let browser, read.refused.contains(browser) { return .browserNotAllowed(browser) }
-                if let browser, read.unavailable.contains(browser) { return resolution }
+                if let browser, let problem = read.problem(in: browser) { return problem }
                 catalog.tabs = read.tabs
                 tabRead = read
             case .needsSidebar(let app) where catalog.sidebarItems == nil && !isPreview:
@@ -347,18 +354,17 @@ final class VoiceCommandRunner: VoiceCommandRunning {
                 }
             default:
                 if let tabRead, case .action(.place(_, .openURL(let url, let opener))) = resolution,
-                   let destination = opener ?? system.defaultBrowserId(for: url) {
-                    if tabRead.refused.contains(destination) { return .browserNotAllowed(destination) }
-                    if tabRead.unavailable.contains(destination) { return .needsTabs(browser: destination) }
-                }
+                   let destination = opener ?? system.defaultBrowserId(for: url),
+                   let problem = tabRead.problem(in: destination) { return problem }
                 if case .noTabMatch(let text, let browser?) = resolution, browser == unopened {
                     return .uncheckedUntilOpened(app: browser, find: text)
                 }
-                if let tabRead, case .closed(.link(_, checkedTabs: true)) = resolution {
-                    if let refused = tabRead.refused.first { return .browserNotAllowed(refused) }
-                    if let unread = tabRead.unavailable.first { return .needsTabs(browser: unread) }
+                switch resolution {
+                case .closed(.link(_, checkedTabs: true)), .noTabMatch(_, nil), .noMatch:
+                    return tabRead?.problem(in: nil) ?? resolution
+                default:
+                    return resolution
                 }
-                return resolution
             }
         }
     }
@@ -410,7 +416,7 @@ final class VoiceCommandRunner: VoiceCommandRunning {
             await pause(Self.launchReadInterval)
             guard stillWanted(), now() < deadline else { break }
             read = await system.browserTabs(in: browser)
-            guard let current = read, current.tabs.isEmpty, current.refused.isEmpty, current.unavailable.isEmpty else { break }
+            guard let current = read, current.tabs.isEmpty, current.problem(in: browser) == nil else { break }
         }
         return read
     }
@@ -605,6 +611,8 @@ final class VoiceCommandRunner: VoiceCommandRunning {
         case .needsTabs(let browser):
             let name = browser.flatMap(system.appName(forBundleId:)) ?? "The browser"
             return .failed(message: "\(name) did not list its open tabs, so no tab was opened.")
+        case .browserAwaitingPermission(let browser):
+            return .failed(message: Self.awaitingPermissionMessage(browser: name(of: browser)))
         case .browserNotAllowed(let browser):
             return .failed(
                 message: Self.notAllowedMessage(browser: system.appName(forBundleId: browser) ?? browser), action: .openAutomationSettings)
@@ -1022,6 +1030,10 @@ final class VoiceCommandRunner: VoiceCommandRunning {
         }
     }
 
+    static func awaitingPermissionMessage(browser: String) -> String {
+        "\(browser) is waiting for you to allow \(Branding.appName) to control it. Answer the prompt, then try again."
+    }
+
     static func notAllowedMessage(browser: String) -> String {
         "\(Branding.appName) is not allowed to control \(browser), so nothing was opened. Allow it in System Settings \u{2192} Privacy & Security \u{2192} Automation."
     }
@@ -1052,8 +1064,7 @@ final class LiveVoiceCommandSystem: VoiceCommandSystem {
     private let windowScan: (@MainActor () async -> VoiceCommandCatalog.WindowScan)?
     private let now: () -> ContinuousClock.Instant
     private static let installedTTL: Duration = .seconds(60)
-    private static let scripts = DeadlineQueue(
-        label: "com.keyscribe.voice-commands.applescript", backlog: TimeInterval(BrowserScripting.replyTimeout))
+    private var browserScripts: [String: DeadlineQueue] = [:]
     private static let accessibility = DeadlineQueue(label: "com.keyscribe.voice-commands.accessibility")
     private static let windowReadDeadline: TimeInterval = 1
     private static let tabReadDeadline: TimeInterval = 1.5
@@ -1302,22 +1313,12 @@ final class LiveVoiceCommandSystem: VoiceCommandSystem {
         guard !browsers.isEmpty else { return TabRead(tabs: []) }
         let consent = await AutomationConsent.settle(browsers)
         guard !Task.isCancelled else { return nil }
-        var read = TabRead(tabs: [])
-        if !consent.readable.isEmpty {
-            let pids = Dictionary(consent.readable.compactMap { id in runningPid(bundleId: id).map { (id, $0) } }) { first, _ in first }
-            guard case .finished(let found) = await Self.scripts.run(within: Self.tabReadDeadline, { isCurrent in
-                Self.collectTabs(from: consent.readable, isCurrent: isCurrent) { browser in
-                    guard let pid = pids[browser] else { return .tabs([]) }
-                    return BrowserScripting.tabs(of: browser, pid: pid, isCurrent: isCurrent)
-                }
-            }) else {
-                Log.context.error("voice command: the browser tabs could not be read in time")
-                return nil
-            }
-            read = found
+        let pids = Dictionary(uniqueKeysWithValues: consent.readable.compactMap { id in runningPid(bundleId: id).map { (id, $0) } })
+        let read = await collectTabs(consent) { browser, isCurrent in
+            guard let pid = pids[browser] else { return .tabs([]) }
+            return BrowserScripting.tabs(of: browser, pid: pid, isCurrent: isCurrent)
         }
-        read.refused += consent.refused
-        read.unavailable += consent.unanswered
+        guard !Task.isCancelled else { return nil }
         for bundleId in read.refused {
             Log.context.error("voice command: \(bundleId, privacy: .public) refused Automation")
         }
@@ -1327,24 +1328,46 @@ final class LiveVoiceCommandSystem: VoiceCommandSystem {
         return read
     }
 
-    nonisolated static func collectTabs(
-        from browsers: [String], isCurrent: () -> Bool, read: (String) -> BrowserTabsReply
-    ) -> TabRead {
-        var result = TabRead(tabs: [])
-        for bundleId in browsers {
-            guard isCurrent() else { break }
-            switch read(bundleId) {
+    private func scripts(for bundleId: String) -> DeadlineQueue {
+        if let queue = browserScripts[bundleId] { return queue }
+        let queue = DeadlineQueue(label: "com.keyscribe.voice-commands.applescript.\(bundleId)",
+                                  backlog: TimeInterval(BrowserScripting.replyTimeout))
+        browserScripts[bundleId] = queue
+        return queue
+    }
+
+    func collectTabs(
+        _ consent: AutomationConsent.Settled, read: @escaping @Sendable (String, () -> Bool) -> BrowserTabsReply
+    ) async -> TabRead {
+        let replies = await withTaskGroup(of: (String, BrowserTabsReply).self) { group in
+            for bundleId in consent.readable {
+                let queue = scripts(for: bundleId)
+                group.addTask {
+                    switch await queue.run(within: Self.tabReadDeadline, { read(bundleId, $0) }) {
+                    case .finished(let reply): (bundleId, reply)
+                    case .expired: (bundleId, .unavailable)
+                    }
+                }
+            }
+            var replies: [String: BrowserTabsReply] = [:]
+            for await (bundleId, reply) in group { replies[bundleId] = reply }
+            return replies
+        }
+        var result = TabRead(tabs: [], unanswered: consent.unanswered)
+        for bundleId in consent.readable {
+            switch replies[bundleId] {
             case .tabs(let tabs): result.tabs += tabs
             case .refused: result.refused.append(bundleId)
-            case .unavailable: result.unavailable.append(bundleId)
+            case .unavailable, nil: result.unavailable.append(bundleId)
             }
         }
+        result.refused += consent.refused
         return result
     }
 
     func focusTab(_ tab: VoiceCommandCatalog.Tab) async -> TabFocusResult {
         guard let pid = tab.pid ?? runningPid(bundleId: tab.browserBundleId) else { return .gone }
-        switch await Self.scripts.run(within: Self.focusDeadline, { BrowserScripting.focus(tab, pid: pid, isCurrent: $0) }) {
+        switch await scripts(for: tab.browserBundleId).run(within: Self.focusDeadline, { BrowserScripting.focus(tab, pid: pid, isCurrent: $0) }) {
         case .expired:
             Log.context.error("voice command: \(tab.browserBundleId, privacy: .public) did not answer the tab focus in time")
             return .noResponse
@@ -1465,7 +1488,7 @@ final class LiveVoiceCommandSystem: VoiceCommandSystem {
         let scan = await installedSnapshot()
         guard let pid = runningPid(bundleId: bundleId), scan.tabBrowsers.contains(bundleId),
               await AutomationConsent.settle([bundleId]).readable == [bundleId],
-              case .finished(let tab) = await Self.scripts.run(within: Self.tabReadDeadline, {
+              case .finished(let tab) = await scripts(for: bundleId).run(within: Self.tabReadDeadline, {
                   BrowserScripting.frontTab(of: bundleId, pid: pid, isCurrent: $0).map { FrontTab(url: $0.url, title: $0.title) }
               }), let tab else { return nil }
         return (tab.url, tab.title)

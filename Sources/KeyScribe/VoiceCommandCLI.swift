@@ -63,6 +63,8 @@ enum VoiceCommandCLI {
             return "could not read \(system.appName(forBundleId: app) ?? app)\u{2019}s sidebar (\(problem))"
         case .noSidebarMatch(let target, let app):
             return VoiceCommandRunner.noSidebarMatchMessage(target, app: system.appName(forBundleId: app) ?? app)
+        case .browserAwaitingPermission(let browser):
+            return VoiceCommandRunner.awaitingPermissionMessage(browser: system.appName(forBundleId: browser) ?? browser)
         case .browserNotAllowed(let browser): return "not allowed to control \(browser)"
         case .scriptNeedsText(let name): return "\(name) needs words after its name"
         case .takesNoText(let name): return VoiceCommandRunner.takesNoTextMessage(name)

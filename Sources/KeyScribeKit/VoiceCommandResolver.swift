@@ -246,6 +246,7 @@ public enum VoiceCommandResolution: Equatable, Sendable {
     case needsWindows
     case windowsIncomplete
     case windowsNeedAccessibility
+    case browserAwaitingPermission(String)
     case browserNotAllowed(String)
     case scriptNeedsText(String)
     case takesNoText(String)

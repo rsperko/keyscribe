@@ -171,6 +171,17 @@ struct VoiceCommandSwitchRunnerTests {
         expectNothingStarted(system)
     }
 
+    @Test(arguments: ["open google chrome inbox", "open gmail", "switch to gmail", "open tab inbox"])
+    func aBrowserWaitingForPermissionDoesNotLookUnreadable(transcript: String) async {
+        let (runner, system) = make(findsInApps: true)
+        system.tabBrowserIds = [chrome.bundleId]
+        system.unanswered = [chrome.bundleId]
+        #expect(await runner.run(transcript: transcript, places: [gmail], origin: nil)
+                == .failed(message: "Google Chrome is waiting for you to allow \(Branding.appName) to control it. Answer the prompt, then try again."))
+        expectNothingStarted(system)
+        #expect(system.focused.isEmpty)
+    }
+
     @Test func switchingToAnAppLinkOpensNothing() async {
         let (runner, system) = make()
         let channel = VoiceCommandPlace(name: "Web Hooks", target: .url("slack://channel?team=T1&id=C1"))
