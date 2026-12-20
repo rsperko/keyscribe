@@ -273,7 +273,7 @@ struct CloudTranscriptTests {
              failure: CloudSpeechFailure.Kind = .http(500), historyEnabled: Bool = true, excludesHistory: Bool = false,
              sounds: Bool = false, output: Mode.Output = .cursor, backupReply: String? = "backup words",
              voiceCommands: (any VoiceCommandRunning)? = nil, onlineAtPress: Bool = true,
-             emptiesText: Bool = false, selectionAtLimit: Bool = false) throws {
+             emptiesText: Bool = false, selectionAtLimit: Bool = false, backupUsable: Bool = true) throws {
             self.refusal = refusal
             backup = BackupEngine(reply: backupReply)
             directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -366,7 +366,7 @@ struct CloudTranscriptTests {
                 pressSnapshot: pressSnapshot, snapshot: { target }, snapshotAsync: snapshotAsync,
                 micStatus: { .granted }, accessibilityGranted: { true },
                 prefetchClipboard: { if stall == .afterReply { observations.interruptOnce() } },
-                activeEngineUsable: { _ in true },
+                activeEngineUsable: { _ in backupUsable },
                 cloudSpeech: uploader, voiceCommands: voiceCommands,
                 maxRecordingSeconds: selectionAtLimit ? 0.05 : RecordingLimit.backstopSeconds, warmupClip: nil)
             if output == .agent {
@@ -794,6 +794,20 @@ struct CloudTranscriptTests {
         #expect(entry.speechAudio == record)
         #expect(entry.engine == "Local")
         #expect(!FileManager.default.fileExists(atPath: fixture.capture.url.path))
+    }
+
+    @Test func aCloudChoiceWithoutAUsableBackupRecordsAndSendsNothing() async throws {
+        let fixture = try Fixture(backupUsable: false)
+        defer { fixture.clean() }
+        fixture.controller.setNextModeOverride(id: fixture.modeId)
+        fixture.controller.handleStart()
+        await fixture.controller.captureBringUpTask?.value
+        #expect(fixture.controller.hud.lastPresented == .error(
+            message: "The selected speech model is not installed", action: .openSpeechModels))
+        #expect(await fixture.cloud.preconnected.isEmpty)
+        #expect(await fixture.cloud.credentialLookups == 0)
+        #expect(await fixture.cloud.requests == 0)
+        #expect(await fixture.backup.transcriptions == 0)
     }
 
     @Test(arguments: [nil, .securePress, .offline, .flagOff, .notPermitted] as [RefusalCase?])

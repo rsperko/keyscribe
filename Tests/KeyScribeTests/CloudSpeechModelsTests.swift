@@ -236,6 +236,7 @@ struct CloudSpeechModelsTests {
         settings.stt.engine = "parakeet"
         let choice = CloudSpeechChoice(connection: "speech", model: "gemini-transcribe-1")
         settings.stt.cloud = choice
+        try repository.upsertConnection(connection())
         let ai = AIServiceSettingsModel(repository: repository, permits: { _ in true })
         var cloud: CloudSpeechModelsModel!
         cloud = CloudSpeechModelsModel(settings: settings, aiServices: ai, uploader: Uploader(), isLocalUsable: { _ in true },
@@ -245,7 +246,8 @@ struct CloudSpeechModelsTests {
         let local = SpeechModelsModel(activeId: "parakeet", stt: settings.stt, download: { _, _ in }, verify: { _ in .skipped },
                                       evictEngine: { _ in }, onDictionaryMatchingChange: { _ in },
                                       initialInstalledIds: ["parakeet"], initialFailedIds: appleUsable ? [] : ["apple"],
-                                      removeFiles: { _ in }, markInstalled: { _ in }, markRemoved: { _ in }, modelStatus: { _ in nil })
+                                      removeFiles: { _ in }, markInstalled: { _ in }, markRemoved: { _ in },
+                                      markFailed: { _ in }, clearFailed: { _ in }, modelStatus: { _ in nil })
         local.attachCloudModels(cloud)
         AppDelegate.wireSpeechSelection(local, select: AppDelegate.speechEngineSelection(
             read: { settings.stt }, apply: { settings.stt = $0; cloud.sync(settings); local.syncSTT(settings.stt) }))
@@ -262,7 +264,7 @@ struct CloudSpeechModelsTests {
         }
         #expect(await waitFor { !local.isEngineUsable("parakeet") && local.modelOperationOwner == nil })
         #expect(settings.stt.engine == (appleUsable ? "apple" : "parakeet"))
-        #expect(settings.stt.cloud == (appleUsable ? choice : nil))
+        #expect(settings.stt.cloud == choice)
         #expect(settings.stt.cloudModels == [choice])
     }
 
@@ -271,6 +273,7 @@ struct CloudSpeechModelsTests {
         defer { try? FileManager.default.removeItem(at: directory) }
         var settings = enabledSettings()
         settings.stt.engine = "parakeet"
+        try repository.upsertConnection(connection())
         let ai = AIServiceSettingsModel(repository: repository, permits: { _ in true })
         var cloud: CloudSpeechModelsModel!
         cloud = CloudSpeechModelsModel(settings: settings, aiServices: ai, uploader: Uploader(), isLocalUsable: { _ in true },
@@ -282,7 +285,8 @@ struct CloudSpeechModelsTests {
                                       evictEngine: { _ in }, onDictionaryMatchingChange: { _ in },
                                       deferWhileBusy: { deferred.append($0) },
                                       initialInstalledIds: ["parakeet"], initialFailedIds: ["apple"], removeFiles: { _ in },
-                                      markInstalled: { _ in }, markRemoved: { removed.append($0) }, modelStatus: { _ in nil })
+                                      markInstalled: { _ in }, markRemoved: { removed.append($0) },
+                                      markFailed: { _ in }, clearFailed: { _ in }, modelStatus: { _ in nil })
         local.attachCloudModels(cloud)
         local.requestDelete("parakeet")
         local.confirmDelete()

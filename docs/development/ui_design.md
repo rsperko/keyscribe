@@ -1752,9 +1752,9 @@ AI service, and the setup screens say what is sent where.
   current, and whether the AI service and its key are removed or stay in AI Services because a rewrite still
   uses them. While a cloud model is current, deleting the last usable local model is blocked, and its delete
   action says so: “Cloud speech needs a downloaded model on this Mac as its backup.” On macOS 26 and later
-  Apple Speech is always usable, so deleting the last downloaded model makes it the Backup and the delete
-  message names it. While cloud speech is unavailable, a saved cloud choice blocks nothing: the delete uses
-  the on-device wording and clears that saved choice.
+  Apple Speech counts as usable, so deleting the last downloaded model makes it the Backup and the delete
+  message names it. While cloud speech is unavailable, no cloud model is current and a saved choice blocks
+  nothing: the delete uses the on-device wording, and the saved choice stays for when the feature is back.
 - **Saved choices outside the cloud screens:** picking a local model, in Speech Models or the menu, clears the
   current cloud choice and keeps the model in the Cloud list. Changing a connection's service type or Base URL
   removes its saved cloud model (a typed model's name stays as a draft for a new test) and, when it is current,
