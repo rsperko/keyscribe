@@ -1502,7 +1502,8 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
     // menuWillOpen rather than on every refreshStatus — the latter fires after each dictation, which
     // otherwise reallocated every submenu item while the menu was closed.
     private func rebuildMenuItems() {
-        let modes = config.modes.filter { $0.enabled && !$0.runsVoiceCommands }
+        let modes = MenuBarController.nextDictationModes(
+            config.modes, agentConnected: agentRuntime != nil && settingsController.agents.hasAnyConnection)
         let automatic = modes.first { $0.id == Mode.directId } ?? modes.first
         var inertReasons: [String: String] = [:]
         for mode in modes where connectionUnavailable(for: mode) {

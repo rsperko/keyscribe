@@ -135,6 +135,16 @@ struct MenuBarIconTests {
         #expect(titles.contains("Direct"))
     }
 
+    @Test func nextDictationListsTheAgentModeOnlyOnceAnAgentIsConnected() {
+        var disabled = Mode(id: "off", name: "Off")
+        disabled.enabled = false
+        let modes = [Mode.direct, Mode.voiceCommands, Mode.agentMode, disabled]
+
+        #expect(MenuBarController.nextDictationModes(modes, agentConnected: false).map(\.id) == [Mode.directId])
+        #expect(MenuBarController.nextDictationModes(modes, agentConnected: true).map(\.id)
+            == [Mode.directId, Mode.agentModeId])
+    }
+
     @Test func statusIconIsTemplateSizedForTheMenuBar() {
         let image = MenuBarController.statusIcon
 

@@ -1479,8 +1479,10 @@ license, component index, and resolved dependencies' supplied license/notice fil
 `Contents/Resources/Legal` so the notices travel with binary distributions instead of existing only in
 the source checkout.
 
-The modes listed under `Next Dictation` are the user's enabled dictation modes. A fresh install shows
-**Plain Dictation** (the Direct floor, with no rewrite, on Fn) and **Agent** (no shortcut by default). First AI
+The modes listed under `Next Dictation` are the user's enabled dictation modes. **Agent** is listed only when an
+agent is connected and the agent bridge is available, as **Read Agent Replies Aloud** is; Settings ▸ Modes always
+shows it. A fresh install shows **Plain Dictation** (the Direct floor, with no rewrite, on Fn), and **Agent** (no
+shortcut by default) once an agent is connected. First AI
 setup materializes and connects the two headline rewrite modes (Cleanup and Edit Selection); the other
 starters stay available in the Modes pane's **Add Mode…** template chooser. Templates are reusable, so
 adding one never removes it from the chooser.

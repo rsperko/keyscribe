@@ -362,6 +362,10 @@ final class MenuBarController: NSObject, NSMenuDelegate {
         }
     }
 
+    static func nextDictationModes(_ modes: [Mode], agentConnected: Bool) -> [Mode] {
+        modes.filter { $0.enabled && !$0.runsVoiceCommands && (agentConnected || $0.output != .agent) }
+    }
+
     func setModes(
         _ modes: [Mode], automaticName: String?, overrideName: String?,
         inertReasons: [String: String] = [:]

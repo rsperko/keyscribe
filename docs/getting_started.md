@@ -392,8 +392,8 @@ This is where KeyScribe becomes more than a global dictation key.
 
 ### One-shot mode from the menu
 
-Use the menu bar > Dictate with submenu when you want the next dictation to use a specific enabled
-mode without changing your normal trigger setup.
+Use the menu bar > Next Dictation submenu when you want the next dictation to use a specific enabled
+mode without changing your normal trigger setup. The Agent mode is listed there once an agent is connected.
 
 ### Same key, different app
 
