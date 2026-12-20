@@ -158,6 +158,8 @@ struct CloudSpeechModelsTests {
             service("gemini-keyed", .gemini), service("gemini-bare", .gemini), service("gemini-listed", .gemini),
             service("gemini-command", .gemini, auth: .tokenCommand), service("openai-keyed", .openai),
             service("openai-elsewhere", .openai, baseUrl: "https://proxy.example.com/v1"),
+            service("openai-http", .openai, baseUrl: "http://api.openai.com/v1"),
+            service("openai-explicit", .openai, baseUrl: "https://api.openai.com/v1/"),
             service("openrouter", .openaiCompatible, baseUrl: "https://openrouter.ai/api/v1"),
             service("home", .openaiCompatible, baseUrl: "http://192.168.1.20:8000/v1", auth: .none),
             Connection(id: "gemini-no-command", name: "gemini-no-command", provider: .gemini, model: "",
@@ -167,7 +169,7 @@ struct CloudSpeechModelsTests {
         let ai = AIServiceSettingsModel(repository: repository, permits: { _ in true },
                                         saveAPIKey: { _, _ in true }, deleteAPIKey: { _ in true })
         for service in services where service.id.hasSuffix("keyed") || service.id.hasSuffix("listed")
-            || service.id == "openai-elsewhere" || service.id == "openrouter" {
+            || service.id.hasPrefix("openai-") || service.id == "openrouter" {
             #expect(ai.update(service, apiKey: "stub"))
         }
         var settings = enabledSettings()
@@ -182,7 +184,7 @@ struct CloudSpeechModelsTests {
         #expect(cloud.presets.map(\.id) == ["openai", "gemini", "custom"])
         #expect(cloud.existingConnections.map(\.id).contains("openrouter"))
         #expect(cloud.savedSignIns(for: AIServiceCatalog.gemini).map(\.id).sorted() == ["gemini-command", "gemini-keyed"])
-        #expect(cloud.savedSignIns(for: AIServiceCatalog.openAI).map(\.id) == ["openai-keyed"])
+        #expect(cloud.savedSignIns(for: AIServiceCatalog.openAI).map(\.id).sorted() == ["openai-explicit", "openai-keyed"])
         #expect(cloud.savedSignIns(for: AIServiceCatalog.custom).isEmpty)
         #expect(cloud.addFromExistingConnection("gemini-keyed"))
         #expect(ai.connections.count == services.count)

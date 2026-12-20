@@ -107,9 +107,9 @@ final class CloudSpeechModelsModel: ObservableObject {
     }
 
     func savedSignIns(for preset: ConnectionPreset) -> [Connection] {
-        guard !preset.isCustom, let host = CloudSpeechSetupCopy.host(for: preset) else { return [] }
+        guard !preset.isCustom, let endpoint = CloudSpeechSetupCopy.endpoint(for: preset) else { return [] }
         return existingConnections.filter {
-            $0.provider == preset.provider && CloudSpeechRequest.endpoint(for: $0)?.host == host
+            $0.provider == preset.provider && CloudSpeechRequest.endpoint(for: $0) == endpoint
                 && setupIssue(for: $0.id) == nil
         }
     }
@@ -301,11 +301,15 @@ enum CloudSpeechSetupCopy {
         }
     }
 
-    static func host(for preset: ConnectionPreset) -> String? {
+    static func endpoint(for preset: ConnectionPreset) -> URL? {
         let connection = Connection(
             id: preset.id, name: preset.name, provider: preset.provider, model: "", keyRef: "",
             baseUrl: preset.baseURL)
-        return CloudSpeechRequest.endpoint(for: connection)?.host
+        return CloudSpeechRequest.endpoint(for: connection)
+    }
+
+    static func host(for preset: ConnectionPreset) -> String? {
+        endpoint(for: preset)?.host
     }
 
     static func disclosure(host: String?, providerName: String?) -> String {

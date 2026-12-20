@@ -1735,12 +1735,13 @@ AI service, and the setup screens say what is sent where.
   model reads `Current`.
 - **Add Cloud Model…** opens a chooser shaped like Add AI Service: **Providers** (the hosted providers that offer
   speech, then Custom) and **Your AI Services** (saved services that can transcribe and have no cloud model yet,
-  signing in with their saved credentials). When a saved service of a hosted provider points at that provider's
-  endpoint, has its sign-in saved, and has no cloud model yet, the provider's preview offers that sign-in first
-  (`<service>'s saved API key`, or its token command), with **A different API key** to add a separate service
-  instead, so a key already saved for rewriting need not be pasted again. The preview (`NEW CLOUD MODEL`) shows
-  Endpoint, Sign-in (with that choice, where offered), and Model, the disclosure below, a pricing link for a hosted
-  provider, and one **Add Model** action; adding opens the model's editor.
+  signing in with their saved credentials). The two sections select independently, even where a provider and a
+  saved service share a name. When a saved service of a hosted provider would send speech to exactly the
+  provider's own speech endpoint, its sign-in is ready, and it has no cloud model yet, the provider's preview offers
+  that sign-in first (`<service>'s saved API key`, its token command, or no sign-in needed), with **A different API
+  key** to add a separate service instead, so a key already saved for rewriting need not be pasted again. The
+  preview (`NEW CLOUD MODEL`) shows Endpoint, Sign-in (with that choice, where offered), and Model, the disclosure
+  below, a pricing link for a hosted provider, and one **Add Model** action; adding opens the model's editor.
 - **Disclosure**, on the preview and in the editor's **Speech for dictation** section: “When it's your speech
   model, every dictation's voice goes to <host>, voice commands and agent requests included. Redaction hides
   text only and can't apply to audio. <Provider>'s retention and prices apply.” An `http` endpoint adds the

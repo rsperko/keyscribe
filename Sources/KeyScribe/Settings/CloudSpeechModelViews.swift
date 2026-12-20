@@ -258,7 +258,7 @@ struct AddCloudModelChooser: View {
                 CloudSpeechStarterPreview(
                     preset: preset, savedSignIns: savedSignIns(preset),
                     onAddSaved: onAddExisting) { onAddPreset(preset) }
-                    .id(id)
+                    .id([id] + savedSignIns(preset).map(\.id))
             }
         case .existing(let id):
             if let connection = existing.first(where: { $0.id == id }) {
