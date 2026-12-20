@@ -18,8 +18,16 @@ These came from the project owner and are not reopened by step 2:
   back.
 - **Gemini and OpenAI-style services.** Offered: one tested Gemini option plus OpenAI and OpenAI-compatible services.
   Anthropic is not offered for speech.
-- **A home Whisper server counts as cloud** and may use plain `http`. Its consent screen says the audio is not encrypted
-  between this Mac and that host.
+- **A home Whisper server counts as cloud** and may use plain `http`. Its setup screen says the audio is not encrypted
+  between this Mac and that host. Its model name is typed, and it qualifies only when the built-in test gets text from
+  the shipped speech clip and nothing from the shipped silent clip.
+- **Choosing it is the agreement, as with AI services.** There is no separate consent step and no consent store: adding
+  a cloud model and picking it is the agreement, exactly as adding an AI service and pointing a mode at it is. A config
+  that names a cloud model is used as it is, like a config naming an AI service. Disclosure comes from the setup
+  screen's line, the HUD label `Cloud transcription · <host>` and History.
+- **Offered models:** `gemini-transcribe-1` and `gpt-transcribe` (G6).
+- **Downstream builds:** off and hidden until someone confirms the build's proxy accepts audio (the seam stays nil, or
+  the flag stays off).
 - **Add Cloud Model mirrors Add AI Service** in layout and wording.
 - **First run stays on this Mac.** The onboarding wizard never offers cloud transcription.
 - **One local model is always required as the backup**, so the app is never cloud-only.
@@ -40,12 +48,11 @@ These came from the project owner and are not reopened by step 2:
   Mac** and **Available to Download** follow. While cloud is current, the local model in use shows the status
   `Backup`. Exactly one model is Current.
 - **Menu.** `Speech Model ▸` lists local models, a separator, then cloud models suffixed "(cloud)", and a disabled
-  caption "Used for every dictation until you change it". Picking a cloud model the user has not agreed to opens its
-  consent sheet instead of switching.
+  caption "Used for every dictation until you change it". Picking a cloud model switches to it.
 - **Add Cloud Model** uses the Add AI Service chooser, read-only preview with one **Add** action, and editor order:
-  Connection, Model, Test, Used by, Delete, with the same status words. It differs only where it must: consent comes
-  before the first send, and the test sends a short speech clip and a short silent clip that ship with the app (never
-  the user's voice). For Gemini and OpenAI the model comes from a short tested list (G6) rather than free entry and
+  Connection, Model, Test, Used by, Delete, with the same status words. It differs only where it must: the setup screen
+  says the dictation audio is sent to the host it names, and the test sends a short speech clip and a short silent clip
+  that ship with the app (never the user's voice). For Gemini and OpenAI the model comes from a short tested list (G6) rather than free entry and
   **Find models**; for an OpenAI-compatible service, such as a home Whisper server, the model name is typed, and the
   test is what qualifies it. A sign-in can be reused from an AI service.
 - **AI Services** shows **Speech: <model>** beside **Rewrite: <model>** for a service used for both, each with its own
@@ -62,7 +69,6 @@ detail, and each choice shows its memory fact so a low-memory Mac can pick Apple
 - the focused field is a confirmed password field, at the press or at release;
 - the Mac has no network connection at all (a server on the user's own network is still tried when only the internet
   is down);
-- the destination is not agreed to;
 - the take is too long to upload;
 - the request is refused, fails, or times out, or the user presses **Transcribe on this Mac**.
 
@@ -72,19 +78,15 @@ the delete message names the new Backup. While a cloud model is current, deletin
 blocked, and the delete action says why (a small model such as Apple Speech is enough). Press-time warm-up and the
 Apple Speech stand-in stay as they are, so the Backup is ready.
 
-### Consent
+### Disclosure
 
-One activation rule covers every way the destination can change: dictation audio goes only to a destination (normalized
-origin and model) the user has agreed to. Consent is asked when a cloud model is added (before its test clip is sent),
-when an unapproved one is picked in Settings or the menu, and when an AI service edit changes a speech destination's
-origin (the save offers **Agree** or **Use On This Mac for speech**). A hand-edited or imported config uses the Backup
-until reviewed, and the card shows **Review…**. Consent is never asked mid-take.
-
-The sheet states the real host; that every dictation's voice is sent, including voice commands and agent requests;
-that redaction hides text only and cannot apply to audio; that confirmed password fields stay on this Mac; that the
-provider's retention and pricing apply, with links; that speech and rewrite are billed separately and an attempted
-upload may be billed even when the Mac's text is used; that each dictation waits for the reply; and, for an `http`
-host, that the audio is not encrypted between this Mac and that host.
+There is no consent step (owner's decision, Dec 19, see Decisions already taken). Adding a cloud model and picking it
+is the agreement, as with an AI service. What the setup screen says instead: the real host; that every dictation's voice
+is sent, including voice commands and agent requests; that redaction hides text only and cannot apply to audio; that
+confirmed password fields stay on this Mac; that the provider's retention and pricing apply, with links; that speech
+and rewrite are billed separately and an attempted upload may be billed even when the Mac's text is used; that each
+dictation waits for the reply; and, for an `http` host, that the audio is not encrypted between this Mac and that host.
+During a take the HUD names the host, and History records what was sent.
 
 ### During and after a take
 
@@ -112,7 +114,7 @@ host, that the audio is not encrypted between this Mac and that host.
   fact, "Your voice is sent to <service> to transcribe". Data sent with AI appears only for a mode with a rewrite
   (`Settings/ModeEditorView.swift:313-314`); there its redaction switch gains "This hides text only; your voice is
   sent as audio".
-- **Cost:** no running total (the app ships no path that stores or sends usage). Pricing links sit in the consent sheet
+- **Cost:** no running total (the app ships no path that stores or sends usage). Pricing links sit on the setup screen
   and the model's detail; each History entry shows the seconds of audio sent.
 
 ### A downstream build
@@ -121,7 +123,7 @@ The feature is reached only through a seam that is nil by default and filled fro
 that is off by default. A build that leaves the seam nil shows no Cloud section, no empty-state line, no first-run
 line, and an unchanged menu; a copied config naming a cloud model shows "Cloud speech from another copy of <app> isn't
 available in this build; using <model> on this Mac." A build that allows only its own proxy offers only the speech
-option that proxy supports, names the proxy host in consent and the HUD, and shows "isn't allowed in this build" for
+option that proxy supports, names the proxy host on the setup screen and in the HUD, and shows "isn't allowed in this build" for
 any other copied service. Copy uses `Branding.appName`.
 
 ## Architecture
@@ -146,7 +148,7 @@ in `transcribeAndInsert` (`:1647-1675`).
   self-test and eviction must not reach the uploader. `EngineRegistry.construct` stops on an unknown id
   (`Sources/KeyScribe/Adapters/EngineRegistry.swift:100`), so a cloud model never enters `SpeechModelCatalog`.
 - The controller holds both sources (today it holds one, built at init, `DictationController.swift:55`, `:461`) and
-  chooses one per take at the press, from the app-wide setting and the consent record, so the recording HUD can show
+  chooses one per take at the press, from the app-wide setting, so the recording HUD can show
   the intended destination from the start.
 - `acquire` gains what the upload needs and the on-device source ignores: the release-time password-field check (today
   started at `DictationController.swift:1654` and awaited only after the transcript, `:1680-1684`), the capture sample
@@ -187,10 +189,8 @@ in `transcribeAndInsert` (`:1647-1675`).
   is stored with the speech choice, not on the connection. A service used only for speech has no rewrite model, which
   `Connection.configIssue` reports as `.missingModel` today (`Connections.swift:172-176`): the speech path checks the
   connection with its own speech check, and AI Services shows such a service as "Rewrite: not set", not as broken.
-- **Consent is stored in the Keychain**, one item per normalized origin and model, so neither a hand-edited config nor
-  a copied Application Support folder carries an agreement.
 - `http` is already accepted by `UserInputValidation.endpointIssue`
-  (`Sources/KeyScribeKit/UserInputValidation.swift:71-78`); the consent sheet carries the warning.
+  (`Sources/KeyScribeKit/UserInputValidation.swift:71-78`); the setup screen carries the warning.
 - **Downstream seam:** a nil-by-default property on `AppDelegate`, like `usage` (`Sources/KeyScribe/AppDelegate.swift:78`)
   and `updater`, filled in `Sources/KeyScribeMain/main.swift`, which only upstream's targets compile
   (`App/project.yml:25,40`); a downstream target brings its own entry file (`App/template.yml:13`). A swapped
@@ -212,15 +212,14 @@ before the upload instead of after the transcript.
 ## Guardrails as checks
 
 - **G1. One pure policy, table-tested.** `CloudTranscriptionPolicy.allows(...)` denies the upload when any of these
-  holds: the seam is nil or the flag is off; no consent for this origin and model; a confirmed password field at the
+  holds: the seam is nil or the flag is off; a confirmed password field at the
   press or at release; the voice-activity check did not run or heard no speech (it fails open for local engines; cloud
   must not); the take is over the size cap; the connection fails `permits`; the provider is not a speech-capable one;
   the Mac has no network connection; the take is a dry run or scripted. It is evaluated after the mode and the
   press-time field read have settled, after the release-time field check and the credential lookup, with `stillWanted()` checked immediately before the request.
 - **G2. No-send tests with a transport spy.** Zero requests for: a confirmed password field at the press, and one that
   takes focus mid-recording; cancel at each stage (`cancel`, `DictationController.swift:2461-2475`); a stale take; a
-  voice-activity check that did not run; dry-run and scripted takes; a nil seam with a hand-edited config; a redirect;
-  missing consent; a password field the press-time read confirms only after release, on a take whose mode was not
+  voice-activity check that did not run; dry-run and scripted takes; a nil seam with a hand-edited config; a redirect; a password field the press-time read confirms only after release, on a take whose mode was not
   settled before transcription; and any request before a HUD state naming the destination.
 - **G3. Source pins** (`SourceRule`, `Tests/KeyScribeKitTests/SourceInvariants.swift`): uploader construction only in
   the composition root; `multipart/form-data` only in the uploader; no `URLSession` speech request outside it.
@@ -269,14 +268,13 @@ Each phase lands on its own and keeps the app shippable; the flag stays off unti
 
 | Phase | Work | Lines (estimate) |
 |---|---|---|
-| S1 Core | Policy (G1); uploader with both request shapes, one attempt, size cap, status-only errors; `CloudTranscript` with Backup fallback and the release-time check before upload; consent store; `Settings.STT` speech choice and migration; seam and flag; source pins (G3); no-send spy tests (G2) | ~1,000 code, ~650 test |
+| S1 Core | Policy (G1); uploader with both request shapes, one attempt, size cap, status-only errors; `CloudTranscript` with Backup fallback and the release-time check before upload; `Settings.STT` speech choice and migration; seam and flag; source pins (G3); no-send spy tests (G2) | ~1,000 code, ~650 test |
 | S2 Take experience | HUD destination on recording and transcribing; sending and transcribing states; Transcribe on this Mac; upload cap during recording; cancel receipt; History audio record through `DataBoundary` (G4); speech-host preconnect | ~650 code, ~350 test |
-| S3 Settings | Speech for dictation card and Cloud section; Add Cloud Model mirroring Add AI Service; Send Test Clip; consent sheet at every entry point; menu entries and caption; AI Services speech lines, Used by, Unused, delete warning; Backup delete block; first-run line; downstream notices | ~850 code, ~250 test |
+| S3 Settings | Speech for dictation card and Cloud section; Add Cloud Model mirroring Add AI Service; Send Test Clip; the setup screen's disclosure; menu entries and caption; AI Services speech lines, Used by, Unused, delete warning; Backup delete block; first-run line; downstream notices | ~850 code, ~250 test |
 | S4 Docs | The invariants, user docs and site pages, and specs in Touch points; config_schema; catalog contract (G5) | ~400 |
 
 **Total: about 4,150 changed lines** (the phases' sum), about 1,250 of them tests. Treat it as ±15%: the Add Cloud
-Model sheet may reuse more of the AI service editor than assumed, and the consent entry points may need more than
-assumed.
+Model sheet may reuse more of the AI service editor than assumed.
 
 ## Open questions
 
