@@ -102,6 +102,47 @@ final class AIServiceSettingsModel: ObservableObject {
     @Published var pendingConnectOffer: ConnectModesOffer?
     @Published private(set) var dependentNamesByConnection: [String: [String]] = [:]
 
+    @Published private var speech: Settings.STT?
+    @Published private var backupName = ""
+    var onDeleteSpeechConnection: ((String) -> Void)?
+    var onReplaceCredential: ((String) -> Void)?
+
+    func syncSpeech(_ stt: Settings.STT?, backupName: String) {
+        if speech != stt { speech = stt }
+        if self.backupName != backupName { self.backupName = backupName }
+    }
+
+    func speechModel(for connection: Connection) -> CloudSpeechChoice? {
+        speech?.cloudModels.first { $0.connection == connection.id }
+    }
+
+    func isCurrentSpeechModel(_ connection: Connection) -> Bool {
+        speech?.cloud?.connection == connection.id
+    }
+
+    func isUnused(_ connection: Connection) -> Bool {
+        dependentModeNames(of: connection).isEmpty && speechModel(for: connection) == nil
+    }
+
+    func speechDeleteWarning(for connection: Connection) -> String? {
+        guard speechModel(for: connection) != nil else { return nil }
+        return isCurrentSpeechModel(connection)
+            ? "Your speech model uses this service; speech switches to \(backupName) on this Mac."
+            : "Your speech model uses this service and will also be removed."
+    }
+
+    func rewriteModelLabel(for connection: Connection) -> String? {
+        guard speechModel(for: connection) != nil else { return nil }
+        let model = connection.model.trimmingCharacters(in: .whitespacesAndNewlines)
+        return "Rewrite: \(model.isEmpty ? "not set" : model)"
+    }
+
+    func canDeleteWithCloudModel(_ connection: Connection) -> Bool {
+        guard connection.model.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
+        let modes = ModeStore.load(in: modesDir, previous: [], savesLastKnownGood: false)
+        return modes.failures.isEmpty && !modes.modes.contains { $0.aiRewrite?.connection == connection.id }
+    }
+
     var onCreateModeWithConnection: ((String) -> Void)?
 
     private let repository: ConfigRepository
@@ -256,13 +297,19 @@ final class AIServiceSettingsModel: ObservableObject {
     // its live editor. Nothing is tested here — it lands in an honest "No key set" / config-issue state
     // until the user finishes and tests it in the editor.
     func addService(preset: ConnectionPreset) {
+        let wasEmpty = connections.isEmpty
+        guard let connection = addConnection(preset: preset, model: preset.defaultModel) else { return }
+        if wasEmpty { pendingOfferConnectionId = connection.id }
+    }
+
+    func addConnection(preset: ConnectionPreset, model: String) -> Connection? {
         let existing = connections
         let id = ConnectionStore.newID(for: preset.name, existing: existing.map(\.id))
         var connection = Connection(
             id: id,
             name: uniqueName(preset.name, existing: existing),
             provider: preset.provider,
-            model: preset.defaultModel,
+            model: model,
             keyRef: "keyscribe.llm.\(id)",
             authMethod: preset.defaultAuthMethod,
             tokenCommand: preset.defaultTokenCommand,
@@ -270,11 +317,10 @@ final class AIServiceSettingsModel: ObservableObject {
         if preset.provider == .openaiCompatible {
             connection.baseUrl = preset.baseURL
         }
-        let wasEmpty = existing.isEmpty
-        guard save(connection) else { return }
+        guard save(connection) else { return nil }
         selectedID = id
         testStates[id] = nil
-        if wasEmpty { pendingOfferConnectionId = id }
+        return connection
     }
 
     private func uniqueName(_ base: String, existing: [Connection]) -> String {
@@ -331,6 +377,7 @@ final class AIServiceSettingsModel: ObservableObject {
             return false
         }
         keyedRefs.insert(connection.keyRef)
+        onReplaceCredential?(connection.id)
         return true
     }
 
@@ -350,7 +397,8 @@ final class AIServiceSettingsModel: ObservableObject {
         return true
     }
 
-    func delete(_ connection: Connection) {
+    @discardableResult
+    func delete(_ connection: Connection) -> Bool {
         do {
             let updated = try repository.deleteConnection(id: connection.id).connections
             let keyRemoved = deleteAPIKey(connection.keyRef)
@@ -368,8 +416,11 @@ final class AIServiceSettingsModel: ObservableObject {
             selectedID = updated.first?.id
             error = keyRemoved ? nil
                 : "Removed \(connection.name), but could not remove its API key from the Keychain."
+            if speech != nil { onDeleteSpeechConnection?(connection.id) }
+            return true
         } catch {
             self.error = "Could not delete \(connection.name): \(error.localizedDescription)"
+            return false
         }
     }
 
@@ -418,7 +469,7 @@ struct AIServiceSettingsView: View {
                             subtitle: "\(serviceLabel(connection)) · \(connection.model)",
                             status: PaneRowStatus(text: status.text, systemImage: status.icon, style: status.style),
                             trailing: {
-                                if model.connections.count > 1, model.dependentModeNames(of: connection).isEmpty {
+                                if model.connections.count > 1, model.isUnused(connection) {
                                     Text("Unused").font(.caption2).foregroundStyle(.tertiary)
                                 }
                             })
@@ -530,7 +581,8 @@ struct AIServiceSettingsView: View {
     private func rowStatus(_ connection: Connection) -> AIServiceStatus {
         AIServiceStatus.derive(
             connection: connection, testState: model.testState(for: connection.id),
-            hasKey: model.hasKey(connection), permits: model.permits)
+            hasKey: model.hasKey(connection), permits: model.permits,
+            hasSpeechModel: model.speechModel(for: connection) != nil)
     }
 }
 
@@ -580,12 +632,13 @@ struct AIServiceStatus {
     let style: AnyShapeStyle
 
     static func derive(
-        connection: Connection, testState: ConnectionTestState?, hasKey: Bool, permits: (Connection) -> Bool
+        connection: Connection, testState: ConnectionTestState?, hasKey: Bool, permits: (Connection) -> Bool,
+        hasSpeechModel: Bool = false
     ) -> AIServiceStatus {
         if case .failed = testState {
             return .init(text: "Connection test failed", icon: "exclamationmark.triangle.fill", style: AnyShapeStyle(.red))
         }
-        switch connection.configIssue(permits: permits) {
+        switch connection.configIssue(permits: permits, hasSpeechModel: hasSpeechModel) {
         case .notPermitted:
             return .init(text: "Not available in this app", icon: "exclamationmark.triangle.fill", style: AnyShapeStyle(.orange))
         case .missingModel:

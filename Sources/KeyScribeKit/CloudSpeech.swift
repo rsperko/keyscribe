@@ -138,3 +138,32 @@ public enum CloudSpeechRequest {
         }
     }
 }
+
+public enum CloudSpeechCopy {
+    public static func name(connection: String, model: String) -> String { "\(connection) · \(model)" }
+    public static func cloudModel(connection: String, model: String) -> String { "\(name(connection: connection, model: model)) (cloud)" }
+    public static func status(connection: String) -> String { "\(connection) (cloud)" }
+    public static func localModel(_ model: String) -> String { "\(model) (on this Mac)" }
+}
+
+public enum CloudSpeechTest {
+    public enum ClipResult: Equatable, Sendable {
+        case text(String)
+        case failed(String)
+    }
+
+    public static func failure(speech: ClipResult, silence: ClipResult) -> String? {
+        switch (speech, silence) {
+        case (.failed(let reason), _), (_, .failed(let reason)):
+            return reason
+        case (.text(let speech), .text(let silence)):
+            if speech.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                return "No text came back for the speech clip."
+            }
+            if !silence.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                return "This model invents words on silence."
+            }
+        }
+        return nil
+    }
+}

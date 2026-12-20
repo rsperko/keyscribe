@@ -97,23 +97,29 @@ public struct Settings: Codable, Equatable, Sendable {
 
     public struct STT: Codable, Equatable, Sendable {
         public var engine: String
-        public var cloud: CloudSpeechChoice?
+        public var cloud: CloudSpeechChoice? {
+            didSet { cloudModels = Self.normalizeCloudModels(cloudModels, current: cloud) }
+        }
+        public private(set) var cloudModels: [CloudSpeechChoice]
         public var eviction: Eviction
         public var evictionIdleSeconds: Int?
         public var recognitionBiasDisabledEngines: [String]
 
         enum CodingKeys: String, CodingKey {
             case engine, eviction, cloud
+            case cloudModels = "cloud_models"
             case evictionIdleSeconds = "eviction_idle_seconds"
             case recognitionBiasDisabledEngines = "recognition_bias_disabled_engines"
         }
 
         public init(
             engine: String, eviction: Eviction, evictionIdleSeconds: Int? = nil,
-            recognitionBiasDisabledEngines: [String] = [], cloud: CloudSpeechChoice? = nil
+            recognitionBiasDisabledEngines: [String] = [], cloud: CloudSpeechChoice? = nil,
+            cloudModels: [CloudSpeechChoice] = []
         ) {
             self.engine = engine
             self.cloud = cloud
+            self.cloudModels = Self.normalizeCloudModels(cloudModels, current: cloud)
             self.eviction = eviction
             self.evictionIdleSeconds = evictionIdleSeconds
             self.recognitionBiasDisabledEngines = Self.normalized(recognitionBiasDisabledEngines)
@@ -123,7 +129,10 @@ public struct Settings: Codable, Equatable, Sendable {
             let c = try decoder.container(keyedBy: CodingKeys.self)
             let d = Settings.defaults.stt
             engine = try c.decodeIfPresent(String.self, forKey: .engine) ?? d.engine
-            cloud = try c.decodeIfPresent(CloudSpeechChoice.self, forKey: .cloud)
+            let current = try c.decodeIfPresent(CloudSpeechChoice.self, forKey: .cloud)
+            cloud = current
+            cloudModels = Self.normalizeCloudModels(
+                try c.decodeIfPresent([CloudSpeechChoice].self, forKey: .cloudModels) ?? [], current: current)
             eviction = try c.decodeIfPresent(Eviction.self, forKey: .eviction) ?? d.eviction
             evictionIdleSeconds = try c.decodeIfPresent(Int.self, forKey: .evictionIdleSeconds)
             recognitionBiasDisabledEngines = Self.normalized(try c.decodeIfPresent(
@@ -134,10 +143,55 @@ public struct Settings: Codable, Equatable, Sendable {
             var c = encoder.container(keyedBy: CodingKeys.self)
             try c.encode(engine, forKey: .engine)
             try c.encodeIfPresent(cloud, forKey: .cloud)
+            if !cloudModels.isEmpty { try c.encode(cloudModels, forKey: .cloudModels) }
             try c.encode(eviction, forKey: .eviction)
             try c.encodeIfPresent(evictionIdleSeconds, forKey: .evictionIdleSeconds)
             try c.encode(recognitionBiasDisabledEngines, forKey: .recognitionBiasDisabledEngines)
         }
+
+        private static func normalizeCloudModels(
+            _ models: [CloudSpeechChoice], current: CloudSpeechChoice?
+        ) -> [CloudSpeechChoice] {
+            var seen: Set<String> = []
+            var result = models.compactMap { choice -> CloudSpeechChoice? in
+                guard seen.insert(choice.connection).inserted else { return nil }
+                return current?.connection == choice.connection ? current : choice
+            }
+            if let current, !seen.contains(current.connection) { result.append(current) }
+            return result
+        }
+
+        public mutating func saveCloudModel(_ choice: CloudSpeechChoice) {
+            if let index = cloudModels.firstIndex(where: { $0.connection == choice.connection }) {
+                cloudModels[index] = choice
+            } else {
+                cloudModels.append(choice)
+            }
+            if cloud?.connection == choice.connection { cloud = choice }
+        }
+
+        public mutating func removeCloudModel(connection: String) {
+            cloudModels = cloudModels.filter { $0.connection != connection }
+            if cloud?.connection == connection { cloud = nil }
+        }
+
+        public mutating func connectionDeleted(_ id: String) { removeCloudModel(connection: id) }
+
+        public mutating func useCloudModel(connection: String) {
+            guard let choice = cloudModels.first(where: { $0.connection == connection }) else { return }
+            cloud = choice
+        }
+
+        public mutating func useOnThisMac() {
+            cloud = nil
+        }
+
+        public mutating func useLocalModel(_ id: String) {
+            engine = id
+            useOnThisMac()
+        }
+
+        public mutating func setBackup(_ id: String) { engine = id }
 
         public func recognitionBiasEnabled(for info: SpeechModelInfo) -> Bool {
             recognitionBiasEnabled(engineId: info.id, supportsRecognitionBias: info.supportsRecognitionBias)

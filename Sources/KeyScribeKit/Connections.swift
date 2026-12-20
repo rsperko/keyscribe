@@ -169,10 +169,10 @@ extension Connection {
 
     public var configIssue: ConfigIssue? { configIssue(permits: { _ in true }) }
 
-    public func configIssue(permits: (Connection) -> Bool) -> ConfigIssue? {
+    public func configIssue(permits: (Connection) -> Bool, hasSpeechModel: Bool = false) -> ConfigIssue? {
         guard permits(self) else { return .notPermitted }
         let model = model.trimmingCharacters(in: .whitespacesAndNewlines)
-        if model.isEmpty { return .missingModel }
+        if model.isEmpty { return hasSpeechModel ? endpointOrAuthIssue : .missingModel }
         if UserInputValidation.identifierIssue(model, required: true) != nil { return .invalidModel }
         return endpointOrAuthIssue
     }

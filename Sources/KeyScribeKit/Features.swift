@@ -81,10 +81,10 @@ public struct Feature: CaseIterable, Hashable, Sendable {
     public static let cloudTranscription = Feature(
         id: "cloud_transcription",
         title: "Cloud transcription",
-        summary: "Send each dictation's audio to a cloud speech model you choose, with a model on this Mac as the backup."
+        summary: "Adds a Cloud section to Speech Models: send each dictation's audio to a cloud speech model you choose, with a model on this Mac as the backup."
     )
 
     public static let retiredIds: Set<String> = ["streaming_transcription", "coding_agents"]
 
-    public static let allCases: [Feature] = [consumptionDrivenRestore, voiceCommands, findInApps, agents, askAboutSelection]
+    public static let allCases: [Feature] = [consumptionDrivenRestore, voiceCommands, findInApps, agents, askAboutSelection, cloudTranscription]
 }

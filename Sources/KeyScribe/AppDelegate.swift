@@ -399,6 +399,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
             self?.refreshStatus()
         }
         menu.onSelectSpeechModel = { [weak self] id in self?.speechModels.select(id) }
+        menu.onSelectCloudSpeechModel = { [weak self] id in self?.speechModels.cloudModels?.use(id) }
         menu.onAddVocabulary = { [weak self] in self?.correctionPanel.present() }
         menu.onUpdate = { [weak self] in self?.updater?.performUpdate() }
         updater?.setReceivesBetaUpdates(settings.updates.beta)
@@ -445,7 +446,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
                 await self.controller.evictEngineForSettings(engine)
             },
             onActiveChange: { [weak self] id in self?.setEngine(id) },
-            onDictionaryMatchingChange: { [weak self] stt in self?.setDictionaryMatching(stt) },
+            onDictionaryMatchingChange: { [weak self] stt in self?.setSTT(stt) },
             deferWhileBusy: { [weak self] work in
                 guard let self else { work(); return }
                 self.controller.runWhenIdle(work)
@@ -457,6 +458,19 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
 
         if case .failure(let error) = surfaces {
             Log.agents.error("agent integrations conflict, agents stay off: \(String(describing: error), privacy: .public)")
+        }
+        let aiServices = AIServiceSettingsModel(repository: configRepository, permits: AIServiceCatalog.permits)
+        let cloudModels = CloudSpeechModelsModel(
+            settings: settings, aiServices: aiServices, uploader: cloudSpeech,
+            isLocalUsable: { [weak self] in self?.speechModels.isEngineUsable($0) == true },
+            apply: { [weak self] in self?.setSTT($0) })
+        speechModels.attachCloudModels(cloudModels)
+        speechModels.syncCloudAvailability(cloudModels.isAvailable)
+        speechModels.onLocalSelection = { [weak self] in self?.selectLocalEngine($0) }
+        configRepository.addChangeObserver { [weak self, weak cloudModels] in
+            guard let cloudModels, cloudModels.isAvailable else { return }
+            cloudModels.aiServices.reload()
+            self?.refreshStatus()
         }
         settingsController = SettingsController(
             settings: settings, speechModels: speechModels, repository: configRepository, surfaces: resolvedSurfaces,
@@ -819,6 +833,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
             settingsIssue = .unreadable(SettingsStore.fileName, error: error, recovery: kept)
             rebuildHotkeyMonitor()
         }
+        if speechModels.cloudModels?.isAvailable == true { speechModels.cloudModels?.aiServices.reload() }
         settleSettings(historyBefore: before, replacesUnsaved: reload.replacesUnsaved)
         controller.voiceCommandConfigurationChanged()
         configRepository.notifyExternalChange()
@@ -872,13 +887,19 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func setEngine(_ id: String) {
-        guard id != settings.stt.engine else { return }
-        var updated = settings
-        updated.stt.engine = id
-        applySettings(updated)
+        var stt = settings.stt
+        stt.setBackup(id)
+        setSTT(stt)
     }
 
-    private func setDictionaryMatching(_ stt: Settings.STT) {
+    private func selectLocalEngine(_ id: String) {
+        guard speechModels.cloudModels?.isAvailable == true else { return setEngine(id) }
+        var stt = settings.stt
+        stt.useLocalModel(id)
+        setSTT(stt)
+    }
+
+    private func setSTT(_ stt: Settings.STT) {
         guard stt != settings.stt else { return }
         var updated = settings
         updated.stt = stt
@@ -1321,6 +1342,12 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         applyLoginItem(updated.loadOnLogin)
         updater?.setReceivesBetaUpdates(updated.updates.beta)
         if previousUpdates.beta, !updated.updates.beta { menu.setUpdateAvailable(false) }
+        if let cloudModels = speechModels.cloudModels {
+            let wasAvailable = cloudModels.isAvailable
+            cloudModels.sync(updated)
+            speechModels.syncCloudAvailability(cloudModels.isAvailable)
+            if cloudModels.isAvailable && !wasAvailable { cloudModels.aiServices.reload() }
+        }
         settingsController.update(settings: updated)
     }
 
@@ -1479,14 +1506,14 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
             menu.setStatus("Accessibility access needed…", opening: .permissions)
         } else if !(hotkey?.isTapActive ?? true) {
             menu.setStatus("Relaunch to finish setup…", opening: .permissions)
-        } else if controller.preparingEngineId == provider.active.id {
+        } else if speechModels.cloudModels?.current == nil, controller.preparingEngineId == provider.active.id {
             menu.setStatus("Getting \(speechModels.activeName) ready…")
         } else {
             // The mode portion names the one-shot override if one is pending, otherwise Automatic's default.
             let enabledModes = config.modes.filter(\.enabled)
             let automatic = enabledModes.first { $0.id == Mode.directId } ?? enabledModes.first
             let nextMode = controller.nextModeOverrideName ?? automatic?.name
-            let model = speechModels.activeName
+            let model = speechModels.cloudModels?.statusModelName ?? speechModels.activeName
             menu.setStatus(nextMode.map { "\($0) · \(model)" } ?? model)
         }
     }
@@ -1504,7 +1531,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         menu.setModes(
             modes, automaticName: automatic?.name, overrideName: controller.nextModeOverrideID,
             inertReasons: inertReasons)
-        menu.setSpeechModels(speechModels.rows)
+        menu.setSpeechModels(speechModels.rows, cloud: speechModels.cloudModels)
         let spoken = settings.agents.spokenResult
         menu.setSpokenUpdates(available: agentRuntime != nil, on: spoken.enabled)
     }
@@ -1529,8 +1556,9 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
             activeEngineUsable: speechModels?.activeEngineUsable ?? true,
             modelSelfTestFailed: speechModels?.hasFailedModel ?? false,
             aiConnectionTestFailed: failedConnectionIds.isEmpty == false,
-            aiConnectionMisconfigured: config.connections.connections.contains {
-                $0.configIssue(permits: AIServiceCatalog.permits) != nil
+            aiConnectionMisconfigured: config.connections.connections.contains { connection in
+                connection.configIssue(permits: AIServiceCatalog.permits,
+                                       hasSpeechModel: speechModels?.cloudModels?.aiServices.speechModel(for: connection) != nil) != nil
             },
             modeNeedsAIService: modes.contains { connectionUnavailable(for: $0) },
             modeUsesFailedConnection: modes.contains { usesFailedConnection($0, failed: failedConnectionIds) },

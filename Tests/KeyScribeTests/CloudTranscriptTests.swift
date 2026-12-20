@@ -626,10 +626,19 @@ struct CloudTranscriptTests {
         guard keepsEntry else { return }
         let entry = try #require(entries.first)
         #expect(entry.outcome == ending.outcome)
+        if ending == .help {
+            #expect(entry.summary == "Help shown")
+            #expect(statusLabel(entry) == "Help shown")
+        }
         #expect(entry.speechAudio == audio)
         #expect(entry.heard == (ending.writesHistory ? ending.words : ""))
         #expect(entry.result == (ending == .insert ? ending.words : ""))
-        if !ending.writesHistory { #expect(entry.failureReason == record.error) }
+        if ending == .truncated {
+            #expect(entry.failureReason == "The microphone stopped before dictation finished.")
+            #expect(record.error == "capture lost mid-recording")
+        } else if !ending.writesHistory {
+            #expect(entry.failureReason == record.error)
+        }
         let boundary = DataBoundary(history: entry)
         let delivery: String = switch fate {
         case .notSent: "Not sent — no network connection"

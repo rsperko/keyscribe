@@ -195,7 +195,7 @@ final class SettingsController: NSObject, NSWindowDelegate {
         agents.onSpokenResultChange = { [model] in model.setSpokenResult($0) }
         agents.load(hosts: settings.agents.hosts)
         agents.onHostsChange = { [model] in model.setHosts($0) }
-        aiServices = AIServiceSettingsModel(repository: repository, permits: AIServiceCatalog.permits)
+        aiServices = speechModels.cloudModels?.aiServices ?? AIServiceSettingsModel(repository: repository, permits: AIServiceCatalog.permits)
         history = HistoryPaneModel(
             store: historyStore,
             addDictionaryWord: { repository.addDictionaryWord($0, to: $1) },

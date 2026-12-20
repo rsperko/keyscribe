@@ -2742,6 +2742,16 @@ final class DictationController {
             if case .failed(_, let message) = self { message } else { nil }
         }
 
+        func historyFailureReason(isCommand: Bool) -> String? {
+            switch self {
+            case .failed(.captureLost, _):
+                isCommand ? "The microphone stopped, so the command did not run." : "The microphone stopped before dictation finished."
+            case .failed(.noAudio, _): "Nothing was recorded."
+            case .failed(.voiceCommand, _): "The command did not run."
+            default: error
+            }
+        }
+
         var usage: UsageTake.Outcome {
             switch self {
             case .inserted: .inserted
@@ -2901,10 +2911,12 @@ final class DictationController {
         }
         if !isDryRun, sentAudio != nil, session?.historyRecorded == false,
            history?.insertion != .copied(.secureField), let record {
+            let isCommand = activeMode?.runsVoiceCommands == true
             recordHistory(heard: "", transformed: nil, result: "", insertion: .failed, rewrite: nil,
-                          failureReason: record.error,
-                          outcome: record.historyOutcome(isCommand: activeMode?.runsVoiceCommands == true),
-                          summary: cancelReceipt, facts: clipboardFact.map { [$0] })
+                          failureReason: record.historyFailureReason(isCommand: isCommand),
+                          outcome: record.historyOutcome(isCommand: isCommand),
+                          summary: cancelReceipt ?? state?.spokenHelp.map { _ in "Help shown" },
+                          facts: clipboardFact.map { [$0] })
         }
         if !isDryRun {
             reportUsage(ended: record, command: history?.outcome)

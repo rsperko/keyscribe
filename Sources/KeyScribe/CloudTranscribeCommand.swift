@@ -35,39 +35,116 @@ enum CloudTranscribeCommand {
         guard let connection = set.connection(id: id) else {
             return report(Result(failure: "No saved connection with that ID."))
         }
-        guard connection.speechConfigIssue(permits: AIServiceCatalog.permits) == nil,
+        var seconds: Double?
+        do {
+            let session = try CloudSpeechTestRequest(connection: connection, model: model)
+            let clip = try session.clip(at: URL(fileURLWithPath: path))
+            seconds = clip.seconds
+            let credential = try await session.credential(using: uploader)
+            let text = try await session.send(clip, credential: credential, using: uploader)
+            return report(Result(audioSeconds: seconds, transcript: text))
+        } catch {
+            return report(Result(audioSeconds: seconds ?? CloudSpeechTestRequest.failureSeconds(error),
+                                 failure: CloudSpeechTestRequest.failureMessage(error)))
+        }
+    }
+}
+
+struct CloudSpeechTestRequest {
+    struct Clip {
+        let wav: Data
+        let seconds: Double
+    }
+
+    private struct Failure: Error {
+        let message: String
+        let seconds: Double?
+
+        init(_ message: String, seconds: Double? = nil) {
+            self.message = message
+            self.seconds = seconds
+        }
+    }
+
+    let connection: Connection
+    let model: String
+    private let shape: CloudSpeechShape
+
+    init(connection: Connection, model: String, permits: (Connection) -> Bool = AIServiceCatalog.permits) throws {
+        guard connection.speechConfigIssue(permits: permits) == nil,
               CloudSpeechModels.isOffered(model, for: connection.provider),
               let shape = CloudSpeechModels.shape(for: connection.provider),
               CloudSpeechRequest.endpoint(for: connection) != nil else {
-            return report(Result(failure: "The connection and model cannot be used for cloud speech."))
+            throw Failure("The connection and model cannot be used for cloud speech.")
         }
-        let url = URL(fileURLWithPath: path)
+        self.connection = connection
+        self.model = model
+        self.shape = shape
+    }
+
+    func clip(at url: URL) throws -> Clip {
         guard let file = try? AVAudioFile(forReading: url),
-              let sampleRate = Int(exactly: file.fileFormat.sampleRate), sampleRate > 0,
-              sampleRate <= Int(UInt32.max / 2) else {
-            return report(Result(failure: "Could not read the WAV."))
+              let rate = Int(exactly: file.fileFormat.sampleRate), rate > 0,
+              rate <= Int(UInt32.max / 2) else { throw Failure("Could not read the WAV.") }
+        let seconds = Double(file.length) / Double(rate)
+        guard seconds >= 0, seconds <= CloudSpeechRequest.maxAudioSeconds(shape: shape, sampleRate: rate) else {
+            throw Failure("The recording is too long for this service.", seconds: seconds)
         }
-        let seconds = Double(file.length) / Double(sampleRate)
-        guard seconds >= 0, seconds <= CloudSpeechRequest.maxAudioSeconds(shape: shape, sampleRate: sampleRate) else {
-            return report(Result(audioSeconds: seconds, failure: "The recording is too long for this service."))
+        guard let samples = try? AudioDecoder.pcmMono(url, sampleRate: rate),
+              Double(samples.count) / Double(rate) <= CloudSpeechRequest.maxAudioSeconds(shape: shape, sampleRate: rate) else {
+            throw Failure("Could not encode the WAV within the service limit.", seconds: seconds)
         }
-        guard let samples = try? AudioDecoder.pcmMono(url, sampleRate: sampleRate),
-              Double(samples.count) / Double(sampleRate) <= CloudSpeechRequest.maxAudioSeconds(shape: shape, sampleRate: sampleRate) else {
-            return report(Result(audioSeconds: seconds, failure: "Could not encode the WAV within the service limit."))
+        return Clip(wav: WAVEncoding.pcm16(samples, sampleRate: rate), seconds: seconds)
+    }
+
+    func credential(using uploader: any CloudSpeechTranscribing) async throws -> String? {
+        try Task.checkCancellation()
+        let credential = try await uploader.credential(for: connection)
+        guard CloudSpeechUploader.credentialReady(credential, for: connection) else {
+            throw Failure("No credential is ready for the speech service.")
         }
+        return credential
+    }
+
+    func send(_ clip: Clip, credential: String?, using uploader: any CloudSpeechTranscribing) async throws -> String {
+        try Task.checkCancellation()
+        return try await uploader.transcribe(
+            wav: clip.wav, connection: connection, model: model, credential: credential,
+            deadline: CloudSpeechUploader.deadline(audioSeconds: clip.seconds), onBodySent: {})
+    }
+
+    static func failureSeconds(_ error: Error) -> Double? { (error as? Failure)?.seconds }
+
+    static func failureMessage(_ error: Error) -> String {
+        (error as? Failure)?.message ?? (error as? CloudSpeechFailure)?.description ?? "Cloud transcription failed."
+    }
+}
+
+@MainActor
+struct CloudSpeechConnectionTester {
+    let uploader: any CloudSpeechTranscribing
+    var clipURL: URL? = ModelSelfTestRunner.clipURL
+    var permits: (Connection) -> Bool = AIServiceCatalog.permits
+
+    func test(_ connection: Connection, model: String) async -> ConnectionTestState {
         do {
-            let credential = try await uploader.credential(for: connection)
-            guard CloudSpeechUploader.credentialReady(credential, for: connection) else {
-                return report(Result(audioSeconds: seconds, failure: "No credential is ready for the speech service."))
+            let request = try CloudSpeechTestRequest(connection: connection, model: model, permits: permits)
+            guard let clipURL else { return .failed("The bundled speech test clip could not be found.") }
+            let speech = try request.clip(at: clipURL)
+            let silenceRate = 16_000
+            let silence = CloudSpeechTestRequest.Clip(
+                wav: WAVEncoding.pcm16(Array(repeating: 0, count: silenceRate * 2), sampleRate: silenceRate),
+                seconds: 2)
+            let credential = try await request.credential(using: uploader)
+            func result(_ clip: CloudSpeechTestRequest.Clip) async -> CloudSpeechTest.ClipResult {
+                do { return .text(try await request.send(clip, credential: credential, using: uploader)) }
+                catch { return .failed(CloudSpeechTestRequest.failureMessage(error)) }
             }
-            let text = try await uploader.transcribe(
-                wav: WAVEncoding.pcm16(samples, sampleRate: sampleRate), connection: connection, model: model,
-                credential: credential, deadline: CloudSpeechUploader.deadline(audioSeconds: seconds))
-            return report(Result(audioSeconds: seconds, transcript: text))
-        } catch let failure as CloudSpeechFailure {
-            return report(Result(audioSeconds: seconds, failure: failure.description))
+            let speechResult = await result(speech)
+            let silenceResult = await result(silence)
+            return CloudSpeechTest.failure(speech: speechResult, silence: silenceResult).map(ConnectionTestState.failed) ?? .passed
         } catch {
-            return report(Result(audioSeconds: seconds, failure: "Cloud transcription failed."))
+            return .failed(CloudSpeechTestRequest.failureMessage(error))
         }
     }
 }

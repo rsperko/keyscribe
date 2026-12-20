@@ -3,6 +3,65 @@ import Testing
 @testable import KeyScribeKit
 
 struct CloudSpeechTests {
+    @Test func cloudListNormalizesOnRead() throws {
+        let toml = """
+        schema_version = 1
+        [stt]
+        cloud_models = [{connection = "a", model = "first"}, {connection = "a", model = "second"}, {connection = "b", model = "old"}]
+        [stt.cloud]
+        connection = "b"
+        model = "current"
+        """
+        let settings = try SettingsStore.decode(from: toml)
+        #expect(settings.stt.cloudModels == [.init(connection: "a", model: "first"), .init(connection: "b", model: "current")])
+        #expect(SettingsStore.unknownKeys(in: toml).isEmpty)
+        #expect(try SettingsStore.decode(from: SettingsStore.encode(settings)) == settings)
+        #expect(try !SettingsStore.encode(Settings.defaults).contains("cloud_models"))
+    }
+
+    @Test func cloudOperations() {
+        let a = CloudSpeechChoice(connection: "a", model: "one")
+        let b = CloudSpeechChoice(connection: "b", model: "two")
+        let updated = CloudSpeechChoice(connection: "a", model: "three")
+        let initial = Settings.STT(engine: "local", eviction: .balanced, cloud: a, cloudModels: [a, b])
+        let cases: [((inout Settings.STT) -> Void, String, CloudSpeechChoice?, [CloudSpeechChoice])] = [
+            ({ $0.saveCloudModel(updated) }, "local", updated, [updated, b]),
+            ({ $0.saveCloudModel(.init(connection: "c", model: "new")) }, "local", a, [a, b, .init(connection: "c", model: "new")]),
+            ({ $0.removeCloudModel(connection: "a") }, "local", nil, [b]),
+            ({ $0.connectionDeleted("b") }, "local", a, [a]),
+            ({ $0.connectionDeleted("a") }, "local", nil, [b]),
+            ({ $0.useCloudModel(connection: "b") }, "local", b, [a, b]),
+            ({ $0.useOnThisMac() }, "local", nil, [a, b]),
+            ({ $0.useLocalModel("other") }, "other", nil, [a, b]),
+            ({ $0.setBackup("other") }, "other", a, [a, b])
+        ]
+        for (operation, engine, cloud, list) in cases {
+            var stt = initial
+            operation(&stt)
+            #expect(stt.engine == engine)
+            #expect(stt.cloud == cloud)
+            #expect(stt.cloudModels == list)
+        }
+    }
+
+    @Test func qualificationVerdictAndCopy() {
+        let outcomes: [CloudSpeechTest.ClipResult] = [.text("words"), .text(" \n"), .failed("Upload failed.")]
+        let reasons: [[String?]] = [
+            ["This model invents words on silence.", nil, "Upload failed."],
+            ["No text came back for the speech clip.", "No text came back for the speech clip.", "Upload failed."],
+            ["Upload failed.", "Upload failed.", "Upload failed."]
+        ]
+        for (i, speech) in outcomes.enumerated() {
+            for (j, silence) in outcomes.enumerated() {
+                #expect(CloudSpeechTest.failure(speech: speech, silence: silence) == reasons[i][j])
+            }
+        }
+        #expect(CloudSpeechCopy.name(connection: "Gemini", model: "speech") == "Gemini · speech")
+        #expect(CloudSpeechCopy.cloudModel(connection: "Gemini", model: "speech") == "Gemini · speech (cloud)")
+        #expect(CloudSpeechCopy.status(connection: "Gemini") == "Gemini (cloud)")
+        #expect(CloudSpeechCopy.localModel("Apple Speech") == "Apple Speech (on this Mac)")
+    }
+
     @Test func cloudChoiceRoundTripsAlongsideTheLocalEngine() throws {
         let toml = """
         schema_version = 1
@@ -40,10 +99,10 @@ struct CloudSpeechTests {
         #expect(settings.stt.cloud?.model == (field.hasPrefix("model") ? "gpt-transcribe" : ""))
     }
 
-    @Test func cloudFlagDefaultsOffPersistsAndElidesOffWithoutAVisibleToggle() throws {
+    @Test func cloudFlagDefaultsOffPersistsAndElidesOffWithAVisibleToggle() throws {
         var settings = Settings.defaults
         #expect(!settings.features.isEnabled(.cloudTranscription))
-        #expect(!Feature.allCases.contains(.cloudTranscription))
+        #expect(Feature.allCases.contains(.cloudTranscription))
         settings.features.setEnabled(true, for: .cloudTranscription)
         let toml = try SettingsStore.encode(settings)
         #expect(toml.contains("cloud_transcription = true"))

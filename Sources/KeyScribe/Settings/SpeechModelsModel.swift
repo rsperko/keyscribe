@@ -91,12 +91,40 @@ final class SpeechModelsModel: ObservableObject {
         for waiter in waiters { waiter.resume() }
     }
 
+    @Published private var cloudIsAvailable = false
+    private(set) var cloudModels: CloudSpeechModelsModel?
+
+    func attachCloudModels(_ model: CloudSpeechModelsModel) {
+        cloudModels = model
+    }
+
+    func syncCloudAvailability(_ available: Bool) {
+        guard cloudIsAvailable != available else { return }
+        cloudIsAvailable = available
+    }
+
+    func deleteBlockReason(for id: String) -> String? {
+        guard cloudIsAvailable, stt.cloud != nil, set.deletionConsequence(id) == .confirmLeavesNoUsableEngine else { return nil }
+        return "Cloud speech needs a model on this Mac as its backup. A small one, such as Apple Speech, is enough."
+    }
+
+    var pendingDeleteBlockReason: String? { pendingDeleteId.flatMap(deleteBlockReason(for:)) }
+
+    var pendingReplacementBackupName: String? {
+        guard cloudIsAvailable, stt.cloud != nil, let id = pendingDeleteId,
+              set.deletionConsequence(id) == .confirmActive else { return nil }
+        var after = set
+        after.delete(id)
+        return SpeechModelCatalog.entry(for: after.activeId)?.displayName ?? after.activeId
+    }
+
     private var stt: Settings.STT
 
     private let download: (String, @escaping @Sendable (ModelLoadProgress) -> Void) async throws -> Void
     private let verify: (String) async -> ModelVerificationResult
     private let evictEngine: (String) async -> Void
     private let failedEvictionDeadlineSeconds: Double
+    var onLocalSelection: ((String) -> Void)?
     private let onActiveChange: (String) -> Void
     private let onDictionaryMatchingChange: (Settings.STT) -> Void
     private let removeFiles: (String) async throws -> Void
@@ -235,7 +263,7 @@ final class SpeechModelsModel: ObservableObject {
         guard isEngineUsable(id) else { return }
         replacedActiveId = nil
         try? set.select(id)
-        onActiveChange(set.activeId)
+        onLocalSelection?(set.activeId) ?? onActiveChange(set.activeId)
         rebuild()
     }
 
@@ -475,7 +503,7 @@ final class SpeechModelsModel: ObservableObject {
     }
 
     func confirmDelete() {
-        guard let id = pendingDeleteId else { return }
+        guard let id = pendingDeleteId, deleteBlockReason(for: id) == nil else { return }
         pendingDeleteId = nil
         performDelete(id)
     }
@@ -489,6 +517,7 @@ final class SpeechModelsModel: ObservableObject {
         // Claims the same guard as install/test: deleting evicts the engine and removes its files, so
         // running it against a model whose verification is still in flight pulls the weights out from
         // under that verification.
+        guard deleteBlockReason(for: id) == nil else { return }
         guard !verifying.contains(id), downloading[id] == nil, claimModelOperation(id) else {
             errors[id] = "This model is busy. Try again when its current operation finishes."
             rebuild()
@@ -500,6 +529,12 @@ final class SpeechModelsModel: ObservableObject {
         Task {
             await evictEngine(id)
             await waitUntilIdle()
+            guard deleteBlockReason(for: id) == nil else {
+                deleting.remove(id)
+                releaseModelOperation(id)
+                rebuild()
+                return
+            }
             let wasActive = set.activeId == id
             var markerRemoved = false
             do {

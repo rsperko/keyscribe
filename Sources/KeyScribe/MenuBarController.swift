@@ -134,6 +134,7 @@ final class MenuBarController: NSObject, NSMenuDelegate {
     var onMenuWillOpen: (() -> Void)?
     var onSelectNextMode: ((String?) -> Void)?
     var onSelectSpeechModel: ((String) -> Void)?
+    var onSelectCloudSpeechModel: ((String) -> Void)?
     var onAddVocabulary: (() -> Void)?
     var onUpdate: (() -> Void)?
 
@@ -259,13 +260,14 @@ final class MenuBarController: NSObject, NSMenuDelegate {
         spokenUpdatesItem.state = on ? .on : .off
     }
 
-    func setSpeechModels(_ rows: [SpeechModelsModel.Row]) {
+    func setSpeechModels(_ rows: [SpeechModelsModel.Row], cloud: CloudSpeechModelsModel? = nil) {
+        let currentCloud = cloud?.current?.id
         speechModelsMenu.removeAllItems()
         for row in rows where row.isUsable {
             let item = NSMenuItem(title: row.info.displayName, action: #selector(selectSpeechModel), keyEquivalent: "")
             item.target = self
             item.representedObject = row.id
-            item.state = row.isActive ? .on : .off
+            item.state = currentCloud == nil && row.isActive ? .on : .off
             speechModelsMenu.addItem(item)
         }
         if speechModelsMenu.items.isEmpty {
@@ -274,6 +276,19 @@ final class MenuBarController: NSObject, NSMenuDelegate {
             speechModelsMenu.addItem(empty)
         }
         speechModelsMenu.addItem(.separator())
+        if let cloud, cloud.isAvailable {
+            for row in cloud.savedModels {
+                let item = NSMenuItem(title: row.menuTitle, action: #selector(selectCloudSpeechModel), keyEquivalent: "")
+                item.target = self
+                item.representedObject = row.id
+                item.state = row.id == currentCloud ? .on : .off
+                speechModelsMenu.addItem(item)
+            }
+            let caption = NSMenuItem(title: "Used for every dictation until you change it", action: nil, keyEquivalent: "")
+            caption.isEnabled = false
+            speechModelsMenu.addItem(caption)
+            speechModelsMenu.addItem(.separator())
+        }
         let manage = NSMenuItem(title: "Manage Speech Models…", action: #selector(openSpeechModels), keyEquivalent: "")
         manage.target = self
         speechModelsMenu.addItem(manage)
@@ -428,6 +443,10 @@ final class MenuBarController: NSObject, NSMenuDelegate {
     @objc private func selectSpeechModel(_ sender: NSMenuItem) {
         guard let id = sender.representedObject as? String else { return }
         onSelectSpeechModel?(id)
+    }
+    @objc private func selectCloudSpeechModel(_ sender: NSMenuItem) {
+        guard let id = sender.representedObject as? String else { return }
+        onSelectCloudSpeechModel?(id)
     }
     @objc private func addVocabulary() { onAddVocabulary?() }
     @objc private func triggerUpdate() { onUpdate?() }
