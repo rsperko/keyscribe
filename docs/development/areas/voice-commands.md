@@ -1317,13 +1317,12 @@ connectors) delivers dictated text to another program, so every rule above appli
 - **A tool is chosen in one order and must answer.** The order (`ToolSearch.places`): a
   command the user chose for the folder (stored on its enrollment, and then the only place looked), a running
   conversation's command for that folder, the login shell's `PATH`, the app's `PATH`, the usual folders. The login
-  shell runs only while the Agent feature is on: once after the feature has been on for a quiet
-  period (never at launch), and then not while a take is in progress, so a prompt an rc
-  file raises cannot take focus mid-dictation; on Settings refresh; and after a miss, throttled. A Settings refresh or
+  shell runs in the background after a quiet period only with an agent connected, and waits for an in-progress
+  take to end so a prompt a startup file raises cannot take focus mid-dictation. A read can also run on
+  Settings refresh or after a miss, throttled, even without a connection. A Settings refresh or
   miss while the user dictates is not held back: the user is in Settings, or acting on a missing tool, then. It runs off the main thread in its own
   process group (a timeout kills the group, so nothing an rc file started outlives it), with stdin closed, stderr
-  dropped, an output cap and per-run markers. It keeps only `PATH` and the folder variables the integrations declare
-  (fixed when the feature turns on), and a failed run keeps the last good answer.
+  dropped, an output cap and per-run markers. It keeps only `PATH` and the folder variables the integrations declare, and a failed run keeps the last good answer.
   Nothing waits for it: Settings shows rows from the answer in hand, and Settings and connector maintenance refresh
   when the answer changes. The command then runs with its own folder (and its runtime's) ahead of the shell's
   `PATH`. Working means `--version` printed a version in time; each failure keeps its own reason

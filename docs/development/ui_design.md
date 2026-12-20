@@ -146,7 +146,7 @@ unnamed info icons or tooltip-only explanations for information that affects dat
 | Fragment | “Reusable writing instruction” | The fragment is appended to a mode’s rewrite instruction, in order; it is not executable code. |
 | Dictionary | “Words KeyScribe should recognize” | Engine support varies; entries always help rewrite prompts when a rewrite is enabled. |
 | Replacement | “Change a recognized phrase automatically” | Replacements occur before rewrite; regular expressions are Advanced. |
-| Does (mode summary, read-only) | What the mode does, set by the template it was created from: dictation, replacing the selected text, or answering about it (experimental) | The selection is copied after you finish speaking. Editing sends it to the rewrite service and replaces it; answering sends it with your spoken request, shows and reads the answer aloud, and never changes the selected text. There is no control to change it; create the mode from the matching template instead. |
+| Does (mode summary, read-only) | What the mode does, set by the template it was created from: dictation, replacing the selected text, or answering about it | The selection is copied after you finish speaking. Editing sends it to the rewrite service and replaces it; answering sends it with your spoken request, shows and reads the answer aloud, and never changes the selected text. There is no control to change it; create the mode from the matching template instead. |
 | Insertion method | “How finished text reaches the target app” | Paste is the normal Settings behavior; Insert and Type are TOML-only compatibility escapes. |
 | History | “Keep dictations on this Mac” | Recordings of your voice are never saved (a spoken reply kept for diagnosis keeps its generated audio); transcript and final text may be sensitive; per-mode exclusion and retention are available. |
 
@@ -825,9 +825,8 @@ status and the conversation (or all conversations), never the answer.
 An opening “please”, “hey”, “so” or “okay” is skipped before “tell”, “ask” or a conversation's name, so “hey
 docs, run the tests” addresses docs.
 
-With the Agent feature off, a remembered conversation is only its app and window. While
-it looks, the HUD says so (“Opening docs…”). It follows the agent's processes outward and
-selects each layer it passes through: the multiplexer pane showing the agent (herdr or tmux, for example), then the terminal tab and split holding that pane (or holding the agent directly),
+While KeyScribe looks for a remembered conversation, the HUD says so (“Opening docs…”). KeyScribe
+follows the agent's processes outward and selects each layer it passes through: the multiplexer pane showing the agent (herdr or tmux, for example), then the terminal tab and split holding that pane (or holding the agent directly),
 then the terminal app. A
 terminal that names each surface with an id its processes carry (cmux) is selected by that id, so it works
 for every agent. A terminal with its own command line (WezTerm) is selected through that command, and counts only once the terminal reports that pane focused: WezTerm cannot
@@ -1300,7 +1299,7 @@ interrupted notice is read again, from its start, once the answer ends; an inter
 not, and "repeat that" replays it. Queued replies wait until the answer ends. Stop or Escape stops the
 answer only. The answer's voice is the one chosen for agent replies; a `speak`
 mode's editor shows the same voice picker under **Answer**, says that the choice also applies to Read
-Agent Replies Aloud, and lets it be chosen without the Agent feature.
+Agent Replies Aloud. The voice can be chosen even with no agent connected.
 
 **Text only.** When the shared voice picker is set to **Off — text only**
 (`[agents.spoken_result] text_only`), answers and agent replies (summaries, notices, refusals, "repeat
@@ -1465,7 +1464,7 @@ disabled while it cannot open.
 > affordance, rendered only when the updater reports one. The public build uses Sparkle (EdDSA-verified);
 > a build with no injected updater shows neither.
 
-**Read Agent Replies Aloud** is shown only while the Agent feature is on. Its checkmark is the **Read
+**Read Agent Replies Aloud** is shown only when an agent is connected. Its checkmark is the **Read
 Agent Replies Aloud** switch (§7 Agent), with the same effects: off stops playback, closes a shown reply and drops
 waiting and in-progress replies, on keeps the configuration and replays nothing. It needs no AI service, since notices are spoken
 without one.
@@ -2833,7 +2832,8 @@ The agent's command is looked for, per folder, in a fixed order: a command the u
 nowhere else, so a chosen command that has gone missing reads as not found rather than quietly replaced), the
 command a running conversation using that folder runs, the `PATH` the user's login shell sets, the app's own
 `PATH`, then the usual install folders (including mise and asdf shims, and the agent's own extras). The login
-shell is read only while the Agent feature is on, never at launch, and never while anything waits for it:
+shell is read in the background after a quiet period only when an agent is connected. Opening Agent settings
+or a missing agent command can also prompt a read. Nothing waits for it:
 the rows show what the last answer gives and update when a new answer changes it. It keeps only `PATH` and each integration's folder variable, and a failed read keeps the last good
 answer. The command found must answer `--version` with a version in time; no minimum
 version is imposed beyond the agent's own floor. A folder whose command is missing reads **{agent} not found**

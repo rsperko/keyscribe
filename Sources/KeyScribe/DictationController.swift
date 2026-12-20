@@ -2035,9 +2035,13 @@ final class DictationController {
         !Task.isCancelled && identity != nil && session?.identity === identity
     }
 
+    func lease(stopsAtPress: Int? = nil) -> TakeLease {
+        lease(for: nil, stopsAtPress: stopsAtPress)
+    }
+
     // The one definition of a take that may still act: not cancelled, its capture intact, still the current
     // take, its feature still on, no voice-command stop since the press, and the machine where acting is allowed.
-    func lease(for feature: Feature? = nil, stopsAtPress: Int? = nil) -> TakeLease {
+    private func lease(for feature: Feature?, stopsAtPress: Int?) -> TakeLease {
         let identity = session?.identity
         return TakeLease(
             stillWanted: { [weak self] in

@@ -1412,16 +1412,63 @@ struct AgentHubTests {
         #expect(transport.sent.count == 2)
     }
 
-    @Test func aSubmitTheAgentTakesWithoutStartingATurnHoldsTheNextMessageOnlyUntilTheHandOffLimit() async {
+    enum HandOffOrdering: CaseIterable, Sendable { case noTurn, turnBeforeReceipt, turnBeforeLimit, nextHandOffBeforeLimit }
+
+    private final class TimerLifetime: Sendable {
+        @TaskLocal static var current: TimerLifetime?
+        let finished: Signal
+        init(_ finished: Signal) { self.finished = finished }
+        deinit { finished.fire() }
+    }
+
+    @Test(arguments: HandOffOrdering.allCases)
+    func aNonSteeringHandOffWaitsForItsTurnOrItsOwnLimit(_ ordering: HandOffOrdering) async {
         let (hub, transport, _, sleeps) = await gated()
-        async let first = hub.deliver("/compact", to: "claude:s1")
+        let limit = Duration.seconds(60)
+        let finished = Signal("receipt timer finished")
+        let session = "claude:s1"
+        defer {
+            for request in ["r1", "r2", "r3"] { hub.handle(.refused(request: request, reason: "sessionChanged")) }
+            hub.stop()
+            sleeps.release { _ in true }
+        }
+        async let first = hub.deliver("one", to: session)
         await untilSent(transport, 1)
-        hub.handle(.submitted(request: "r1", turn: ""))
+        await waitUntil { sleeps.pending.contains(limit) }
+
+        if ordering == .turnBeforeReceipt { hub.handle(.turnStarted(session: session, turn: "t1")) }
+        TimerLifetime.$current.withValue(TimerLifetime(finished)) {
+            hub.handle(.submitted(request: "r1", turn: ""))
+        }
         #expect(await first == .sent("keyscribe"))
-        #expect(await hub.deliver("two", to: "claude:s1") == .queued("keyscribe"))
+        #expect(await hub.deliver("two", to: session) == .queued("keyscribe"))
         #expect(transport.sent.map(\.0.id) == ["r1"])
-        await pass(sleeps, .seconds(60))
-        await waitUntil { transport.sent.count == 2 }
+        if ordering == .turnBeforeReceipt {
+            #expect(finished.hasFired)
+        } else {
+            await waitUntil { sleeps.pending.filter { $0 == limit }.count == 2 }
+        }
+
+        if ordering == .turnBeforeLimit || ordering == .nextHandOffBeforeLimit {
+            hub.handle(.turnStarted(session: session, turn: "t1"))
+        }
+        if ordering == .nextHandOffBeforeLimit {
+            hub.handle(.turnComplete(session: session, reason: "answer", answer: ""))
+            await untilSent(transport, 2)
+            #expect(await hub.deliver("three", to: session) == .queued("keyscribe"))
+        }
+        sleeps.release(limit, count: ordering == .turnBeforeReceipt ? 1 : 2)
+        switch ordering {
+        case .noTurn:
+            await untilSent(transport, 2)
+        case .turnBeforeReceipt, .turnBeforeLimit:
+            await finished.wait()
+            #expect(transport.sent.map(\.0.id) == ["r1"])
+            hub.handle(.turnComplete(session: session, reason: "answer", answer: ""))
+            await untilSent(transport, 2)
+        case .nextHandOffBeforeLimit:
+            await waitUntil { finished.hasFired || transport.sent.count > 2 }
+        }
         #expect(transport.sent.map(\.0.id) == ["r1", "r2"])
     }
 
@@ -4773,6 +4820,14 @@ struct AgentHubTests {
             } onCancel: {
                 lock.withLock { waiting.firstIndex { $0.id == id }.map { waiting.remove(at: $0) } }?.resume.resume()
             }
+        }
+
+        func release(_ length: Duration, count: Int) {
+            let released = lock.withLock {
+                let indices = waiting.indices.filter { waiting[$0].length == length }.prefix(count)
+                return indices.reversed().map { waiting.remove(at: $0) }
+            }
+            for sleep in released { sleep.resume.resume() }
         }
 
         func release(_ matching: (Duration) -> Bool) {

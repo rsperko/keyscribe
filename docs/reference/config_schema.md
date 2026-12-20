@@ -147,9 +147,8 @@
   did not match, a turn followed for its reply, when the receipt arrived, and reconnects while waiting. It
   holds times and fixed wording only and is rewritten as later reports arrive. `result` is the text actually sent,
   empty for an Open. A queued or uncertain message's entry is updated in place, by `id`, when its receipt
-  arrives while the app is still running; a receipt after a restart, or after Agents is turned off,
-  leaves the entry as it was. The update re-reads the entry, so a rewrite that fell back or was skipped
-  keeps `outcome = "local_fallback"` with its `fallback_reason` or `rewrite_skipped_ms`, and
+  arrives while the app is still running; a receipt after a restart leaves the entry as it was. The update
+  re-reads the entry, so a rewrite that fell back or was skipped keeps `outcome = "local_fallback"` with its `fallback_reason` or `rewrite_skipped_ms`, and
   `fallback_reason` is kept even when delivery failed. `outcome` stays
   the coarse `inserted` or `failed` that the rest of History keys on; read `summary` for what reached the
   agent. These fields hold fixed local wording and names, never an agent's reply, a credential, or an
@@ -721,7 +720,7 @@ state, and a write to it does not reload configuration.
 keyed by session id, times in seconds since 1970) is what decides which of several conversations a shared part of a name
 goes to (`AgentRecency`): one dictated to within `AgentRecency.dictatedLately`, or one the user typed in, or opened or
 renamed by voice, within `AgentRecency.usedLately`, comes before the rest. A conversation that only appeared, such as
-one an agent started, is not closer for it. A time past its window is dropped when the Agent feature starts or the file next changes. A file without
+one an agent started, is not closer for it. A time past its window is dropped when the app starts or the file next changes. A file without
 `history_seeded`, including one the first schema saved (its `first_seen` and `gone_since` are ignored), is seeded once
 from the Agent takes History recorded as sent or queued within `AgentRecency.dictatedLately`, without replacing a newer
 time. The file holds only
@@ -1203,9 +1202,9 @@ runs, and is reported like any other config file. Replacement use counts are kep
 
 Read only while the `voice_commands` flag is on. The Voice Commands mode understands
 an app-switching verb followed by a target (`VoiceCommandGrammar.focusVerbs`), `run <action> [words]`, `go back`,
-`repeat that` or `say that again` (`VoiceCommandGrammar.repeatSummary`, which replays the last spoken reply of the
-Agent feature), and `cancel` or `never mind` (`VoiceCommandGrammar.cancel`, which runs nothing, alone or as the last sentence after
-other words, `VoiceCommandGrammar.endsWithCancel`), matched against
+`repeat that` or `say that again` (`VoiceCommandGrammar.repeatSummary`, which replays the last spoken
+agent reply), and `cancel` or `never mind` (`VoiceCommandGrammar.cancel`, which runs nothing, alone or
+as the last sentence after other words, `VoiceCommandGrammar.endsWithCancel`), matched against
 the whole utterance (case and punctuation ignored, and a leading or trailing `please` ignored around a recognized
 command, though not before a sound-alike prefix; a leading "the" is dropped from an app-switching target, so
 `switch to the browser` looks for `browser`, but not from a `run` action name). The app-switching prefixes also accept
@@ -1830,7 +1829,7 @@ paste_last_dictation = ""                        # canonical chord; "" = off (de
                                                  #   front; absent = false
 ```
 
-> **`[agents.spoken_result]`** is read for replies only while the Agent feature is on. A reply of at most
+> **`[agents.spoken_result]`** sets how agent replies are reported. A reply of at most
 > `SpokenResult.verbatimWordLimit` words (counted on the reply as written, so a reply that is mostly code is
 > summarized rather than read as "code block") is spoken as it is, with markup removed, code blocks named and
 > recognized secrets hidden, without any service call; a reply with nothing left to read, such as one that is
@@ -1854,7 +1853,7 @@ paste_last_dictation = ""                        # canonical chord; "" = off (de
 > `voice`, and so does `text_only`. `text_only` is an output choice, not a speaker: it changes only how a reply, notice or
 > answer is delivered (shown on the panel instead of read aloud, with no voice loaded and no audio lowered), never which
 > replies and notices are given or in what order, and turning it off returns to the saved `voice`. It also applies to Ask modes
-> (`output = "speak"`), which read `voice` and `text_only` from this table even while the Agent feature is off.
+> (`output = "speak"`), which read `voice` and `text_only` from this table even when no agent is connected.
 > Only turns the user's own dictation started, or that the user asked from inside the agent to hear, are spoken,
 > and a conversation confirmed in front when its turn finishes is skipped without a service call unless the user asked
 > to hear it. With `enabled` on, a dictated turn that starts waiting for

@@ -35,7 +35,7 @@ enum DiscoveryReportCLI {
     }
 
     static func readLoginShell(keys: Set<String>) async {
-        ToolEnvironment.shared.turnedOn(true, keys: keys)
+        ToolEnvironment.shared.start(keys: keys)
         _ = await ToolEnvironment.shared.refresh(.settings)
     }
 

@@ -51,7 +51,6 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
     private var correctionPanel: CorrectionPanelController!
     private var agentRuntime: AgentRuntime?
     private var controlState: ControlStateServer?
-    private var observingTools = false
     private var spokenResult: SpokenResultOutput?
     private var answers: SpokenAnswerOutput?
     private var answerOnPanel = false
@@ -1034,7 +1033,12 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
                 discovery: agentIntegrations.discoveries(setups: setups, processes: processes), setups: setups,
                 legacyAgent: AgentKind.claude.id, hosts: agentIntegrations.hosts, addresses: agentIntegrations.agentAddresses,
                 hostAllowed: { [weak agents = settingsController.agents] in agents?.isTurnedOn(id: $0) ?? false })
-            setups.onChange = { [weak hub = runtime.hub] in Task { @MainActor in await hub?.rescan(wantingHosts: true) } }
+            setups.onChange = { [weak hub = runtime.hub, weak agents = settingsController.agents] in
+                Task { @MainActor in
+                    agents?.updateBackgroundToolRead()
+                    await hub?.rescan(wantingHosts: true)
+                }
+            }
             runtime.hub.onNotice = { [weak self] in self?.controller.showAgentNotice($0, request: $1, conversation: $2) }
             runtime.hub.onForget = { [weak self] in self?.controller.forgetAgentReceipt(request: $0) }
             runtime.hub.onLeftInPromptBox = { [weak self] request, conversation, handle in
@@ -1125,17 +1129,12 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
             spokenResult = spoken
             controller.spokenUpdates = spoken
             agentRuntime = runtime
-            if !observingTools {
-                observingTools = true
-                ToolEnvironment.shared.observe { [weak self] in
-                    Task { @MainActor in
-                        guard let self, self.agentRuntime != nil else { return }
-                        await self.settingsController.agents.maintain()
-                    }
-                }
+            ToolEnvironment.shared.observe { [weak agents = settingsController.agents] in
+                Task { @MainActor in await agents?.maintain() }
             }
             ToolEnvironment.shared.waitWhile { [weak self] in await MainActor.run { self?.controller?.isBusy ?? false } }
-            ToolEnvironment.shared.turnedOn(true, keys: agentIntegrations.folderVariables)
+            ToolEnvironment.shared.start(keys: agentIntegrations.folderVariables)
+            settingsController.agents.updateBackgroundToolRead()
             runtime.settingsOpen = settingsController.isOpen
             settingsController.onOpenChange = { [weak runtime] in runtime?.settingsOpen = $0 }
             controller.agents = runtime.hub
@@ -1341,6 +1340,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
             if cloudModels.isAvailable && !wasAvailable { cloudModels.aiServices.reload() }
         }
         settingsController.update(settings: updated)
+        if hostsChanged { settingsController.agents.updateBackgroundToolRead() }
     }
 
     private func excludeHistoryFromBackups(_ setting: Settings.History) {
@@ -1526,7 +1526,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
             inertReasons: inertReasons)
         menu.setSpeechModels(speechModels.rows, cloud: speechModels.cloudModels)
         let spoken = settings.agents.spokenResult
-        menu.setSpokenUpdates(available: agentRuntime != nil, on: spoken.enabled)
+        menu.setSpokenUpdates(agents: settingsController.agents, on: spoken.enabled)
     }
 
     // settings.toml decode failures (owned by AppDelegate) plus any malformed vocabulary/connection/mode

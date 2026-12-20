@@ -34,20 +34,21 @@ struct ToolEnvironmentTests {
     }
 
     private func on(_ tools: ToolEnvironment, keys: Set<String> = ["CLAUDE_CONFIG_DIR"]) {
-        tools.turnedOn(true, keys: keys)
+        tools.start(keys: keys)
+        tools.scheduleBackgroundRead(connected: true)
     }
 
-    @Test func nothingRunsWhileNoAgentIntegrationIsOn() async {
+    @Test func anUnconfiguredEnvironmentDoesNotReadTheShell() async {
         let shell = Shell()
         let tools = make(shell)
         #expect(await tools.refresh(.settings) == false)
         #expect(shell.calls.isEmpty)
     }
 
-    @Test func aMissRightAfterStartingWaitsSoLaunchNeverRunsTheShell() async {
+    @Test func aToolMissWithoutAnAgentCanReadTheShellAfterTheLaunchQuietPeriod() async {
         let shell = Shell()
         let tools = make(shell)
-        on(tools)
+        tools.start(keys: [])
         await tools.refresh(.miss)
         #expect(shell.calls.isEmpty)
         shell.now += ToolEnvironment.quietAfterStart
@@ -128,7 +129,7 @@ struct ToolEnvironmentTests {
         let shell = Shell()
         shell.replies = [(.exited(0), Self.answer(["PATH=/usr/bin", "BB_DATA_DIR=/Users/a/.bb-work", "CLAUDE_CONFIG_DIR=/x", "TOKEN=t"]))]
         let tools = make(shell)
-        tools.turnedOn(true, keys: ["BB_DATA_DIR"])
+        tools.start(keys: ["BB_DATA_DIR"])
         await tools.refresh(.settings)
         #expect(tools.state.environment?.values == ["PATH": "/usr/bin", "BB_DATA_DIR": "/Users/a/.bb-work"])
         #expect(tools.folder("BB_DATA_DIR") == "/Users/a/.bb-work")
@@ -191,21 +192,23 @@ struct ToolEnvironmentTests {
         #expect(tools.shellPath == ["/Users/a/.local/bin"])
     }
 
-    @Test func turningOffCancelsTheDeferredRead() async throws {
+    @Test func disconnectingCancelsTheDeferredRead() async throws {
         let shell = Shell()
-        final class Gate: @unchecked Sendable { var release: CheckedContinuation<Void, Never>? }
-        let gate = Gate()
+        let waiting = Signal("background shell waiting")
+        let release = Signal("background shell released")
         let tools = ToolEnvironment(
             home: "/Users/a", appEnvironment: ["PATH": "/usr/bin"], shell: "/bin/zsh", execute: shell.execute, now: { shell.now },
             makeNonce: { "n" }, modified: { _ in nil }, wait: { seconds in
-                await withCheckedContinuation { gate.release = $0 }
+                waiting.fire()
+                await release.wait()
                 shell.now += seconds
             })
         on(tools)
-        await waitFor { gate.release != nil }
-        tools.turnedOn(false)
-        gate.release?.resume()
-        try await Task.sleep(for: .milliseconds(100))
+        let scheduled = try #require(tools.backgroundRead)
+        await waiting.wait()
+        tools.scheduleBackgroundRead(connected: false)
+        release.fire()
+        await scheduled.value
         #expect(shell.calls.isEmpty)
     }
 
@@ -337,10 +340,36 @@ struct ToolEnvironmentTests {
 struct SettingsShellReadTests {
     final class Hanging: @unchecked Sendable {
         let release = DispatchSemaphore(value: 0)
+        let started = Signal("settings shell started")
         func execute(_ argv: [String], _ timeout: TimeInterval, _ environment: [String: String], _ limit: Int, _ includeErrors: Bool) -> ToolCLI.Ran {
+            started.fire()
             release.wait()
             return ToolCLI.Ran(end: .timedOut(5), output: Data())
         }
+    }
+
+    @Test func aBackgroundReadIsScheduledOnlyWithAnEnrolledConnector() throws {
+        let shell = ToolEnvironmentTests.Shell()
+        let tools = ToolEnvironment(execute: shell.execute, wait: { _ in try? await Task.sleep(for: .seconds(3600)) })
+        tools.start(keys: [])
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("ks-background-shell-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let registry = ConnectorSetupRegistry(directory: dir)
+        let connector = ClaudeConnector(
+            run: { _, _ in (0, "[]") }, version: { _ in .working("2.1.326") }, tools: tools, agentsDir: dir,
+            pluginName: "keyscribe-dev", surfaces: .builtIn, home: dir.appendingPathComponent("home"))
+        let model = AgentsSettingsModel(describeTerminal: { _ in nil }, agentsDir: dir, setups: registry, connectors: [connector], tools: tools)
+        model.updateBackgroundToolRead()
+        #expect(tools.backgroundRead == nil)
+        #expect(shell.calls.isEmpty)
+        let folder = dir.appendingPathComponent("custom").path
+        try registry.grant(agent: "claude", folder: folder)
+        model.updateBackgroundToolRead()
+        #expect(tools.backgroundRead != nil)
+        try registry.beginRemoval(agent: "claude", folder: folder)
+        model.updateBackgroundToolRead()
+        #expect(tools.backgroundRead == nil)
+        #expect(shell.calls.isEmpty)
     }
 
     @Test func openingSettingsNeverWaitsForTheLoginShell() async throws {
@@ -348,16 +377,16 @@ struct SettingsShellReadTests {
         let tools = ToolEnvironment(
             home: "/Users/a", appEnvironment: ["PATH": "/test-bin"], shell: "/bin/zsh", execute: shell.execute,
             wait: { _ in try? await Task.sleep(for: .seconds(3600)) }, isExecutable: { $0 == "/test-bin/claude" })
-        tools.turnedOn(true, keys: [])
+        tools.start(keys: [])
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("ks-settings-shell-\(UUID().uuidString)")
         let connector = ClaudeConnector(
             run: { _, _ in (0, "[]") }, version: { _ in .working("2.1.326") }, tools: tools, agentsDir: dir,
             pluginName: "keyscribe-dev", surfaces: .builtIn, home: dir.appendingPathComponent("home"))
         let model = AgentsSettingsModel(describeTerminal: { _ in nil }, agentsDir: dir, connectors: [connector], tools: tools)
+        defer { shell.release.signal(); shell.release.signal() }
         await model.refresh()
+        await shell.started.wait()
         #expect(model.connectors[0].setups[0].state == .status(.notInstalled))
         #expect(tools.state == .notRun)
-        shell.release.signal()
-        shell.release.signal()
     }
 }

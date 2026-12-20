@@ -255,8 +255,8 @@ final class MenuBarController: NSObject, NSMenuDelegate {
     }
     func setHasResult(_ hasResult: Bool) { pasteLastItem.isEnabled = hasResult }
 
-    func setSpokenUpdates(available: Bool, on: Bool) {
-        spokenUpdatesItem.isHidden = !available
+    func setSpokenUpdates(agents: AgentsSettingsModel, on: Bool) {
+        spokenUpdatesItem.isHidden = !agents.hasAnyConnection
         spokenUpdatesItem.state = on ? .on : .off
     }
 

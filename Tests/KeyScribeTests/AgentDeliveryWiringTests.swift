@@ -2388,6 +2388,21 @@ struct AgentDeliveryWiringTests {
         #expect(runner.recorded == [VoiceCommandOrigin(bundleId: "com.apple.TextEdit", pid: 42, windowId: "cg:7")])
     }
 
+    @Test func sleepingWhileGoingBackLeavesTheControllerFreeForTheNextTake() async {
+        let runner = BackRunner()
+        let rig = await rig("go back", focused: "claude:s1", voiceCommands: runner, focus: Focus())
+        defer { rig.cleanUp() }
+        runner.whileRunning = rig.controller.handleSystemSleep
+        await take(rig)
+        #expect(!rig.controller.isBusy)
+        #expect(rig.hud.states.last == .hidden)
+        #expect(!rig.hud.states.contains(.commandDone(summary: "TextEdit")))
+        runner.whileRunning = {}
+        await take(rig)
+        #expect(runner.ran.count == 2)
+        #expect(rig.hud.states.contains(.commandDone(summary: "TextEdit")))
+    }
+
     @Test func systemSleepClosesARunningTerminalScriptGateAtOnce() async {
         let rig = await rig("", focused: "claude:s1")
         defer { rig.cleanUp() }
@@ -4392,6 +4407,29 @@ struct AgentDeliveryWiringTests {
         #expect(rig.hub.handle(of: "claude:s1") == "keyscribe docs")
     }
 
+    @Test(arguments: ["Rename this session to docs", "Check on this conversation."])
+    func losingTheMicrophoneDuringTheFrontReadNeitherRenamesNorAnswers(_ transcript: String) async throws {
+        let slow = SlowFront()
+        let clock = FrontClock()
+        let rig = await rig(transcript, glance: slow, frontGrace: .seconds(30), clock: clock)
+        defer { slow.release.fire(); rig.cleanUp() }
+        rig.controller.setNextModeOverride(id: Mode.agentModeId)
+        rig.controller.handleStart()
+        await rig.controller.captureBringUpTask?.value
+        rig.controller.handleCommit()
+        let cutoff = try #require(rig.controller.agentFrontCutoff)
+        let waitingForFront = await waitFor { clock.wakes.contains(cutoff) }
+        try #require(waitingForFront)
+        rig.audio.loseCapture()
+        slow.release.fire()
+        await awaitTask(rig.controller.dictationTask, "take after losing capture")
+        #expect(rig.hub.handle(of: "claude:s1") == "keyscribe")
+        #expect(rig.hub.handle(of: "claude:s2") == "keyscribe blue")
+        #expect(!rig.hud.states.contains { if case .advisory = $0 { true } else { false } })
+        #expect(rig.hud.states.last == .hidden)
+        #expect(!rig.controller.isBusy)
+    }
+
     @Test(arguments: [
         ("Tell keyscribe rename this session to docs", "rename this session to docs"),
         ("Rename this to parseConfig", "Rename this to parseConfig"),
@@ -4616,7 +4654,23 @@ struct AgentDeliveryWiringTests {
         #expect(rig.texts == ["Open the readme and fix the typo."])
     }
 
-    @Test func turningTheFeatureOffDuringARewriteEndsTheTakeAndKeepsTheText() async {
+    @Test func anAgentTakeWithoutABridgeReportsTheFailureAndSendsAndInsertsNothing() async {
+        let rig = await rig("Run the tests.")
+        defer { rig.cleanUp() }
+        let sink = UsageWiringTests.Collected()
+        let usage = UsageChannel(sink: sink)
+        rig.controller.attach(usage: usage)
+        rig.controller.agents = nil
+        await take(rig)
+        #expect(rig.sent.isEmpty)
+        #expect(rig.captured.insertedText == nil)
+        #expect(rig.hud.states.contains(.error(message: "Agent connection is unavailable", action: nil)))
+        #expect(rig.controller.lastRecord?.outcome == .failed)
+        _ = await sink.drained(through: usage)
+        #expect(sink.takes.map(\.outcome) == [.failed(.agent)])
+    }
+
+    @Test func losingTheBridgeDuringARewriteEndsTheTakeAndKeepsTheText() async {
         var mode = agentMode()
         mode.aiRewrite = .init(connection: "c", prompt: "Tidy it.")
         let llm = HangingLLM()
@@ -4630,10 +4684,6 @@ struct AgentDeliveryWiringTests {
         rig.controller.handleCommit()
         await llm.started.wait()
 
-        var off = Settings.defaults
-        off.stt = .init(engine: "fixed", eviction: .frugal)
-        off.duringDictation = .init(otherAudio: .unchanged, keepDisplayAwake: false, sounds: false)
-        rig.controller.updateSettings(off)
         rig.controller.agents = nil
         llm.release.fire()
         await rig.controller.dictationTask?.value

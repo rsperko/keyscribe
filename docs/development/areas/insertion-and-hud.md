@@ -90,8 +90,8 @@ Read before changing text insertion, pasteboard capture or restore, selection ca
   paste holds it from its snapshot through the ⌘V and the registered restore, a selection capture through its
   restore, and a prefetch for its read. The read suspends, so without it a second paste could stage its scratch
   while the first reads, and the first would snapshot that scratch as the user's clipboard and later restore
-  dictated text. A transaction waits for a restore still pending to end at its own trigger (the target's read,
-  or `restoreMs`) rather than forcing it, since a target that reads the ⌘V late would otherwise get the user's
+  dictated text. A transaction waits for a pending restore's configured delay rather than forcing it, since a
+  target that reads the ⌘V late would otherwise get the user's
   clipboard or the next paste's text. A prefetch takes the gate itself, so a paste awaits its prefetch before
   taking the gate, never inside it. Because a paste can now wait (on its prefetch, a pending restore, or a read)
   after the take's target check, it checks again just before the keystroke whenever it waited

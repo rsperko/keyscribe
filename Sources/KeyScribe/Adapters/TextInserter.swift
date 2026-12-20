@@ -8,7 +8,7 @@ enum TextInserter {
     private static let returnKeyCode: CGKeyCode = 36
 
     private static var pendingRestore: ScratchPaste?
-    private static var pendingRestoreBackstop: Task<Bool, Never>?
+    private static var pendingRestoreTask: Task<Bool, Never>?
     private static var pendingRestoreGeneration = 0
     private static var prefetch: (pb: NSPasteboard, read: Task<PasteboardSnapshot?, Never>)?
     private static var clipboardHeld = false
@@ -30,7 +30,7 @@ enum TextInserter {
     private static var frontmostPid: pid_t? { frontmostApp() }
 
     private static func settlePendingRestore() async {
-        _ = await pendingRestoreBackstop?.value
+        _ = await pendingRestoreTask?.value
         drainPendingRestoreNow()
     }
 
@@ -403,18 +403,18 @@ enum TextInserter {
             guard !Task.isCancelled, pendingRestoreGeneration == generation else { return false }
             let restored = restoreIfScratchIntact(scratch)
             pendingRestore = nil
-            pendingRestoreBackstop = nil
+            pendingRestoreTask = nil
             logRestore(restored: restored, since: pastedAt)
             return restored
         }
-        pendingRestoreBackstop = restore
+        pendingRestoreTask = restore
         return restore
     }
 
     private static func logRestore(restored: Bool, since pastedAt: ContinuousClock.Instant) {
         let heldMs = Int((ContinuousClock.now - pastedAt) / .milliseconds(1))
         let outcome = restored ? "clipboard restored" : "restore skipped, a newer copy replaced the scratch"
-        Log.insertion.debug("paste: \(outcome, privacy: .public) trigger=backstop held=\(heldMs, privacy: .public)ms")
+        Log.insertion.debug("paste: \(outcome, privacy: .public) trigger=fixed-delay held=\(heldMs, privacy: .public)ms")
     }
 
     // Restores immediately unless a later copy replaced the scratch (changeCount moved), preserving that copy.
@@ -434,8 +434,8 @@ enum TextInserter {
     static func drainPendingRestoreNow() {
         guard let scratch = pendingRestore else { return }
         pendingRestoreGeneration &+= 1
-        pendingRestoreBackstop?.cancel()
-        pendingRestoreBackstop = nil
+        pendingRestoreTask?.cancel()
+        pendingRestoreTask = nil
         pendingRestore = nil
         restoreIfScratchIntact(scratch)
     }

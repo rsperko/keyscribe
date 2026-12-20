@@ -406,7 +406,13 @@ final class AgentsSettingsModel: ObservableObject {
     }
 
     var hasAnyConnection: Bool {
-        connectors.contains { $0.setups.contains(where: \.isEnrolled) } || hosts.contains { connector(of: $0) == nil && isTurnedOn($0) }
+        setups.setups?.setups.contains { setup in
+            !setup.removing && connectors.contains { $0.id == setup.agent }
+        } == true || hosts.contains { connector(of: $0) == nil && isTurnedOn($0) }
+    }
+
+    func updateBackgroundToolRead() {
+        tools.scheduleBackgroundRead(connected: hasAnyConnection)
     }
 
     var integrationIDs: [String] {

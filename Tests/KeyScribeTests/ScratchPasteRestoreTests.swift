@@ -145,7 +145,7 @@ struct ScratchPasteRestoreTests {
         #expect(pb.string(forType: .string) == "COPY_2")
     }
 
-    @Test func theBackstopRestoresAtTheConfiguredDelay() async throws {
+    @Test func theClipboardIsRestoredAtTheConfiguredDelay() async throws {
         let pb = makePasteboard()
         defer { pb.releaseGlobally() }
         pb.clearContents()
@@ -163,7 +163,7 @@ struct ScratchPasteRestoreTests {
         #expect(pb.string(forType: .string) == "USER_ORIGINAL")
     }
 
-    @Test func theLiveBackstopRestoresTheOriginalWithoutAnotherClipboardAction() async throws {
+    @Test func theFixedDelayRestoresTheOriginalWithoutAnotherClipboardAction() async throws {
         let pb = makePasteboard()
         defer {
             TextInserter.drainPendingRestoreNow()
@@ -174,8 +174,8 @@ struct ScratchPasteRestoreTests {
 
         let scratch = try #require(await TextInserter.beginScratchPaste("dictation", on: pb))
         let restore = await TextInserter.settleScratch(scratch, awaitSettle: false, restoreMs: 25)
-        let fromBackstop = await finishes { await restore.value }
-        try #require(fromBackstop == true, "The live backstop must restore this paste without a drain")
+        let afterDelay = await finishes { await restore.value }
+        try #require(afterDelay == true, "The fixed delay must restore this paste without a drain")
         #expect(pb.string(forType: .string) == "USER_ORIGINAL")
     }
 

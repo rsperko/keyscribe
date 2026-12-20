@@ -556,9 +556,9 @@ found too; an agent that hides what it runs can still connect once its folder ha
 
 Opened from Finder, the Dock or as a login item, KeyScribe does not start with your terminal's `PATH`. So it
 looks, in order, at a command you chose, the command a running conversation of that folder uses, the `PATH` your
-login shell sets (it runs your shell to read it only while agents are turned on: once about a minute after they start,
-waiting until you are not dictating, and again when you open the Agent settings, never at launch; anything your shell's
-startup files start is stopped with it), its own
+login shell sets (with an agent connected, it reads this in the background after a quiet minute and waits
+until you are not dictating; opening the Agent settings or a missing agent command can also prompt a read.
+Anything your shell's startup files start is stopped with it), its own
 `PATH`, and the usual install folders, including mise and asdf shims. From your shell it reads only `PATH` and
 the variables that point an agent at its folder, such as `CLAUDE_CONFIG_DIR`. The command it picks must answer `--version`; if it
 does not, the folder reads as **not working** and says why.

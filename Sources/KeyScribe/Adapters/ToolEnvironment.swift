@@ -66,7 +66,7 @@ final class ToolEnvironment: @unchecked Sendable {
     var state: ShellProbeState { lock.withLock { probe } }
     var shellPath: [String]? { state.environment?.path }
     var appPath: [String] { (appEnvironment["PATH"] ?? "").split(separator: ":").map(String.init).filter { $0.hasPrefix("/") } }
-    var isOn: Bool { lock.withLock { startedAt != nil } }
+    var backgroundRead: Task<Void, Never>? { lock.withLock { deferred } }
 
     func folder(_ key: String) -> String? { state.environment?.folder(key, home: home) }
 
@@ -78,28 +78,28 @@ final class ToolEnvironment: @unchecked Sendable {
         lock.withLock { observers.append(handler) }
     }
 
-    func turnedOn(_ on: Bool, keys wanted: Set<String> = []) {
-        let previous: Task<Void, Never>? = lock.withLock {
-            let previous = deferred
-            deferred = nil
-            if on {
-                keys = wanted
-                if startedAt == nil { startedAt = now() }
-            } else {
-                startedAt = nil
+    func start(keys wanted: Set<String>) {
+        lock.withLock {
+            keys = wanted
+            if startedAt == nil { startedAt = now() }
+        }
+    }
+
+    func scheduleBackgroundRead(connected: Bool) {
+        lock.withLock {
+            guard connected else {
+                deferred?.cancel()
+                deferred = nil
+                return
             }
-            return previous
+            guard deferred == nil else { return }
+            deferred = Task.detached { [self] in
+                await self.wait(Self.quietAfterStart)
+                let busy = self.lock.withLock { self.isBusy }
+                while !Task.isCancelled, await busy() { await self.wait(Self.busyRecheck) }
+                await self.refresh(.miss)
+            }
         }
-        previous?.cancel()
-        guard on else { return }
-        let task = Task.detached { [self] in
-            await self.wait(Self.quietAfterStart)
-            let busy = self.lock.withLock { self.isBusy }
-            while !Task.isCancelled, await busy() { await self.wait(Self.busyRecheck) }
-            guard !Task.isCancelled else { return }
-            await self.refresh(.miss)
-        }
-        lock.withLock { deferred = task }
     }
 
     func forgetFailedChecks() {
@@ -109,6 +109,7 @@ final class ToolEnvironment: @unchecked Sendable {
     @discardableResult
     func refresh(_ reason: Reason) async -> Bool {
         let (task, before): (Task<Void, Never>?, ShellEnvironment?) = lock.withLock {
+            guard !Task.isCancelled else { return (nil, nil) }
             if let running { return (running, probe.environment) }
             guard let startedAt else { return (nil, nil) }
             let at = now()
