@@ -63,6 +63,7 @@ public struct DictationRecord: Codable, Equatable, Sendable {
     public var stageMillis: [Stage: Double]
     public var fingerprints: [Boundary: TextFingerprint]
     public var audioSeconds: Double?
+    public var speechAudio: SpeechAudio?
     public var cloudInvolved: Bool
     public var redaction: Bool
     public var issuedTokenCount: Int
@@ -82,6 +83,7 @@ public struct DictationRecord: Codable, Equatable, Sendable {
         self.stageMillis = [:]
         self.fingerprints = [:]
         self.audioSeconds = nil
+        self.speechAudio = nil
         self.cloudInvolved = false
         self.redaction = false
         self.issuedTokenCount = 0
@@ -132,6 +134,15 @@ public struct DictationRecord: Codable, Equatable, Sendable {
         if let fallbackReason { parts.append("fallback=\(fallbackReason)") }
         if stoppedAtLimit { parts.append("stopped-at-limit") }
         if let error { parts.append("error=\(error)") }
+
+        if let speechAudio {
+            var speech = "speech=\(speechAudio.fate.rawValue)"
+            if let host = speechAudio.host { speech += " host=\(host)" }
+            if let seconds = speechAudio.seconds { speech += String(format: " %.1fs", seconds) }
+            if let reason = speechAudio.reason { speech += " reason=\(reason)" }
+            speech += speechAudio.textFromCloud ? " text=cloud" : " text=local"
+            parts.append(speech)
+        }
 
         return parts.joined(separator: " · ")
     }

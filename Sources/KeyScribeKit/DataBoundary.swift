@@ -1,3 +1,5 @@
+import Foundation
+
 public struct DataBoundary: Sendable {
     private enum TextDestination {
         case onThisMac
@@ -16,6 +18,19 @@ public struct DataBoundary: Sendable {
     private static let localDevice = "this Mac"
     public static let onThisMacLabel = "On \(localDevice)"
     public static let redactionLabel = "Best-effort redaction"
+    public static let cloudTranscriptionLabel = "Cloud transcription"
+    public static let audioTitle = "Audio"
+    public static let textFromTitle = "Text from"
+
+    private static let passwordFieldReason = "password field"
+    private static let tooLongReason = "too long to send"
+    public static let speechPasswordFieldLabel = "Kept on \(localDevice) — \(passwordFieldReason)"
+    public static let speechTooLongLabel = "\(onThisMacLabel) — \(tooLongReason)"
+    public static let transcribeOnThisMacLabel = "Transcribe on \(localDevice)"
+    public static let speechChoseLocalReason = "you chose \(transcribeOnThisMacLabel)"
+    public static let speechMicrophoneStoppedReason = "the microphone stopped"
+    public static let speechPromptShowingReason = "another prompt was showing"
+    public static let speechAudioPreparationReason = "the audio couldn't be prepared"
 
     private let text: TextDestination
     private let redaction: Bool
@@ -23,6 +38,14 @@ public struct DataBoundary: Sendable {
     private let replySummary: Bool
     private let sendsToAgent: Bool
     private let speechModel: String?
+    private let speechAudio: SpeechAudio?
+
+    private var audioMayHaveLeft: Bool {
+        switch speechAudio?.fate {
+        case .sent, .mayHaveBeenReceived: true
+        case .notSent, nil: false
+        }
+    }
 
     public init(history entry: HistoryEntry) {
         text = entry.cloudInvolved ? (entry.outcome == .answered ? .cloudAnswer : .cloudRewrite) : .onThisMac
@@ -31,6 +54,7 @@ public struct DataBoundary: Sendable {
         replySummary = entry.spokenReply?.connection != nil
         sendsToAgent = false
         speechModel = entry.engine
+        speechAudio = entry.speechAudio
     }
 
     public init(answering: Bool, redacted: Bool, contextCategories: [String]) {
@@ -40,6 +64,7 @@ public struct DataBoundary: Sendable {
         replySummary = false
         sendsToAgent = false
         speechModel = nil
+        speechAudio = nil
     }
 
     public init(mode: Mode) {
@@ -49,6 +74,7 @@ public struct DataBoundary: Sendable {
         replySummary = false
         sendsToAgent = mode.output == .agent
         speechModel = nil
+        speechAudio = nil
     }
 
     public var contextLabels: [String] {
@@ -62,7 +88,7 @@ public struct DataBoundary: Sendable {
     }
 
     public var badges: [String] {
-        var labels: [String] = []
+        var labels = audioMayHaveLeft ? [Self.cloudTranscriptionLabel] : []
         let redactedRequest = text != .onThisMac && redaction
         if text != .onThisMac {
             labels.append(text.label)
@@ -90,8 +116,78 @@ public struct DataBoundary: Sendable {
         return "\(text.label) via \(name)\(redactionSuffix)"
     }
 
-    public var speechLabel: String {
-        let location = "On-device"
-        return speechModel.map { "\(location) · \($0)" } ?? location
+    public var audioLabel: String {
+        guard let speechAudio else { return Self.onThisMacLabel }
+        let destination = speechAudio.host ?? speechAudio.service
+        var label: String
+        switch speechAudio.fate {
+        case .sent: label = "Sent to \(destination)"
+        case .mayHaveBeenReceived: label = "May have been received by \(destination)"
+        case .notSent: label = "Not sent"
+        }
+        if audioMayHaveLeft, let seconds = speechAudio.seconds {
+            let duration = seconds < 1 ? "<1 s" : String(format: "%.0f s", seconds.rounded())
+            label += " · \(duration)"
+        }
+        if let reason = speechAudio.reason { label += " — \(reason)" }
+        return label
+    }
+
+    public var textFromLabel: String {
+        if let speechAudio, speechAudio.textFromCloud { return speechAudio.model }
+        if let speechModel { return "\(speechModel) (on \(Self.localDevice))" }
+        return audioMayHaveLeft ? "—" : Self.onThisMacLabel
+    }
+
+    public var historyComparisonLabel: String { audioMayHaveLeft ? "Before rewrite" : Self.onThisMacLabel }
+
+    public static func speechRecordingLabel(host: String) -> String {
+        "\(cloudTranscriptionLabel) · \(host)"
+    }
+
+    public static func speechSendingLabel(host: String) -> String {
+        "Sending audio to \(host)…"
+    }
+
+    public static func speechTranscribingLabel(service: String) -> String {
+        "Transcribing with \(service)"
+    }
+
+    public static func speechRefusalReason(_ refusal: CloudTranscriptionPolicy.Refusal, service: String) -> String {
+        switch refusal {
+        case .unavailable: "cloud transcription is off"
+        case .noConnection, .connectionIssue, .modelNotOffered: "\(service) isn't set up for speech"
+        case .notPermitted: "not allowed in this build"
+        case .passwordField: passwordFieldReason
+        case .speechNotConfirmed: "speech wasn't confirmed"
+        case .tooLong: tooLongReason
+        case .offline: "no network connection"
+        case .notARealTake: "test take"
+        case .noCredential: "no sign-in for \(service)"
+        }
+    }
+
+    public static func speechEmptyReplyReason(service: String) -> String {
+        "\(service) returned no text"
+    }
+
+    public static func speechFallbackNote(_ audio: SpeechAudio) -> String? {
+        guard !audio.textFromCloud else { return nil }
+        let delivery: String
+        switch audio.fate {
+        case .sent: delivery = "Sent — \(speechEmptyReplyReason(service: audio.service))"
+        case .mayHaveBeenReceived: delivery = "Sent — may have been received"
+        case .notSent: delivery = audio.reason.map { "Not sent — \($0)" } ?? "Not sent"
+        }
+        return "\(delivery); transcribed on \(localDevice). \(audio.service) is still your speech model."
+    }
+
+    public static func speechCancelReceipt(_ audio: SpeechAudio) -> String? {
+        let destination = audio.host ?? audio.service
+        switch audio.fate {
+        case .sent: return "Cancelled — audio sent to \(destination)"
+        case .mayHaveBeenReceived: return "Cancelled — audio may have been received by \(destination)"
+        case .notSent: return nil
+        }
     }
 }

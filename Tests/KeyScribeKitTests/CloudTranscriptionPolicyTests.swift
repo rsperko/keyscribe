@@ -4,6 +4,10 @@ import Testing
 struct CloudTranscriptionPolicyTests {
     private typealias Policy = CloudTranscriptionPolicy
 
+    @Test(arguments: Policy.Refusal.allCases) func everyRefusalHasAReason(_ refusal: CloudTranscriptionPolicy.Refusal) {
+        #expect(!DataBoundary.speechRefusalReason(refusal, service: "Speech service").isEmpty)
+    }
+
     @Test func everyRefusalIsCheckedIndependentlyAndInOrder() {
         let allowed = Policy.Facts(
             available: true,

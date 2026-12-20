@@ -1452,7 +1452,7 @@ private struct HistoryDetailView: View {
         case .onThisMac:
             return ComparisonSection(
                 id: "on-this-mac",
-                title: DataBoundary.onThisMacLabel,
+                title: comparisonStageLabel(.onThisMac),
                 context: "Before any cloud rewrite",
                 from: .init(title: "Heard", role: .heard, text: texts.from),
                 to: .init(title: "Before rewrite", role: .local, text: texts.to))
@@ -1478,7 +1478,7 @@ private struct HistoryDetailView: View {
     private func comparisonStageLabel(_ stage: ComparisonStage) -> String {
         switch stage {
         case .heardInserted: "Heard -> \(resultTitle)"
-        case .onThisMac: DataBoundary.onThisMacLabel
+        case .onThisMac: DataBoundary(history: entry).historyComparisonLabel
         case .rewrite: "AI rewrite"
         }
     }
@@ -1593,7 +1593,8 @@ private struct HistoryDetailView: View {
     }
 
     private var details: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        let boundary = DataBoundary(history: entry)
+        return VStack(alignment: .leading, spacing: 12) {
             VStack(alignment: .leading, spacing: 8) {
                 Text("Privacy & processing").font(.headline)
                 if let howChosen = ModeChoiceLine.text(
@@ -1619,7 +1620,8 @@ private struct HistoryDetailView: View {
                 if showsServiceDetails(entry) {
                     detailRow(DataBoundary.redactionLabel, entry.redaction ? "Applied" : "Not applied")
                 }
-                detailRow("Speech", DataBoundary(history: entry).speechLabel)
+                detailRow(DataBoundary.audioTitle, boundary.audioLabel)
+                detailRow(DataBoundary.textFromTitle, boundary.textFromLabel)
                 if let device = entry.device {
                     detailRow("Input device", device)
                 }

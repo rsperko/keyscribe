@@ -20,9 +20,72 @@ struct DataBoundaryTests {
             let boundary = DataBoundary(history: entry)
             #expect(boundary.badges == expected)
             #expect(boundary.contextLabels == ["Preceding text shared", "App shared"])
-            #expect(boundary.speechLabel == "On-device")
-            entry.engine = "Example model"
-            #expect(DataBoundary(history: entry).speechLabel == "On-device · Example model")
+        }
+    }
+
+    @Test func historyDistinguishesAudioDeliveryFromTheModelThatWroteTheText() {
+        var entry = HistoryEntry(timestamp: Date(timeIntervalSince1970: 0), modeName: "Test", engine: "Local model",
+            heard: "", result: "", outcome: .inserted, cloudInvolved: false, redaction: false, contextCategories: [])
+        let service = "Gemini"
+        let model = "gemini-transcribe-1"
+        let host = "api.example.com"
+        let cases: [(SpeechAudio?, [String], String, String, String)] = [
+            (nil, ["On this Mac"], "On this Mac", "Local model (on this Mac)", "On this Mac"),
+            (.init(fate: .notSent, reason: "password field", service: service, model: model, textFromCloud: false),
+                ["On this Mac"], "Not sent — password field", "Local model (on this Mac)", "On this Mac"),
+            (.init(fate: .sent, host: host, seconds: 12.2, service: service, model: model, textFromCloud: true),
+                ["Cloud transcription"], "Sent to api.example.com · 12 s", model, "Before rewrite"),
+            (.init(fate: .sent, host: host, seconds: 0.8, reason: "Gemini returned no text", service: service, model: model,
+                textFromCloud: false),
+                ["Cloud transcription"], "Sent to api.example.com · <1 s — Gemini returned no text", "Local model (on this Mac)", "Before rewrite"),
+            (.init(fate: .mayHaveBeenReceived, host: host, seconds: 12, reason: "timed out", service: service, model: model,
+                textFromCloud: false),
+                ["Cloud transcription"], "May have been received by api.example.com · 12 s — timed out", "Local model (on this Mac)", "Before rewrite"),
+        ]
+        for (audio, badges, audioLabel, textLabel, comparisonLabel) in cases {
+            entry.speechAudio = audio
+            entry.engine = audio?.textFromCloud == true ? model : "Local model"
+            entry.cloudInvolved = false
+            let boundary = DataBoundary(history: entry)
+            #expect(boundary.badges == badges)
+            #expect(boundary.audioLabel == audioLabel)
+            #expect(boundary.textFromLabel == textLabel)
+            #expect(boundary.historyComparisonLabel == comparisonLabel)
+
+            entry.cloudInvolved = true
+            #expect(DataBoundary(history: entry).badges == badges.filter { $0 != "On this Mac" } + ["Cloud rewrite"])
+        }
+        entry.speechAudio = nil
+        entry.engine = nil
+        #expect(DataBoundary(history: entry).textFromLabel == "On this Mac")
+    }
+
+    @Test func cloudSpeechHUDDisclosesTheDestinationAndDistinguishesFallbackFromCancellation() {
+        let host = "api.example.com"
+        let service = "Gemini"
+        #expect(DataBoundary.speechRecordingLabel(host: host) == "Cloud transcription · api.example.com")
+        #expect(DataBoundary.speechSendingLabel(host: host) == "Sending audio to api.example.com…")
+        #expect(DataBoundary.speechTranscribingLabel(service: service) == "Transcribing with Gemini")
+        #expect(DataBoundary.speechTooLongLabel == "On this Mac — too long to send")
+        #expect(DataBoundary.speechPasswordFieldLabel == "Kept on this Mac — password field")
+        #expect(DataBoundary.transcribeOnThisMacLabel == "Transcribe on this Mac")
+
+        let cases: [(SpeechAudio.Fate, Bool, String?, String?, String?)] = [
+            (.notSent, false, "no network connection",
+                "Not sent — no network connection; transcribed on this Mac. Gemini is still your speech model.", nil),
+            (.mayHaveBeenReceived, false, "timed out",
+                "Sent — may have been received; transcribed on this Mac. Gemini is still your speech model.",
+                "Cancelled — audio may have been received by api.example.com"),
+            (.sent, false, DataBoundary.speechEmptyReplyReason(service: service),
+                "Sent — Gemini returned no text; transcribed on this Mac. Gemini is still your speech model.",
+                "Cancelled — audio sent to api.example.com"),
+            (.sent, true, nil, nil, "Cancelled — audio sent to api.example.com"),
+        ]
+        for (fate, textFromCloud, reason, fallback, receipt) in cases {
+            let audio = SpeechAudio(fate: fate, host: fate == .notSent ? nil : host, reason: reason,
+                service: service, model: "gemini-transcribe-1", textFromCloud: textFromCloud)
+            #expect(DataBoundary.speechFallbackNote(audio) == fallback)
+            #expect(DataBoundary.speechCancelReceipt(audio) == receipt)
         }
     }
 

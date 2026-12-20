@@ -24,6 +24,17 @@ struct HistoryEntryCodecTests {
         #expect(decoded == entry)
     }
 
+    @Test func speechAudioRoundTripsUnderItsOnDiskKey() throws {
+        var entry = sampleEntry()
+        entry.engine = "Local model"
+        entry.speechAudio = .init(fate: .mayHaveBeenReceived, host: "api.example.com", seconds: 2.5, reason: "timed out",
+            service: "Speech service", model: "speech-model", textFromCloud: false)
+        let line = try entry.jsonLine()
+        #expect(line.contains("\"speech_audio\":"))
+        #expect(line.contains("\"fate\":\"may_have_been_received\""))
+        #expect(try HistoryEntry(jsonLine: line) == entry)
+    }
+
     @Test func supportFieldsRoundTripUnderTheirOnDiskKeys() throws {
         var entry = sampleEntry()
         entry.appVersion = "0.9.2 (812)"
@@ -62,6 +73,8 @@ struct HistoryEntryCodecTests {
         #expect(decoded.modeChoice == nil)
         #expect(decoded.routedPhrase == nil)
         #expect(decoded.triggerKey == nil)
+        #expect(decoded.speechAudio == nil)
+        #expect(try !decoded.jsonLine().contains("\"speech_audio\""))
     }
 
     @Test func aVoiceCommandRoundTripsWithItsFailureReason() throws {

@@ -79,6 +79,27 @@ struct DictationRecordTests {
         #expect(!summary.contains("⟦"))
     }
 
+    @Test func humanSummaryReportsSpeechDeliveryWithoutTranscriptText() {
+        var r = sampleRecord()
+        let original = r.humanSummary()
+        let cases: [(SpeechAudio, String)] = [
+            (.init(fate: .sent, host: "api.example.com", seconds: 12, service: "Speech service", model: "speech-model",
+                textFromCloud: true), "speech=sent host=api.example.com 12.0s text=cloud"),
+            (.init(fate: .mayHaveBeenReceived, host: "api.example.com", reason: "timed out", service: "Speech service",
+                model: "speech-model", textFromCloud: false), "speech=may_have_been_received host=api.example.com reason=timed out text=local"),
+            (.init(fate: .notSent, reason: "password field", service: "Speech service", model: "speech-model", textFromCloud: false),
+                "speech=not_sent reason=password field text=local"),
+        ]
+        for (audio, expected) in cases {
+            r.speechAudio = audio
+            let summary = r.humanSummary()
+            #expect(summary == original + " · " + expected)
+            #expect(!summary.localizedCaseInsensitiveContains("hello"))
+            #expect(!summary.contains("world"))
+            #expect(!summary.contains("⟦"))
+        }
+    }
+
     @Test func humanSummaryReportsHashesTimingsAndMetadata() {
         let r = sampleRecord()
         let summary = r.humanSummary()

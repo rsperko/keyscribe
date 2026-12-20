@@ -117,8 +117,8 @@ public struct HistoryEntry: Codable, Equatable, Sendable {
     public var id: String?
     public var timestamp: Date
     public var modeName: String
-    // Display name of the STT engine that produced `heard`. nil on older entries (detail shows "On-device").
     public var engine: String?
+    public var speechAudio: SpeechAudio?
     // Human-readable name of the input device this dictation actually recorded from (the truly-bound
     // device, not the preferred selection — a disconnected preferred mic falls back to the default here).
     // Recorded so a "my transcripts got worse" report can be traced to the mic. nil on older entries.
@@ -180,6 +180,7 @@ public struct HistoryEntry: Codable, Equatable, Sendable {
         case timestamp
         case modeName = "mode"
         case engine
+        case speechAudio = "speech_audio"
         case device
         case heard
         case transformed
@@ -216,7 +217,8 @@ public struct HistoryEntry: Codable, Equatable, Sendable {
     }
 
     public init(
-        id: String? = nil, timestamp: Date, modeName: String, engine: String? = nil, device: String? = nil,
+        id: String? = nil, timestamp: Date, modeName: String, engine: String? = nil, speechAudio: SpeechAudio? = nil,
+        device: String? = nil,
         heard: String, transformed: String? = nil,
         result: String, outcome: Outcome,
         cloudInvolved: Bool, redaction: Bool, contextCategories: [String],
@@ -229,6 +231,7 @@ public struct HistoryEntry: Codable, Equatable, Sendable {
         self.timestamp = timestamp
         self.modeName = modeName
         self.engine = engine
+        self.speechAudio = speechAudio
         self.device = device
         self.heard = heard
         self.transformed = transformed
