@@ -126,11 +126,8 @@ struct CloudSpeechModelsTests {
         let available = flag && hasUploader
         #expect(cloud.isAvailable == available)
         #expect((cloud.current != nil) == available)
-        #expect((!cloud.presets.isEmpty) == available)
         #expect(ai.isUnused(service) == !available)
         if !available {
-            cloud.useOnThisMac()
-            cloud.delete(service.id)
             await cloud.test(service.id)
             #expect(!changed)
             #expect(await uploader.credentialReads == 0)
@@ -230,14 +227,12 @@ struct CloudSpeechModelsTests {
                               markInstalled: { _ in }, markRemoved: { _ in }, modelStatus: { _ in nil })
         }
         let only = makeModel(failed: ["apple"])
-        only.syncCloudAvailability(true)
         only.requestDelete("parakeet")
         #expect(only.pendingDeleteBlockReason == "Cloud speech needs a model on this Mac as its backup. A small one, such as Apple Speech, is enough.")
         only.confirmDelete()
         #expect(only.modelOperationOwner == nil)
         #expect(only.isEngineUsable("parakeet"))
         let multiple = makeModel(failed: [])
-        multiple.syncCloudAvailability(true)
         multiple.requestDelete("parakeet")
         #expect(multiple.pendingDeleteBlockReason == nil)
         #expect(multiple.pendingReplacementBackupName == "Apple Speech")
@@ -366,7 +361,6 @@ struct CloudSpeechModelsTests {
         })
         defer { cloud = nil }
         speech.attachCloudModels(cloud)
-        speech.syncCloudAvailability(cloud.isAvailable)
         var changes = 0
         let subscription = speech.objectWillChange.sink { changes += 1 }
         defer { subscription.cancel() }
@@ -529,6 +523,53 @@ struct CloudSpeechModelsTests {
         #expect(await uploader.sent.count == 1)
         #expect(cloud.testStates[service.id] == nil)
         #expect(settings.stt.cloudModels.isEmpty)
+    }
+
+    @Test(arguments: [false, true], ["pick local", "delete backup", "delete service", "edit destination"])
+    func savedChoiceRulesDoNotDependOnTheFlag(enabled: Bool, action: String) throws {
+        let (directory, repository) = makeRepository()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        var service = connection(.openaiCompatible)
+        service.baseUrl = "https://speech.test/v1"
+        try repository.upsertConnection(service)
+        let ai = AIServiceSettingsModel(repository: repository, permits: { _ in true }, deleteAPIKey: { _ in true })
+        var settings = enabledSettings()
+        settings.features.setEnabled(enabled, for: .cloudTranscription)
+        settings.stt.engine = "parakeet"
+        let choice = CloudSpeechChoice(connection: service.id, model: "whisper")
+        settings.stt.cloud = choice
+        var cloud: CloudSpeechModelsModel!
+        cloud = CloudSpeechModelsModel(settings: settings, aiServices: ai, uploader: Uploader(), isLocalUsable: { _ in true },
+                                       apply: { settings.stt = $0; cloud.sync(settings) })
+        defer { cloud = nil }
+        let local = SpeechModelsModel(activeId: "parakeet", stt: settings.stt, download: { _, _ in }, verify: { _ in .skipped },
+                                     evictEngine: { _ in }, onActiveChange: { _ in }, onDictionaryMatchingChange: { _ in },
+                                     initialInstalledIds: ["parakeet"], initialFailedIds: ["apple"], modelStatus: { _ in nil })
+        local.attachCloudModels(cloud)
+        AppDelegate.wireLocalSpeechSelection(local, select: AppDelegate.speechEngineSelection(
+            read: { settings.stt }, apply: { settings.stt = $0 }))
+        switch action {
+        case "pick local": local.select("parakeet")
+        case "delete backup": #expect(local.deleteBlockReason(for: "parakeet") != nil)
+        case "delete service": #expect(ai.delete(service))
+        default:
+            service.baseUrl = "https://speech.test/v2"
+            #expect(ai.update(service, apiKey: nil))
+        }
+        #expect(settings.stt.cloud == (action == "delete backup" ? choice : nil))
+        #expect(settings.stt.cloudModels == (["pick local", "delete backup"].contains(action) ? [choice] : []))
+    }
+
+    @Test func addingAServiceDoesNotMintAnIdStillNamedBySpeech() throws {
+        let (directory, repository) = makeRepository()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        var settings = Settings.defaults
+        settings.stt.cloud = .init(connection: "gemini", model: "gemini-transcribe-1")
+        settings.stt.saveCloudModel(.init(connection: "gemini-2", model: "gemini-transcribe-1"))
+        try SettingsStore.write(settings, to: directory)
+        let ai = AIServiceSettingsModel(repository: repository, permits: { _ in true })
+        #expect(repository.connectionID(for: "Gemini", reusing: "gemini") == "gemini-3")
+        #expect(ai.addConnection(preset: AIServiceCatalog.gemini, model: "rewrite")?.id == "gemini-3")
     }
 
     private func makeRepository() -> (URL, ConfigRepository) {

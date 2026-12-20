@@ -32,6 +32,18 @@ final class ConfigRepository {
     private let selfWriteGate: ConfigSelfWriteGate
     let replacementUsage: ReplacementUsageStore?
     var onChange: (() -> Void)?
+    var speechConnectionIDs: () -> [String] = { [] }
+
+    func connectionID(for name: String, reusing requested: String? = nil) -> String {
+        let existing = ConnectionStore.loadOrDefault(supportDir: supportDir).connections.map(\.id)
+        var reserved = speechConnectionIDs()
+        if case .loaded(let settings) = SettingsStore.load(supportDir: supportDir) {
+            reserved += settings.stt.cloudModels.map(\.connection)
+        }
+        if let requested, existing.contains(requested) || !reserved.contains(requested) { return requested }
+        return ConnectionStore.newID(for: name, existing: existing + reserved)
+    }
+
     // In-app observers (beyond the host's `onChange`) that re-read from disk when any surface writes config —
     // notably the Settings pane models, whose drafts would otherwise clobber a term the correction panel
     // routed into a mode while the pane was open.

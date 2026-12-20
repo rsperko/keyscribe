@@ -145,6 +145,11 @@ final class AIServiceSettingsModel: ObservableObject {
                                hasSpeechModel: savedSpeechModel(for: connection) != nil)
     }
 
+    func speechDestinationCaption(for connection: Connection) -> String? {
+        guard savedSpeechModel(for: connection) != nil else { return nil }
+        return "If this is your current speech model, changing its destination moves speech to \(backupName) on this Mac until you set it up again."
+    }
+
     func speechDestinationWarning(from connection: Connection, to updated: Connection) -> String? {
         guard connection.changesSpeechDestination(to: updated), isCurrentSpeechModel(connection) else { return nil }
         return "Speech switches to \(backupName) on this Mac."
@@ -340,7 +345,7 @@ final class AIServiceSettingsModel: ObservableObject {
 
     func addConnection(preset: ConnectionPreset, model: String) -> Connection? {
         let existing = connections
-        let id = ConnectionStore.newID(for: preset.name, existing: existing.map(\.id))
+        let id = repository.connectionID(for: preset.name)
         var connection = Connection(
             id: id,
             name: uniqueName(preset.name, existing: existing),
@@ -606,6 +611,7 @@ struct AIServiceSettingsView: View {
                 reasoningSummary: model.reasoningSummary(for: connection.id),
                 onUpdate: { model.update($0, apiKey: $1) },
                 onBoundaryUpdate: model.updateAcrossCredentialBoundary,
+                speechDestinationCaption: model.speechDestinationCaption(for: connection),
                 speechDestinationWarning: { model.speechDestinationWarning(from: connection, to: $0) },
                 onFetchModels: { connection, apiKey in
                     Task { await model.fetchModels(for: connection, apiKey: apiKey) }
@@ -730,6 +736,7 @@ struct AIServiceEditor: View {
     var autofocusName = false
     let onUpdate: (Connection, String?) -> Void
     let onBoundaryUpdate: (Connection) -> Bool
+    let speechDestinationCaption: String?
     let speechDestinationWarning: (Connection) -> String?
     let onFetchModels: (Connection, String?) -> Void
     let onTest: () -> Void
@@ -757,6 +764,7 @@ struct AIServiceEditor: View {
         autofocusName: Bool = false,
         onUpdate: @escaping (Connection, String?) -> Void,
         onBoundaryUpdate: @escaping (Connection) -> Bool,
+        speechDestinationCaption: String? = nil,
         speechDestinationWarning: @escaping (Connection) -> String? = { _ in nil },
         onFetchModels: @escaping (Connection, String?) -> Void,
         onTest: @escaping () -> Void,
@@ -780,6 +788,7 @@ struct AIServiceEditor: View {
         self.autofocusName = autofocusName
         self.onUpdate = onUpdate
         self.onBoundaryUpdate = onBoundaryUpdate
+        self.speechDestinationCaption = speechDestinationCaption
         self.speechDestinationWarning = speechDestinationWarning
         self.onFetchModels = onFetchModels
         self.onTest = onTest
@@ -805,6 +814,7 @@ struct AIServiceEditor: View {
                 usedForSpeech: usedForSpeech,
                 speechModel: speechModel,
                 hasSavedSpeechModel: hasSavedSpeechModel,
+                speechDestinationCaption: speechDestinationCaption,
                 speech: speech,
                 testState: testState,
                 reasoningSummary: reasoningSummary,

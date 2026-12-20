@@ -41,7 +41,7 @@ struct AIServiceConnector {
     func connect(draft: AIConnectionDraft, reusingId: String?) async -> Result {
         let existing = ConnectionStore.loadOrDefault(supportDir: supportDir).connections
         let name = draft.name.trimmingCharacters(in: .whitespacesAndNewlines)
-        let id = reusingId ?? ConnectionStore.newID(for: name, existing: existing.map(\.id))
+        let id = repository.connectionID(for: name, reusing: reusingId)
         let replaced = existing.first { $0.id == id }
         let keyRef = replaced.map { Self.freshKeyRef(replacing: $0.keyRef) } ?? "keyscribe.llm.\(id)"
         let connection = draft.connection(id: id, keyRef: keyRef)

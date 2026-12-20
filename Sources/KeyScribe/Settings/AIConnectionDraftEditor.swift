@@ -16,6 +16,7 @@ struct AIConnectionDraftEditor: View {
     var usedForSpeech = false
     var speechModel: String? = nil
     var hasSavedSpeechModel = false
+    var speechDestinationCaption: String? = nil
     var speech: CloudSpeechEditorContent? = nil
     let testState: ConnectionTestState?
     var reasoningSummary: String? = nil
@@ -275,7 +276,7 @@ struct AIConnectionDraftEditor: View {
         serviceTypeRow
     }
 
-    private var serviceTypeRow: some View {
+    @ViewBuilder private var serviceTypeRow: some View {
         HStack {
             Text("Service type")
             Spacer()
@@ -288,6 +289,11 @@ struct AIConnectionDraftEditor: View {
             .frame(maxWidth: 230, alignment: .trailing)
             .accessibilityIdentifier(AccessibilityID.Settings.AI.Editor.provider)
         }
+        destinationCaption
+    }
+
+    @ViewBuilder private var destinationCaption: some View {
+        if let speechDestinationCaption { Text(speechDestinationCaption).font(.caption).foregroundStyle(.secondary) }
     }
 
     // Lineup plus the draft's current preset — a connection that resolved to a preset this build's catalog
@@ -310,6 +316,7 @@ struct AIConnectionDraftEditor: View {
         VStack(alignment: .leading, spacing: 4) {
             textRow("Base URL", value: draft.baseURL, prompt: "Required", validation: UserInputValidation.endpointIssue) { draft.baseURL = $0 }
                 .accessibilityIdentifier(AccessibilityID.Settings.AI.Editor.baseURL)
+            destinationCaption
             Text(presentation == .speech ? "Example: http://192.168.1.20:8000/v1" : "Example: http://127.0.0.1:11234/v1")
                 .font(.caption).foregroundStyle(.secondary)
             if draft.baseURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {

@@ -238,6 +238,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         configRepository = ConfigRepository(
             supportDir: KeyScribePaths.supportDir, config: config, selfWriteGate: selfWriteGate,
             replacementUsage: replacementUsage)
+        configRepository.speechConnectionIDs = { [weak self] in self?.settings.stt.cloudModels.map(\.connection) ?? [] }
         configRepository.reconcileReplacementUsage()
         configRepository.onChange = { [weak self] in
             // A mode write can change enable state or trigger key, so re-register bindings. The FSEvents
@@ -466,8 +467,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
             applyBeforeConnectionChange: { [weak self] in self?.setSTTBeforeConnectionChange($0) == true },
             apply: { [weak self] in self?.setSTT($0) })
         speechModels.attachCloudModels(cloudModels)
-        speechModels.syncCloudAvailability(cloudModels.isAvailable)
-        speechModels.onLocalSelection = { [weak self] in self?.selectLocalEngine($0) }
+        Self.wireLocalSpeechSelection(speechModels) { [weak self] in self?.selectSpeechEngine($0, $1) }
         configRepository.addChangeObserver { [weak self, weak cloudModels] in
             guard let cloudModels, cloudModels.isAvailable else { return }
             cloudModels.aiServices.reload()
@@ -888,11 +888,11 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     static func speechEngineSelection(
-        read: @escaping () -> Settings.STT, cloudAvailable: @escaping () -> Bool, apply: @escaping (Settings.STT) -> Void
+        read: @escaping () -> Settings.STT, apply: @escaping (Settings.STT) -> Void
     ) -> (String, Bool) -> Void {
         { id, pickedLocal in
             var stt = read()
-            if pickedLocal && cloudAvailable() { stt.useLocalModel(id) }
+            if pickedLocal { stt.useLocalModel(id) }
             else { stt.setBackup(id) }
             apply(stt)
         }
@@ -900,12 +900,13 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private lazy var selectSpeechEngine = Self.speechEngineSelection(
         read: { [unowned self] in settings.stt },
-        cloudAvailable: { [unowned self] in speechModels.cloudModels?.isAvailable == true },
         apply: { [unowned self] in setSTT($0) })
 
     private func setEngine(_ id: String) { selectSpeechEngine(id, false) }
 
-    private func selectLocalEngine(_ id: String) { selectSpeechEngine(id, true) }
+    static func wireLocalSpeechSelection(_ model: SpeechModelsModel, select: @escaping (String, Bool) -> Void) {
+        model.onLocalSelection = { select($0, true) }
+    }
 
     private func setSTT(_ stt: Settings.STT) {
         guard stt != settings.stt else { return }
@@ -1366,7 +1367,6 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         if let cloudModels = speechModels.cloudModels {
             let wasAvailable = cloudModels.isAvailable
             cloudModels.sync(updated)
-            speechModels.syncCloudAvailability(cloudModels.isAvailable)
             if cloudModels.isAvailable && !wasAvailable { cloudModels.aiServices.reload() }
         }
         settingsController.update(settings: updated)

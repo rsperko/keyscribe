@@ -92,7 +92,6 @@ final class SpeechModelsModel: ObservableObject {
         for waiter in waiters { waiter.resume() }
     }
 
-    @Published private var cloudIsAvailable = false
     private(set) var cloudModels: CloudSpeechModelsModel?
     private var cloudChanges: AnyCancellable?
 
@@ -102,22 +101,17 @@ final class SpeechModelsModel: ObservableObject {
             .sink { [weak self] in self?.objectWillChange.send() }
     }
 
-    var cloudModelIsCurrent: Bool { cloudIsAvailable && cloudModels?.current != nil }
-
-    func syncCloudAvailability(_ available: Bool) {
-        guard cloudIsAvailable != available else { return }
-        cloudIsAvailable = available
-    }
+    var cloudModelIsCurrent: Bool { cloudModels?.current != nil }
 
     func deleteBlockReason(for id: String) -> String? {
-        guard cloudIsAvailable, stt.cloud != nil, set.deletionConsequence(id) == .confirmLeavesNoUsableEngine else { return nil }
+        guard stt.cloud != nil, set.deletionConsequence(id) == .confirmLeavesNoUsableEngine else { return nil }
         return "Cloud speech needs a model on this Mac as its backup. A small one, such as Apple Speech, is enough."
     }
 
     var pendingDeleteBlockReason: String? { pendingDeleteId.flatMap(deleteBlockReason(for:)) }
 
     var pendingReplacementBackupName: String? {
-        guard cloudIsAvailable, stt.cloud != nil, let id = pendingDeleteId,
+        guard stt.cloud != nil, let id = pendingDeleteId,
               set.deletionConsequence(id) == .confirmActive else { return nil }
         var after = set
         after.delete(id)

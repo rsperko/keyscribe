@@ -95,7 +95,6 @@ final class CloudSpeechModelsModel: ObservableObject {
     }
 
     var presets: [ConnectionPreset] {
-        guard isAvailable else { return [] }
         var seen: Set<String> = []
         return (AIServiceCatalog.all + [AIServiceCatalog.custom]).filter {
             CloudSpeechModels.shape(for: $0.provider) != nil && !$0.isManaged && seen.insert($0.id).inserted
@@ -103,13 +102,11 @@ final class CloudSpeechModelsModel: ObservableObject {
     }
 
     var existingConnections: [Connection] {
-        guard isAvailable else { return [] }
         let listed = Set(rows.map(\.id))
         return connections.filter { CloudSpeechModels.shape(for: $0.provider) != nil && !listed.contains($0.id) }
     }
 
     var savedModels: [Row] {
-        guard isAvailable else { return [] }
         return stt.cloudModels.compactMap { choice in
             guard let connection = connection(choice.connection) else { return nil }
             return Row(connection: connection, choice: choice, isSaved: true)
@@ -118,14 +115,13 @@ final class CloudSpeechModelsModel: ObservableObject {
 
     var rows: [Row] {
         let saved = savedModels
-        guard isAvailable else { return [] }
         return saved + connections.compactMap { connection in
             guard let model = drafts[connection.id], !saved.contains(where: { $0.id == connection.id }) else { return nil }
             return Row(connection: connection, choice: .init(connection: connection.id, model: model), isSaved: false)
         }
     }
 
-    var current: Row? { savedModels.first { $0.choice == stt.cloud } }
+    var current: Row? { isAvailable ? savedModels.first { $0.choice == stt.cloud } : nil }
     var currentConnectionName: String? { current?.connection.name }
     var backupID: String { stt.engine }
     var backupName: String { SpeechModelCatalog.entry(for: stt.engine)?.displayName ?? stt.engine }
@@ -202,7 +198,7 @@ final class CloudSpeechModelsModel: ObservableObject {
     }
 
     func setModel(_ value: String, for id: String) {
-        guard isAvailable, let connection = connection(id), CloudSpeechModels.shape(for: connection.provider) != nil else { return }
+        guard let connection = connection(id), CloudSpeechModels.shape(for: connection.provider) != nil else { return }
         let model = value.trimmingCharacters(in: .whitespacesAndNewlines)
         if let offered = CloudSpeechModels.offered(for: connection.provider) {
             guard offered.contains(model) else { return }
@@ -242,17 +238,16 @@ final class CloudSpeechModelsModel: ObservableObject {
     }
 
     func useOnThisMac() {
-        guard isAvailable else { return }
         update { $0.useOnThisMac() }
     }
 
     func setBackup(_ id: String) {
-        guard isAvailable, stt.cloud != nil, isLocalUsable(id) else { return }
+        guard stt.cloud != nil, isLocalUsable(id) else { return }
         update { $0.setBackup(id) }
     }
 
     func deleteEffect(for id: String) -> DeleteEffect? {
-        guard isAvailable, rows.contains(where: { $0.id == id }), let connection = connection(id) else { return nil }
+        guard rows.contains(where: { $0.id == id }), let connection = connection(id) else { return nil }
         return DeleteEffect(removesConnection: aiServices.canDeleteWithCloudModel(connection),
                             switchesToBackup: stt.cloud?.connection == id ? backupName : nil)
     }

@@ -287,7 +287,10 @@ Where S3 and S4 differ from the sections above, this list wins.
 - **The destination is the edit:** an in-app edit that changes a connection's provider or Base URL removes its cloud
   model and, if current, switches speech to the Backup; a typed model's name stays as the draft for a new test. A
   name-only or key-only edit keeps it. Deleting a connection removes its cloud model whether or not the feature is
-  available. No tested endpoint is stored.
+  available. Both editors warn under the destination fields. No tested endpoint is stored; out-of-app edits
+  are used as written, and newly created connections cannot reuse an id still named by speech settings.
+- **Local selection and Backup protection:** picking a local model clears the saved cloud choice, and the last
+  usable Backup cannot be deleted while a saved cloud choice is current, even with the feature off.
 - **Delete Cloud Model** also removes its sign-in only when no mode uses it and it has no rewrite model.
 - **Menu:** cloud items whose setup is incomplete are disabled; the menu and the Settings button share one check.
 - **Without the seam** nothing cloud shows, the Experimental toggle included, and the usage settings snapshot omits the

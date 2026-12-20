@@ -259,7 +259,6 @@ final class SpeechModelsModelTests: XCTestCase {
         let recorder = Recorder()
         let model = makeModel(recorder: recorder, activeId: "parakeet", installedIds: ["parakeet"],
                               initialFailedIds: ["apple"], deferWhileBusy: { recorder.deferred.append($0) })
-        model.syncCloudAvailability(true)
         model.requestDelete("parakeet")
         model.confirmDelete()
         await waitUntil({ recorder.deferred.count == 1 }, "removal deferred")
@@ -277,10 +276,10 @@ final class SpeechModelsModelTests: XCTestCase {
         var stt = Settings.defaults.stt
         let cloud = CloudSpeechChoice(connection: "speech", model: "gpt-transcribe")
         stt.cloud = cloud
-        let select = AppDelegate.speechEngineSelection(read: { stt }, cloudAvailable: { true }, apply: { stt = $0 })
+        let select = AppDelegate.speechEngineSelection(read: { stt }, apply: { stt = $0 })
         let recorder = Recorder()
         let model = makeModel(recorder: recorder, onActiveChange: { select($0, false) })
-        model.onLocalSelection = { select($0, true) }
+        AppDelegate.wireLocalSpeechSelection(model, select: select)
         select("parakeet", false)
         XCTAssertEqual(stt.engine, "parakeet")
         XCTAssertEqual(stt.cloud, cloud)

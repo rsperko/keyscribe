@@ -41,6 +41,7 @@ struct CloudSpeechModelEditor: View {
             modelDiscoveryState: nil,
             onUpdate: { services.update($0, apiKey: $1) },
             onBoundaryUpdate: services.updateAcrossCredentialBoundary,
+            speechDestinationCaption: services.speechDestinationCaption(for: row.connection),
             speechDestinationWarning: { services.speechDestinationWarning(from: row.connection, to: $0) },
             onFetchModels: { _, _ in },
             onTest: { [cloud, id = row.id] in Task { await cloud.test(id) } },
