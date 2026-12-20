@@ -28,6 +28,7 @@ final class DictationController {
     private let rewriter: TakeRewrite
     private let engines: EngineKeeper
     private let audio: AudioCapturing
+    private let removeCapture: @Sendable (URL) -> Void
     private let presenceDetector: SpeechPresenceDetecting
     private let insert: (InsertionDecision, Mode.Insertion, ClipboardPaste, String, Bool) async -> Bool
     private let submitKey: (Mode.Submit) async -> Void
@@ -385,6 +386,7 @@ final class DictationController {
         hud: HUDPresenting?,
         permits: @escaping @Sendable (Connection) -> Bool,
         audio: AudioCapturing? = nil,
+        removeCapture: @escaping @Sendable (URL) -> Void = TakeAudio.unlink,
         presenceDetector: SpeechPresenceDetecting? = nil,
         effects: DuringDictationEffects? = nil,
         insert: @escaping (InsertionDecision, Mode.Insertion, ClipboardPaste, String, Bool) async -> Bool = TextInserter.perform,
@@ -430,6 +432,7 @@ final class DictationController {
         self.hud = HUDChannel(hud: hud)
         self.agentOutput = AgentOutput(hud: self.hud, reporter: self.reporter)
         self.audio = audio ?? AudioCapture()
+        self.removeCapture = removeCapture
         self.presenceDetector = presenceDetector ?? SpeechPresenceDetector(modelsDir: KeyScribePaths.modelsDir)
         self.effects = effects ?? DuringDictationEffects()
         self.insert = insert
@@ -1143,7 +1146,7 @@ final class DictationController {
                 return
             }
             if releaseProbe != nil, Task.isCancelled {
-                try? FileManager.default.removeItem(at: url)
+                self.removeCapture(url)
                 return
             }
             // The writer already produced this capture's PCM; a sample-capable engine takes it directly
@@ -1170,11 +1173,11 @@ final class DictationController {
             }
             let reading = await self.presenceReading(samples: samples, url: url)
             if releaseProbe != nil, Task.isCancelled {
-                try? FileManager.default.removeItem(at: url)
+                self.removeCapture(url)
                 return
             }
             if reading.presence == .noSpeech {
-                try? FileManager.default.removeItem(at: url)
+                self.removeCapture(url)
                 if Task.isCancelled { return }
                 // A take whose mic died before any speech landed reads as silence here. "No speech detected"
                 // would blame the user for a hardware failure, so the real cause wins.
@@ -1502,7 +1505,7 @@ final class DictationController {
 
     private func finishCanceledBringUp(stopAudio: Bool) {
         if stopAudio, let url = audio.stop() {
-            try? FileManager.default.removeItem(at: url)
+            removeCapture(url)
         }
         finish(machine: .cancel, cue: nil, state: nil)
         droppingPress = false
@@ -1677,7 +1680,7 @@ final class DictationController {
         // commit and fold the result in before the rewrite and history read it (X-1). Started here so the AX
         // walk overlaps transcription; awaited just before Phase-B, so it costs no user-visible latency.
         if releaseProbe != nil, !ownsTake(identity) {
-            try? FileManager.default.removeItem(at: url)
+            removeCapture(url)
             return
         }
         let commitSecureProbe = releaseProbe ?? Task { @MainActor [snapshotAsync] in await snapshotAsync().isSecureField }
@@ -1685,7 +1688,8 @@ final class DictationController {
             guard let self else { return false }
             return self.ownsTake(identity) && self.machine.state == .transcribing
         })
-        let audio = TakeAudio(url: url, audioSeconds: audioSeconds, samples: samples, reading: reading, sampleRate: sampleRate)
+        let audio = TakeAudio(url: url, audioSeconds: audioSeconds, samples: samples, reading: reading, sampleRate: sampleRate,
+                              removeCapture: removeCapture)
         let raw: String
         building.audioSeconds = audioSeconds
         let outcome = await transcriptSource.acquire(audio, modeSettled: !transcribesWithoutTheMode, release: release)
@@ -2511,7 +2515,7 @@ final class DictationController {
         // Mid-recording stop() hands back the live capture file; nothing downstream will run, so delete
         // it here (the transcript source owns cleanup once a commit has handed the URL off, when stop()
         // returns nil). Otherwise every press-then-cancel leaks a temp WAV until the OS reclaims it.
-        if let url = audio.stop() { try? FileManager.default.removeItem(at: url) }
+        if let url = audio.stop() { removeCapture(url) }
         finish(machine: .cancel, cue: .cancel, state: .hidden)
     }
 

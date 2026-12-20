@@ -80,9 +80,9 @@ struct CloudSpeechUploaderTests {
                                    tokenCommandRunner: { _ in "test-token" }, tokenCache: TokenCommandCache(), isOnline: { true })
     }
 
-    @Test func onlyAConfirmedUnsatisfiedPathIsOffline() {
+    @Test func anUnknownOrUnsatisfiedPathIsOffline() {
         let path = CloudSpeechPathStatus()
-        #expect(path.isOnline)
+        #expect(!path.isOnline)
         path.update(.unsatisfied)
         #expect(!path.isOnline)
         path.update(.requiresConnection)

@@ -283,6 +283,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         CaptureArchive.publish(settings.audio)
         CaptureArchive.applyRetention()
         let scriptedCapture = KeyScribePaths.allowsDevelopmentTools ? ScriptedCapture(AudioCapture()) : nil
+        cloudSpeech?.startNetworkMonitor()
         controller = DictationController(
             settings: settings, provider: provider, config: config, history: history,
             replacementUsage: replacementUsage, hud: hud,

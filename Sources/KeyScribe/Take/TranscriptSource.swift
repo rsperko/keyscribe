@@ -7,14 +7,21 @@ struct TakeAudio: Sendable {
     let samples: [Float]?
     let reading: SpeechPresenceReading?
     let sampleRate: Int
+    private let removeCapture: @Sendable (URL) -> Void
 
-    init(url: URL, audioSeconds: Double?, samples: [Float]?, reading: SpeechPresenceReading?, sampleRate: Int = 0) {
+    init(url: URL, audioSeconds: Double?, samples: [Float]?, reading: SpeechPresenceReading?, sampleRate: Int = 0,
+         removeCapture: @escaping @Sendable (URL) -> Void = TakeAudio.unlink) {
         self.url = url
         self.audioSeconds = audioSeconds
         self.samples = samples
         self.reading = reading
         self.sampleRate = sampleRate
+        self.removeCapture = removeCapture
     }
+
+    func removeWAV() { removeCapture(url) }
+
+    static func unlink(_ url: URL) { try? FileManager.default.removeItem(at: url) }
 }
 
 struct TakeRelease {

@@ -27,7 +27,7 @@ final class CloudTranscript: TranscriptSource {
 
     func acquire(_ audio: TakeAudio, modeSettled: Bool, release: TakeRelease) async -> TranscriptOutcome {
         func abandon() -> TranscriptOutcome {
-            try? FileManager.default.removeItem(at: audio.url)
+            audio.removeWAV()
             return .abandoned
         }
         func useBackup(modeSettled: Bool = true) async -> TranscriptOutcome {
@@ -92,14 +92,14 @@ final class CloudTranscript: TranscriptSource {
         } catch {
             return await useBackup()
         }
+        guard release.isCurrent() else { return abandon() }
         let raw = OutputCleanup.strippingBoundaryAnnotation(OutputCleanup.blankingNonSpeechAnnotation(rawFromService))
         guard !raw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return await useBackup() }
-        guard release.lease.stillWanted() else { return await useBackup() }
         host.recordTranscription(since: transcribeStart)
         await host.startClipboardPrefetch()?.value
-        guard release.lease.stillWanted() else { return await useBackup() }
+        guard release.isCurrent() else { return abandon() }
         host.recordRawFingerprint(.of(raw))
-        try? FileManager.default.removeItem(at: audio.url)
+        audio.removeWAV()
         return .heard(raw)
     }
 }

@@ -49,7 +49,7 @@ final class OnDeviceTranscript: TranscriptSource {
     func acquire(_ audio: TakeAudio, modeSettled: Bool) async -> TranscriptOutcome {
         let (url, audioSeconds, samples, reading) = (audio.url, audio.audioSeconds, audio.samples, audio.reading)
         guard let host else {
-            try? FileManager.default.removeItem(at: url)
+            audio.removeWAV()
             return .abandoned
         }
         var transcribesWithoutTheMode = !modeSettled
@@ -119,7 +119,7 @@ final class OnDeviceTranscript: TranscriptSource {
             return !Task.isCancelled
         }
         func failModelLoadTerminal(_ error: Error, _ engine: any SpeechEngine) async -> TranscriptOutcome {
-            try? FileManager.default.removeItem(at: url)
+            audio.removeWAV()
             engines.invalidateWarm(engine.id)
             let timedOut = error is DeadlineExceeded
             host.recordModelLoadFailure(engine.id, timedOut, String(describing: error))
@@ -149,9 +149,9 @@ final class OnDeviceTranscript: TranscriptSource {
             }
         } catch {
             loadingHUD.cancel()
-            if Task.isCancelled { try? FileManager.default.removeItem(at: url); return .abandoned }
+            if Task.isCancelled { audio.removeWAV(); return .abandoned }
             if error is SelectedModelNotReady {
-                try? FileManager.default.removeItem(at: url)
+                audio.removeWAV()
                 log.error("\(host.captureEngine.id, privacy: .public) did not get ready for this take")
                 guard await settledBeforeFailing() else { return .abandoned }
                 return .failed(.modelNotReady(host.modelDisplayName(host.captureEngine)))
@@ -162,7 +162,7 @@ final class OnDeviceTranscript: TranscriptSource {
         loadingHUD.cancel()
         // A load that finished as the cancel landed still returns success; rendering now would re-show a
         // dismissed HUD.
-        if Task.isCancelled { try? FileManager.default.removeItem(at: url); return .abandoned }
+        if Task.isCancelled { audio.removeWAV(); return .abandoned }
         // Flip back to Transcribing for the inference that follows. A no-op (render dedupes) unless the
         // loading-model state was actually shown during a slow load.
         hud.present(host.transcribingHUD)
@@ -172,20 +172,20 @@ final class OnDeviceTranscript: TranscriptSource {
         let clipboardSnapshot = host.startClipboardPrefetch()
         do {
             await host.awaitSelfTestClearance()
-            if Task.isCancelled { try? FileManager.default.removeItem(at: url); return .abandoned }
+            if Task.isCancelled { audio.removeWAV(); return .abandoned }
             rawFromEngine = try await transcriber.transcribe(
                 audioSeconds: audioSeconds ?? 0, biasTerms: host.recognitionBiasTerms(), engine: engine, url: url, samples: samples,
                 reading: reading, recovery: recovery)
             transcriber.resetBusyStreak()
         } catch is SingleFlightDeadline.Busy {
-            try? FileManager.default.removeItem(at: url)
+            audio.removeWAV()
             transcriber.noteBusyRejection()
             if Task.isCancelled { return .abandoned }
             log.error("transcribe rejected — previous transcription still running (\(engine.id, privacy: .public))")
             guard await settledBeforeFailing() else { return .abandoned }
             return .failed(.busy)
         } catch is DeadlineExceeded {
-            try? FileManager.default.removeItem(at: url)
+            audio.removeWAV()
             // A user cancel cancels this task too; cancel() already handled the terminal state, so a
             // late deadline/error must not stomp the next dictation's HUD/effects/state.
             if Task.isCancelled { return .abandoned }
@@ -204,13 +204,13 @@ final class OnDeviceTranscript: TranscriptSource {
             guard await settledBeforeFailing() else { return .abandoned }
             return .failed(.timedOut)
         } catch {
-            try? FileManager.default.removeItem(at: url)
+            audio.removeWAV()
             if Task.isCancelled { return .abandoned }
             log.error("transcribe failed (\(engine.id, privacy: .public)): \(LoggedError.kind(error), privacy: .public) \(error, privacy: .private)")
             guard await settledBeforeFailing() else { return .abandoned }
             return .failed(.failed)
         }
-        try? FileManager.default.removeItem(at: url)
+        audio.removeWAV()
         host.recordTranscription(since: transcribeStart)
         await clipboardSnapshot?.value
         if transcribesWithoutTheMode {

@@ -1,6 +1,7 @@
 import AVFoundation
 import Foundation
 import KeyScribeKit
+import Synchronization
 import Testing
 @testable import KeyScribeApp
 
@@ -37,16 +38,18 @@ struct CloudTranscriptTests {
         nonisolated let isOnline: Bool
         let key: String?
         let credentialGate: Gate?
+        let uploadGate: Gate?
         let reply: String?
         let observeHUD: @MainActor @Sendable () -> Bool
         private(set) var requests = 0
         private(set) var credentialLookups = 0
         private(set) var drewBeforeRequest = false
 
-        init(online: Bool, key: String?, credentialGate: Gate?, reply: String?, observeHUD: @escaping @MainActor @Sendable () -> Bool) {
+        init(online: Bool, key: String?, credentialGate: Gate?, uploadGate: Gate?, reply: String?, observeHUD: @escaping @MainActor @Sendable () -> Bool) {
             isOnline = online
             self.key = key
             self.credentialGate = credentialGate
+            self.uploadGate = uploadGate
             self.reply = reply
             self.observeHUD = observeHUD
         }
@@ -60,6 +63,7 @@ struct CloudTranscriptTests {
         func transcribe(wav: Data, connection: Connection, model: String, credential: String?, deadline: Duration) async throws -> String {
             requests += 1
             drewBeforeRequest = await observeHUD()
+            await uploadGate?.pause()
             guard let reply else { throw CloudSpeechFailure(kind: .http(500), bodyStarted: true) }
             return reply
         }
@@ -88,12 +92,31 @@ struct CloudTranscriptTests {
         let frameCount: Int?
         private let lock = NSLock()
         private var loss: (@Sendable () -> Void)?
-        private var drained = false
+        private var pendingURL: URL?
+        private let drainGate: Gate?
+        private let handoffGate: Gate?
 
-        init(url: URL, frameCount: Int?) { self.url = url; self.frameCount = frameCount }
+        init(url: URL, frameCount: Int?, drainGate: Gate?, handoffGate: Gate?) {
+            self.url = url
+            self.frameCount = frameCount
+            self.pendingURL = url
+            self.drainGate = drainGate
+            self.handoffGate = handoffGate
+        }
         func start(sampleRate: Int) async throws -> URL { url }
-        func stop() -> URL? { lock.withLock { drained ? nil : url } }
-        func finishDraining() async -> URL? { lock.withLock { drained = true; return url } }
+        func stop() -> URL? {
+            lock.withLock {
+                let claimed = pendingURL
+                pendingURL = nil
+                return claimed
+            }
+        }
+        func finishDraining() async -> URL? {
+            await drainGate?.pause()
+            let claimed = stop()
+            await handoffGate?.pause()
+            return claimed
+        }
         func takeDrainedSamples() -> [Float]? { frameCount.map { [Float](repeating: 0.1, count: $0) } }
         func setCaptureLostHandler(_ handler: @escaping @Sendable () -> Void) { lock.withLock { loss = handler } }
         func lose() { lock.withLock { loss }?() }
@@ -102,8 +125,12 @@ struct CloudTranscriptTests {
     private struct Detector: SpeechPresenceDetecting {
         let modelUsed: Bool
         let presence: SpeechPresence
+        let gate: Gate?
+        let completed: @MainActor @Sendable () -> Void
         func read(samples: [Float]?, url: URL, sampleRate: Int) async -> SpeechPresenceReading {
-            .init(presence: presence, peak: 0.5, latencyMs: 0, modelUsed: modelUsed)
+            await gate?.pause()
+            await completed()
+            return .init(presence: presence, peak: 0.5, latencyMs: 0, modelUsed: modelUsed)
         }
     }
 
@@ -112,8 +139,14 @@ struct CloudTranscriptTests {
         case securePress, secureRelease, lateSecurePress, vadDidNotRun, tooLong, offline, dryRun, scripted, missingCredential
     }
 
-    enum CancelStage: CaseIterable {
-        case settle, release, credential, sendingHUD
+    enum Interruption: CaseIterable {
+        case cancel, microphoneLoss
+    }
+
+    enum TakeStage: CaseIterable {
+        case drain, drainHandoff, vad, settle, release, credential, sendingHUD, uploading, afterReply
+
+        var hasStartedRequest: Bool { self == .uploading || self == .afterReply }
     }
 
     @MainActor
@@ -121,6 +154,24 @@ struct CloudTranscriptTests {
         var drawsSending = false
         var inserted: String?
         var snapshotCalls = 0
+        var vadCompleted = false
+        var interrupt: (() -> Void)?
+
+        func interruptOnce() {
+            let event = interrupt
+            interrupt = nil
+            event?()
+        }
+    }
+
+    private final class WAVRemovals: Sendable {
+        private let recorded = Mutex<[URL]>([])
+        var urls: [URL] { recorded.withLock { $0 } }
+
+        func remove(_ url: URL) {
+            recorded.withLock { $0.append(url) }
+            TakeAudio.unlink(url)
+        }
     }
 
     @MainActor
@@ -132,9 +183,10 @@ struct CloudTranscriptTests {
         let cloud: CloudSpy
         let backup = BackupEngine()
         let gate = Gate()
+        let removedWAVs = WAVRemovals()
         let refusal: RefusalCase?
 
-        init(refusal: RefusalCase? = nil, stall: CancelStage? = nil, reply: String? = "cloud words [END]",
+        init(refusal: RefusalCase? = nil, stall: TakeStage? = nil, reply: String? = "cloud words [END]",
              wavOnly: Bool = false, noSpeech: Bool = false, uploadOverride: (any CloudSpeechTranscribing)? = nil) throws {
             self.refusal = refusal
             directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -150,7 +202,8 @@ struct CloudTranscriptTests {
             buffer.frameLength = 16000
             buffer.floatChannelData?[0].initialize(repeating: 0.1, count: 16000)
             try file.write(from: buffer)
-            capture = Capture(url: url, frameCount: wavOnly ? nil : refusal == .tooLong ? 8_000_000 : 16000)
+            capture = Capture(url: url, frameCount: wavOnly ? nil : refusal == .tooLong ? 8_000_000 : 16000,
+                              drainGate: stall == .drain ? gate : nil, handoffGate: stall == .drainHandoff ? gate : nil)
             var connection = Connection(id: "speech", name: "Speech", provider: .openaiCompatible,
                                         model: "", keyRef: "key", baseUrl: "https://speech.test/v1")
             var chosenModel = "speech-model"
@@ -173,7 +226,7 @@ struct CloudTranscriptTests {
             let observations = Observations()
             self.observations = observations
             cloud = CloudSpy(online: refusal != .offline, key: refusal == .missingCredential ? nil : "test-key",
-                             credentialGate: stall == .credential ? gate : nil, reply: reply,
+                             credentialGate: stall == .credential ? gate : nil, uploadGate: stall == .uploading ? gate : nil, reply: reply,
                              observeHUD: { observations.drawsSending })
             let target = TargetSnapshot(bundleId: "test.bundle", isSecureField: refusal == .securePress)
             let latePress = refusal == .lateSecurePress || stall == .settle
@@ -191,19 +244,22 @@ struct CloudTranscriptTests {
                 return TargetSnapshot(bundleId: "test.bundle", isSecureField: refusal == .secureRelease)
             }
             let uploader: (any CloudSpeechTranscribing)? = refusal == .noSeam ? nil : uploadOverride ?? cloud
-            let detector = Detector(modelUsed: refusal != .vadDidNotRun, presence: noSpeech ? .noSpeech : .speech)
+            let detector = Detector(modelUsed: refusal != .vadDidNotRun, presence: noSpeech ? .noSpeech : .speech,
+                                    gate: stall == .vad ? gate : nil, completed: { observations.vadCompleted = true })
             controller = DictationController(
                 settings: settings, provider: provider, config: ConfigCache(supportDir: directory),
                 history: nil, hud: nil, permits: { _ in refusal != .notPermitted },
-                audio: capture, presenceDetector: detector,
+                audio: capture, removeCapture: removedWAVs.remove, presenceDetector: detector,
                 insert: { _, _, _, text, _ in observations.inserted = text; return true },
                 pressSnapshot: pressSnapshot, snapshot: { target }, snapshotAsync: snapshotAsync,
-                micStatus: { .granted }, accessibilityGranted: { true }, activeEngineUsable: { _ in true },
+                micStatus: { .granted }, accessibilityGranted: { true },
+                prefetchClipboard: { if stall == .afterReply { observations.interruptOnce() } },
+                activeEngineUsable: { _ in true },
                 cloudSpeech: uploader, warmupClip: nil)
-            controller.hud.onDraw = { [weak controller] state in
+            controller.hud.onDraw = { state in
                 guard case .transcribing(_, "Sending audio to speech.test…", _) = state else { return }
                 observations.drawsSending = true
-                if stall == .sendingHUD { controller?.cancel() }
+                if stall == .sendingHUD { observations.interruptOnce() }
             }
         }
 
@@ -256,48 +312,67 @@ struct CloudTranscriptTests {
         }
     }
 
-    @Test(arguments: CancelStage.allCases)
-    func cancellationBeforeRequestSendsAndInsertsNothing(_ stage: CancelStage) async throws {
+    @Test(arguments: Interruption.allCases, TakeStage.allCases)
+    func interruptionsFollowTheTakeStage(_ event: Interruption, _ stage: TakeStage) async throws {
         let fixture = try Fixture(stall: stage)
         defer { fixture.clean() }
-        try await fixture.start()
-        if stage == .settle { try #require(await waitFor { fixture.gate.waiting }) }
-        let take = try fixture.release()
-        if stage != .sendingHUD {
-            try #require(await waitFor { fixture.gate.waiting && fixture.observations.snapshotCalls >= (stage == .settle ? 2 : 1) })
-            fixture.controller.cancel()
-            fixture.gate.resume()
-        }
-        await take.value
-        #expect(await fixture.cloud.requests == 0)
-        #expect(await fixture.backup.transcriptions == 0)
-        #expect(fixture.observations.inserted == nil)
-        #expect(!FileManager.default.fileExists(atPath: fixture.capture.url.path))
-    }
-
-    @Test(arguments: [false, true])
-    func microphoneLossRetainsBackupWordsWithoutUploading(duringSendingDraw: Bool) async throws {
-        let fixture = try Fixture()
-        defer { fixture.clean() }
-        if duringSendingDraw {
-            fixture.controller.hud.onDraw = { [capture = fixture.capture] state in
-                if case .transcribing(_, "Sending audio to speech.test…", _) = state { capture.lose() }
+        fixture.observations.interrupt = { [weak controller = fixture.controller, capture = fixture.capture] in
+            switch event {
+            case .cancel: controller?.cancel()
+            case .microphoneLoss: capture.lose()
             }
         }
         try await fixture.start()
-        if !duringSendingDraw { fixture.capture.lose() }
+        if stage == .settle { try #require(await waitFor { fixture.gate.waiting }) }
+        let take = try fixture.release()
+        switch stage {
+        case .sendingHUD, .afterReply:
+            break
+        case .drain, .drainHandoff, .vad, .settle, .release, .credential, .uploading:
+            try #require(await waitFor {
+                guard fixture.gate.waiting else { return false }
+                if stage == .settle || stage == .release {
+                    return fixture.observations.vadCompleted && fixture.observations.snapshotCalls >= (stage == .settle ? 2 : 1)
+                }
+                return true
+            })
+            fixture.observations.interruptOnce()
+            fixture.gate.resume()
+        }
+        await take.value
+
+        #expect(fixture.observations.interrupt == nil)
+        #expect(await fixture.cloud.requests == (stage.hasStartedRequest ? 1 : 0))
+        let expectsBackup = event == .microphoneLoss && !stage.hasStartedRequest
+        #expect(await fixture.backup.transcriptions == (expectsBackup ? 1 : 0))
+        #expect(fixture.observations.inserted == nil)
+        let removed = fixture.removedWAVs.urls
+        #expect(removed == [fixture.capture.url])
+        #expect(!FileManager.default.fileExists(atPath: fixture.capture.url.path))
+        if event == .microphoneLoss {
+            #expect(fixture.controller.lastResult == (expectsBackup ? "backup words" : "cloud words"))
+            guard case .error(let message, _, _, _)? = fixture.controller.hud.lastPresented else {
+                Issue.record("Expected a truncated capture message")
+                return
+            }
+            #expect(message.contains("Paste last dictation"))
+        } else {
+            #expect(fixture.controller.lastResult == nil)
+            #expect(fixture.controller.hud.lastPresented == .hidden)
+        }
+        #expect(fixture.controller.isIdleForScriptedTake)
+    }
+
+    @Test func microphoneLossBeforeReleaseRetainsBackupWordsWithoutUploading() async throws {
+        let fixture = try Fixture()
+        defer { fixture.clean() }
+        try await fixture.start()
+        fixture.capture.lose()
         try await fixture.release().value
         #expect(await fixture.cloud.requests == 0)
         #expect(await fixture.backup.transcriptions == 1)
-        #expect(fixture.observations.inserted == nil)
         #expect(fixture.controller.lastResult == "backup words")
-        guard case .error(let message, _, _, _)? = fixture.controller.hud.lastPresented else {
-            Issue.record("Expected a truncated capture message")
-            return
-        }
-        #expect(message.contains("Paste last dictation"))
-        #expect(fixture.controller.isIdleForScriptedTake)
-        #expect(!FileManager.default.fileExists(atPath: fixture.capture.url.path))
+        #expect(fixture.observations.inserted == nil)
     }
 
     @Test func replacingTheSendingHUDWithAChoiceUsesBackup() async throws {

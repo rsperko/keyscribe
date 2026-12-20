@@ -33,12 +33,13 @@ public struct CloudSpeechUploader: CloudSpeechTranscribing, Sendable {
     private let online: @Sendable () -> Bool
     private var transport: ProviderTransport { makeTransport() }
 
-    private static let networkPath: (monitor: NWPathMonitor, status: CloudSpeechPathStatus) = {
+    private static let pathStatus = CloudSpeechPathStatus()
+    private static let networkMonitor: NWPathMonitor = {
         let monitor = NWPathMonitor()
-        let status = CloudSpeechPathStatus()
+        let status = pathStatus
         monitor.pathUpdateHandler = { status.update($0.status) }
         monitor.start(queue: DispatchQueue(label: "CloudSpeechNetworkPath"))
-        return (monitor, status)
+        return monitor
     }()
 
     private static let liveTransport: ProviderTransport = {
@@ -55,7 +56,7 @@ public struct CloudSpeechUploader: CloudSpeechTranscribing, Sendable {
 
     public init() {
         makeTransport = { Self.liveTransport }
-        online = { Self.networkPath.status.isOnline }
+        online = { Self.pathStatus.isOnline }
     }
 
     init(
@@ -68,6 +69,8 @@ public struct CloudSpeechUploader: CloudSpeechTranscribing, Sendable {
         makeTransport = { transport }
         online = isOnline
     }
+
+    func startNetworkMonitor() { _ = Self.networkMonitor }
 
     var isOnline: Bool { online() }
 
@@ -136,7 +139,7 @@ public struct CloudSpeechUploader: CloudSpeechTranscribing, Sendable {
 final class CloudSpeechPathStatus: Sendable {
     private let status = Mutex<NWPath.Status?>(nil)
 
-    var isOnline: Bool { status.withLock { $0 != .unsatisfied } }
+    var isOnline: Bool { status.withLock { $0 == .satisfied || $0 == .requiresConnection } }
 
     func update(_ value: NWPath.Status) { status.withLock { $0 = value } }
 }
