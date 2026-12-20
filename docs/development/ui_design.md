@@ -1464,8 +1464,8 @@ disabled while it cannot open.
 > affordance, rendered only when the updater reports one. The public build uses Sparkle (EdDSA-verified);
 > a build with no injected updater shows neither.
 
-**Read Agent Replies Aloud** is shown only when an agent is connected. Its checkmark is the **Read
-Agent Replies Aloud** switch (§7 Agent), with the same effects: off stops playback, closes a shown reply and drops
+**Read Agent Replies Aloud** is shown only when an agent is connected and the agent bridge is available.
+Its checkmark is the **Read Agent Replies Aloud** switch (§7 Agent), with the same effects: off stops playback, closes a shown reply and drops
 waiting and in-progress replies, on keeps the configuration and replays nothing. It needs no AI service, since notices are spoken
 without one.
 

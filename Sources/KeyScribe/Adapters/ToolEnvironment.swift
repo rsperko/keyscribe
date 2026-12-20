@@ -92,7 +92,7 @@ final class ToolEnvironment: @unchecked Sendable {
                 deferred = nil
                 return
             }
-            guard deferred == nil else { return }
+            guard startedAt != nil, deferred == nil else { return }
             deferred = Task.detached { [self] in
                 await self.wait(Self.quietAfterStart)
                 let busy = self.lock.withLock { self.isBusy }

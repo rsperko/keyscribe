@@ -1033,11 +1033,8 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
                 discovery: agentIntegrations.discoveries(setups: setups, processes: processes), setups: setups,
                 legacyAgent: AgentKind.claude.id, hosts: agentIntegrations.hosts, addresses: agentIntegrations.agentAddresses,
                 hostAllowed: { [weak agents = settingsController.agents] in agents?.isTurnedOn(id: $0) ?? false })
-            setups.onChange = { [weak hub = runtime.hub, weak agents = settingsController.agents] in
-                Task { @MainActor in
-                    agents?.updateBackgroundToolRead()
-                    await hub?.rescan(wantingHosts: true)
-                }
+            settingsController.agents.onSetupsChange = { [weak hub = runtime.hub] in
+                await hub?.rescan(wantingHosts: true)
             }
             runtime.hub.onNotice = { [weak self] in self?.controller.showAgentNotice($0, request: $1, conversation: $2) }
             runtime.hub.onForget = { [weak self] in self?.controller.forgetAgentReceipt(request: $0) }
@@ -1133,8 +1130,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
                 Task { @MainActor in await agents?.maintain() }
             }
             ToolEnvironment.shared.waitWhile { [weak self] in await MainActor.run { self?.controller?.isBusy ?? false } }
-            ToolEnvironment.shared.start(keys: agentIntegrations.folderVariables)
-            settingsController.agents.updateBackgroundToolRead()
+            settingsController.agents.startToolDiscovery(keys: agentIntegrations.folderVariables)
             runtime.settingsOpen = settingsController.isOpen
             settingsController.onOpenChange = { [weak runtime] in runtime?.settingsOpen = $0 }
             controller.agents = runtime.hub
@@ -1340,7 +1336,6 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
             if cloudModels.isAvailable && !wasAvailable { cloudModels.aiServices.reload() }
         }
         settingsController.update(settings: updated)
-        if hostsChanged { settingsController.agents.updateBackgroundToolRead() }
     }
 
     private func excludeHistoryFromBackups(_ setting: Settings.History) {
@@ -1526,7 +1521,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
             inertReasons: inertReasons)
         menu.setSpeechModels(speechModels.rows, cloud: speechModels.cloudModels)
         let spoken = settings.agents.spokenResult
-        menu.setSpokenUpdates(agents: settingsController.agents, on: spoken.enabled)
+        menu.setSpokenUpdates(agents: settingsController.agents, runtimeAvailable: agentRuntime != nil, on: spoken.enabled)
     }
 
     // settings.toml decode failures (owned by AppDelegate) plus any malformed vocabulary/connection/mode

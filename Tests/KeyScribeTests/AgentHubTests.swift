@@ -1412,7 +1412,7 @@ struct AgentHubTests {
         #expect(transport.sent.count == 2)
     }
 
-    enum HandOffOrdering: CaseIterable, Sendable { case noTurn, turnBeforeReceipt, turnBeforeLimit, nextHandOffBeforeLimit }
+    enum HandOffOrdering: CaseIterable, Sendable { case noTurn, turnBeforeReceipt, turnBeforeLimit, nextHandOffBeforeLimit, turnAfterLimit }
 
     private final class TimerLifetime: Sendable {
         @TaskLocal static var current: TimerLifetime?
@@ -1423,7 +1423,7 @@ struct AgentHubTests {
 
     @Test(arguments: HandOffOrdering.allCases)
     func aNonSteeringHandOffWaitsForItsTurnOrItsOwnLimit(_ ordering: HandOffOrdering) async {
-        let (hub, transport, _, sleeps) = await gated()
+        let (hub, transport, notices, sleeps) = await gated()
         let limit = Duration.seconds(60)
         let finished = Signal("receipt timer finished")
         let session = "claude:s1"
@@ -1468,8 +1468,22 @@ struct AgentHubTests {
             await untilSent(transport, 2)
         case .nextHandOffBeforeLimit:
             await waitUntil { finished.hasFired || transport.sent.count > 2 }
+        case .turnAfterLimit:
+            await untilSent(transport, 2)
+            #expect(await hub.deliver("three", to: session) == .queued("keyscribe"))
+            hub.handle(.turnStarted(session: session, turn: "t1"))
+            let secondFinished = Signal("second receipt registered no timer")
+            TimerLifetime.$current.withValue(TimerLifetime(secondFinished)) {
+                hub.handle(.submitted(request: "r2", turn: ""))
+            }
+            #expect(secondFinished.hasFired)
+            await waitUntil { notices.requests == ["r2"] }
+            #expect(notices.items == [.sent("keyscribe")])
+            #expect(transport.sent.map(\.0.id) == ["r1", "r2"])
+            hub.handle(.turnComplete(session: session, reason: "answer", answer: ""))
+            await untilSent(transport, 3)
         }
-        #expect(transport.sent.map(\.0.id) == ["r1", "r2"])
+        #expect(transport.sent.map(\.0.id) == (ordering == .turnAfterLimit ? ["r1", "r2", "r3"] : ["r1", "r2"]))
     }
 
     @Test(arguments: [false, true])

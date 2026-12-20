@@ -111,9 +111,12 @@ final class AgentsSettingsModel: ObservableObject {
 
     @Published private(set) var turnedOnHosts: [String] = []
     var onHostsChange: (([String]) -> Void)?
+    var onSetupsChange: (() async -> Void)?
 
     func load(hosts: [String]) {
-        if turnedOnHosts != hosts { turnedOnHosts = hosts }
+        guard turnedOnHosts != hosts else { return }
+        turnedOnHosts = hosts
+        updateBackgroundToolRead()
     }
 
     func isTurnedOn(_ host: AgentKind) -> Bool {
@@ -129,7 +132,7 @@ final class AgentsSettingsModel: ObservableObject {
 
     func setTurnedOn(_ host: AgentKind, _ on: Bool) {
         guard connector(of: host) == nil, on != isTurnedOn(host) else { return }
-        turnedOnHosts = on ? turnedOnHosts + [host.id] : turnedOnHosts.filter { $0 != host.id }
+        load(hosts: on ? turnedOnHosts + [host.id] : turnedOnHosts.filter { $0 != host.id })
         onHostsChange?(turnedOnHosts)
     }
 
@@ -204,6 +207,9 @@ final class AgentsSettingsModel: ObservableObject {
         self.setups = registry
         self.connectors = connectors.map { AgentConnectorModel($0, registry: registry, tools: tools) }
         setupsProblem = registry.problem
+        registry.onChange = { [weak self] in
+            Task { @MainActor in await self?.setupsChanged() }
+        }
         tools.observe { [weak self] in
             Task { @MainActor in await self?.shellChanged() }
         }
@@ -411,7 +417,17 @@ final class AgentsSettingsModel: ObservableObject {
         } == true || hosts.contains { connector(of: $0) == nil && isTurnedOn($0) }
     }
 
-    func updateBackgroundToolRead() {
+    func startToolDiscovery(keys: Set<String>) {
+        tools.start(keys: keys)
+        updateBackgroundToolRead()
+    }
+
+    private func setupsChanged() async {
+        updateBackgroundToolRead()
+        await onSetupsChange?()
+    }
+
+    private func updateBackgroundToolRead() {
         tools.scheduleBackgroundRead(connected: hasAnyConnection)
     }
 

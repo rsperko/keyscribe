@@ -418,14 +418,16 @@ struct SpokenUpdatesMenuTests {
         let host = AgentKind(id: "test-host", displayName: "Test Host", connectorName: "Test Host")
         let agents = AgentsSettingsModel(describeTerminal: { _ in nil }, agentsDir: FileManager.default.temporaryDirectory,
                                          connectors: [], hosts: [host])
-        menu.setSpokenUpdates(agents: agents, on: true)
+        menu.setSpokenUpdates(agents: agents, runtimeAvailable: true, on: true)
         #expect(item.isHidden)
         agents.load(hosts: [host.id])
-        menu.setSpokenUpdates(agents: agents, on: true)
+        menu.setSpokenUpdates(agents: agents, runtimeAvailable: false, on: true)
+        #expect(item.isHidden)
+        menu.setSpokenUpdates(agents: agents, runtimeAvailable: true, on: true)
         #expect(!item.isHidden)
         #expect(item.isEnabled)
         #expect(item.state == .on)
-        menu.setSpokenUpdates(agents: agents, on: false)
+        menu.setSpokenUpdates(agents: agents, runtimeAvailable: true, on: false)
         #expect(item.state == .off)
         var toggles = 0
         menu.onToggleSpokenUpdates = { toggles += 1 }
@@ -433,7 +435,7 @@ struct SpokenUpdatesMenuTests {
         NSApp.sendAction(action, to: item.target, from: item)
         #expect(toggles == 1)
         agents.load(hosts: [])
-        menu.setSpokenUpdates(agents: agents, on: true)
+        menu.setSpokenUpdates(agents: agents, runtimeAvailable: true, on: true)
         #expect(item.isHidden)
     }
 }

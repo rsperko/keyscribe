@@ -348,28 +348,50 @@ struct SettingsShellReadTests {
         }
     }
 
-    @Test func aBackgroundReadIsScheduledOnlyWithAnEnrolledConnector() throws {
+    @Test(arguments: [false, true])
+    func connectorEnrollmentSchedulesTheBackgroundReadAndRemovalCancelsIt(_ enrolledAtLaunch: Bool) async throws {
         let shell = ToolEnvironmentTests.Shell()
         let tools = ToolEnvironment(execute: shell.execute, wait: { _ in try? await Task.sleep(for: .seconds(3600)) })
-        tools.start(keys: [])
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("ks-background-shell-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: dir) }
+        let folder = dir.appendingPathComponent("custom").path
+        if enrolledAtLaunch { try ConnectorSetupRegistry(directory: dir).grant(agent: "claude", folder: folder) }
         let registry = ConnectorSetupRegistry(directory: dir)
         let connector = ClaudeConnector(
             run: { _, _ in (0, "[]") }, version: { _ in .working("2.1.326") }, tools: tools, agentsDir: dir,
             pluginName: "keyscribe-dev", surfaces: .builtIn, home: dir.appendingPathComponent("home"))
         let model = AgentsSettingsModel(describeTerminal: { _ in nil }, agentsDir: dir, setups: registry, connectors: [connector], tools: tools)
-        model.updateBackgroundToolRead()
-        #expect(tools.backgroundRead == nil)
+        model.startToolDiscovery(keys: [])
+        #expect((tools.backgroundRead != nil) == enrolledAtLaunch)
         #expect(shell.calls.isEmpty)
-        let folder = dir.appendingPathComponent("custom").path
-        try registry.grant(agent: "claude", folder: folder)
-        model.updateBackgroundToolRead()
-        #expect(tools.backgroundRead != nil)
+        if !enrolledAtLaunch {
+            let granted = Signal("connector grant processed")
+            model.onSetupsChange = { granted.fire() }
+            try registry.grant(agent: "claude", folder: folder)
+            await granted.wait()
+            #expect(tools.backgroundRead != nil)
+        }
+        let removed = Signal("connector removal processed")
+        model.onSetupsChange = { removed.fire() }
         try registry.beginRemoval(agent: "claude", folder: folder)
-        model.updateBackgroundToolRead()
+        await removed.wait()
         #expect(tools.backgroundRead == nil)
         #expect(shell.calls.isEmpty)
+    }
+
+    @Test(arguments: [false, true])
+    func changingHostsUpdatesTheBackgroundRead(_ loadsSettings: Bool) {
+        let shell = ToolEnvironmentTests.Shell()
+        let tools = ToolEnvironment(execute: shell.execute, wait: { _ in try? await Task.sleep(for: .seconds(3600)) })
+        let host = AgentKind(id: "test-host", displayName: "Test Host", connectorName: "Test Host")
+        let model = AgentsSettingsModel(describeTerminal: { _ in nil }, agentsDir: FileManager.default.temporaryDirectory,
+                                        connectors: [], hosts: [host], tools: tools)
+        model.startToolDiscovery(keys: [])
+        #expect(tools.backgroundRead == nil)
+        if loadsSettings { model.load(hosts: [host.id]) } else { model.setTurnedOn(host, true) }
+        #expect(tools.backgroundRead != nil)
+        if loadsSettings { model.load(hosts: []) } else { model.setTurnedOn(host, false) }
+        #expect(tools.backgroundRead == nil)
     }
 
     @Test func openingSettingsNeverWaitsForTheLoginShell() async throws {
