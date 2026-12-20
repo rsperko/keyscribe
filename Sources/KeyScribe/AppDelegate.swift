@@ -76,6 +76,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
     // launch. With none set, lifecycle and bootstrap behave exactly as without them.
     public var updater: AppUpdater?
     public var usage: (any UsageSink)?
+    public var cloudSpeech: CloudSpeechUploader?
     private var usageChannel: UsageChannel?
     private var lastSettingsReport: UsageSettings?
     var legacyImporter: LegacyConfigImporter?
@@ -297,7 +298,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
                     && (self?.speechModels?.isEngineUsable(engine.id) ?? true)
             },
             isSessionLocked: { SessionLockMonitor.isSessionLocked() },
-            llmClient: llmClient)
+            llmClient: llmClient, cloudSpeech: cloudSpeech)
         usageChannel = usage.map { UsageChannel(sink: $0) }
         controller.attach(usage: usageChannel)
         spokenDiagnostics.attach(usage: usageChannel)

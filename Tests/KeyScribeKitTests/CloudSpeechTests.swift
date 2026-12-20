@@ -146,8 +146,13 @@ struct CloudSpeechTests {
     }
 
     @Test func sizeCapsAccountForWAVAndBase64WithHeadroom() {
-        #expect(CloudSpeechRequest.maxAudioSeconds(shape: .openAITranscriptions, sampleRate: 16_000) == (25 * 1024 * 1024 - 64 * 1024) / 32_000.0)
-        #expect(CloudSpeechRequest.maxAudioSeconds(shape: .geminiInteractions, sampleRate: 16_000) == (20_000_000 - 64 * 1024) * 3 / 4 / 32_000.0)
+        let headroom = 64 * 1024
+        let openAIBytes = 25 * 1024 * 1024 - headroom
+        let geminiBytes = 20_000_000 - headroom
+        let openAISeconds = Double(openAIBytes) / 32_000
+        let geminiSeconds = Double(geminiBytes) * 3 / 4 / 32_000
+        #expect(CloudSpeechRequest.maxAudioSeconds(shape: .openAITranscriptions, sampleRate: 16_000) == openAISeconds)
+        #expect(CloudSpeechRequest.maxAudioSeconds(shape: .geminiInteractions, sampleRate: 16_000) == geminiSeconds)
     }
 
     @Test func wavEncodingWritesTheHeaderAndClippedLittleEndianSamples() {

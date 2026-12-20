@@ -6,6 +6,20 @@ struct TakeAudio: Sendable {
     let audioSeconds: Double?
     let samples: [Float]?
     let reading: SpeechPresenceReading?
+    let sampleRate: Int
+
+    init(url: URL, audioSeconds: Double?, samples: [Float]?, reading: SpeechPresenceReading?, sampleRate: Int = 0) {
+        self.url = url
+        self.audioSeconds = audioSeconds
+        self.samples = samples
+        self.reading = reading
+        self.sampleRate = sampleRate
+    }
+}
+
+struct TakeRelease {
+    let passwordFieldAtRelease: Task<Bool, Never>
+    let lease: TakeLease
 }
 
 enum TranscriptOutcome {
@@ -49,5 +63,5 @@ enum TranscriptFailure {
 
 @MainActor
 protocol TranscriptSource {
-    func acquire(_ audio: TakeAudio, modeSettled: Bool) async -> TranscriptOutcome
+    func acquire(_ audio: TakeAudio, modeSettled: Bool, release: TakeRelease) async -> TranscriptOutcome
 }

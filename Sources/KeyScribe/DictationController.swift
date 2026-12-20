@@ -52,7 +52,8 @@ final class DictationController {
     let recordModelLoadFailure: @MainActor (_ engineId: String, _ timedOut: Bool, _ error: String) -> Void
     private let effects: DuringDictationEffects
     private let transcriber = Transcriber()
-    private let transcriptSource: any TranscriptSource
+    private let onDeviceTranscript: OnDeviceTranscript
+    private let cloudTranscript: CloudTranscript?
     private var loggedReturnMarkerDropModes: Set<String> = []
     var selfTestClipURLOverride: URL? {
         get { engines.selfTestClipOverride }
@@ -84,6 +85,7 @@ final class DictationController {
         let usageId = UUID()
         var dryRun = false
         var scriptedModeId: String?
+        var cloudSpeech: (source: CloudTranscript, choice: CloudSpeechChoice)?
         var usesTemporaryEngine = false
         var pressed = false
         var voiceCommandStopsAtPress: Int
@@ -372,7 +374,7 @@ final class DictationController {
         SpeechModelCatalog.entry(for: engine.id)?.displayName ?? engine.displayName
     }
 
-    private var hudTitle: String {
+    var hudTitle: String {
         guard activeMode?.output == .agent else { return currentModeName }
         return agentTake.roster?.targetName ?? AgentRecipient.nothingFocused
     }
@@ -405,6 +407,7 @@ final class DictationController {
         },
         isSessionLocked: @escaping @MainActor () -> Bool = { false },
         llmClient: any LLMClient = HTTPLLMClient(),
+        cloudSpeech: (any CloudSpeechTranscribing)? = nil,
         voiceCommands: VoiceCommandRunning? = nil,
         recordModelLoadFailure: @escaping @MainActor (String, Bool, String) -> Void = {
             ModelLoadDiagnosticsWriter.record(engineId: $0, timedOut: $1, error: $2)
@@ -459,7 +462,9 @@ final class DictationController {
         self.limitWarningSeconds = limitWarningSeconds
         self.engines = EngineKeeper(warmupClip: warmupClip)
         let onDeviceTranscript = OnDeviceTranscript(engines: engines, transcriber: transcriber, hud: self.hud)
-        self.transcriptSource = onDeviceTranscript
+        self.onDeviceTranscript = onDeviceTranscript
+        let hudChannel = self.hud
+        self.cloudTranscript = cloudSpeech.map { CloudTranscript(backup: onDeviceTranscript, uploader: $0, hud: hudChannel) }
         engines.isReady = modelReady
         engines.isUsable = activeEngineUsable
         self.audio.setPreferredInputUID(settings.audio.inputDeviceUID)
@@ -482,6 +487,7 @@ final class DictationController {
         agentTake.host = self
         engines.host = self
         onDeviceTranscript.host = self
+        cloudTranscript?.host = self
         engines.onPreparationChange = { [weak self] in self?.onModelPreparationChange?() }
         engines.onPreparationFailed = { [weak self] id, error, runsHealthCheck in
             self?.recordModelLoadFailure(id, error is DeadlineExceeded, String(describing: error))
@@ -851,6 +857,9 @@ final class DictationController {
         hud.setKeyFocusFree(pressStyle == .doubleTap)
         session?.scriptedModeId = scriptedModeId
         session?.pressed = true
+        if let cloudTranscript, cloudSpeechEnabled, let choice = settings.stt.cloud {
+            session?.cloudSpeech = (cloudTranscript, choice)
+        }
         if usage != nil { session?.trigger = key.map { UsageTake.Trigger(pressStyle: pressStyle, key: $0) } }
         if let pressedAt {
             session?.pressedAt = pressedAt
@@ -872,10 +881,6 @@ final class DictationController {
             }
             session?.usesTemporaryEngine = scriptedModeId != nil && engine.id != provider.active.id
             beginTake(with: engine)
-            // The mic comes up while the probe and mode resolution below run. Audio never leaves the machine,
-            // so nothing here needs the secure-field verdict first: everything content-bearing (preconnect,
-            // context, rewrite, history) waits for snapshot adoption. A press no mode can serve now opens the
-            // mic briefly and tears it down without a cue.
             beginCapture()
         }
         engaged?.confirmed.signal()
@@ -1121,7 +1126,11 @@ final class DictationController {
         // invisible; finishDraining keeps the engine running just long enough to capture the final word.
         hud.present(.transcribing(mode: hudTitle))
         let drainStart = DispatchTime.now()
+        let releaseProbe = session?.cloudSpeech.map { _ in
+            Task { @MainActor [snapshotAsync] in await snapshotAsync().isSecureField }
+        }
         dictationTask = Task { @MainActor [weak self] in
+            defer { releaseProbe?.cancel() }
             guard let self else { return }
             guard let url = await self.audio.finishDraining() else {
                 if Task.isCancelled { return }
@@ -1131,6 +1140,10 @@ final class DictationController {
                 // THIS dictation, not the previous one.
                 self.finish(machine: .cancel, cue: .cancel, state: .hidden,
                             record: .failed(.noAudio, "no audio captured"))
+                return
+            }
+            if releaseProbe != nil, Task.isCancelled {
+                try? FileManager.default.removeItem(at: url)
                 return
             }
             // The writer already produced this capture's PCM; a sample-capable engine takes it directly
@@ -1156,6 +1169,10 @@ final class DictationController {
                 self.log.error("wav unreadable at \(url.path, privacy: .public)")
             }
             let reading = await self.presenceReading(samples: samples, url: url)
+            if releaseProbe != nil, Task.isCancelled {
+                try? FileManager.default.removeItem(at: url)
+                return
+            }
             if reading.presence == .noSpeech {
                 try? FileManager.default.removeItem(at: url)
                 if Task.isCancelled { return }
@@ -1175,7 +1192,8 @@ final class DictationController {
                 }
                 return
             }
-            await self.transcribeAndInsert(url: url, audioSeconds: audioSeconds, samples: samples, reading: reading)
+            await self.transcribeAndInsert(url: url, audioSeconds: audioSeconds, samples: samples, reading: reading,
+                                           releaseProbe: releaseProbe)
         }
     }
 
@@ -1644,19 +1662,36 @@ final class DictationController {
         set { transcriber.recoveryObserver = newValue }
     }
 
-    private func transcribeAndInsert(url: URL, audioSeconds: Double?, samples: [Float]? = nil, reading: SpeechPresenceReading? = nil) async {
+    private func transcribeAndInsert(
+        url: URL, audioSeconds: Double?, samples: [Float]?, reading: SpeechPresenceReading?, releaseProbe: Task<Bool, Never>?
+    ) async {
+        let identity = session?.identity
+        let transcriptSource: any TranscriptSource
+        if let cloudSpeech = session?.cloudSpeech { transcriptSource = cloudSpeech.source } else { transcriptSource = onDeviceTranscript }
+        let lease = lease()
+        let sampleRate = captureEngine.captureSampleRate
         let transcribesWithoutTheMode = session?.capturedRecognitionBias == false
         if !transcribesWithoutTheMode { await settleModeAndTarget() }
         // A password field can steal focus AFTER adoption settled (autofill, a manager prompt, the user
         // clicking a login form mid-recording). The press/adoption snapshots cannot see that, so re-probe at
         // commit and fold the result in before the rewrite and history read it (X-1). Started here so the AX
         // walk overlaps transcription; awaited just before Phase-B, so it costs no user-visible latency.
-        let commitSecureProbe = Task { @MainActor [snapshotAsync] in await snapshotAsync().isSecureField }
-        let audio = TakeAudio(url: url, audioSeconds: audioSeconds, samples: samples, reading: reading)
+        if releaseProbe != nil, Task.isCancelled || session?.identity !== identity {
+            try? FileManager.default.removeItem(at: url)
+            return
+        }
+        let commitSecureProbe = releaseProbe ?? Task { @MainActor [snapshotAsync] in await snapshotAsync().isSecureField }
+        let release = TakeRelease(passwordFieldAtRelease: commitSecureProbe, lease: lease)
+        let audio = TakeAudio(url: url, audioSeconds: audioSeconds, samples: samples, reading: reading, sampleRate: sampleRate)
         let raw: String
         building.audioSeconds = audioSeconds
-        let outcome = await transcriptSource.acquire(audio, modeSettled: !transcribesWithoutTheMode)
-        if case .abandoned = outcome { return }
+        let outcome = await transcriptSource.acquire(audio, modeSettled: !transcribesWithoutTheMode, release: release)
+        if case .abandoned = outcome {
+            if releaseProbe != nil, !Task.isCancelled, session?.identity === identity, machine.state == .transcribing {
+                if captureWasLost { finishTruncatedCapture(transcript: "") } else { cancel() }
+            }
+            return
+        }
         if transcribesWithoutTheMode {
             await settleModeAndTarget()
             if Task.isCancelled { return }
@@ -2073,7 +2108,7 @@ final class DictationController {
     // map are never written; the stored prompt carries tokens, not their originals.
     func waitForHistoryWrites() { reporter.waitForWrites() }
 
-    private var targetMayHoldSecureText: Bool {
+    var targetMayHoldSecureText: Bool {
         capturedSnapshot?.isSecureField == true
     }
 
@@ -2878,6 +2913,14 @@ extension DictationController: VoiceCommandHost {
     func whenIdle(_ work: @escaping () -> Void) { runWhenIdle(work) }
     func hide(after seconds: Double) { scheduleHide(after: seconds) }
     func alert(_ cue: DuringDictationEffects.EndCue) { effects.alert(settings.duringDictation, cue: cue) }
+}
+
+extension DictationController: CloudTranscriptHost {
+    var cloudSpeechChoice: CloudSpeechChoice? { session?.cloudSpeech?.choice }
+    var cloudSpeechEnabled: Bool { cloudTranscript != nil && settings.features.isEnabled(.cloudTranscription) }
+    var cloudSpeechIsRealTake: Bool { !dryRun && session?.scriptedModeId == nil }
+    func cloudSpeechConnection(id: String) -> Connection? { plan.connection(id: id) }
+    func permitsCloudSpeech(_ connection: Connection) -> Bool { permits(connection) }
 }
 
 extension DictationController: OnDeviceTranscriptHost {

@@ -7,14 +7,24 @@ import Synchronization
 public enum DevCLI {
     // Handles any dev/admin flag present in the process arguments and exits; returns only when the
     // invocation is a plain menu-bar app launch.
-    public static func handleFlags(agentIntegrations: AgentIntegrations = .builtIn) {
+    public static func handleFlags(agentIntegrations: AgentIntegrations) {
+        handleFlags(agentIntegrations: agentIntegrations, cloudSpeech: nil)
+    }
+
+    public static func handleFlags(
+        agentIntegrations: AgentIntegrations = .builtIn, cloudSpeech: CloudSpeechUploader? = nil
+    ) {
         CohereModelProfile.applyRevisionPins()
         PasteboardReader.serveIfAsked()
         PasteboardReader.helper = Bundle.main.executableURL
         // `--help` / `-h`: print the CLI surface and exit. No arguments launches the menu-bar app.
         if CommandLine.arguments.contains("--help") || CommandLine.arguments.contains("-h") {
+            let cloudHelp = KeyScribePaths.allowsDevelopmentTools && cloudSpeech != nil ? """
+              --cloud-transcribe <wav> --connection <id> --model <name> [--json]
+                                      Send one WAV to a saved cloud speech service and print its transcript and duration.
+            """ : ""
             print("""
-            KeyScribe — privacy-first, on-device voice dictation for macOS.
+            \(Branding.appName) — privacy-first, local-first voice dictation for macOS.
 
             Usage: KeyScribe [flags]
               Run with no flags to launch the menu-bar app. The flags below are for
@@ -22,6 +32,7 @@ public enum DevCLI {
                 KeyScribe.app/Contents/MacOS/KeyScribe [flags]
 
             Flags:
+            \(cloudHelp)
               -h, --help              Show this help and exit.
               --check-config          Check the config folder the way the app reads it, print each problem
                                       (or OK), and exit non-zero if there is any. Honors --config-dir.
@@ -234,6 +245,15 @@ public enum DevCLI {
         // first so every path below — including --reset — honors it.
         if let i = CommandLine.arguments.firstIndex(of: "--config-dir"), i + 1 < CommandLine.arguments.count {
             KeyScribePaths.configDirOverride = URL(fileURLWithPath: CommandLine.arguments[i + 1], isDirectory: true)
+        }
+
+        if CommandLine.arguments.contains(CloudTranscribeCommand.flag) {
+            guard KeyScribePaths.allowsDevelopmentTools, let cloudSpeech else {
+                print("Cloud transcription is not available as a development command in this build.")
+                exit(2)
+            }
+            Task { exit(await CloudTranscribeCommand.run(CommandLine.arguments, uploader: cloudSpeech)) }
+            dispatchMain()
         }
 
         if CommandLine.arguments.contains(ConfigCheck.flag) {

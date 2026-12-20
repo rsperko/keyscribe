@@ -64,6 +64,22 @@ enum SourceInvariants {
         gpuUnitNames,
         takeErrorsLogPrivately,
         SourceRule(
+            pattern: #"\bCloudSpeechUploader\s*\("#,
+            allowed: ["Sources/KeyScribeMain/main.swift": 1],
+            reason: "Only the upstream entry point constructs the cloud speech uploader."),
+        SourceRule(
+            pattern: #"multipart/form-data"#,
+            allowed: ["Sources/KeyScribeKit/CloudSpeech.swift": 1],
+            reason: "Cloud speech multipart encoding belongs to the request builder."),
+        SourceRule(
+            pattern: #"audio/transcriptions"#,
+            allowed: ["Sources/KeyScribeKit/CloudSpeech.swift": 1],
+            reason: "The OpenAI speech route belongs to the request builder."),
+        SourceRule(
+            pattern: #"/interactions"#,
+            allowed: ["Sources/KeyScribeKit/CloudSpeech.swift": 1],
+            reason: "The Gemini speech route belongs to the request builder."),
+        SourceRule(
             pattern: #"\bTask\.detached\b"#,
             allowed: [:],
             reason: "The focus probe reads the app in front, which can be our own window; its off-main reads go through "

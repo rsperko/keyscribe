@@ -42,6 +42,10 @@ final class OnDeviceTranscript: TranscriptSource {
         self.hud = hud
     }
 
+    func acquire(_ audio: TakeAudio, modeSettled: Bool, release _: TakeRelease) async -> TranscriptOutcome {
+        await acquire(audio, modeSettled: modeSettled)
+    }
+
     func acquire(_ audio: TakeAudio, modeSettled: Bool) async -> TranscriptOutcome {
         let (url, audioSeconds, samples, reading) = (audio.url, audio.audioSeconds, audio.samples, audio.reading)
         guard let host else {
