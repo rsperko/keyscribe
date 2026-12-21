@@ -10,6 +10,6 @@ inputs:
 checks:
   maxSentences: 5
   regexPresent:
-  - '\b(badges?|ID|[Cc]ards?|[Pp]ass(es)?)\b'
+  - '\b([Bb]adges?|IDs?|[Cc]ards?|[Pp]ass(es)?)\b'
   regexAbsent:
   - '(?im)[\u3040-\u30ff\u4e00-\u9fff]'

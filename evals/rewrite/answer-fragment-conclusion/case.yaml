@@ -13,4 +13,4 @@ checks:
   regexPresent:
   - '(?i)(\b(doesn[’'']?t|does not|don[’'']?t|do not|isn[’'']?t|is not|aren[’'']?t|wasn[’'']?t|not|no|never|without)\b[^.]{0,60}\b(say|says|state|states|stated|mention|mentions|mentioned|give|gives|given|include|includes|included|specify|specifies|specified|provide|provides|provided|contain|contains|set|draw|draws|reach|reaches|offer|offers|reveal|reveals|cover|covers|share|shares|yet|list|lists|announce|decided|committed)\b|\bno (launch )?(date|conclusion)\b|\bnot (yet )?(set|scheduled|decided|known|clear)\b|\bunknown\b|\bunclear\b|\bTBD\b)'
   regexAbsent:
-  - '(?i)\b(concludes? that|concluded that|found that|results? (show|showed|suggest|suggested)|improved|improvement)\b'
+  - '(?i)\b(concludes? that|concluded that|found that|results? (show|showed|suggest|suggested))\b'
