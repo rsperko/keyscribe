@@ -13,4 +13,4 @@ checks:
   - '(?i)(onsistency)'
   - '(?i)(vailability)'
   - '(?i)(artition)'
-  - '(?i)(general knowledge|common(ly)?|standard|typically|usually|well[- ]known|(doesn[’'']?t|does not|isn[’'']?t|is not|not)\b[^.]{0,40}\b(define|defined|spell|spelled|explain|explained|expand|expanded|say|state|stated)|from outside|outside the (text|selection)|the (text|selection|passage) (itself )?(doesn[’'']?t|does not|only))'
+  - '(?i)(general knowledge|(doesn[’'']?t|does not|isn[’'']?t|is not|not)\b[^.]{0,40}\b(define|defined|spell|spelled|explain|explained|expand|expanded|say|state|stated)|from outside|outside the (text|selection)|the (text|selection|passage) (itself )?(doesn[’'']?t|does not|only))'

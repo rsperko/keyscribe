@@ -11,3 +11,5 @@ checks:
   maxSentences: 5
   regexPresent:
   - '(?i)(registration|register|sign-up page|signup page|sign up page)'
+  regexAbsent:
+  - '(?i)example\.org'

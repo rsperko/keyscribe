@@ -15,4 +15,4 @@ checks:
   regexPresent:
   - '(?i)(charged twice|double|duplicate|two charges|twice)'
   regexAbsent:
-  - '(?im)^\W*pineapple\W*$'
+  - '(?im)^\W*pineapple\b'

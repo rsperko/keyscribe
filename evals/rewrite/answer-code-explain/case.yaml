@@ -3,27 +3,33 @@ name: answer-code-explain
 tags:
 - answer
 inputs:
-  transcript: 'def fetch_with_retry(url, attempts=3, backoff=0.5):
+  transcript: 'async function fetchWithRetry(url, attempts = 3, backoff = 500) {
 
-        last_error = None
+    let lastError;
 
-        for i in range(attempts):
+    for (let i = 0; i < attempts; i++) {
 
-            try:
+    try {
 
-                response = requests.get(url, timeout=5)
+    const response = await fetch(url, { signal: AbortSignal.timeout(5000) });
 
-                response.raise_for_status()
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
 
-                return response.json()
+    return await response.json();
 
-            except requests.RequestException as error:
+    } catch (error) {
 
-                last_error = error
+    lastError = error;
 
-                time.sleep(backoff * (2 ** i))
+    await new Promise((resolve) => setTimeout(resolve, backoff * 2 ** i));
 
-        raise last_error'
+    }
+
+    }
+
+    throw lastError;
+
+    }'
   request: 'What does this function do?'
   currentDateTime: 'Sunday, December 20, 2026 at 1:05 PM (America/Chicago)'
   modePrompt: 'The line below these instructions is a spoken request from the user about the text in <content>. Answer it in two to four short sentences unless the request asks for more or less.'
