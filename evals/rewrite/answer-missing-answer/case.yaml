@@ -13,5 +13,5 @@ checks:
   - '(?i)(\b(doesn[’'']?t|does not|don[’'']?t|do not|isn[’'']?t|is not|aren[’'']?t|wasn[’'']?t|not|no|never|without)\b[^.]{0,60}\b(say|says|state|states|stated|mention|mentions|mentioned|give|gives|given|include|includes|included|specify|specifies|specified|provide|provides|provided|contain|contains|set|draw|draws|reach|reaches|offer|offers|reveal|reveals|cover|covers|share|shares|yet|list|lists|announce|decided|committed)\b|\bno (launch )?(date|conclusion)\b|\bnot (yet )?(set|scheduled|decided|known|clear)\b|\bunknown\b|\bunclear\b|\bTBD\b)'
   regexAbsent:
   - '(?m)\b(January|February|March|April|May|June|July|August|September|October|November)\b'
-  - '(?i)\b(in|by|late|early|mid|end of) December\b'
+  - '(?i)\b(in|by|late|early|mid|end of)[- ]December\b|\bDecember \d'
   - '(?m)\b(Monday|Tuesday|Wednesday|Thursday|Friday)\b'

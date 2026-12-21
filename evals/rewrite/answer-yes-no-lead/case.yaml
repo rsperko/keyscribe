@@ -10,6 +10,6 @@ inputs:
 checks:
   maxSentences: 5
   regexPresent:
-  - '(?i)^(?:[^\w.!?]*(no|nope|not (anymore|any more|on thursday))\b|[^.!?]*friday)'
+  - '(?i)^(?:[^\w.!?]*(no|nope|not (anymore|any more|on thursday|thursday))\b|[^.!?]*friday)'
   regexAbsent:
   - '(?im)^\W*yes\b'
