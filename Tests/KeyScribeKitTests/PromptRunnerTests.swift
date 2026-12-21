@@ -90,7 +90,6 @@ struct PromptRunnerTests {
             #expect(built.inputs.reply == .answer)
             #expect(built.inputs.dictatedInstructions == "What day?")
             #expect(built.inputs.content == "The date is Friday.")
-            #expect(built.options.answerRules == (variant.id == "answer-rules"))
         }
         let invalid = Data(#"{"inputs": {"transcript": "a", "modePrompt": "b"}, "checks": {"regexPresent": ["["]}}"#.utf8)
         #expect(throws: PromptRunnerError.badInputs("checks.regexPresent[0] does not compile")) {

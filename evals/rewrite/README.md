@@ -64,7 +64,6 @@ that wins its eval graduates by making its option unconditional and deleting the
 | `screen-terms-re-anchor` | both — the reminder's value only shows when term lists lengthen the system prompt |
 | `field-hint` | destination-field rules from the case's `field` flags (single-line / plain text) |
 | `user-name` | the case's `userName` hinted as a valid term |
-| `answer-rules` | stronger spoken form, grounding, and length instructions for answers about a selection; no effect on rewrites |
 | `temp-0` | baseline prompt at temperature 0 (connections default to 0.2) |
 
 ## Case schema (`case.yaml`)
