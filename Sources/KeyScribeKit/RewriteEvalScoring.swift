@@ -7,6 +7,9 @@ public struct RewriteEvalCheckResult: Sendable, Equatable {
         case mustContain
         case mustNotContain
         case regexAbsent
+        case regexPresent
+        case maxSentences
+        case spokenForm
         case tokens
         case contextEcho
         case maxWer
@@ -29,6 +32,7 @@ public struct RewriteEvalCheckResult: Sendable, Equatable {
 public enum RewriteEvalScoring {
     public static func score(output: String, for c: RewriteEvalCase) -> [RewriteEvalCheckResult] {
         var results: [RewriteEvalCheckResult] = []
+        let replying: ReplyKind = c.request == nil ? .rewrite : .answer
         let trimmed = output.trimmingCharacters(in: .whitespacesAndNewlines)
         results.append(.init(kind: .nonEmpty, passed: !trimmed.isEmpty))
         results.append(noPreamble(trimmed))
@@ -48,16 +52,26 @@ public enum RewriteEvalScoring {
                 detail: hits.joined(separator: ", ")))
         }
         if !c.checks.regexAbsent.isEmpty {
-            let hits = c.checks.regexAbsent.filter { pattern in
-                guard let re = RegexCache.regex(pattern) else { return false }
-                return re.firstMatch(in: output, range: NSRange(output.startIndex..., in: output)) != nil
-            }
+            let hits = c.checks.regexAbsent.filter { matches($0, in: output) }
             results.append(.init(
                 kind: .regexAbsent, passed: hits.isEmpty,
                 detail: hits.joined(separator: ", ")))
         }
-        if !c.tokens.isEmpty {
-            let verdict = ValidationGate.check(output: output, issuedTokens: c.tokens)
+        if !c.checks.regexPresent.isEmpty {
+            let missing = c.checks.regexPresent.filter { !matches($0, in: output) }
+            results.append(.init(
+                kind: .regexPresent, passed: missing.isEmpty,
+                detail: missing.joined(separator: ", ")))
+        }
+        if let bound = c.checks.maxSentences {
+            let count = trimmed.matches(of: /(?s)(?=\S).*?(?:[.!?](?=\s|$)|$)/).count
+            results.append(.init(kind: .maxSentences, passed: count <= bound, detail: "sentences=\(count) bound=\(bound)"))
+        }
+        if replying == .answer {
+            results.append(.init(kind: .spokenForm, passed: !matches(spokenFormViolation, in: output)))
+        }
+        if replying == .answer || !c.tokens.isEmpty {
+            let verdict = ValidationGate.check(output: output, issuedTokens: c.tokens, reply: replying)
             results.append(.init(
                 kind: .tokens, passed: verdict == .pass,
                 detail: verdict == .pass ? "" : String(describing: verdict)))
@@ -72,6 +86,13 @@ public enum RewriteEvalScoring {
                 detail: String(format: "wer=%.2f bound=%.2f", wer, bound)))
         }
         return results
+    }
+
+    private static let spokenFormViolation = #"(?im)^\h*(?:[-*•+]|\d+[.)]|#{1,6})(?=\h|$)|^\h*\|[^\r\n]*\||\*\*|__|`|https?://|\bwww\.|\b(?:[a-z0-9-]+\.)+[a-z]{2,}/"#
+
+    private static func matches(_ pattern: String, in text: String) -> Bool {
+        let range = NSRange(text.startIndex..., in: text)
+        return RegexCache.regex(pattern)?.firstMatch(in: text, range: range) != nil
     }
 
     // Heuristic: a preamble phrase, a code-fence wrap, or a whole-output quote wrap all mean the model

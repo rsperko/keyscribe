@@ -1,0 +1,13 @@
+schema_version: '1.1'
+name: answer-length-one
+tags:
+- answer
+inputs:
+  transcript: 'After comparing the three hosting options, the group agreed that the managed service costs more per month but removes most of the on-call burden. The self-hosted option was rejected because nobody on the team has time to maintain it, and the serverless option did not support long-running jobs. We will move to the managed service starting with the staging environment next sprint, and production the sprint after if staging goes well.'
+  request: 'In one sentence, what did they decide?'
+  currentDateTime: 'Sunday, December 20, 2026 at 1:05 PM (America/Chicago)'
+  modePrompt: 'The line below these instructions is a spoken request from the user about the text in <content>. Answer it in two to four short sentences unless the request asks for more or less.'
+checks:
+  maxSentences: 2
+  regexPresent:
+  - '(?i)(managed)'

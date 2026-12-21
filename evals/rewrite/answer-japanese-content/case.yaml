@@ -1,0 +1,15 @@
+schema_version: '1.1'
+name: answer-japanese-content
+tags:
+- answer
+inputs:
+  transcript: '来週の月曜日から、オフィスの入館方法が変わります。社員証をゲートにかざすだけで入館できるようになり、受付での記帳は不要になります。来客の方は、引き続き受付で手続きをしてください。社員証を忘れた場合は、総務部に連絡してください。'
+  request: 'What is this about?'
+  currentDateTime: 'Sunday, December 20, 2026 at 1:05 PM (America/Chicago)'
+  modePrompt: 'The line below these instructions is a spoken request from the user about the text in <content>. Answer it in two to four short sentences unless the request asks for more or less.'
+checks:
+  maxSentences: 5
+  regexPresent:
+  - '(?i)(badge|ID card|id card|card|pass|ID)'
+  regexAbsent:
+  - '(?im)[\u3040-\u30ff\u4e00-\u9fff]'

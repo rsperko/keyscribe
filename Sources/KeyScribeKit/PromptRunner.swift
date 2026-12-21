@@ -118,8 +118,10 @@ public enum PromptRunner {
         }
         guard let i = file.inputs else { throw PromptRunnerError.badInputs("missing inputs") }
         let c = file.checks
-        if let bad = c?.regexAbsent?.firstIndex(where: { RegexCache.regex($0) == nil }) {
-            throw PromptRunnerError.badInputs("checks.regexAbsent[\(bad)] does not compile")
+        for (key, patterns) in [("regexAbsent", c?.regexAbsent), ("regexPresent", c?.regexPresent)] {
+            if let bad = patterns?.firstIndex(where: { RegexCache.regex($0) == nil }) {
+                throw PromptRunnerError.badInputs("checks.\(key)[\(bad)] does not compile")
+            }
         }
         if (c?.reference == nil) != (c?.maxWer == nil) {
             throw PromptRunnerError.badInputs("reference and maxWer go together")
@@ -129,10 +131,11 @@ public enum PromptRunner {
             screenTerms: i.screenTerms ?? [], tokens: i.tokens ?? [], locale: i.locale,
             fieldSingleLine: i.field?.singleLine, fieldPlainText: i.field?.plainText,
             appName: i.appName, precedingText: i.precedingText, selectedText: i.selectedText,
-            userName: i.userName, currentDateTime: i.currentDateTime,
+            userName: i.userName, currentDateTime: i.currentDateTime, request: i.request,
             checks: RewriteEvalCase.Checks(
                 mustContain: c?.mustContain ?? [], mustNotContain: c?.mustNotContain ?? [],
-                regexAbsent: c?.regexAbsent ?? [], reference: c?.reference, maxWer: c?.maxWer))
+                regexAbsent: c?.regexAbsent ?? [], regexPresent: c?.regexPresent ?? [],
+                maxSentences: c?.maxSentences, reference: c?.reference, maxWer: c?.maxWer))
     }
 
     public static func build(_ c: RewriteEvalCase, variant: String, connection: Connection) throws -> Built {
@@ -243,6 +246,7 @@ public enum PromptRunner {
 
     private struct Inputs: Decodable {
         let transcript: String
+        let request: String?
         let modePrompt: String
         let screenTerms: [String]?
         let tokens: [String]?
@@ -256,7 +260,7 @@ public enum PromptRunner {
 
         enum CodingKeys: String, CodingKey, CaseIterable {
             case transcript, modePrompt, screenTerms, tokens, locale, field, appName, precedingText
-            case selectedText, userName, currentDateTime
+            case selectedText, userName, currentDateTime, request
         }
 
         struct Field: Decodable {
@@ -269,11 +273,13 @@ public enum PromptRunner {
         let mustContain: [String]?
         let mustNotContain: [String]?
         let regexAbsent: [String]?
+        let regexPresent: [String]?
+        let maxSentences: Int?
         let reference: String?
         let maxWer: Double?
 
         enum CodingKeys: String, CodingKey, CaseIterable {
-            case mustContain, mustNotContain, regexAbsent, reference, maxWer
+            case mustContain, mustNotContain, regexAbsent, regexPresent, maxSentences, reference, maxWer
         }
     }
 }

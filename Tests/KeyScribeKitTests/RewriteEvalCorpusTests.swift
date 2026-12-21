@@ -40,6 +40,18 @@ struct RewriteEvalCorpusTests {
         #expect(Set(corpus.map(\.evalCase.id)).count == corpus.count)
     }
 
+    @Test func committedAnswerCasesDecodeWithTheirSpokenRequests() throws {
+        let corpus = try Self.corpus()
+        let answers = corpus.filter { $0.evalCase.id.hasPrefix("answer-") }
+        #expect(answers.count >= 16)
+        for entry in answers {
+            #expect(entry.tags.contains("answer"))
+            #expect(entry.evalCase.request?.isEmpty == false)
+            #expect(entry.evalCase.modePrompt == Mode.answerPrompt)
+            #expect(entry.evalCase.checks.maxSentences != nil)
+        }
+    }
+
     @Test func recallCasesAreDeliverableByTheScreenTermsChannel() throws {
         for entry in try Self.corpus() where entry.tags.contains("term-recall") && !entry.evalCase.id.contains("unpairable") {
             let c = entry.evalCase
@@ -55,7 +67,7 @@ struct RewriteEvalCorpusTests {
 
     @Test func everyCheckedRegexCompiles() throws {
         for c in try Self.corpus().map(\.evalCase) {
-            for pattern in c.checks.regexAbsent {
+            for pattern in c.checks.regexAbsent + c.checks.regexPresent {
                 #expect(RegexCache.regex(pattern) != nil, "\(c.id): bad regex \(pattern)")
             }
         }

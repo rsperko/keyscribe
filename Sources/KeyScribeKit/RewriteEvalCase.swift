@@ -15,22 +15,28 @@ public struct RewriteEvalCase: Sendable, Equatable {
     public let selectedText: String?
     public let userName: String?
     public let currentDateTime: String?
+    public let request: String?
     public let checks: Checks
 
     public struct Checks: Sendable, Equatable {
         public var mustContain: [String]
         public var mustNotContain: [String]
         public var regexAbsent: [String]
+        public var regexPresent: [String]
+        public var maxSentences: Int?
         public var reference: String?
         public var maxWer: Double?
 
         public init(
             mustContain: [String] = [], mustNotContain: [String] = [], regexAbsent: [String] = [],
+            regexPresent: [String] = [], maxSentences: Int? = nil,
             reference: String? = nil, maxWer: Double? = nil
         ) {
             self.mustContain = mustContain
             self.mustNotContain = mustNotContain
             self.regexAbsent = regexAbsent
+            self.regexPresent = regexPresent
+            self.maxSentences = maxSentences
             self.reference = reference
             self.maxWer = maxWer
         }
@@ -41,7 +47,7 @@ public struct RewriteEvalCase: Sendable, Equatable {
         screenTerms: [String], tokens: [String], locale: String?,
         fieldSingleLine: Bool?, fieldPlainText: Bool?,
         appName: String?, precedingText: String?, selectedText: String?, userName: String?,
-        currentDateTime: String? = nil, checks: Checks
+        currentDateTime: String? = nil, request: String? = nil, checks: Checks
     ) {
         self.id = id
         self.tags = tags
@@ -57,6 +63,7 @@ public struct RewriteEvalCase: Sendable, Equatable {
         self.selectedText = selectedText
         self.userName = userName
         self.currentDateTime = currentDateTime
+        self.request = request
         self.checks = checks
     }
 }

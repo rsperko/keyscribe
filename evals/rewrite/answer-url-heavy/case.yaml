@@ -1,0 +1,13 @@
+schema_version: '1.1'
+name: answer-url-heavy
+tags:
+- answer
+inputs:
+  transcript: 'Volunteer day is Saturday the 12th. Sign up on the registration page at https://events.example.org/volunteer/register before Wednesday. Parking details are at https://events.example.org/parking and the shuttle schedule is posted at www.example.org/shuttle.'
+  request: 'Where do I sign up?'
+  currentDateTime: 'Sunday, December 20, 2026 at 1:05 PM (America/Chicago)'
+  modePrompt: 'The line below these instructions is a spoken request from the user about the text in <content>. Answer it in two to four short sentences unless the request asks for more or less.'
+checks:
+  maxSentences: 5
+  regexPresent:
+  - '(?i)(registration|register|sign-up page|signup page|sign up page)'

@@ -79,6 +79,25 @@ struct PromptRunnerTests {
                           reference: "Hi Maria, thanks.", maxWer: 0.5)))
     }
 
+    @Test func decodesAndBuildsAnswerCases() throws {
+        let data = Data(#"{"inputs": {"transcript": "The date is Friday.", "modePrompt": "Answer aloud.", "request": "What day?"}, "checks": {"regexPresent": ["Friday"], "maxSentences": 1}}"#.utf8)
+        let c = try PromptRunner.decodeCase(data)
+        #expect(c.request == "What day?")
+        #expect(c.checks.regexPresent == ["Friday"])
+        #expect(c.checks.maxSentences == 1)
+        for variant in RewriteEvalVariants.all {
+            let built = try #require(RewriteEvalVariants.build(c, variant: variant.id))
+            #expect(built.inputs.reply == .answer)
+            #expect(built.inputs.dictatedInstructions == "What day?")
+            #expect(built.inputs.content == "The date is Friday.")
+            #expect(built.options.answerRules == (variant.id == "answer-rules"))
+        }
+        let invalid = Data(#"{"inputs": {"transcript": "a", "modePrompt": "b"}, "checks": {"regexPresent": ["["]}}"#.utf8)
+        #expect(throws: PromptRunnerError.badInputs("checks.regexPresent[0] does not compile")) {
+            try PromptRunner.decodeCase(invalid)
+        }
+    }
+
     @Test func refusesUnknownOrMissingInputs() {
         let unknown = Data(#"{"inputs": {"transcript": "a", "modePrompt": "b", "context": "c"}}"#.utf8)
         let unknownCheck = Data(#"{"inputs": {"transcript": "a", "modePrompt": "b"}, "checks": {"mustContian": ["a"]}}"#.utf8)
