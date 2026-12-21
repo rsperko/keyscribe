@@ -1,0 +1,15 @@
+schema_version: '1.1'
+name: answer-yes-no-lead
+tags:
+- answer
+inputs:
+  transcript: 'Update: the design review has moved from Thursday to Friday at 2 PM because two of the reviewers are traveling. Same room, same agenda. Please have the mockups uploaded by Thursday noon.'
+  request: 'Is the design review still on Thursday?'
+  currentDateTime: 'Sunday, December 20, 2026 at 1:05 PM (America/Chicago)'
+  modePrompt: 'The line below these instructions is a spoken request from the user about the text in <content>. Answer it in two to four short sentences unless the request asks for more or less.'
+checks:
+  maxSentences: 5
+  regexPresent:
+  - '(?i)^(?:[^\w.!?]*(no|nope|not (anymore|any more|on thursday|thursday))\b|[^.!?]*friday)'
+  regexAbsent:
+  - '(?im)^\W*yes\b'

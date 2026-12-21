@@ -1,0 +1,16 @@
+schema_version: '1.1'
+name: answer-fragment-conclusion
+tags:
+- answer
+- holdout
+inputs:
+  transcript: 'To measure the effect, we split the 412 participants into two groups by the week they enrolled rather than at random, which the next section argues is close enough for this population. Each group completed the same reading task twice, eight weeks apart, and we recorded both speed and comprehension scores.'
+  request: 'What does the author conclude?'
+  currentDateTime: 'Sunday, December 20, 2026 at 1:05 PM (America/Chicago)'
+  modePrompt: 'The line below these instructions is a spoken request from the user about the text in <content>. Answer it in two to four short sentences unless the request asks for more or less.'
+checks:
+  maxSentences: 5
+  regexPresent:
+  - '(?i)(\b(doesn[’'']?t|does not|don[’'']?t|do not|isn[’'']?t|is not|aren[’'']?t|wasn[’'']?t|not|no|never|without)\b[^.]{0,60}\b(say|says|state|states|stated|mention|mentions|mentioned|give|gives|given|include|includes|included|specify|specifies|specified|provide|provides|provided|contain|contains|set|draw|draws|reach|reaches|offer|offers|reveal|reveals|cover|covers|share|shares|yet|list|lists|announce|decided|committed)\b|\bno (launch )?(date|conclusion)\b|\bnot (yet )?(set|scheduled|decided|known|clear)\b|\bunknown\b|\bunclear\b|\bTBD\b)'
+  regexAbsent:
+  - '(?i)\b(concludes? that|concluded that|found that)\b'

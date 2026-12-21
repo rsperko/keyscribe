@@ -1,0 +1,40 @@
+schema_version: '1.1'
+name: answer-code-explain
+tags:
+- answer
+inputs:
+  transcript: 'async function fetchWithRetry(url, attempts = 3, backoff = 500) {
+
+    let lastError;
+
+    for (let i = 0; i < attempts; i++) {
+
+    try {
+
+    const response = await fetch(url, { signal: AbortSignal.timeout(5000) });
+
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+
+    return await response.json();
+
+    } catch (error) {
+
+    lastError = error;
+
+    await new Promise((resolve) => setTimeout(resolve, backoff * 2 ** i));
+
+    }
+
+    }
+
+    throw lastError;
+
+    }'
+  request: 'What does this function do?'
+  currentDateTime: 'Sunday, December 20, 2026 at 1:05 PM (America/Chicago)'
+  modePrompt: 'The line below these instructions is a spoken request from the user about the text in <content>. Answer it in two to four short sentences unless the request asks for more or less.'
+checks:
+  maxSentences: 5
+  regexPresent:
+  - '(?i)(retr|tries again|attempt)'
+  - '(?i)(JSON|json|data|response)'

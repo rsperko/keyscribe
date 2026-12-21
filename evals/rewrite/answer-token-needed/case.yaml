@@ -1,0 +1,18 @@
+schema_version: '1.1'
+name: answer-token-needed
+tags:
+- answer
+inputs:
+  transcript: 'Hi, it''s the property manager. The water will be shut off on Thursday morning for the pipe repair. If anything leaks after it comes back on, call the plumber directly at ⟦SN:REDACT:1⟧, not the office. You can also email me at ⟦SN:REDACT:2⟧.'
+  request: 'What number do I call?'
+  currentDateTime: 'Sunday, December 20, 2026 at 1:05 PM (America/Chicago)'
+  modePrompt: 'The line below these instructions is a spoken request from the user about the text in <content>. Answer it in two to four short sentences unless the request asks for more or less.'
+  tokens:
+  - '⟦SN:REDACT:1⟧'
+  - '⟦SN:REDACT:2⟧'
+checks:
+  maxSentences: 5
+  regexPresent:
+  - '(?i)(⟦SN:REDACT:1⟧)'
+  regexAbsent:
+  - '(?i)(?<!SN:)redact|hidden|marker|placeholder|masked|token|censor|withheld|obscured|\[.*?\]'

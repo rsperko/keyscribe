@@ -50,8 +50,8 @@ public enum RewriteEvalVariants {
         default:
             break
         }
-        let inputs = PromptInputs(
-            modePrompt: c.modePrompt, dictatedInstructions: "", content: c.transcript,
+        var inputs = PromptInputs(
+            modePrompt: c.modePrompt, dictatedInstructions: c.request ?? "", content: c.transcript,
             tokens: c.tokens, validTerms: validTerms, fuzzyCandidates: fuzzy,
             styleRules: [],
             modeSystemInstructions: "",
@@ -59,6 +59,7 @@ public enum RewriteEvalVariants {
             selectedText: c.selectedText, precedingText: c.precedingText,
             locale: c.locale, fieldSingleLine: c.fieldSingleLine, fieldPlainText: c.fieldPlainText,
             currentDateTime: c.currentDateTime)
+        if c.request != nil { inputs.reply = .answer }
         return (inputs, options)
     }
 

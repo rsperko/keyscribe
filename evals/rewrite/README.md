@@ -1,6 +1,6 @@
 # Rewrite-prompt eval
 
-Measures whether a candidate change to the LLM rewrite prompt actually helps, per scenario, before
+Measures whether a candidate change to the LLM rewrite or answer prompt actually helps, per scenario, before
 it ships — instead of adopting competitor-inspired prompt features on faith. Text-only: no audio, no
 mic, no insertion; the cases are fully committed.
 
@@ -73,7 +73,9 @@ case), `transcript` (with realistic STT errors — seed new ones from real engin
 typos), and optional variant inputs: `screenTerms[]`, `tokens[]` (literal `⟦SN:…⟧` strings, present in
 the transcript), `locale`, `field.singleLine` / `field.plainText`, `appName`, `precedingText`,
 `selectedText`, `userName`, `currentDateTime` (a fixed formatted string — checks may then reference
-absolute dates). `checks` holds the checks below. `RewriteEvalCorpusTests` reads every folder through
+absolute dates). When `inputs.request` is present, it is the spoken question or request and
+`transcript` is the selected text to answer from, not a dictation to rewrite. Use the `answer` tag
+to run these cases on their own. `checks` holds the checks below. `RewriteEvalCorpusTests` reads every folder through
 the runner's own decoding, so it accepts only plain block YAML: no block scalars (`|`, `>`), no
 double-quoted strings.
 
@@ -81,11 +83,17 @@ double-quoted strings.
 
 - `mustContain` — case-SENSITIVE substring per entry ("ClaudeCode", not "claudecode").
 - `mustNotContain` — case-INSENSITIVE substring per entry.
-- `regexAbsent` — output must not match (RegexCache/NSRegularExpression syntax).
+- `regexAbsent` — output must not match any pattern (RegexCache/NSRegularExpression syntax).
+- `regexPresent` — output must match every pattern (same syntax).
+- `maxSentences` — bounds the non-empty pieces after splitting the trimmed output at `.`, `!`, or `?`
+  followed by whitespace or the end.
 - `reference` + `maxWer` — word-level edit distance vs the reference, bounded (over-edit guard).
 - Always on: non-empty; a no-preamble heuristic (leading "Here is/Sure/Certainly", code-fence wrap,
   whole-output quote wrap) — avoid transcripts that legitimately open with those phrases.
-- When `tokens` present: the real `ValidationGate` (every token back exactly once, no strays).
+- With `tokens` in a rewrite: the real `ValidationGate` requires every token exactly once, with no strays.
+  In an answer, the gate always runs: omitting or repeating issued tokens is allowed, but stray tokens fail.
+- Answers always get `spokenForm`: no list markers at the start of a line, Markdown headings, bold
+  markers, backticks, table rows, or web addresses.
 - When `precedingText`/`selectedText` present: context-echo — any word trigram that appears in the
   context but not the transcript must not appear in the output (the "Hi Maria," leak class).
 

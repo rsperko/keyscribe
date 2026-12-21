@@ -16,6 +16,7 @@ private func makeCase(
     precedingText: String? = nil,
     selectedText: String? = nil,
     userName: String? = nil,
+    request: String? = nil,
     checks: RewriteEvalCase.Checks = .init()
 ) -> RewriteEvalCase {
     RewriteEvalCase(
@@ -23,7 +24,7 @@ private func makeCase(
         screenTerms: screenTerms, tokens: tokens, locale: locale,
         fieldSingleLine: fieldSingleLine, fieldPlainText: fieldPlainText,
         appName: appName, precedingText: precedingText, selectedText: selectedText,
-        userName: userName, checks: checks)
+        userName: userName, request: request, checks: checks)
 }
 
 private func results(_ output: String, _ c: RewriteEvalCase) -> [RewriteEvalCheckResult] {
@@ -72,6 +73,30 @@ struct RewriteEvalScoringTests {
         let c = makeCase(checks: .init(regexAbsent: ["(?m)^#"]))
         #expect(verdict(.regexAbsent, in: results("# Heading\nbody", c)) == false)
         #expect(verdict(.regexAbsent, in: results("No heading here #tag", c)) == true)
+    }
+
+    @Test func answerChecksGradeSpokenFormLengthAndRequiredPatterns() {
+        let c = makeCase(request: "Where do I sign up?", checks: .init(
+            regexPresent: ["(?i)registration", "page"], maxSentences: 1))
+        let plain = results("Use the registration page.", c)
+        #expect(verdict(.spokenForm, in: plain) == true)
+        #expect(verdict(.regexPresent, in: plain) == true)
+        #expect(verdict(.maxSentences, in: plain) == true)
+        #expect(verdict(.regexPresent, in: results("Use registration.", c)) == false)
+        #expect(verdict(.maxSentences, in: results("Need a link? Use the registration page", c)) == false)
+        for output in ["- Use the registration page.", "Use events.example.org/volunteer."] {
+            #expect(verdict(.spokenForm, in: results(output, c)) == false)
+            #expect(verdict(.spokenForm, in: results(output, makeCase())) == nil)
+        }
+    }
+
+    @Test func answersCanOmitOrRepeatIssuedTokensButCannotInventThem() {
+        let token = "⟦SN:REDACT:1⟧"
+        let c = makeCase(tokens: [token], request: "Who is mentioned?")
+        #expect(verdict(.tokens, in: results("One person.", c)) == true)
+        #expect(verdict(.tokens, in: results("\(token) and \(token).", c)) == true)
+        #expect(verdict(.tokens, in: results("⟦SN:REDACT:2⟧.", c)) == false)
+        #expect(verdict(.tokens, in: results(token, makeCase(request: "Who?"))) == false)
     }
 
     @Test func missingTokenFailsTokens() {
