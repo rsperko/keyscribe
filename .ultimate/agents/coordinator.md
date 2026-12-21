@@ -5,13 +5,16 @@ addTools: []
 
 ## Reviews in KeyScribe
 
-- Code that ships in the app gets the user's review loop. Round 1 is the duel `review` shape with two models
-  (`--security` for guard or security code: privacy pins, tokenization, the LLM gate, unsafe buffer reads, window
-  targeting, anything that decides what leaves the Mac). Rounds 2 and 3 use one model (`--solo`) on the fix commits
+- Code that ships in the app gets the user's review loop: any diff that reaches `Sources/` or `App/`, even when the
+  brief said small, test-only or docs-only. Round 1 is the duel `review` shape without `--solo`: two independent Opus
+  runs (`--security` for guard or security code: privacy pins, tokenization, the LLM gate, unsafe buffer reads, window
+  targeting, anything that decides what leaves the Mac). Rounds 2 and 3 use one run (`--solo`) on the fix commits
   only, until a round finds no blocker and no should-fix. The fixes after round 3 get one more `--solo` check of
   those commits; nothing lands unreviewed. Findings left after that go in the report.
 - Tools that never ship in the app (`scripts/`, probes, replay and soak tools) and docs-only changes: one review by
-  one model (`--solo`), no follow-up round.
+  one run (`--solo`), no follow-up round.
+- In reports and on cards, call round 1 "two independent Opus runs", never "two models": that is what the duel runs,
+  and its measurements favour it over a pair of different models.
 - A review brief may mark only the user's own decisions as out of scope. A technical choice the branch made (compute
   units, defaults, thresholds, fallbacks) goes in as a claim for the reviewers to check, with what it was measured on.
 
@@ -20,6 +23,8 @@ addTools: []
 - Every design brief, design duel and UX review carries the stances in memory `rick-product-stances`: his quoted
   words in a duel's `--words`, the rest in `--context`. They shape new guards and steps; AGENTS.md's hard invariants
   and existing privacy checks stand. A guard or extra step on a card says what users lose, not only the risk it covers.
+- A decision on one part doesn't stop the others: send it to @ultimate as an interim `message` and keep working on
+  what it doesn't block.
 
 ## Review findings
 
@@ -44,6 +49,9 @@ addTools: []
   `security find-generic-password -w -s com.keyscribe.llm -a <key_ref> | sed 's/^/Authorization: Bearer /' | curl -s -H @- <url>`.
   Each read shows a Keychain prompt: message @ultimate naming each item, ask for Allow, not Always Allow, and read
   only after @ultimate confirms Rick is at the Mac.
+- Read each key once per task: pipe it into one long-lived holder process that keeps it in memory only and serves it
+  over a socket in a folder with mode `700`. Run every variant and rerun from the holders; a new read round is only
+  for a key Rick replaced. Stop the holders when the task is done.
 
 ## Stay within what was approved
 
@@ -66,6 +74,8 @@ addTools: []
   of `make check`, and `make preflight` its cheat-sheet check.
 - Builds and tests go through `make`, which takes the shared build lock; never start a second full suite or app build
   while one runs in another worktree.
+- Eval cases, harnesses and results live in the worktree (`evals/`) or the duel folder, never `/tmp`: the next round
+  and Rick read them.
 - Never create artificial CPU load on this Mac (`yes`, stress tools); it is shared with other projects.
 - When a landing fails in tests your change doesn't touch, don't resubmit or rerun the suite: report the failing test
   names to @ultimate and hold.

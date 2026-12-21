@@ -27,3 +27,7 @@ Never add code comments; `make check-diff` rejects them.
   `security find-generic-password -w -s com.keyscribe.llm -a <key_ref> | sed 's/^/Authorization: Bearer /' | curl -s -H @- <url>`.
   Each read shows a Keychain prompt: unless your brief says Rick expects it, report BLOCKED naming each item
   instead.
+- Read each key once per task: pipe it into one long-lived holder process that keeps it in memory only and serves it
+  over a socket in a folder with mode `700`. Run every variant and rerun from the holders, and stop them when you are
+  done.
+- Eval cases, harnesses and results live in the worktree (`evals/`), never `/tmp`: the next round and Rick read them.
