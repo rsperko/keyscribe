@@ -72,7 +72,7 @@ struct CloudSpeechModelSection: View {
     var body: some View {
         Section("Model") {
             if let offered = content.row.offeredModels {
-                Picker("Model", selection: Binding(get: { content.model }, set: content.setModel)) {
+                Picker("Model", selection: Binding(get: { content.model }, set: { content.setModel($0) })) {
                     ForEach(offered, id: \.self) { Text($0).tag($0) }
                 }
                 .accessibilityIdentifier(AccessibilityID.Settings.Speech.Cloud.Editor.model)
@@ -118,7 +118,7 @@ struct CloudSpeechUseSection: View {
                         .accessibilityIdentifier(AccessibilityID.Settings.Speech.Cloud.Editor.useOnThisMac)
                 }
                 VStack(alignment: .leading, spacing: 4) {
-                    Picker("Backup on this Mac", selection: Binding(get: { content.backupID }, set: content.setBackup)) {
+                    Picker("Backup on this Mac", selection: Binding(get: { content.backupID }, set: { content.setBackup($0) })) {
                         ForEach(content.backups) { Text($0.label).tag($0.id) }
                     }
                     .accessibilityIdentifier(AccessibilityID.Settings.Speech.Cloud.Editor.backup)

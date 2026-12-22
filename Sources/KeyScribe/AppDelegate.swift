@@ -1126,7 +1126,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
             controller.spokenUpdates = spoken
             agentRuntime = runtime
             ToolEnvironment.shared.observe { [weak agents = settingsController.agents] in
-                Task { @MainActor in await agents?.maintain() }
+                Task { @MainActor [weak agents] in await agents?.maintain() }
             }
             ToolEnvironment.shared.waitWhile { [weak self] in await MainActor.run { self?.controller?.isBusy ?? false } }
             settingsController.agents.startToolDiscovery(keys: agentIntegrations.folderVariables)

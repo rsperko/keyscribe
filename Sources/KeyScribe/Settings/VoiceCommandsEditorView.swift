@@ -62,7 +62,7 @@ struct VoiceCommandsEditorView: View {
                 SettingRow(
                     title: "Find items in apps",
                     help: "Say “open”, then the app and what you want to find, such as “open Slack general” or “open Chrome weather”. A browser is searched by its open tabs; another app by the items shown in its sidebar, read only when you ask. Some apps, such as Slack, turn on their accessibility support to be read, which stays on until the app quits and can make it use more memory.",
-                    isOn: Binding(get: { model.findsInApps }, set: model.setFindsInApps),
+                    isOn: Binding(get: { model.findsInApps }, set: { model.setFindsInApps($0) }),
                     accessibilityID: AccessibilityID.Mode.VoiceCommands.findInApps)
             }
 
