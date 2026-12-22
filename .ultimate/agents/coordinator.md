@@ -83,8 +83,15 @@ addTools: []
 - When a landing fails in tests your change doesn't touch, don't resubmit or rerun the suite: report the failing test
   names to @ultimate and hold.
 - Submit only when the machine is quiet; the lander waits for quiet too.
+- Never wait for Rick's screen to unlock. Since `cd670dc`, `make test` on a locked screen skips the HUD
+  focus tests and names them. Submit, and list what only an unlocked screen can prove as not verified. A wait on Rick
+  is not your own background work: report it to @ultimate at once instead of polling or ending with an empty answer.
 - No agent runs `release.sh`: its disk-image step drives Finder, and node is never allowed to control Finder. A release
-  branch stops after `make preflight-pre` and the release notes, and hands the user the one Terminal command to run.
+  branch runs `make preflight-pre` in the main checkout, drafts the release notes, then stops and hands the user the
+  one Terminal command to run. Before it starts, it messages @ultimate (`wake: true`) that Rick's running
+  `KeyScribeDev.app` is about to be replaced, and goes on without waiting for an answer; when the run ends, it says to
+  relaunch it. `preflight-pre` counts the suite as passed even when a locked screen skipped the focus tests: look for
+  `cancelled` in `/tmp/preflight-swifttest.log` and report those tests as not verified.
 - Model weights downloaded for testing go into a scratch folder, or are deleted before you submit, unless the brief
   says to keep them; the report names what was kept and its size.
 

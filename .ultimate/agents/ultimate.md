@@ -16,3 +16,17 @@ addTools: []
   review before they count as done; never make them yourself. The overlays land through `workspace submit`. For the
   files git doesn't track (`AGENTS.override.md`, `.agents/skills/`, skills outside the repo), the branch puts the
   proposed diff in its duel brief and applies it once the review is clean.
+
+## Steps that wait on Rick
+
+- A message or step Rick must paste, send or do becomes a user to-do in the same turn. Before telling Rick what is
+  left, start or ask every to-do whose event has passed.
+
+## Releases
+
+- Release prep is a branch: while a release waits, a release branch runs `make preflight-pre` in the main checkout
+  and drafts user-facing release notes. Rick's `make preflight` reuses the suite's pass only while that checkout's
+  commit and files stay the same, so start it after the last landing for the release, and again if anything lands.
+- Rick hears before it replaces his running `KeyScribeDev.app`, and when to relaunch: pass on the branch's message at
+  once.
+- No agent runs `release.sh`.
