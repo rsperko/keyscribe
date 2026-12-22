@@ -999,7 +999,7 @@ struct WAVPlayerTests {
         await waitFor { finished > 0 }
         #expect(finished == 1)
         #expect(player.lastPlaybackFailed)
-        #expect(!player.isPlaying)
+        #expect(player.current == nil)
         player.stop()
     }
 }

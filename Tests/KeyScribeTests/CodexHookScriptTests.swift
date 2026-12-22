@@ -78,7 +78,7 @@ struct CodexHookScriptTests {
         try bridge.hook(#"{"hook_event_name":"Stop","session_id":"s1","turn_id":"t1"}"#)
         let requests = try bridge.recordedRequests()
         #expect(requests.count == 1)
-        #expect(requests.allSatisfy { $0.contains("--max-time 0.5 ") })
+        #expect(requests.allSatisfy { $0.contains("--max-time 0.5 ") && !$0.contains("--retry") })
     }
 
     @Test func aHookThatCutsALongPayloadLeavesNoTemporaryFilesBehind() throws {
