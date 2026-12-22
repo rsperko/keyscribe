@@ -780,7 +780,7 @@ printf '  %s passed (%s cached, %s overridden) · %s failed · %s skipped\n' \
   "$PASSED" "$CACHED" "$OVERRIDDEN" "$FAILED" "$SKIPPED"
 SLEEP_ARGS=("$RUN_STARTED")
 [ "$FAILED" -gt 0 ] && SLEEP_ARGS+=(--failed)
-SLEEP_NOTE="$(python3 -B "$REPO_ROOT/scripts/sleep_note.py" "${SLEEP_ARGS[@]}" 2>/dev/null)"
+SLEEP_NOTE="$(timeout 45 python3 -B "$REPO_ROOT/scripts/sleep_note.py" "${SLEEP_ARGS[@]}" 2>/dev/null)"
 [ -n "$SLEEP_NOTE" ] && info "$SLEEP_NOTE"
 
 # Any required check that is currently failing, or was never evaluated for this commit, blocks the stamp.

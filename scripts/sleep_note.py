@@ -3,7 +3,7 @@ import subprocess
 import sys
 from datetime import datetime
 
-EVENT = re.compile(r"^(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d [+-]\d{4}) (Sleep|DarkWake|Wake) *\t")
+EVENT = re.compile(r"^(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d [+-]\d{4}) (Sleep(?= *\tEntering Sleep state)|DarkWake|Wake) *\t")
 
 
 def sleep_since(log, start):

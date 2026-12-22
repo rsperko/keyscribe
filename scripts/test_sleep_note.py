@@ -29,6 +29,11 @@ class SleepNoteTests(unittest.TestCase):
         self.assertEqual(sleep_since(LOG, at("07:52:00")), (2, 456))
         self.assertEqual(sleep_since(LOG, at("08:03:50")), (0, 0))
 
+    def test_a_drop_to_dark_wake_is_not_a_sleep(self):
+        log = ("2026-12-21 08:14:46 -0600 Sleep               \tEntering DarkWake state due to 'Clamshell Sleep'\n"
+               "2026-12-21 08:15:46 -0600 Wake                \tDarkWake to FullWake from Deep Idle [CDNVA]")
+        self.assertEqual(sleep_since(log, 0), (0, 0))
+
     def test_an_unreadable_log_counts_nothing(self):
         self.assertEqual(sleep_since("", 0), (0, 0))
         self.assertEqual(sleep_since("garbage\n2026-12-22 Sleep", 0), (0, 0))
