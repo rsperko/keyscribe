@@ -335,6 +335,22 @@ struct AIConnectionDraftTests {
         #expect(!draft.canFetchModelsInSettings(hasStoredKey: false, permits: { _ in true }))
     }
 
+    @Test func setupRefusesABaseURLOrCommandItCannotUseAndSaysWhy() {
+        let badURL = fixtureDraft(baseURL: "gateway", apiKey: "secret")
+        #expect(!badURL.canFetchModelsForSetup)
+        #expect(badURL.setupModelFetchDisabledReason == "Enter a complete http or https URL.")
+
+        let badCommand = fixtureDraft(provider: .openai, authMethod: .tokenCommand, tokenCommand: "print\ntoken")
+        #expect(!badCommand.canConnectForSetup)
+        #expect(!badCommand.canFetchModelsForSetup)
+        #expect(badCommand.setupModelFetchDisabledReason == "Use one line.")
+
+        let badKey = fixtureDraft(provider: .openai, apiKey: "sk-\u{7}secret")
+        #expect(!badKey.canConnectForSetup)
+        #expect(!badKey.canFetchModelsForSetup)
+        #expect(badKey.setupModelFetchDisabledReason == "Remove control characters.")
+    }
+
     @Test func applyHostedPresetSeedsEndpointModelAndAPIKeyAuth() {
         var draft = fixtureDraft(name: AIServiceCatalog.defaultPreset.name, provider: .openai)
 

@@ -180,10 +180,7 @@ struct AIConnectionDraft: Equatable {
     var canConnectForSetup: Bool {
         nameIssue == nil
             && modelIssue == nil
-            && baseURLIssue == nil
-            && tokenCommandIssue == nil
-            && apiKeyIssue == nil
-            && setupCredentialReady
+            && canFetchModelsForSetup
     }
 
     var nameIssue: UserInputValidation.Issue? { UserInputValidation.nameIssue(name) }
@@ -196,42 +193,26 @@ struct AIConnectionDraft: Equatable {
     }
     var apiKeyIssue: UserInputValidation.Issue? { UserInputValidation.secretIssue(apiKey) }
 
-    var canFetchModelsForSetup: Bool {
-        setupCredentialReady
-    }
+    var canFetchModelsForSetup: Bool { setupModelFetchBlocker == nil }
 
-    var setupModelFetchDisabledReason: String? {
-        guard !isFetchingModels, !canFetchModelsForSetup else { return nil }
-        return setupCredentialDisabledReason(action: "fetching models")
-    }
+    var setupModelFetchDisabledReason: String? { isFetchingModels ? nil : setupModelFetchBlocker }
 
-    var setupCredentialReady: Bool {
-        if provider == .openaiCompatible, baseURLIssue != nil { return false }
-        switch effectiveAuthMethod {
-        case .none:
-            return true
-        case .apiKey:
-            return hasUnsavedAPIKey
-        case .tokenCommand:
-            return !tokenCommand.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    private var setupModelFetchBlocker: String? {
+        if let baseURLIssue {
+            return baseURLIssue == .empty ? "Base URL is required before fetching models." : baseURLIssue.message
         }
-    }
-
-    func setupCredentialDisabledReason(action: String) -> String? {
-        let base = baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
-        if provider == .openaiCompatible, base.isEmpty {
-            return "Base URL is required before \(action)."
+        if let tokenCommandIssue {
+            return tokenCommandIssue == .empty
+                ? "Token command is required before fetching models."
+                : tokenCommandIssue.message
         }
-        switch effectiveAuthMethod {
-        case .none:
-            return nil
-        case .apiKey:
+        if let apiKeyIssue { return apiKeyIssue.message }
+        if effectiveAuthMethod == .apiKey, !hasUnsavedAPIKey {
             return provider == .openaiCompatible
-                ? "Enter an API key or choose No Auth before \(action)."
-                : "API key is required before \(action)."
-        case .tokenCommand:
-            return "Token command is required before \(action)."
+                ? "Enter an API key or choose No Auth before fetching models."
+                : "API key is required before fetching models."
         }
+        return nil
     }
 
     func canFetchModelsInSettings(hasStoredKey: Bool, permits: (Connection) -> Bool) -> Bool {
