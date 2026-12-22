@@ -27,6 +27,7 @@ addTools: []
 - Release prep is a branch: while a release waits, a release branch runs `make preflight-pre` in the main checkout
   and drafts user-facing release notes. Rick's `make preflight` reuses the suite's pass only while that checkout's
   commit and files stay the same, so start it after the last landing for the release, and again if anything lands.
+  While preflight runs in the main checkout, nobody commits or checks out there; you included.
 - Rick hears before it replaces his running `KeyScribeDev.app`, and when to relaunch: pass on the branch's message at
   once.
 - No agent runs `release.sh`.

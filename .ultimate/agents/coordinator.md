@@ -92,6 +92,7 @@ addTools: []
   `KeyScribeDev.app` is about to be replaced, and goes on without waiting for an answer; when the run ends, it says to
   relaunch it. `preflight-pre` counts the suite as passed even when a locked screen skipped the focus tests: look for
   `cancelled` in `/tmp/preflight-swifttest.log` and report those tests as not verified.
+  While preflight runs in the main checkout, nobody commits or checks out there; @ultimate included.
 - Model weights downloaded for testing go into a scratch folder, or are deleted before you submit, unless the brief
   says to keep them; the report names what was kept and its size.
 
