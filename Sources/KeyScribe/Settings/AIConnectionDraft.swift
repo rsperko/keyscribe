@@ -198,19 +198,22 @@ struct AIConnectionDraft: Equatable {
     var setupModelFetchDisabledReason: String? { isFetchingModels ? nil : setupModelFetchBlocker }
 
     private var setupModelFetchBlocker: String? {
-        if let baseURLIssue {
-            return baseURLIssue == .empty ? "Base URL is required before fetching models." : baseURLIssue.message
-        }
-        if let tokenCommandIssue {
-            return tokenCommandIssue == .empty
-                ? "Token command is required before fetching models."
-                : tokenCommandIssue.message
-        }
+        if let blocker = endpointOrCommandBlocker(purpose: " before fetching models") { return blocker }
         if let apiKeyIssue { return apiKeyIssue.message }
         if effectiveAuthMethod == .apiKey, !hasUnsavedAPIKey {
             return provider == .openaiCompatible
                 ? "Enter an API key or choose No Auth before fetching models."
                 : "API key is required before fetching models."
+        }
+        return nil
+    }
+
+    private func endpointOrCommandBlocker(purpose: String) -> String? {
+        if let baseURLIssue {
+            return baseURLIssue == .empty ? "Base URL is required\(purpose)." : baseURLIssue.message
+        }
+        if let tokenCommandIssue {
+            return tokenCommandIssue == .empty ? "Token command is required\(purpose)." : tokenCommandIssue.message
         }
         return nil
     }
@@ -250,12 +253,7 @@ struct AIConnectionDraft: Equatable {
         if isTest, let modelIssue {
             return modelIssue == .empty ? "Model ID is required." : modelIssue.message
         }
-        if let baseURLIssue {
-            return baseURLIssue == .empty ? "Base URL is required\(purpose)." : baseURLIssue.message
-        }
-        if let tokenCommandIssue {
-            return tokenCommandIssue == .empty ? "Token command is required\(purpose)." : tokenCommandIssue.message
-        }
+        if let blocker = endpointOrCommandBlocker(purpose: purpose) { return blocker }
         if effectiveAuthMethod == .apiKey, !hasStoredKey {
             return provider == .openaiCompatible
                 ? "Save an API key or choose No Auth\(purpose)."

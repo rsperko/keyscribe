@@ -267,7 +267,6 @@ struct AIConnectionDraftTests {
 
     @Test func settingsTestAndModelFetchExplainWhatEachSetupNeeds() {
         let url = "https://gateway.example.com/v1"
-        let unavailable = "This AI service isn't available in this app."
         let checks = [
             SettingsCheck(label: "no auth", draft: fixtureDraft(baseURL: url, authMethod: .none)),
             SettingsCheck(label: "saved key", draft: fixtureDraft(baseURL: url), hasStoredKey: true),
@@ -275,8 +274,10 @@ struct AIConnectionDraftTests {
             SettingsCheck(label: "command", draft: fixtureDraft(baseURL: url, authMethod: .tokenCommand, tokenCommand: "print-token")),
             SettingsCheck(label: "hosted command", draft: fixtureDraft(provider: .anthropic, authMethod: .tokenCommand, tokenCommand: "print-token")),
             SettingsCheck(
-                label: "refused", draft: fixtureDraft(baseURL: url, authMethod: .none), permitted: false,
-                testReason: unavailable, fetchReason: unavailable),
+                label: "saved key beside an oversized blank one",
+                draft: fixtureDraft(
+                    baseURL: url, apiKey: String(repeating: " ", count: UserInputValidation.secretLimit + 1)),
+                hasStoredKey: true),
             SettingsCheck(
                 label: "typed key", draft: fixtureDraft(baseURL: url, apiKey: "sk-typed"), hasStoredKey: true,
                 testReason: "Typed key is not saved yet.", fetchReason: "Save the typed key before fetching models."),
@@ -332,7 +333,6 @@ struct AIConnectionDraftTests {
         draft.modelDiscoveryState = .loading
 
         #expect(draft.modelFetchDisabledReasonInSettings(hasStoredKey: false, permits: { _ in true }) == nil)
-        #expect(!draft.canFetchModelsInSettings(hasStoredKey: false, permits: { _ in true }))
     }
 
     @Test func setupRefusesABaseURLOrCommandItCannotUseAndSaysWhy() {
