@@ -20,7 +20,7 @@ if [ "$status" -ne 0 ]; then
   fi
 fi
 
-skips="$(grep -aE '^[^ ]+ Test .+ skipped(: .+|\.)?$' "$log")"
+skips="$(grep -aE '^➜ (Test|Suite) .+ (skipped|was cancelled after [0-9]+([.][0-9]+)? seconds?)(: ".*"|\.)?$' "$log")"
 if [ -n "$skips" ]; then
   echo
   echo "Skipped:"

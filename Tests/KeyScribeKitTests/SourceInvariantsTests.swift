@@ -224,7 +224,7 @@ struct SourceInvariantsTests {
 
     private static let testHUDPath = "Tests/KeyScribeTests/TestHUD.swift"
     private static let testHUDFactories = SourceRule(
-        pattern: #"\b(?:Speaking)?HUDController(?:\s*\.init)?\s*\("#,
+        pattern: #"\b(?:Speaking)?HUDController(?:\s*\.\s*init)?\s*\(|:\s*(?:Speaking)?HUDController\b\s*\??\s*=\s*\.\s*init\s*\("#,
         allowed: [testHUDPath: 2],
         reason: "App tests construct HUDs through TestHUD.swift to keep panels off screen and avoid global Escape registration.",
         spansLines: true)
@@ -242,9 +242,16 @@ struct SourceInvariantsTests {
         let path = "Tests/KeyScribeTests/X.swift"
         let hud = "let hud = HUDController()"
         let speaking = "let speaking = SpeakingHUDController\n    .init()"
-        let calls = "\(hud)\n\(speaking)"
-        #expect(rule.violations(in: [path: calls]) == ["\(path):1: \(hud)", "\(path):2: let speaking = SpeakingHUDController"])
-        #expect(rule.violations(in: [Self.testHUDPath: calls]).isEmpty)
+        for (call, firstLine) in [
+            (hud, hud),
+            (speaking, "let speaking = SpeakingHUDController"),
+            ("let hud: HUDController = .init()", "let hud: HUDController = .init()"),
+            ("var speaking: SpeakingHUDController? = .init()", "var speaking: SpeakingHUDController? = .init()"),
+            ("let hud = HUDController . init()", "let hud = HUDController . init()"),
+        ] {
+            #expect(rule.violations(in: [path: call]) == ["\(path):1: \(firstLine)"])
+        }
+        #expect(rule.violations(in: [Self.testHUDPath: "\(hud)\n\(speaking)"]).isEmpty)
     }
 
     @Test func aMatchInAFileOffTheAllowlistIsAViolation() {

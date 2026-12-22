@@ -2,21 +2,17 @@ import AppKit
 import Testing
 @testable import KeyScribeApp
 
-private extension Trait where Self == ConditionTrait {
-    static var needsUnlockedScreen: Self {
-        .enabled("Skipped: the screen is locked, so the HUD cannot take keyboard focus") {
-            await MainActor.run { !SessionLockMonitor.isSessionLocked() }
-        }
-    }
-}
-
 @MainActor
 struct HUDHintTests {
-    private func becomeKey(_ window: NSWindow) async -> Bool {
-        await waitFor {
+    private func expectKey(_ window: NSWindow, sourceLocation: SourceLocation = #_sourceLocation) async throws {
+        let reason: Comment = "the screen is locked or this session is not on the console, so the HUD cannot take keyboard focus"
+        if SessionLockMonitor.isSessionLocked() { try Test.cancel(reason, sourceLocation: sourceLocation) }
+        let becameKey = await waitFor {
             if !window.isKeyWindow { window.makeKeyAndOrderFront(nil) }
             return window.isKeyWindow
         }
+        if !becameKey && SessionLockMonitor.isSessionLocked() { try Test.cancel(reason, sourceLocation: sourceLocation) }
+        #expect(becameKey, sourceLocation: sourceLocation)
     }
 
     @Test func theCornerHintTakesNoWidthFromTheTitle() {
@@ -39,7 +35,7 @@ struct HUDHintTests {
         #expect(hud.hint == nil)
     }
 
-    @Test(.needsUnlockedScreen) func aRefusedShortcutShowsRecoveryAfterFocusLeavesAndAShortcutAfterItReturns() async throws {
+    @Test func aRefusedShortcutShowsRecoveryAfterFocusLeavesAndAShortcutAfterItReturns() async throws {
         let registrar = FakeChordRegistrar()
         registrar.refuses = true
         let hud = testHUD(escape: registrar)
@@ -47,13 +43,13 @@ struct HUDHintTests {
         hud.canCancel = { true }
         hud.render(.transcribing(mode: "Plain Dictation"), hint: .corner("Mode guidance"))
         let window = try #require(hud.panelContentView?.window)
-        #expect(await becomeKey(window))
+        try await expectKey(window)
         #expect(hud.hint == .corner("Esc to cancel"))
         window.orderOut(nil)
         window.orderFrontRegardless()
         #expect(await waitFor { !window.isKeyWindow })
         #expect(hud.hint == .detail("Click the HUD, then press Esc to cancel."))
-        #expect(await becomeKey(window))
+        try await expectKey(window)
         #expect(hud.hint == .corner("Esc to cancel"))
     }
 
@@ -106,7 +102,7 @@ struct HUDHintTests {
         #expect(hud.hint == nil)
     }
 
-    @Test(.needsUnlockedScreen) func aRefusedClaimIsNotRetriedOnEveryFocusChange() async throws {
+    @Test func aRefusedClaimIsNotRetriedOnEveryFocusChange() async throws {
         let registrar = FakeChordRegistrar()
         registrar.refuses = true
         var attempts = 0
@@ -117,11 +113,11 @@ struct HUDHintTests {
         hud.render(.transcribing(mode: "Plain Dictation"))
         let afterRender = attempts
         let window = try #require(hud.panelContentView?.window)
-        #expect(await becomeKey(window))
+        try await expectKey(window)
         window.orderOut(nil)
         window.orderFrontRegardless()
         #expect(await waitFor { !window.isKeyWindow })
-        #expect(await becomeKey(window))
+        try await expectKey(window)
         window.orderOut(nil)
         window.orderFrontRegardless()
         #expect(await waitFor { !window.isKeyWindow })
@@ -129,7 +125,7 @@ struct HUDHintTests {
         #expect(afterRender == 1)
     }
 
-    @Test(.needsUnlockedScreen) func recoveryTextDoesNotChangeTheHUDHeightWhenFocusMoves() async throws {
+    @Test func recoveryTextDoesNotChangeTheHUDHeightWhenFocusMoves() async throws {
         let registrar = FakeChordRegistrar()
         registrar.refuses = true
         let hud = testHUD(escape: registrar)
@@ -137,7 +133,7 @@ struct HUDHintTests {
         hud.canCancel = { true }
         hud.render(.transcribing(mode: "Plain Dictation"))
         let window = try #require(hud.panelContentView?.window)
-        #expect(await becomeKey(window))
+        try await expectKey(window)
         let focused = window.frame
         window.orderOut(nil)
         window.orderFrontRegardless()
