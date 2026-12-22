@@ -25,10 +25,7 @@ final class FakeDisplays {
 }
 
 extension HUDDisplays {
-    @MainActor static var unfocused: HUDDisplays {
-        var displays = HUDDisplays.live
-        displays.focused = { nil }
-        displays.followsScreenChanges = false
-        return displays
+    @MainActor static var offscreen: HUDDisplays {
+        FakeDisplays.single(CGRect(x: -40000, y: -40000, width: 1440, height: 900))
     }
 }

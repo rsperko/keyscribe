@@ -2,6 +2,14 @@ import AppKit
 import Testing
 @testable import KeyScribeApp
 
+private extension Trait where Self == ConditionTrait {
+    static var needsUnlockedScreen: Self {
+        .enabled("Skipped: the screen is locked, so the HUD cannot take keyboard focus") {
+            await MainActor.run { !SessionLockMonitor.isSessionLocked() }
+        }
+    }
+}
+
 @MainActor
 struct HUDHintTests {
     private func becomeKey(_ window: NSWindow) async -> Bool {
@@ -20,7 +28,7 @@ struct HUDHintTests {
     }
 
     @Test func modeGuidanceYieldsToAShortcutAndNeverSurvivesTheNextPresentation() {
-        let hud = HUDController(escape: FakeChordRegistrar())
+        let hud = testHUD()
         defer { hud.render(.hidden) }
         hud.canCancel = { true }
         hud.render(.ready(mode: "Edit Selection"), hint: .detail("Select text before you dictate."))
@@ -31,10 +39,10 @@ struct HUDHintTests {
         #expect(hud.hint == nil)
     }
 
-    @Test func aRefusedShortcutShowsRecoveryAfterFocusLeavesAndAShortcutAfterItReturns() async throws {
+    @Test(.needsUnlockedScreen) func aRefusedShortcutShowsRecoveryAfterFocusLeavesAndAShortcutAfterItReturns() async throws {
         let registrar = FakeChordRegistrar()
         registrar.refuses = true
-        let hud = HUDController(escape: registrar)
+        let hud = testHUD(escape: registrar)
         defer { hud.render(.hidden) }
         hud.canCancel = { true }
         hud.render(.transcribing(mode: "Plain Dictation"), hint: .corner("Mode guidance"))
@@ -51,7 +59,7 @@ struct HUDHintTests {
 
     @Test func aClaimedEscapeWorksAfterFocusLeavesAndIsReleasedWhenWorkCannotBeCancelled() {
         let registrar = FakeChordRegistrar()
-        let hud = HUDController(escape: registrar)
+        let hud = testHUD(escape: registrar)
         defer { hud.render(.hidden) }
         var cancellable = true
         var cancels = 0
@@ -71,7 +79,7 @@ struct HUDHintTests {
     }
 
     @Test func anOrdinaryTakeCannotBeClickedBackToKeyOnceItCanNoLongerBeCancelled() {
-        let hud = HUDController(escape: FakeChordRegistrar())
+        let hud = testHUD()
         defer { hud.render(.hidden) }
         var cancellable = true
         hud.canCancel = { cancellable }
@@ -84,7 +92,7 @@ struct HUDHintTests {
 
     @Test func aChoiceAlreadyTakenByAClickNoLongerClaimsEscape() throws {
         let registrar = FakeChordRegistrar()
-        let hud = HUDController(escape: registrar)
+        let hud = testHUD(escape: registrar)
         defer { hud.render(.hidden) }
         var pending = true
         hud.canDismissChoice = { _ in pending }
@@ -98,12 +106,12 @@ struct HUDHintTests {
         #expect(hud.hint == nil)
     }
 
-    @Test func aRefusedClaimIsNotRetriedOnEveryFocusChange() async throws {
+    @Test(.needsUnlockedScreen) func aRefusedClaimIsNotRetriedOnEveryFocusChange() async throws {
         let registrar = FakeChordRegistrar()
         registrar.refuses = true
         var attempts = 0
         registrar.onUpdate = { if !$0.isEmpty { attempts += 1 } }
-        let hud = HUDController(escape: registrar)
+        let hud = testHUD(escape: registrar)
         defer { hud.render(.hidden) }
         hud.canCancel = { true }
         hud.render(.transcribing(mode: "Plain Dictation"))
@@ -121,10 +129,10 @@ struct HUDHintTests {
         #expect(afterRender == 1)
     }
 
-    @Test func recoveryTextDoesNotChangeTheHUDHeightWhenFocusMoves() async throws {
+    @Test(.needsUnlockedScreen) func recoveryTextDoesNotChangeTheHUDHeightWhenFocusMoves() async throws {
         let registrar = FakeChordRegistrar()
         registrar.refuses = true
-        let hud = HUDController(escape: registrar)
+        let hud = testHUD(escape: registrar)
         defer { hud.render(.hidden) }
         hud.canCancel = { true }
         hud.render(.transcribing(mode: "Plain Dictation"))
@@ -139,7 +147,7 @@ struct HUDHintTests {
     }
 
     @Test func theHintStaysDrawnWhileTheHUDFadesOut() {
-        let hud = HUDController(escape: FakeChordRegistrar())
+        let hud = testHUD()
         hud.canCancel = { true }
         hud.render(.transcribing(mode: "Plain Dictation"))
         hud.render(.hidden)
@@ -150,7 +158,7 @@ struct HUDHintTests {
     @Test func recoveryAndModeGuidanceGrowThePlateAboveTheDrawer() throws {
         let registrar = FakeChordRegistrar()
         registrar.refuses = true
-        let hud = HUDController(escape: registrar)
+        let hud = testHUD(escape: registrar)
         defer { hud.render(.hidden) }
         hud.render(try #require(HUDPreview.state(named: "help-short")), hint: .corner("Mode guidance"))
         #expect(hud.hint == .detail("Click Close to close this help."))

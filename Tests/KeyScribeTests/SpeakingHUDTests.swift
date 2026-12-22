@@ -10,8 +10,7 @@ struct SpeakingHUDTests {
     }
 
     @Test func aReleasedSpeakingHUDTakesItsPanelOffTheScreen() {
-        var hud: SpeakingHUDController? = SpeakingHUDController(
-            escape: FakeChordRegistrar(), defaults: scratchDefaults(), displays: .unfocused)
+        var hud: SpeakingHUDController? = testSpeakingHUD()
         hud?.show(name: "keyscribe blue", summary: "Done.")
         let panel = hud?.panelContentView?.window
         #expect(panel?.isVisible == true)
@@ -20,7 +19,7 @@ struct SpeakingHUDTests {
     }
 
     @Test func theSummaryIsHiddenByDefault() {
-        let hud = SpeakingHUDController(escape: FakeChordRegistrar(), defaults: scratchDefaults(), displays: .unfocused)
+        let hud = testSpeakingHUD()
         defer { hud.hide() }
         hud.show(name: "keyscribe blue", summary: "Done.")
         #expect(!hud.showsSummary)
@@ -29,7 +28,7 @@ struct SpeakingHUDTests {
 
     @Test func anAnswerShowsItsTextAtOnceWithoutChangingTheRememberedChoice() {
         let defaults = scratchDefaults()
-        let hud = SpeakingHUDController(escape: FakeChordRegistrar(), defaults: defaults, displays: .unfocused)
+        let hud = testSpeakingHUD(defaults: defaults)
         hud.show(name: "Ask About Selection", summary: "Reply by Friday.", answer: true, preparing: true)
         #expect(hud.showsSummary)
         #expect(hud.status == SpeakingHUDLayout.preparingWithEscape)
@@ -37,12 +36,12 @@ struct SpeakingHUDTests {
         #expect(hud.status == SpeakingHUDLayout.withEscape)
         hud.hide()
         #expect(!hud.showsSummary)
-        #expect(!SpeakingHUDController(escape: FakeChordRegistrar(), defaults: defaults, displays: .unfocused).showsSummary)
+        #expect(!testSpeakingHUD(defaults: defaults).showsSummary)
     }
 
     @Test func collapsingAnAnswerLeavesTheRememberedChoiceAlone() {
         let defaults = scratchDefaults()
-        let hud = SpeakingHUDController(escape: FakeChordRegistrar(), defaults: defaults, displays: .unfocused)
+        let hud = testSpeakingHUD(defaults: defaults)
         defer { hud.hide() }
         hud.show(name: "Ask", summary: "Reply by Friday.", answer: true, preparing: true)
         hud.toggleSummary()
@@ -52,12 +51,12 @@ struct SpeakingHUDTests {
         hud.hide()
         hud.show(name: "backend", summary: "Done.")
         #expect(!hud.showsSummary)
-        #expect(!SpeakingHUDController(escape: FakeChordRegistrar(), defaults: defaults, displays: .unfocused).showsSummary)
+        #expect(!testSpeakingHUD(defaults: defaults).showsSummary)
     }
 
     @Test func aFinishedAnswerStaysWithItsTextAndEscapeClosesIt() {
         let escape = FakeChordRegistrar()
-        let hud = SpeakingHUDController(escape: escape, defaults: scratchDefaults(), displays: .unfocused)
+        let hud = testSpeakingHUD(escape: escape, defaults: scratchDefaults())
         defer { hud.hide() }
         var closed = 0
         var copied = 0
@@ -87,7 +86,7 @@ struct SpeakingHUDTests {
     }
 
     private func answerPanel(readingTime: Duration = .milliseconds(50), voiceOver: Bool = false) -> (SpeakingHUDController, () -> Int) {
-        let hud = SpeakingHUDController(escape: FakeChordRegistrar(), defaults: scratchDefaults(), displays: .unfocused)
+        let hud = testSpeakingHUD()
         hud.readingTime = { _ in readingTime }
         hud.voiceOverRunning = { voiceOver }
         var closed = 0
@@ -145,7 +144,7 @@ struct SpeakingHUDTests {
 
     @Test func aNewAnswerAfterAFinishedOneClaimsEscapeAgain() {
         let escape = FakeChordRegistrar()
-        let hud = SpeakingHUDController(escape: escape, defaults: scratchDefaults(), displays: .unfocused)
+        let hud = testSpeakingHUD(escape: escape, defaults: scratchDefaults())
         defer { hud.hide() }
         hud.show(name: "Ask", summary: "First.", answer: true, preparing: true)
         hud.finished()
@@ -156,7 +155,7 @@ struct SpeakingHUDTests {
     }
 
     @Test func aPanelAlreadyShowingTakesTheNextStatus() {
-        let hud = SpeakingHUDController(escape: FakeChordRegistrar(), defaults: scratchDefaults(), displays: .unfocused)
+        let hud = testSpeakingHUD()
         defer { hud.hide() }
         hud.show(name: "backend", summary: "Done.")
         hud.show(name: "Ask", summary: "Reply by Friday.", answer: true, preparing: true)
@@ -165,16 +164,16 @@ struct SpeakingHUDTests {
 
     @Test func showingTheSummaryIsRememberedAcrossLaunches() {
         let defaults = scratchDefaults()
-        let first = SpeakingHUDController(escape: FakeChordRegistrar(), defaults: defaults, displays: .unfocused)
+        let first = testSpeakingHUD(defaults: defaults)
         first.toggleSummary()
         #expect(first.showsSummary)
-        #expect(SpeakingHUDController(escape: FakeChordRegistrar(), defaults: defaults, displays: .unfocused).showsSummary)
+        #expect(testSpeakingHUD(defaults: defaults).showsSummary)
         first.toggleSummary()
-        #expect(!SpeakingHUDController(escape: FakeChordRegistrar(), defaults: defaults, displays: .unfocused).showsSummary)
+        #expect(!testSpeakingHUD(defaults: defaults).showsSummary)
     }
 
     @Test func theNextSummaryReplacesTheTextAndKeepsTheChoice() {
-        let hud = SpeakingHUDController(escape: FakeChordRegistrar(), defaults: scratchDefaults(), displays: .unfocused)
+        let hud = testSpeakingHUD()
         defer { hud.hide() }
         hud.show(name: "keyscribe blue", summary: "First.")
         hud.toggleSummary()
@@ -186,7 +185,7 @@ struct SpeakingHUDTests {
 
     @Test func showingOrHidingTheSummaryLeavesPlaybackAndEscapeAlone() {
         let escape = FakeChordRegistrar()
-        let hud = SpeakingHUDController(escape: escape, defaults: scratchDefaults(), displays: .unfocused)
+        let hud = testSpeakingHUD(escape: escape, defaults: scratchDefaults())
         defer { hud.hide() }
         var stops = 0
         hud.onStop = { stops += 1 }
@@ -203,7 +202,7 @@ struct SpeakingHUDTests {
     }
 
     @Test func thePanelKeepsOneWidthWhetherOrNotTheCaptionShows() throws {
-        let hud = SpeakingHUDController(escape: FakeChordRegistrar(), defaults: scratchDefaults(), displays: .unfocused)
+        let hud = testSpeakingHUD()
         defer { hud.hide() }
         hud.show(name: "platform infrastructure migration review green", summary: "Done. The tests pass.")
         let compact = try #require(hud.panelFrame)
@@ -226,11 +225,11 @@ struct SpeakingHUDTests {
     @Test func whenEscapeCannotBeClaimedThePanelDoesNotOfferIt() {
         let escape = FakeChordRegistrar()
         escape.refuses = true
-        let hud = SpeakingHUDController(escape: escape, defaults: scratchDefaults(), displays: .unfocused)
+        let hud = testSpeakingHUD(escape: escape, defaults: scratchDefaults())
         defer { hud.hide() }
         hud.show(name: "keyscribe blue", summary: "Done.")
         #expect(hud.status == "Speaking")
-        let claimed = SpeakingHUDController(escape: FakeChordRegistrar(), defaults: scratchDefaults(), displays: .unfocused)
+        let claimed = testSpeakingHUD()
         defer { claimed.hide() }
         claimed.show(name: "keyscribe blue", summary: "Done.")
         #expect(claimed.status == "Speaking \u{00B7} Esc stops playback")
@@ -238,10 +237,10 @@ struct SpeakingHUDTests {
 
     @Test(arguments: [HUDAnchor.topLeft, .bottomLeft])
     func onAScreenTooShortForTheCaptionItScrollsAndKeepsClearOfTheDivider(_ anchor: HUDAnchor) throws {
-        let screen = CGRect(x: 0, y: 0, width: 1200, height: 120)
+        let screen = CGRect(x: -40000, y: -40000, width: 1200, height: 120)
         let defaults = scratchDefaults()
         HUDAnchorStore.save(anchor, defaults)
-        let hud = SpeakingHUDController(escape: FakeChordRegistrar(), defaults: defaults, displays: FakeDisplays.single(screen))
+        let hud = testSpeakingHUD(defaults: defaults, displays: FakeDisplays.single(screen))
         defer { hud.hide() }
         hud.show(name: "keyscribe blue", summary: String(repeating: "A long sentence that keeps going. ", count: 12))
         let controls = try #require(hud.panelFrame)
@@ -279,7 +278,7 @@ struct SpeakingHUDTests {
 
     @Test func showingClaimsEscapeAndPressingItStops() {
         let escape = FakeChordRegistrar()
-        let hud = SpeakingHUDController(escape: escape, defaults: scratchDefaults(), displays: .unfocused)
+        let hud = testSpeakingHUD(escape: escape, defaults: scratchDefaults())
         defer { hud.hide() }
         var stops = 0
         hud.onStop = { stops += 1 }
@@ -292,7 +291,7 @@ struct SpeakingHUDTests {
 
     @Test func escapeIsLeftAloneWhileNothingIsSpeaking() {
         let escape = FakeChordRegistrar()
-        let hud = SpeakingHUDController(escape: escape, defaults: scratchDefaults(), displays: .unfocused)
+        let hud = testSpeakingHUD(escape: escape, defaults: scratchDefaults())
         defer { hud.hide() }
         #expect(escape.lastRegistrations.isEmpty)
         hud.show(name: "keyscribe blue", summary: "Done.")
@@ -302,10 +301,10 @@ struct SpeakingHUDTests {
     }
 
     @Test func draggingSnapsToTheNearestAnchorAndSharesItWithoutTouchingPlayback() async throws {
-        let screen = CGRect(x: 0, y: 0, width: 1440, height: 900)
+        let screen = CGRect(x: -40000, y: -40000, width: 1440, height: 900)
         let defaults = scratchDefaults()
         HUDAnchorStore.save(.bottomCenter, defaults)
-        let hud = SpeakingHUDController(escape: FakeChordRegistrar(), defaults: defaults, displays: FakeDisplays.single(screen))
+        let hud = testSpeakingHUD(defaults: defaults, displays: FakeDisplays.single(screen))
         defer { hud.hide() }
         var stops = 0
         var anchors: [HUDAnchor] = []
@@ -315,7 +314,7 @@ struct SpeakingHUDTests {
         hud.toggleSummary()
         let panel = try #require(hud.panel)
         await waitFor(within: .milliseconds(50)) { false }
-        panel.setFrameOrigin(NSPoint(x: 30, y: screen.maxY - panel.frame.height - 30))
+        panel.setFrameOrigin(NSPoint(x: screen.minX + 30, y: screen.maxY - panel.frame.height - 30))
         await waitFor { !anchors.isEmpty }
         #expect(anchors == [.topLeft])
         #expect(HUDAnchorStore.load(defaults) == .topLeft)
@@ -327,10 +326,10 @@ struct SpeakingHUDTests {
     }
 
     @Test func eachReplyAppearsOnTheFocusedWindowsDisplayAtTheSharedPosition() throws {
-        let screens = FakeDisplays([1: CGRect(x: 0, y: 0, width: 800, height: 600), 2: CGRect(x: 900, y: 0, width: 800, height: 900)])
+        let screens = FakeDisplays([1: CGRect(x: -40000, y: -40000, width: 800, height: 600), 2: CGRect(x: -39100, y: -40000, width: 800, height: 900)])
         let defaults = scratchDefaults()
         HUDAnchorStore.save(.bottomCenter, defaults)
-        let hud = SpeakingHUDController(escape: FakeChordRegistrar(), defaults: defaults, displays: screens.displays)
+        let hud = testSpeakingHUD(defaults: defaults, displays: screens.displays)
         defer { hud.hide() }
 
         screens.focused = 1
@@ -353,15 +352,15 @@ struct SpeakingHUDTests {
     }
 
     @Test func aReplyFollowsItsDisplayWhenItChangesAndNeverReturnsToOneThatWentAway() throws {
-        let screens = FakeDisplays([1: CGRect(x: 0, y: 0, width: 800, height: 600), 2: CGRect(x: 900, y: 0, width: 800, height: 600)])
+        let screens = FakeDisplays([1: CGRect(x: -40000, y: -40000, width: 800, height: 600), 2: CGRect(x: -39100, y: -40000, width: 800, height: 600)])
         let defaults = scratchDefaults()
         HUDAnchorStore.save(.bottomCenter, defaults)
-        let hud = SpeakingHUDController(escape: FakeChordRegistrar(), defaults: defaults, displays: screens.displays)
+        let hud = testSpeakingHUD(defaults: defaults, displays: screens.displays)
         defer { hud.hide() }
 
         screens.focused = 2
         hud.show(name: "keyscribe blue", summary: "Done.")
-        screens.frames[2] = CGRect(x: 900, y: 200, width: 1000, height: 700)
+        screens.frames[2] = CGRect(x: -39100, y: -39800, width: 1000, height: 700)
         hud.screensChanged()
         let moved = try #require(hud.panelFrame)
         #expect(screens.frames[2]!.contains(moved))
@@ -375,19 +374,18 @@ struct SpeakingHUDTests {
     }
 
     @Test func theCrampedPreviewShortensWhicheverDisplayThePanelUses() throws {
-        let screens = FakeDisplays([1: CGRect(x: 0, y: 0, width: 1200, height: 900), 2: CGRect(x: 1300, y: 0, width: 1200, height: 900)])
+        let screens = FakeDisplays([1: CGRect(x: -40000, y: -40000, width: 1200, height: 900), 2: CGRect(x: -38700, y: -40000, width: 1200, height: 900)])
         screens.focused = 2
-        let hud = SpeakingHUDController(
-            escape: FakeChordRegistrar(), defaults: scratchDefaults(), displays: screens.displays.withVisibleHeight(120))
+        let hud = testSpeakingHUD(defaults: scratchDefaults(), displays: screens.displays.withVisibleHeight(120))
         defer { hud.hide() }
         hud.show(name: "keyscribe blue", summary: String(repeating: "A long sentence that keeps going. ", count: 12))
         hud.toggleSummary()
         let frame = try #require(hud.panelFrame)
-        #expect(CGRect(x: 1300, y: 0, width: 1200, height: 120).contains(frame))
+        #expect(CGRect(x: -38700, y: -40000, width: 1200, height: 120).contains(frame))
     }
 
     @Test func itShowsTheExactConversationNameAndNeverTakesKeyFocus() {
-        let hud = SpeakingHUDController(escape: FakeChordRegistrar(), defaults: scratchDefaults(), displays: .unfocused)
+        let hud = testSpeakingHUD()
         defer { hud.hide() }
         hud.show(name: "keyscribe blue", summary: "Done.")
         #expect(hud.shownName == "keyscribe blue")

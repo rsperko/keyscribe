@@ -37,14 +37,14 @@ struct HUDControllerAppearanceTests {
     }
 
     @Test func theRealizedPanelTakesThePinnedAppearance() {
-        let hud = HUDController()
+        let hud = testHUD()
         hud.appearance = .dark
         hud.prewarm()
         #expect(panelScheme(hud) == .darkAqua)
     }
 
     @Test func changingTheAppearanceRestylesAnExistingPanel() {
-        let hud = HUDController()
+        let hud = testHUD()
         hud.prewarm()
         #expect(hud.panelAppearance == nil)
         hud.appearance = .light

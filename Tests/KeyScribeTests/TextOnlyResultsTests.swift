@@ -392,7 +392,7 @@ struct TextOnlyResultsTests {
         -> (SpeakingHUDController, FakeChordRegistrar, () -> Int)
     {
         let escape = FakeChordRegistrar()
-        let hud = SpeakingHUDController(escape: escape, defaults: ScratchDefaults.make(), displays: .unfocused)
+        let hud = testSpeakingHUD(escape: escape, defaults: ScratchDefaults.make())
         hud.readingTime = { _ in readingTime }
         hud.voiceOverRunning = { voiceOver }
         var closed = 0
@@ -441,7 +441,7 @@ struct TextOnlyResultsTests {
 
     @Test func aSpokenAnswerStillWaitsForPlaybackBeforeItsCountdown() async {
         let escape = FakeChordRegistrar()
-        let hud = SpeakingHUDController(escape: escape, defaults: ScratchDefaults.make(), displays: .unfocused)
+        let hud = testSpeakingHUD(escape: escape, defaults: ScratchDefaults.make())
         defer { hud.hide() }
         hud.readingTime = { _ in .milliseconds(30) }
         hud.voiceOverRunning = { false }

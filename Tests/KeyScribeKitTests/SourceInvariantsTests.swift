@@ -222,6 +222,31 @@ struct SourceInvariantsTests {
         }
     }
 
+    private static let testHUDPath = "Tests/KeyScribeTests/TestHUD.swift"
+    private static let testHUDFactories = SourceRule(
+        pattern: #"\b(?:Speaking)?HUDController(?:\s*\.init)?\s*\("#,
+        allowed: [testHUDPath: 2],
+        reason: "App tests construct HUDs through TestHUD.swift to keep panels off screen and avoid global Escape registration.",
+        spansLines: true)
+
+    @Test func appTestsConstructHUDsOnlyInTheTestFactories() throws {
+        let sources = try SourceInvariants.swiftFiles(under: Self.repoRoot, in: "Tests/KeyScribeTests")
+        #expect(sources[Self.testHUDPath] != nil)
+        let rule = Self.testHUDFactories
+        let found = rule.violations(in: sources)
+        #expect(found.isEmpty, "\(rule.reason)\n\(found.joined(separator: "\n"))")
+    }
+
+    @Test func theHUDFactoryRuleCatchesBothControllerTypesOutsideTheHelper() {
+        let rule = Self.testHUDFactories
+        let path = "Tests/KeyScribeTests/X.swift"
+        let hud = "let hud = HUDController()"
+        let speaking = "let speaking = SpeakingHUDController\n    .init()"
+        let calls = "\(hud)\n\(speaking)"
+        #expect(rule.violations(in: [path: calls]) == ["\(path):1: \(hud)", "\(path):2: let speaking = SpeakingHUDController"])
+        #expect(rule.violations(in: [Self.testHUDPath: calls]).isEmpty)
+    }
+
     @Test func aMatchInAFileOffTheAllowlistIsAViolation() {
         let rule = SourceRule(pattern: #"\bforbidden\("#, allowed: ["Sources/A.swift": 1], reason: "r")
         let found = rule.violations(in: ["Sources/A.swift": "forbidden()", "Sources/B.swift": "x = forbidden()"])

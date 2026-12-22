@@ -8,15 +8,22 @@ trap 'rm -f "$log"' EXIT
 
 "$@" 2>&1 | tee "$log"
 status="${PIPESTATUS[0]}"
-[ "$status" -eq 0 ] && exit 0
-
 export LC_ALL=C
-issues="$(grep -aE ':[0-9]+(:[0-9]+)?: (error|Fatal error): |recorded an issue|[Ee]xited with unexpected signal code|ERROR: AddressSanitizer' "$log" | awk '!seen[$0]++' | cut -c1-200 | tail -n 6)"
-names="$(grep -aE "^[^ ]+ Test .+ failed after|^Test Case '.+' failed" "$log" | grep -v ' Test run with ' | awk '!seen[$0]++' | cut -c1-120 | tail -n 12)"
-if [ -n "$issues$names" ]; then
+if [ "$status" -ne 0 ]; then
+  issues="$(grep -aE ':[0-9]+(:[0-9]+)?: (error|Fatal error): |recorded an issue|[Ee]xited with unexpected signal code|ERROR: AddressSanitizer' "$log" | awk '!seen[$0]++' | cut -c1-200 | tail -n 6)"
+  names="$(grep -aE "^[^ ]+ Test .+ failed after|^Test Case '.+' failed" "$log" | grep -v ' Test run with ' | awk '!seen[$0]++' | cut -c1-120 | tail -n 12)"
+  if [ -n "$issues$names" ]; then
+    echo
+    echo "Failures:"
+    [ -n "$issues" ] && printf '%s\n' "$issues"
+    [ -n "$names" ] && printf '%s\n' "$names"
+  fi
+fi
+
+skips="$(grep -aE '^[^ ]+ Test .+ skipped(: .+|\.)?$' "$log")"
+if [ -n "$skips" ]; then
   echo
-  echo "Failures:"
-  [ -n "$issues" ] && printf '%s\n' "$issues"
-  [ -n "$names" ] && printf '%s\n' "$names"
+  echo "Skipped:"
+  printf '%s\n' "$skips"
 fi
 exit "$status"
