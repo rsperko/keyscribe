@@ -3172,8 +3172,8 @@ Every entry's details show **Audio** (`On this Mac`, or, for a take a cloud spee
 `Sent to <host> · 12 s`, `May have been received by <host>`, or `Not sent — <reason>`) and **Text from** (the
 cloud model, `<model> (on this Mac)`, or No text), both from the take's one audio record, which also gives the
 entry its `Cloud transcription` badge when the audio was sent or may have been received.
-A textless audio receipt also identifies the AI rewrite service and what kinds of context were shared if
-its request went out, without keeping the prompt or reply.
+A textless audio receipt also identifies the AI rewrite service and what kinds of context were shared once
+a rewrite request was made, without keeping the prompt or reply, and offers no rewrite comparison.
 A speech record says **Text from**: No text only when neither speech model produced text. An older entry that
 recorded cloud use but not the connection says an AI service was used and that which one was not recorded, never
 "local only". Then the raw cloud exchange

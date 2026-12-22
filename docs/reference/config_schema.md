@@ -101,7 +101,7 @@
   lacking optional fields decode as absent — History renders without the corresponding line. Audio
   and the redaction map are never stored. An optional `speech_audio` records the upload status and
   transcript source for a dictation with a cloud speech model; it does not contain the recording.
-  A textless audio receipt keeps rewrite boundary metadata when the request went out, but omits
+  A textless audio receipt keeps rewrite boundary metadata once a rewrite request was made, but omits
   `prompt`, `received`, `fallback_reason`, and `rewrite_skipped_ms`.
   Support fields, all optional and absent on older rows: `app_version` and `os_version` (what the
   dictation ran on), `target_app` (bundle id of the app focused when the dictation started — where the text was meant to

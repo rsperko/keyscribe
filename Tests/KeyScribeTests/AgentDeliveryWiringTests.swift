@@ -5248,6 +5248,7 @@ struct AgentDeliveryWiringTests {
         #expect(sink.takes.first?.rewrite?.result == .fellBack)
         #expect(queued?.rewriteSkippedMs == nil)
         let reason = try? #require(queued?.fallbackReason)
+        #expect(queued.map(offersRewriteComparison) == true)
 
         rig.registry.firstStatus = "idle"
         rig.hub.handle(.turnComplete(session: "claude:s1", reason: "answer", answer: ""))

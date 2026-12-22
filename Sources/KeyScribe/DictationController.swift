@@ -2191,16 +2191,23 @@ final class DictationController {
             cloudInvolved: sent != nil, redaction: sent?.redaction ?? false,
             contextCategories: sent?.request?.contextCategories ?? [],
             connection: sent?.connection.name, model: sent?.connection.model,
-            prompt: audioReceiptOnly ? nil : sent?.request?.prompt, received: audioReceiptOnly ? nil : rewrite?.received,
+            prompt: sent?.request?.prompt, received: rewrite?.received,
             modeChoice: session?.modeChoice, routedPhrase: session?.routedPhrase,
             triggerKey: session?.triggerDisplay,
-            fallbackReason: audioReceiptOnly ? nil : rewrite?.historyReason,
+            fallbackReason: rewrite?.historyReason,
             stoppedAtLimit: session?.stoppedAtLimit == true ? true : nil,
             failureReason: failureReason, reported: reported)
-        entry.reasoning = audioReceiptOnly ? nil : rewrite?.reasoning?.summary
+        entry.reasoning = rewrite?.reasoning?.summary
         entry.summary = summary
         entry.facts = facts
-        entry.rewriteSkippedMs = audioReceiptOnly ? nil : rewrite?.skippedAfterMs.map { Int($0.rounded()) }
+        entry.rewriteSkippedMs = rewrite?.skippedAfterMs.map { Int($0.rounded()) }
+        if audioReceiptOnly {
+            entry.prompt = nil
+            entry.received = nil
+            entry.fallbackReason = nil
+            entry.reasoning = nil
+            entry.rewriteSkippedMs = nil
+        }
         entry.appVersion = DiagnosticsCollector.appVersion()
         entry.osVersion = DiagnosticsCollector.osVersion()
         entry.targetApp = building.targetBundleId
@@ -2761,7 +2768,7 @@ final class DictationController {
         building.connection = sent?.connection.name
         building.model = sent?.connection.model
         building.redaction = sent?.redaction ?? false
-        building.issuedTokenCount = rewrite?.issuedTokenCount ?? 0
+        building.issuedTokenCount = sent?.issuedTokenCount ?? 0
         let clipboardReason: String? = if case .clipboardFallback(let reason) = session?.insertion?.decision {
             String(describing: reason)
         } else { nil }
