@@ -28,7 +28,7 @@ private func nonCooperativeBlock(seconds: TimeInterval) async {
 }
 
 private func untilCancelled() async {
-    while !Task.isCancelled { try? await Task.sleep(for: .seconds(60)) }
+    try? await Task.sleep(until: .now + .seconds(60), clock: .suspending)
 }
 
 private func eventually(_ condition: () async -> Bool) async -> Bool {
