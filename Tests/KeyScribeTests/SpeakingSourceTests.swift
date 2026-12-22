@@ -6,8 +6,7 @@ import Testing
 @MainActor
 struct SpeakingSourceTests {
     private func panel() -> SpeakingHUDController {
-        SpeakingHUDController(
-            escape: FakeChordRegistrar(), defaults: ScratchDefaults.make(), displays: .unfocused)
+        testSpeakingHUD()
     }
 
     @MainActor private final class Opener {

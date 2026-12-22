@@ -7,7 +7,7 @@ import Testing
 @MainActor
 struct HUDStateTests {
     @Test func aReleasedHUDTakesItsPanelOffTheScreen() {
-        var hud: HUDController? = HUDController(escape: FakeChordRegistrar())
+        var hud: HUDController? = testHUD()
         hud?.render(.transcribing(mode: "Plain Dictation"))
         let panel = hud?.panelContentView?.window
         #expect(panel?.isVisible == true)
@@ -16,7 +16,7 @@ struct HUDStateTests {
     }
 
     @Test func escapeHintFollowsCancellationWithoutChangingTheDisplayedState() {
-        let hud = HUDController(escape: FakeChordRegistrar())
+        let hud = testHUD()
         defer { hud.render(.hidden) }
         var cancellable = true
         hud.canCancel = { cancellable }
@@ -30,7 +30,7 @@ struct HUDStateTests {
     @Test func escapeHintRequiresAWorkingShortcutForANonKeyPanel() {
         let registrar = FakeChordRegistrar()
         registrar.refuses = true
-        let hud = HUDController(escape: registrar)
+        let hud = testHUD(escape: registrar)
         defer { hud.render(.hidden) }
         hud.canCancel = { true }
         hud.render(.waitingForCheck(mode: "Plain Dictation", stalled: false))
@@ -38,7 +38,7 @@ struct HUDStateTests {
     }
 
     @Test func escapeStillWorksWhileSelectionCaptureBorrowsKeyboardFocus() {
-        let hud = HUDController(escape: FakeChordRegistrar())
+        let hud = testHUD()
         defer { hud.render(.hidden) }
         hud.canCancel = { true }
         hud.render(.transcribing(mode: "Edit Selection"))
@@ -51,7 +51,7 @@ struct HUDStateTests {
     }
 
     @Test func escapeHintsNameTheActionAndNeverPromiseToCancelASentCommand() {
-        let hud = HUDController(escape: FakeChordRegistrar())
+        let hud = testHUD()
         defer { hud.render(.hidden) }
         hud.canCancel = { true }
         hud.render(.waitingForCheck(mode: "Plain Dictation", stalled: false))
@@ -696,7 +696,7 @@ struct HUDStateTests {
     @Test(arguments: [false, true])
     func aHeardExcerptNeverGrowsPastTwoLines(_ inChoice: Bool) throws {
         func height(_ heard: String) throws -> CGFloat {
-            let hud = HUDController()
+            let hud = testHUD()
             let excerpt = HeardExcerpt(heard: heard)
             hud.render(inChoice
                 ? .choice(HUDPreview.choicePrompt, status: .waiting(note: nil, heard: excerpt))
@@ -712,7 +712,7 @@ struct HUDStateTests {
     }
 
     @Test func aWaitingPanelRefusesKeyFocusEvenWhenClicked() {
-        let hud = HUDController()
+        let hud = testHUD()
         hud.render(.choice(HUDPreview.choicePrompt, status: .waiting(note: nil)))
         #expect(hud.panelCanBecomeKey == false)
         hud.render(.choice(HUDPreview.choicePrompt, status: .listening(latchedTrigger: nil)))
@@ -721,7 +721,7 @@ struct HUDStateTests {
     }
 
     @Test func helpAndOtherPassiveCardsRefuseKeyFocusWhileRecordingTakesIt() throws {
-        let hud = HUDController()
+        let hud = testHUD()
         defer { hud.render(.hidden) }
         hud.render(try #require(HUDPreview.state(named: "help-dictation")))
         #expect(hud.panelCanBecomeKey == false)
@@ -732,10 +732,10 @@ struct HUDStateTests {
     }
 
     @Test func eachTakeAppearsOnTheFocusedWindowsDisplayAndStaysThereUntilItEnds() throws {
-        let screens = FakeDisplays([1: CGRect(x: 0, y: 0, width: 800, height: 600), 2: CGRect(x: 900, y: 0, width: 800, height: 900)])
+        let screens = FakeDisplays([1: CGRect(x: -40000, y: -40000, width: 800, height: 600), 2: CGRect(x: -39100, y: -40000, width: 800, height: 900)])
         let defaults = ScratchDefaults.make()
         HUDAnchorStore.save(.bottomCenter, defaults)
-        let hud = HUDController(defaults: defaults, escape: FakeChordRegistrar(), displays: screens.displays)
+        let hud = testHUD(defaults: defaults, displays: screens.displays)
         defer { hud.render(.hidden) }
 
         screens.focused = 1
@@ -762,9 +762,9 @@ struct HUDStateTests {
             AgentConversation(id: "c\($0)", agent: "claude", pid: $0, cwd: "/src/p\($0)", handle: "p\($0)", state: .idle, connectorLive: true)
         }
         let roster = AgentRoster(frozen: conversations, live: conversations, focused: nil)
-        let screens = FakeDisplays([1: CGRect(x: 0, y: 0, width: 800, height: 400), 2: CGRect(x: 900, y: 0, width: 800, height: 1400)])
-        let hud = HUDController(
-            defaults: ScratchDefaults.make(), escape: FakeChordRegistrar(), displays: screens.displays)
+        let screens = FakeDisplays([1: CGRect(x: -40000, y: -40000, width: 800, height: 400), 2: CGRect(x: -39100, y: -40000, width: 800, height: 1400)])
+        let hud = testHUD(
+            defaults: ScratchDefaults.make(), displays: screens.displays)
         defer { hud.render(.hidden) }
 
         screens.focused = 1
@@ -777,23 +777,23 @@ struct HUDStateTests {
         #expect(screens.frames[2]!.contains(tall))
         #expect(tall.height > short.height)
 
-        let fresh = HUDController(
-            defaults: ScratchDefaults.make(), escape: FakeChordRegistrar(), displays: screens.displays)
+        let fresh = testHUD(
+            defaults: ScratchDefaults.make(), displays: screens.displays)
         defer { fresh.render(.hidden) }
         fresh.render(.recording(mode: "Agent", level: 0, latchedTrigger: nil, agents: roster))
         #expect(try #require(fresh.panelFrame).height == tall.height)
     }
 
     @Test func aDisplayThatChangesWhileTheHUDIsUpMovesItAndOneThatGoesAwayIsNotUsedAgain() throws {
-        let screens = FakeDisplays([1: CGRect(x: 0, y: 0, width: 800, height: 600), 2: CGRect(x: 900, y: 0, width: 800, height: 600)])
+        let screens = FakeDisplays([1: CGRect(x: -40000, y: -40000, width: 800, height: 600), 2: CGRect(x: -39100, y: -40000, width: 800, height: 600)])
         let defaults = ScratchDefaults.make()
         HUDAnchorStore.save(.bottomCenter, defaults)
-        let hud = HUDController(defaults: defaults, escape: FakeChordRegistrar(), displays: screens.displays)
+        let hud = testHUD(defaults: defaults, displays: screens.displays)
         defer { hud.render(.hidden) }
 
         screens.focused = 2
         hud.render(.recording(mode: "Polish", level: 0, latchedTrigger: nil))
-        screens.frames[2] = CGRect(x: 900, y: 200, width: 1000, height: 700)
+        screens.frames[2] = CGRect(x: -39100, y: -39800, width: 1000, height: 700)
         hud.screensChanged()
         let moved = try #require(hud.panelFrame)
         #expect(screens.frames[2]!.contains(moved))
@@ -809,7 +809,7 @@ struct HUDStateTests {
 
     @Test func aDoubleTapTakeLeavesKeyFocusWithTheAppAndClaimsEscapeInstead() {
         let escape = FakeChordRegistrar()
-        let hud = HUDController(defaults: ScratchDefaults.make(), escape: escape)
+        let hud = testHUD(defaults: ScratchDefaults.make(), escape: escape)
         defer { hud.render(.hidden) }
         var cancels = 0
         hud.canCancel = { true }
@@ -832,7 +832,7 @@ struct HUDStateTests {
     @Test func aRefusedEscapeClaimFallsBackToKeyFocusSoEscapeStillCancels() {
         let escape = FakeChordRegistrar()
         escape.refuses = true
-        let hud = HUDController(defaults: ScratchDefaults.make(), escape: escape)
+        let hud = testHUD(defaults: ScratchDefaults.make(), escape: escape)
         defer { hud.render(.hidden) }
         var cancels = 0
         hud.canCancel = { true }
@@ -849,7 +849,7 @@ struct HUDStateTests {
 
     @Test func otherTakesKeepKeyFocusAndAlsoClaimEscape() {
         let escape = FakeChordRegistrar()
-        let hud = HUDController(defaults: ScratchDefaults.make(), escape: escape)
+        let hud = testHUD(defaults: ScratchDefaults.make(), escape: escape)
         defer { hud.render(.hidden) }
         hud.canCancel = { true }
         hud.setKeyFocusFree(true)
@@ -861,7 +861,7 @@ struct HUDStateTests {
 
     @Test func aClaimedEscapeWithNothingToCancelDoesNothing() throws {
         let escape = FakeChordRegistrar()
-        let hud = HUDController(defaults: ScratchDefaults.make(), escape: escape)
+        let hud = testHUD(defaults: ScratchDefaults.make(), escape: escape)
         defer { hud.render(.hidden) }
         var cancels = 0
         var cancellable = true
@@ -877,7 +877,7 @@ struct HUDStateTests {
 
     @Test func escapeDoesWhatEachDrawersWayOutDoes() throws {
         let escape = FakeChordRegistrar()
-        let hud = HUDController(defaults: ScratchDefaults.make(), escape: escape)
+        let hud = testHUD(defaults: ScratchDefaults.make(), escape: escape)
         defer { hud.render(.hidden) }
         var dismissed: [Int] = []
         var cancels = 0
@@ -907,7 +907,7 @@ struct HUDStateTests {
     }
 
     @Test func aQuestionRendersEveryRowWithinTheScreen() {
-        let hud = HUDController()
+        let hud = testHUD()
         hud.render(HUDPreview.state(named: "choice-five")!)
         let height = hud.panelFrame?.height ?? 0
         #expect(height > 200)
@@ -917,7 +917,7 @@ struct HUDStateTests {
     }
 
     @Test func clickingAWaitingQuestionRunsEachRowWithoutTakingKeyFocus() throws {
-        let hud = HUDController()
+        let hud = testHUD()
         var hits: [String] = []
         hud.onChooseVoiceCommand = { _, identity in if hits.last != identity { hits.append(identity) } }
         hud.onCancelVoiceCommandChoice = { _ in if hits.last != "cancel" { hits.append("cancel") } }
@@ -974,7 +974,7 @@ struct HUDStateTests {
         #expect(waiting.escapeRecovery == "Click the HUD, then press Esc to cancel.")
         #expect(!waiting.isPassive)
         let escape = FakeChordRegistrar()
-        let hud = HUDController(defaults: ScratchDefaults.make(), escape: escape)
+        let hud = testHUD(defaults: ScratchDefaults.make(), escape: escape)
         defer { hud.render(.hidden) }
         var cancels = 0
         hud.canCancel = { true }
@@ -986,7 +986,7 @@ struct HUDStateTests {
 
     @Test func waitingForCheckAudioClaimsEscapeFromAnyAppWithoutTakingKeyFocus() throws {
         let escape = FakeChordRegistrar()
-        let hud = HUDController(defaults: ScratchDefaults.make(), escape: escape)
+        let hud = testHUD(defaults: ScratchDefaults.make(), escape: escape)
         defer { hud.render(.hidden) }
         var cancels = 0
         hud.canCancel = { true }
@@ -1005,7 +1005,7 @@ struct HUDStateTests {
     }
 
     @Test func clickingDiscardDictationDiscardsItWithoutTakingKeyFocus() throws {
-        let hud = HUDController(defaults: ScratchDefaults.make(), escape: FakeChordRegistrar())
+        let hud = testHUD(defaults: ScratchDefaults.make())
         var discards = 0
         hud.canCancel = { true }
         hud.onEscapeCancel = { discards += 1 }

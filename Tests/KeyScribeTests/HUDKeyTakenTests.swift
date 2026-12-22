@@ -22,7 +22,7 @@ struct HUDKeyTakenTests {
     private func commandW() -> NSEvent { key("w", keyCode: 13, modifiers: .command) }
 
     @Test func aKeyThePanelTakesIsReportedAndStillDelivered() {
-        let hud = HUDController()
+        let hud = testHUD()
         var offered: [Int64] = []
         hud.onKeyTaken = { offered.append($0.getIntegerValueField(.keyboardEventKeycode)) }
         let event = commandW()
@@ -31,7 +31,7 @@ struct HUDKeyTakenTests {
     }
 
     @Test func escapeThatCancelsIsConsumed() {
-        let hud = HUDController()
+        let hud = testHUD()
         var cancels = 0
         hud.canCancel = { true }
         hud.onEscapeCancel = { cancels += 1 }
@@ -40,7 +40,7 @@ struct HUDKeyTakenTests {
     }
 
     @Test func escapeTypedInAnotherWindowOfTheAppDoesNotCancel() {
-        let hud = HUDController()
+        let hud = testHUD()
         var cancels = 0
         hud.canCancel = { true }
         hud.onEscapeCancel = { cancels += 1 }
@@ -56,7 +56,7 @@ struct HUDKeyTakenTests {
     }
 
     @Test func escapeWithNothingToCancelPassesThrough() {
-        let hud = HUDController()
+        let hud = testHUD()
         hud.canCancel = { false }
         let escape = key("\u{1b}", keyCode: 53)
         #expect(hud.localKeyMonitorHandler(escape) === escape)

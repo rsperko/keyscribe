@@ -222,6 +222,38 @@ struct SourceInvariantsTests {
         }
     }
 
+    private static let testHUDPath = "Tests/KeyScribeTests/TestHUD.swift"
+    private static let testHUDFactories = SourceRule(
+        pattern: #"\b(?:Speaking)?HUDController(?:\s*\.\s*init)?\s*\(|:\s*(?:Speaking)?HUDController\b\s*\??\s*=\s*\.\s*init\s*\("#,
+        allowed: [testHUDPath: 2],
+        reason: "App tests construct HUDs through TestHUD.swift to keep panels off screen and avoid global Escape registration.",
+        spansLines: true)
+
+    @Test func appTestsConstructHUDsOnlyInTheTestFactories() throws {
+        let sources = try SourceInvariants.swiftFiles(under: Self.repoRoot, in: "Tests/KeyScribeTests")
+        #expect(sources[Self.testHUDPath] != nil)
+        let rule = Self.testHUDFactories
+        let found = rule.violations(in: sources)
+        #expect(found.isEmpty, "\(rule.reason)\n\(found.joined(separator: "\n"))")
+    }
+
+    @Test func theHUDFactoryRuleCatchesBothControllerTypesOutsideTheHelper() {
+        let rule = Self.testHUDFactories
+        let path = "Tests/KeyScribeTests/X.swift"
+        let hud = "let hud = HUDController()"
+        let speaking = "let speaking = SpeakingHUDController\n    .init()"
+        for (call, firstLine) in [
+            (hud, hud),
+            (speaking, "let speaking = SpeakingHUDController"),
+            ("let hud: HUDController = .init()", "let hud: HUDController = .init()"),
+            ("var speaking: SpeakingHUDController? = .init()", "var speaking: SpeakingHUDController? = .init()"),
+            ("let hud = HUDController . init()", "let hud = HUDController . init()"),
+        ] {
+            #expect(rule.violations(in: [path: call]) == ["\(path):1: \(firstLine)"])
+        }
+        #expect(rule.violations(in: [Self.testHUDPath: "\(hud)\n\(speaking)"]).isEmpty)
+    }
+
     @Test func aMatchInAFileOffTheAllowlistIsAViolation() {
         let rule = SourceRule(pattern: #"\bforbidden\("#, allowed: ["Sources/A.swift": 1], reason: "r")
         let found = rule.violations(in: ["Sources/A.swift": "forbidden()", "Sources/B.swift": "x = forbidden()"])
