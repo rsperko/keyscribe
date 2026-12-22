@@ -8,6 +8,7 @@ struct CodexHookScriptTests {
         let root: URL
         let temporary: URL
         let script: URL
+        private let requests: URL
         private let listener: Int32
 
         init() throws {
@@ -15,9 +16,19 @@ struct CodexHookScriptTests {
             temporary = root.appendingPathComponent("tmp", isDirectory: true)
             try FileManager.default.createDirectory(at: temporary, withIntermediateDirectories: true)
             try Data("secret".utf8).write(to: root.appendingPathComponent("token"))
+            requests = root.appendingPathComponent("requests")
+            let curl = root.appendingPathComponent("curl")
+            try Data("""
+            #!/bin/sh
+            printf '%s\\n' "$*" >> \(ShellWord.quoted(requests.path))
+            exec /usr/bin/curl "$@"
+
+            """.utf8).write(to: curl)
+            try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: curl.path)
             let source = try #require(CodexConnector.script)
             let filled = source.replacingOccurrences(of: "__AGENTS_DIR__", with: ShellWord.quoted(root.path))
                 .replacingOccurrences(of: "__APP_NAME__", with: "App")
+                .replacingOccurrences(of: "/usr/bin/curl", with: curl.path)
             script = root.appendingPathComponent("keyscribe-codex")
             try Data(filled.utf8).write(to: script)
             try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: script.path)
@@ -40,7 +51,7 @@ struct CodexHookScriptTests {
             try? FileManager.default.removeItem(at: root)
         }
 
-        func hook(_ body: String) throws -> TimeInterval {
+        func hook(_ body: String) throws {
             let process = Process()
             process.executableURL = URL(fileURLWithPath: "/bin/sh")
             process.arguments = [script.path, "hook", "inst-1"]
@@ -50,26 +61,30 @@ struct CodexHookScriptTests {
             process.standardInput = input
             process.standardOutput = output
             process.standardError = output
-            let began = Date()
             try process.run()
             input.fileHandleForWriting.write(Data(body.utf8))
             try input.fileHandleForWriting.close()
             _ = output.fileHandleForReading.readDataToEndOfFile()
             process.waitUntilExit()
-            return Date().timeIntervalSince(began)
+        }
+
+        func recordedRequests() throws -> [String] {
+            try String(contentsOf: requests, encoding: .utf8).split(separator: "\n").map(String.init)
         }
     }
 
     @Test func aHookWaitsOnlyBrieflyWhenTheAppAcceptsButNeverAnswers() throws {
         let bridge = try Bridge()
-        let took = try bridge.hook(#"{"hook_event_name":"Stop","session_id":"s1","turn_id":"t1"}"#)
-        #expect(took < 10)
+        try bridge.hook(#"{"hook_event_name":"Stop","session_id":"s1","turn_id":"t1"}"#)
+        let requests = try bridge.recordedRequests()
+        #expect(requests.count == 1)
+        #expect(requests.allSatisfy { $0.contains("--max-time 0.5 ") })
     }
 
     @Test func aHookThatCutsALongPayloadLeavesNoTemporaryFilesBehind() throws {
         let bridge = try Bridge()
         let long = String(repeating: "word ", count: 60_000)
-        _ = try bridge.hook(#"{"hook_event_name":"Stop","session_id":"s1","turn_id":"t1","last_assistant_message":"\#(long)"}"#)
+        try bridge.hook(#"{"hook_event_name":"Stop","session_id":"s1","turn_id":"t1","last_assistant_message":"\#(long)"}"#)
         #expect(try FileManager.default.contentsOfDirectory(atPath: bridge.temporary.path).isEmpty)
     }
 }

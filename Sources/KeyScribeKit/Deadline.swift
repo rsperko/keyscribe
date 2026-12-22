@@ -111,7 +111,7 @@ private func runWithBudget<T: Sendable>(
             let timeout = Task {
                 // The window opens when the TIMER arms, not when the caller called: a timer starved by the
                 // operation blocking the cooperative pool must still grant the full window rather than wake to
-                // find it already gone (DeadlineTests.cancelledTimerNeverResumesFailureAfterFastSuccess).
+                // find it already gone.
                 if let fixedWait {
                     do { try await fixedWait() } catch { return }
                 } else {

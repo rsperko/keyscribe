@@ -990,7 +990,7 @@ struct WAVPlayerTests {
     }
 
     @Test func aDecodeErrorEndsPlaybackLikeAFinish() async throws {
-        let player = WAVPlayer()
+        let player = WAVPlayer(start: { _ in true })
         var finished = 0
         player.onFinished = { finished += 1 }
         #expect(player.play(silentWAV()))
