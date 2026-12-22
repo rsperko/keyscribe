@@ -20,5 +20,12 @@
     ],
     "quietWait": 600,
     "push": "origin"
+  },
+  "tester": {
+    "commands": [
+      "make test",
+      "make test-kit",
+      "make check"
+    ]
   }
 }
