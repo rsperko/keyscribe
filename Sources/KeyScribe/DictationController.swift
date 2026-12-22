@@ -115,14 +115,11 @@ final class DictationController {
         var pendingLocalTranscript: String?
         var pendingLocalIssuedTokens: [String] = []
         var pendingHeardTranscript: String?
-        var pendingLocalRewriteDetails: RewriteDetails?
-        var rewriteStartedAt: DispatchTime?
         var releasedAt: DispatchTime?
         var dictationTask: Task<Void, Never>?
         var rewriteEscapeTask: Task<Void, Never>?
         var agentSendSince: Int?
         var stoppedAtLimit = false
-        var rewriteSkippedAtLimit = false
         var replacementEffects: [ReplacementEffect] = []
         var spokenEdits: String?
         var replacementUsageEpoch: Int?
@@ -147,8 +144,7 @@ final class DictationController {
         var agentDestination: String?
         var agentFacts: [HistoryEntry.Fact] = []
         var clipboardLoss: ClipboardLoss?
-        var rewriteConnection: Connection?
-        var rewriteResult = UsageTake.Rewrite.Result.unfinished
+        var rewrite: RewriteRecord?
         var insertion: UsageTake.Insertion?
         var agentDelivery: UsageAgentDelivery?
         var agent: ConfigRef?
@@ -1118,8 +1114,6 @@ final class DictationController {
     private var recordingLimitSeconds: Double { session?.recorder.limitSeconds ?? maxRecordingSeconds }
     var limitPhrase: String { RecordingLimit.phrase(seconds: recordingLimitSeconds) }
 
-    static let rewriteSkippedAtLimitReason = "The recording limit stopped this dictation, so the rewrite was skipped."
-
     // Release the frozen config at a terminal so an idle app doesn't pin a stale ResolvedConfig after a
     // reload. `plan` falls back to live `config.resolved` while nil, so clearing between dictations is safe.
     private func releaseCapturedPlan() {
@@ -1307,7 +1301,7 @@ final class DictationController {
             finish(machine: .finish(.inserted), cue: .cancel, state: .hidden, record: .cancelled,
                    history: HistoryWrite(heard: heard, transformed: transcript,
                                          result: "Cancelled the choice for \u{201C}\(request)\u{201D}.", insertion: .inserted,
-                                         rewrite: nil, outcome: .commandCancelled))
+                                         outcome: .commandCancelled))
         case .retry(let message, let reason):
             let shown = reason == .unrecognizedAnswer ? excerpt : nil
             let status: VoiceCommandChoiceStatus = shown.map { .waiting(note: nil, heard: $0) } ?? .waiting(note: message)
@@ -1315,7 +1309,7 @@ final class DictationController {
             finish(machine: .finish(.inserted), cue: nil, endsQuietly: true, state: state,
                    hideAfter: commandOutput.prompt == nil ? 3 : nil, record: .command,
                    history: HistoryWrite(heard: heard, transformed: transcript, result: message, insertion: .inserted,
-                                         rewrite: nil, outcome: .commandNeedsChoice))
+                                         outcome: .commandNeedsChoice))
         }
     }
 
@@ -1332,7 +1326,7 @@ final class DictationController {
         if let shown = VoiceCommandOutput.presentation(of: outcome, resultPrefix: resultPrefix, excerpt: excerpt) {
             let failed = shown.failure != nil
             var write = HistoryWrite(heard: heard, transformed: transcript, result: shown.result,
-                                     insertion: failed ? .failed : .inserted, rewrite: nil, failureReason: shown.failure,
+                                     insertion: failed ? .failed : .inserted, failureReason: shown.failure,
                                      reported: shown.reported, outcome: shown.outcome)
             let started = shown.outcome == .commandStarted
             if started {
@@ -1356,7 +1350,7 @@ final class DictationController {
         case .cancelled:
             finish(machine: .finish(.noSpeech), cue: .cancel, state: .advisory(message: VoiceCommandRunner.cancelledMessage),
                    hideAfter: 2, record: .cancelled,
-                   history: HistoryWrite(heard: heard, transformed: transcript, result: "", insertion: .inserted, rewrite: nil,
+                   history: HistoryWrite(heard: heard, transformed: transcript, result: "", insertion: .inserted,
                                          outcome: .commandCancelled, summary: VoiceCommandRunner.cancelledMessage))
         case .abandoned:
             if captureWasLost {
@@ -1368,7 +1362,7 @@ final class DictationController {
             let prompt = commandOutput.offer(pending, take: late.take)
             let rows = pending.rows.map { "\($0.number). \($0.name)" }.joined(separator: ", ")
             var write = HistoryWrite(heard: heard, transformed: transcript, result: "Asked to choose: \(rows)",
-                                     insertion: .inserted, rewrite: nil, outcome: .commandNeedsChoice)
+                                     insertion: .inserted, outcome: .commandNeedsChoice)
             write.onRecorded = { [weak self] entry in
                 self?.commandOutput.noteAsked(entry, choice: pending.id)
             }
@@ -1456,7 +1450,7 @@ final class DictationController {
         finish(machine: .finish(.noSpeech), cue: .cancel,
                state: .advisory(message: message),
                hideAfter: 2, record: .cancelled,
-               history: HistoryWrite(heard: heard, transformed: nil, result: "", insertion: .inserted, rewrite: nil,
+               history: HistoryWrite(heard: heard, transformed: nil, result: "", insertion: .inserted,
                                      outcome: commands ? .commandCancelled : .cancelled, summary: message, facts: facts),
                completion: completion)
     }
@@ -1812,12 +1806,12 @@ final class DictationController {
             await agentTake.finish(routed: routed, heard: raw, mode: finalMode)
             return
         }
-        let (final, rewrite, transformed) = await produceFinalText(routed: routed, mode: finalMode)
+        let (final, transformed) = await produceFinalText(routed: routed, mode: finalMode)
 
         if Task.isCancelled { return }
 
         await dispatch(
-            final, to: finalMode?.answersAloud == true ? .speak : .cursor, heard: raw, transformed: transformed, rewrite: rewrite)
+            final, to: finalMode?.answersAloud == true ? .speak : .cursor, heard: raw, transformed: transformed)
     }
 
     private func routeTranscript(_ raw: String) -> PhaseBResult {
@@ -1840,7 +1834,6 @@ final class DictationController {
     private func finishDryRun(raw: String) async {
         let destination: String
         let text: String
-        var rewrite: RewriteDetails?
         if activeMode?.runsVoiceCommands == true {
             destination = "command"
             text = raw
@@ -1852,9 +1845,8 @@ final class DictationController {
                 text = routed.transcript
             } else {
                 destination = mode?.output == .agent ? "agent" : mode?.answersAloud == true ? "speak" : "insert"
-                let (final, details, _) = await produceFinalText(routed: routed, mode: mode)
+                let (final, _) = await produceFinalText(routed: routed, mode: mode)
                 guard !Task.isCancelled else { return }
-                rewrite = details
                 switch final {
                 case .insert(let result, _, _): text = result
                 case .abort(let message, _, let failure):
@@ -1868,8 +1860,7 @@ final class DictationController {
             return
         }
         scriptedDryRunOutput = (destination, text)
-        let keptLocal = rewrite?.fellBack == true || session?.rewriteSkippedAtLimit == true
-        finish(machine: .finish(.inserted), cue: nil, state: nil, record: keptLocal ? .localFallback : .inserted)
+        finish(machine: .finish(.inserted), cue: nil, state: nil, record: landedText())
     }
 
     private enum Destination {
@@ -1880,7 +1871,7 @@ final class DictationController {
 
     // The one place a take's final text goes to its output, for the normal path and the escape hatch alike.
     private func dispatch(
-        _ final: FinalText, to destination: Destination, heard: String, transformed: String?, rewrite: RewriteDetails?
+        _ final: FinalText, to destination: Destination, heard: String, transformed: String?
     ) async {
         switch (final, destination) {
         case (.abort(let message, let action, let failure), _):
@@ -1890,15 +1881,15 @@ final class DictationController {
             clearRewriteEscapeHatch()
             finishError(message, action: action, failure: failure)
         case (.insert(let text, _, _), .agent(let id, let facts)):
-            await agentTake.deliver(id, text: text, heard: heard, transformed: transformed, rewrite: rewrite, facts: facts)
+            await agentTake.deliver(id, text: text, heard: heard, transformed: transformed, facts: facts)
         case (.insert(let text, _, _), .speak):
-            finishAnswer(text, heard: heard, rewrite: rewrite)
+            finishAnswer(text, heard: heard)
         case (.insert(let text, let bare, let submit), .cursor):
-            await finishInsertion(transcript: text, heard: heard, transformed: transformed, rewrite: rewrite, bare: bare, submitOverride: submit)
+            await finishInsertion(transcript: text, heard: heard, transformed: transformed, bare: bare, submitOverride: submit)
         }
     }
 
-    private func finishAnswer(_ answer: String, heard: String, rewrite: RewriteDetails?) {
+    private func finishAnswer(_ answer: String, heard: String) {
         clearRewriteEscapeHatch()
         guard lease().stillWanted() else { return }
         building.fingerprints[.final] = .of(answer)
@@ -1910,7 +1901,7 @@ final class DictationController {
         finish(
             machine: .finish(.inserted), cue: .success, state: .hidden,
             record: .answered,
-            history: HistoryWrite(heard: heard, transformed: nil, result: answer, insertion: .inserted, rewrite: rewrite, outcome: .answered))
+            history: HistoryWrite(heard: heard, transformed: nil, result: answer, insertion: .inserted, outcome: .answered))
     }
 
     func noteAnswerFirstAudio(milliseconds: Double) {
@@ -1950,7 +1941,7 @@ final class DictationController {
 
     func finishAgent(
         state: HUDState, outcome: DictationOutcome, heard: String, body: String, transformed: String?,
-        rewrite: RewriteDetails?, transitioned: Bool, hideAfter: Double?, summary: String?,
+        transitioned: Bool, hideAfter: Double?, summary: String?,
         recorded: String?, facts: [HistoryEntry.Fact], onRecorded: ((HistoryEntry) -> Void)?
     ) -> Bool {
         if !transitioned {
@@ -1960,12 +1951,12 @@ final class DictationController {
         machine.finish(outcome)
         building.fingerprints[.final] = .of(body)
         let reason = outcome == .inserted ? nil : recorded ?? state.primaryText
-        let ended: TakeEnd = outcome == .inserted ? (body.isEmpty ? .command : .inserted) : .failed(.agent, reason)
+        let ended: TakeEnd = outcome == .inserted ? (body.isEmpty ? .command : landedText()) : .failed(.agent, reason)
         finish(machine: .alreadyTransitioned, cue: outcome == .inserted ? .success : .error, state: state,
                hideAfter: hideAfter ?? (outcome == .inserted ? 2 : 6),
                record: ended,
                history: HistoryWrite(
-                   heard: heard, transformed: transformed, result: body, insertion: outcome, rewrite: rewrite,
+                   heard: heard, transformed: transformed, result: body, insertion: outcome,
                    failureReason: reason, summary: summary ?? recorded ?? state.primaryText,
                    facts: facts + (SpokenEdit.historyFacts(session?.spokenEdits) ?? []),
                    onRecorded: onRecorded))
@@ -2054,7 +2045,7 @@ final class DictationController {
     }
 
     private func finishInsertion(
-        transcript: String, heard: String, transformed: String? = nil, rewrite: RewriteDetails?,
+        transcript: String, heard: String, transformed: String? = nil,
         bare: Bool = false, submitOverride: Mode.Submit? = nil
     ) async {
         clearRewriteEscapeHatch()
@@ -2078,9 +2069,6 @@ final class DictationController {
             building.targetBundleId = report.targetBundleId
             building.delivery = report.delivery
             session?.insertion = report.insertion
-            // A rewrite fallback reason already recorded (an LLM 400) is the more surprising cause; the
-            // insertion-clipboard reason only fills the slot when nothing else claimed it.
-            if building.fallbackReason == nil { building.fallbackReason = report.clipboardReason }
             building.fingerprints[.final] = .of(transcript)
         }
         let outcome: DictationOutcome
@@ -2096,7 +2084,7 @@ final class DictationController {
         case .held(let message):
             finish(machine: .finish(.failed), cue: .error, state: .error(message: message, action: nil, pastesLast: true),
                    hideAfter: 8, record: .failed(.insertion, message),
-                   history: HistoryWrite(heard: heard, transformed: transformed, result: transcript, insertion: .failed, rewrite: rewrite,
+                   history: HistoryWrite(heard: heard, transformed: transformed, result: transcript, insertion: .failed,
                                          failureReason: message, facts: SpokenEdit.historyFacts(session?.spokenEdits)),
                    completion: DictationCompletion(outcome: .failed, modeId: activeMode?.id, heard: heard, finalText: transcript))
             return
@@ -2113,12 +2101,12 @@ final class DictationController {
         case .noSpeech: endCue = .cancel
         case .failed: endCue = .error
         }
-        let keptLocal = rewrite?.fellBack == true || session?.rewriteSkippedAtLimit == true
+        let rewrite = session?.rewrite
         let recordOutcome: TakeEnd
         switch outcome {
         case .noSpeech: recordOutcome = .noSpeech
-        case .inserted: recordOutcome = keptLocal ? .localFallback : .inserted
-        case .copied: recordOutcome = keptLocal ? .localFallback : .copied
+        case .inserted: recordOutcome = landedText()
+        case .copied: recordOutcome = landedText(copied: true)
         case .failed: recordOutcome = .failed(.insertion, nil)
         }
         // Built here, while the session is still alive, so modeId survives releaseCapturedPlan.
@@ -2135,15 +2123,15 @@ final class DictationController {
         let completedState: HUDState
         if stoppedAtLimit {
             completedState = .stoppedAtLimit(
-                outcome: outcome, limit: limitPhrase, rewriteSkipped: session?.rewriteSkippedAtLimit == true)
+                outcome: outcome, limit: limitPhrase, rewriteSkipped: rewrite?.skippedAtLimit == true)
         } else if let skippedAfterMs = rewrite?.skippedAfterMs {
             completedState = .rewriteSkipped(outcome: outcome, mode: currentModeName, seconds: skippedAfterMs / 1000)
-        } else if rewrite?.fellBack == true {
+        } else if rewrite?.keptLocalText == true {
             completedState = .localFallback(
                 outcome: outcome, mode: currentModeName,
-                reason: rewrite?.fallbackReason, connectionId: rewrite?.connectionId)
+                reason: rewrite?.historyReason, connectionId: rewrite?.connection.id)
         } else {
-            let notices = [reasoningNotice(for: rewrite), standInNote.map { "\($0)." }].compactMap { $0 }
+            let notices = [reasoningNotice(), standInNote.map { "\($0)." }].compactMap { $0 }
             completedState = .complete(
                 outcome: outcome, mode: currentModeName,
                 notice: textLanded && !notices.isEmpty ? notices.joined(separator: " ") : nil,
@@ -2154,7 +2142,7 @@ final class DictationController {
                hideAfter: completedState.hidesAfterSeconds,
                record: recordOutcome,
                history: HistoryWrite(heard: heard, transformed: transformed, result: transcript,
-                                     insertion: outcome, rewrite: rewrite,
+                                     insertion: outcome,
                                      facts: SpokenEdit.historyFacts(session?.spokenEdits)),
                completion: completion)
     }
@@ -2171,7 +2159,7 @@ final class DictationController {
     @discardableResult
     private func recordHistory(
         heard: String, transformed: String?, result: String, insertion: DictationOutcome,
-        rewrite: RewriteDetails?, failureReason: String? = nil, reported: String? = nil, confirmWrite: Bool = false,
+        failureReason: String? = nil, reported: String? = nil, confirmWrite: Bool = false, audioReceiptOnly: Bool = false,
         commandStillRunning: Bool = false, outcome override: HistoryEntry.Outcome? = nil,
         summary: String? = nil, facts: [HistoryEntry.Fact]? = nil, onRecorded: ((HistoryEntry) -> Void)? = nil
     ) -> Bool {
@@ -2184,14 +2172,14 @@ final class DictationController {
         // by the inserter, which diverts to a concealed copy. That verdict is the system classifying the text
         // as password-grade — it must veto history too (X-1).
         if case .copied(.secureField) = insertion { return false }
-        let rewriteSkipped = session?.rewriteSkippedAtLimit == true
-        let keptLocal = rewrite?.fellBack == true || rewriteSkipped
+        let rewrite = session?.rewrite
+        let sent = rewrite.flatMap { $0.cloudInvolved ? $0 : nil }
         let base: HistoryEntry.Outcome
         let isCommand = activeMode?.runsVoiceCommands == true
         switch insertion {
         case .noSpeech: return false
-        case .inserted: base = isCommand ? (commandStillRunning ? .commandStarted : .command) : keptLocal ? .localFallback : .inserted
-        case .copied: base = keptLocal ? .localFallback : .copied
+        case .inserted: base = isCommand ? (commandStillRunning ? .commandStarted : .command) : landedText().historyOutcome(isCommand: false)
+        case .copied: base = landedText(copied: true).historyOutcome(isCommand: false)
         case .failed: base = isCommand ? .commandFailed : .failed
         }
         let outcome = override ?? base
@@ -2200,20 +2188,19 @@ final class DictationController {
             device: session?.capturedInputDevice,
             heard: heard, transformed: transformed,
             result: result, outcome: outcome,
-            cloudInvolved: rewrite != nil, redaction: rewrite?.redaction ?? false,
-            contextCategories: rewrite?.contextCategories ?? [],
-            connection: rewrite?.connection, model: rewrite?.model, prompt: rewrite?.prompt,
-            received: rewrite?.received,
+            cloudInvolved: sent != nil, redaction: sent?.redaction ?? false,
+            contextCategories: sent?.request?.contextCategories ?? [],
+            connection: sent?.connection.name, model: sent?.connection.model,
+            prompt: audioReceiptOnly ? nil : sent?.request?.prompt, received: audioReceiptOnly ? nil : rewrite?.received,
             modeChoice: session?.modeChoice, routedPhrase: session?.routedPhrase,
             triggerKey: session?.triggerDisplay,
-            fallbackReason: keptLocal
-                ? (rewriteSkipped ? Self.rewriteSkippedAtLimitReason : rewrite?.fallbackReason) : nil,
+            fallbackReason: audioReceiptOnly ? nil : rewrite?.historyReason,
             stoppedAtLimit: session?.stoppedAtLimit == true ? true : nil,
             failureReason: failureReason, reported: reported)
-        entry.reasoning = rewrite?.reasoning?.summary
+        entry.reasoning = audioReceiptOnly ? nil : rewrite?.reasoning?.summary
         entry.summary = summary
         entry.facts = facts
-        entry.rewriteSkippedMs = rewrite?.skippedAfterMs.map { Int($0.rounded()) }
+        entry.rewriteSkippedMs = audioReceiptOnly ? nil : rewrite?.skippedAfterMs.map { Int($0.rounded()) }
         entry.appVersion = DiagnosticsCollector.appVersion()
         entry.osVersion = DiagnosticsCollector.osVersion()
         entry.targetApp = building.targetBundleId
@@ -2258,24 +2245,24 @@ final class DictationController {
     }
 
     // Shown on the completion HUD itself, so a following dictation cannot cancel it unseen.
-    private func reasoningNotice(for rewrite: RewriteDetails?) -> String? {
-        guard let rewrite, !rewrite.fellBack, let reasoning = rewrite.reasoning,
-              let notice = reasoning.titledNotice(service: rewrite.connection, model: rewrite.model),
-              noticedReasoning.insert(rewrite.connectionId + "\n" + rewrite.model).inserted else { return nil }
+    private func reasoningNotice() -> String? {
+        let rewrite = session?.rewrite
+        guard let connection = rewrite?.connection, let reasoning = rewrite?.reasoning,
+              let notice = reasoning.titledNotice(service: connection.name, model: connection.model),
+              noticedReasoning.insert(connection.id + "\n" + connection.model).inserted else { return nil }
         return notice
     }
 
-    private func produceFinalText(routed: PhaseBResult, mode: Mode?) async -> (FinalText, RewriteDetails?, String?) {
+    private func produceFinalText(routed: PhaseBResult, mode: Mode?) async -> (FinalText, String?) {
         if mode?.source == .selection {
             if session?.stoppedAtLimit == true {
                 let kept = recordHistory(
-                    heard: routed.transcript, transformed: nil, result: "", insertion: .failed, rewrite: nil,
+                    heard: routed.transcript, transformed: nil, result: "", insertion: .failed,
                     confirmWrite: true)
                 let message = "Stopped at the \(limitPhrase) limit — selection unchanged"
-                return (.abort(kept ? message + ". What you said is in History." : message, nil, .recordingLimit), nil, nil)
+                return (.abort(kept ? message + ". What you said is in History." : message, nil, .recordingLimit), nil)
             }
-            let (final, details) = await runOnSelection(instruction: routed.transcript, mode: mode)
-            return (final, details, nil)
+            return (await runOnSelection(instruction: routed.transcript, mode: mode), nil)
         }
         return await produceDictationText(transcript: routed.transcript, mode: mode)
     }
@@ -2285,16 +2272,10 @@ final class DictationController {
     // restore (design.md §4.2.1). Verbatim sorts before the text stages, so a verbatim span is opaque
     // to live edits / replacements / numbers / fuzzy and to the LLM — protected from everything
     // except STT. On no/failed rewrite we still insert the locally-processed text — you want your words.
-    private func produceDictationText(transcript: String, mode: Mode?) async -> (FinalText, RewriteDetails?, String?) {
-        var resolved = mode.flatMap { m in connection(for: m).map { (mode: m, connection: $0) } }
-        if resolved != nil, session?.stoppedAtLimit == true {
-            session?.rewriteConnection = resolved?.connection
-            session?.rewriteResult = .skipped
-            resolved = nil
-            session?.rewriteSkippedAtLimit = true
-            building.fallbackReason = "recording limit"
-        }
-        let pipeline = dictationPipeline(for: mode, willRewrite: resolved != nil)
+    private func produceDictationText(transcript: String, mode: Mode?) async -> (FinalText, String?) {
+        let resolved = mode.flatMap { m in connection(for: m).map { (mode: m, connection: $0) } }
+        let stoppedAtLimit = session?.stoppedAtLimit == true
+        let pipeline = dictationPipeline(for: mode, willRewrite: resolved != nil && !stoppedAtLimit)
         let localStart = DispatchTime.now()
         let take = TakeText(transcript, pipeline: pipeline, trimsTrailingPunctuation: mode?.trimTrailingPunctuation ?? false)
         session?.replacementEffects = take.payload.replacementEffects
@@ -2306,7 +2287,7 @@ final class DictationController {
         if let bare = take.bare {
             building.stageMillis[.localProcess] = elapsedMs(since: localStart)
             building.fingerprints[.localProcessed] = .of(bare.text)
-            return (.insert(bare.text, bare: true, submit: bare.submit), nil, bare.text)
+            return (.insert(bare.text, bare: true, submit: bare.submit), bare.text)
         }
 
         // Locally-processed text (tokens restored, no LLM): the history "middle stage", and what we
@@ -2320,26 +2301,32 @@ final class DictationController {
         let transformed = localProcessed
 
         guard let resolved, !take.isBlank else {
-            return (guardedInsert(localProcessed, issuedTokens: take.payload.issuedTokens), nil, transformed)
+            return (guardedInsert(localProcessed, issuedTokens: take.payload.issuedTokens), transformed)
         }
-        let result = await rewriteTokenized(
+        if stoppedAtLimit {
+            var rewrite = RewriteRecord(connection: resolved.connection, redaction: false, issuedTokenCount: 0)
+            _ = rewrite.settle(.skippedAtLimit)
+            session?.rewrite = rewrite
+            return (guardedInsert(localProcessed, issuedTokens: take.payload.issuedTokens), transformed)
+        }
+        let text = await rewriteTokenized(
             take, localText: localProcessed, instruction: "", mode: resolved.mode, connection: resolved.connection)
-        return (guardedInsert(result.text, issuedTokens: take.payload.issuedTokens), result.details, transformed)
+        return (guardedInsert(text, issuedTokens: take.payload.issuedTokens), transformed)
     }
 
     // Edit-in-place or answer: capture the selection, then rewrite it or answer about it per the spoken
     // instruction. Any failure — no selection, no connection, or a reply that fell back — aborts and leaves
     // the selection untouched. A destructive operation must never clobber the user's text on failure.
-    private func runOnSelection(instruction: String, mode: Mode?) async -> (FinalText, RewriteDetails?) {
-        guard let mode else { return (.abort("No mode resolved", nil, .selection), nil) }
+    private func runOnSelection(instruction: String, mode: Mode?) async -> FinalText {
+        guard let mode else { return .abort("No mode resolved", nil, .selection) }
         // Capturing the selection fires a synthetic ⌘C, which the OS drops without Accessibility — so
         // the read silently fails and the abort below would misreport it as "no selection". Name the
         // real cause and offer the fix instead.
         guard accessibilityGranted() else {
-            return (.abort("Accessibility is off — \(Branding.appName) can't read the selected text.", .openAccessibilitySettings, .accessibility), nil)
+            return .abort("Accessibility is off — \(Branding.appName) can't read the selected text.", .openAccessibilitySettings, .accessibility)
         }
         guard let connection = connection(for: mode) else {
-            return (.abort("\(mode.name) needs an AI connection", nil, .noConnection), nil)
+            return .abort("\(mode.name) needs an AI connection", nil, .noConnection)
         }
         // Selection capture must send ⌘C to the target, not the HUD.
         hud.relinquishKeyFocus()
@@ -2347,10 +2334,10 @@ final class DictationController {
         let captured = await TextInserter.$clipboardChanged.withValue(clipboardNoter()) {
             await captureSelection(mode.copyKeystroke)
         }
-        if Task.isCancelled { return (.abort("Cancelled", nil, .selection), nil) }
+        if Task.isCancelled { return .abort("Cancelled", nil, .selection) }
         building.stageMillis[.selection] = elapsedMs(since: captureStart)
         guard let selection = captured, !selection.isEmpty else {
-            return (.abort("Select some text first", nil, .selection), nil)
+            return .abort("Select some text first", nil, .selection)
         }
         // Tokenization is pure CPU and a selection can be a whole document, so it runs off the main actor.
         let liveEdits = mode.commands.liveEdits
@@ -2361,18 +2348,20 @@ final class DictationController {
                 selection: selection, instruction: instruction, liveEdits: liveEdits, privacy: privacy,
                 trimsTrailingPunctuation: trims)
         }.value
-        if Task.isCancelled { return (.abort("Cancelled", nil, .selection), nil) }
-        let result = await rewriteTokenized(
+        if Task.isCancelled { return .abort("Cancelled", nil, .selection) }
+        let text = await rewriteTokenized(
             prepared.take, localText: selection, instruction: prepared.instruction, mode: mode, connection: connection,
             instructionTokens: prepared.instructionTokens)
-        let final: FinalText = result.ok
-            ? guardedInsert(result.text, issuedTokens: prepared.take.payload.issuedTokens)
-            : .abort(
-                mode.answersAloud
-                    ? Self.answerFailure(cutOff: result.details.cutOff, reason: result.details.fallbackReason)
-                    : "Rewrite failed — selection unchanged",
-                nil, .rewrite)
-        return (final, result.details)
+        if Task.isCancelled { return .abort("Cancelled", nil, .selection) }
+        let rewrite = session?.rewrite
+        if case .used = rewrite?.ending {
+            return guardedInsert(text, issuedTokens: prepared.take.payload.issuedTokens)
+        }
+        return .abort(
+            mode.answersAloud
+                ? Self.answerFailure(cutOff: rewrite?.cutOff == true, reason: rewrite?.historyReason)
+                : "Rewrite failed — selection unchanged",
+            nil, .rewrite)
     }
 
     static func answerFailure(cutOff: Bool, reason: String?) -> String {
@@ -2381,7 +2370,7 @@ final class DictationController {
     }
 
     enum RewriteAgain {
-        case rewritten(text: String, details: RewriteDetails)
+        case rewritten(text: String, details: RewriteRecord)
         case unavailable(String)
     }
 
@@ -2411,6 +2400,7 @@ final class DictationController {
         if take.bare != nil { return .unavailable("A replacement rule took the whole dictation, so nothing is rewritten.") }
         if take.isBlank { return .unavailable("There are no words to rewrite.") }
         let plan = plan
+        var rewrite = RewriteRecord(connection: connection, redaction: mode.commands.privacy, issuedTokenCount: take.payload.issuedTokens.count)
         let result = await rewriter.rewrite(
             take, localText: take.localText, mode: mode, connection: connection,
             request: {
@@ -2418,14 +2408,15 @@ final class DictationController {
                     mode: mode, content: take.payload.text, instruction: "", issuedTokens: take.payload.issuedTokens,
                     capturedBundleId: nil, capturedPid: nil, plan: plan, connection: connection).build()
             },
-            checkpoint: nil, presentsHUD: false)
-        guard result.ok else {
-            return .unavailable("The AI rewrite failed again: \(result.details.fallbackReason ?? "no reason given").")
+            requestReady: { rewrite.request = $0 }, presentsHUD: false)
+        if let finished = result.finished { _ = rewrite.settle(finished.ending) }
+        guard case .used = rewrite.ending else {
+            return .unavailable("The AI rewrite failed again: \(rewrite.historyReason ?? "no reason given").")
         }
         guard !TakeText.leaksIssuedToken(result.text, issuedTokens: take.payload.issuedTokens) else {
             return .unavailable("The rewrite could not be completed.")
         }
-        return .rewritten(text: result.text, details: result.details)
+        return .rewritten(text: result.text, details: rewrite)
     }
 
     private func connection(for mode: Mode) -> Connection? {
@@ -2440,15 +2431,10 @@ final class DictationController {
     private func rewriteTokenized(
         _ take: TakeText, localText: String, instruction: String, mode: Mode, connection: Connection,
         instructionTokens: [String] = []
-    ) async -> (text: String, ok: Bool, details: RewriteDetails) {
+    ) async -> String {
         let identity = session?.identity
-        session?.rewriteConnection = connection
-        building.cloudInvolved = true
-        building.connection = connection.name
-        building.model = connection.model
-        building.redaction = mode.commands.privacy
-        building.issuedTokenCount = take.payload.issuedTokens.count
-        building.fingerprints[.sentToLLM] = .of(take.payload.text)
+        session?.rewrite = RewriteRecord(
+            connection: connection, redaction: mode.commands.privacy, issuedTokenCount: take.payload.issuedTokens.count)
         let snapshot = capturedSnapshot
         let plan = plan
         let precedingTextTask = session?.precedingTextTask
@@ -2466,26 +2452,22 @@ final class DictationController {
                     plan: plan, connection: connection,
                     precedingTextTask: precedingTextTask, precedingTextProbe: probe).build()
             },
-            checkpoint: dryRun || mode.source == .selection ? nil : { [weak self] point in
-                guard let self else { return }
-                self.session?.rewriteStartedAt = point.startedAt
-                self.session?.pendingLocalTranscript = point.localText
-                self.session?.pendingLocalIssuedTokens = point.issuedTokens
-                self.session?.pendingLocalRewriteDetails = point.details
-                self.scheduleRewriteEscapeHatch(
-                    connection: connection, mode: mode, contextCategories: point.details.contextCategories)
+            requestReady: { request in
+                guard let identity, session?.identity === identity else { return }
+                session?.rewrite?.request = request
+                building.fingerprints[.sentToLLM] = .of(take.payload.text)
+                if !dryRun, mode.source != .selection {
+                    session?.pendingLocalTranscript = localText
+                    session?.pendingLocalIssuedTokens = take.payload.issuedTokens
+                    scheduleRewriteEscapeHatch(mode: mode)
+                }
             })
-        // The reasoning lookup after the reply suspends too: a skip or a newer take landing there owns the record.
-        if let finished = result.finished, !Task.isCancelled, let identity, session?.identity === identity {
-            session?.rewriteResult = result.ok ? .used : .fellBack
+        if let finished = result.finished, !Task.isCancelled, let identity, session?.identity === identity,
+           session?.rewrite?.settle(finished.ending) == true {
             building.stageMillis[.rewrite] = finished.milliseconds
-            if let output = finished.modelOutput {
-                building.fingerprints[.llmOut] = .of(output)
-            } else {
-                building.fallbackReason = finished.fallbackReason
-            }
+            if let output = finished.modelOutput { building.fingerprints[.llmOut] = .of(output) }
         }
-        return (result.text, result.ok, result.details)
+        return result.text
     }
 
     // Full dictation pipeline (design.md §4.2.1): the frozen plan's compiled text stages (live edits →
@@ -2622,14 +2604,10 @@ final class DictationController {
         guard let transcript = session?.pendingLocalTranscript, let heard = session?.pendingHeardTranscript,
               machine.state == .transcribing else { return }
         let issuedTokens = session?.pendingLocalIssuedTokens ?? []
-        var rewrite = session?.pendingLocalRewriteDetails
-        if let start = session?.rewriteStartedAt {
-            let elapsed = elapsedMs(since: start)
-            rewrite?.skippedAfterMs = elapsed
-            session?.rewriteResult = .skipped
-            building.stageMillis[.rewrite] = elapsed
-            building.fallbackReason = "skipped by the user"
-        }
+        guard let start = session?.rewrite?.request?.startedAt else { return }
+        let elapsed = elapsedMs(since: start)
+        guard session?.rewrite?.settle(.skippedByUser(afterMs: elapsed)) == true else { return }
+        building.stageMillis[.rewrite] = elapsed
         dictationTask?.cancel()
         clearRewriteEscapeHatch()
         let final = guardedInsert(transcript, issuedTokens: issuedTokens)
@@ -2644,7 +2622,7 @@ final class DictationController {
         let identity = session?.identity
         Task {
             guard let identity, self.session?.identity === identity else { return }
-            await self.dispatch(final, to: destination, heard: heard, transformed: transcript, rewrite: rewrite)
+            await self.dispatch(final, to: destination, heard: heard, transformed: transcript)
         }
     }
 
@@ -2670,15 +2648,16 @@ final class DictationController {
         }
     }
 
-    private func scheduleRewriteEscapeHatch(connection: Connection, mode: Mode, contextCategories: [String]) {
+    private func scheduleRewriteEscapeHatch(mode: Mode) {
         session?.rewriteEscapeTask?.cancel()
         session?.rewriteEscapeTask = Task { @MainActor [weak self] in
             try? await Task.sleep(for: self?.rewriteEscapeDelayOverride ?? Self.rewriteEscapeDelay)
-            guard let self, !Task.isCancelled, self.session?.pendingLocalTranscript != nil,
+            guard let self, !Task.isCancelled, let rewrite = self.session?.rewrite,
+                  rewrite.ending == .unfinished, let request = rewrite.request,
                   self.machine.state == .transcribing else { return }
             self.hud.present(.rewriting(
-                connection: connection.name, mode: mode.name, redacted: mode.commands.privacy,
-                contextCategories: contextCategories, offerLocalTranscript: true))
+                connection: rewrite.connection.name, mode: mode.name, redacted: rewrite.redaction,
+                contextCategories: request.contextCategories, offerLocalTranscript: true))
         }
     }
 
@@ -2688,8 +2667,6 @@ final class DictationController {
         session?.pendingLocalTranscript = nil
         session?.pendingLocalIssuedTokens = []
         session?.pendingHeardTranscript = nil
-        session?.pendingLocalRewriteDetails = nil
-        session?.rewriteStartedAt = nil
     }
 
     private func elapsedMs(since start: DispatchTime) -> Double {
@@ -2753,10 +2730,15 @@ final class DictationController {
         }
     }
 
+    private func landedText(copied: Bool = false) -> TakeEnd {
+        if session?.rewrite?.keptLocalText == true { return .localFallback }
+        return copied ? .copied : .inserted
+    }
+
     private func reportUsage(ended: TakeEnd?, command: HistoryEntry.Outcome?) {
         guard let usage, let session, session.pressed else { return }
-        let rewrite = session.rewriteConnection.map {
-            UsageTake.Rewrite($0, result: session.rewriteResult, redaction: building.redaction, issuedTokens: building.issuedTokenCount)
+        let rewrite = session.rewrite.map {
+            UsageTake.Rewrite($0.connection, result: $0.usageResult, redaction: $0.redaction, issuedTokens: $0.issuedTokenCount)
         }
         usage.send(.take(UsageTake(
             id: session.usageId, mode: session.activeMode, engine: activeEngine,
@@ -2773,6 +2755,17 @@ final class DictationController {
     private func finalizeRecord(outcome: DictationRecord.Outcome, error: String? = nil) {
         building.modeName = currentModeName
         building.outcome = outcome
+        let rewrite = session?.rewrite
+        let sent = rewrite.flatMap { $0.cloudInvolved ? $0 : nil }
+        building.cloudInvolved = sent != nil
+        building.connection = sent?.connection.name
+        building.model = sent?.connection.model
+        building.redaction = sent?.redaction ?? false
+        building.issuedTokenCount = rewrite?.issuedTokenCount ?? 0
+        let clipboardReason: String? = if case .clipboardFallback(let reason) = session?.insertion?.decision {
+            String(describing: reason)
+        } else { nil }
+        building.fallbackReason = rewrite?.diagnosticsReason ?? clipboardReason
         if let error { building.error = error }
         lastRecord = building
         if session?.scriptedModeId != nil {
@@ -2793,7 +2786,6 @@ final class DictationController {
         let transformed: String?
         let result: String
         let insertion: DictationOutcome
-        let rewrite: RewriteDetails?
         var failureReason: String?
         var reported: String?
         var commandStillRunning = false
@@ -2889,7 +2881,7 @@ final class DictationController {
         if let record { finalizeRecord(outcome: record.outcome, error: record.error) }
         if !isDryRun, let history {
             recordHistory(heard: history.heard, transformed: history.transformed, result: history.result,
-                          insertion: history.insertion, rewrite: history.rewrite,
+                          insertion: history.insertion,
                           failureReason: history.failureReason, reported: history.reported,
                           commandStillRunning: history.commandStillRunning,
                           outcome: history.outcome, summary: history.summary,
@@ -2899,8 +2891,8 @@ final class DictationController {
         if !isDryRun, sentAudio != nil, session?.historyRecorded == false,
            history?.insertion != .copied(.secureField), let record {
             let isCommand = activeMode?.runsVoiceCommands == true
-            recordHistory(heard: "", transformed: nil, result: "", insertion: .failed, rewrite: nil,
-                          failureReason: record.historyFailureReason(isCommand: isCommand),
+            recordHistory(heard: "", transformed: nil, result: "", insertion: .failed,
+                          failureReason: record.historyFailureReason(isCommand: isCommand), audioReceiptOnly: true,
                           outcome: record.historyOutcome(isCommand: isCommand),
                           summary: cancelReceipt ?? state?.spokenHelp.map { _ in "Help shown" },
                           facts: clipboardFact.map { [$0] })
@@ -3141,9 +3133,9 @@ extension DictationController: AgentTakeHost {
     }
     func rememberResult(_ text: String) { lastResult = text }
     func rewriteAndDeliver(_ routed: PhaseBResult, mode: Mode, to id: String, facts: [HistoryEntry.Fact], heard: String) async {
-        let (final, rewrite, transformed) = await produceFinalText(routed: routed, mode: mode)
+        let (final, transformed) = await produceFinalText(routed: routed, mode: mode)
         if Task.isCancelled { return }
-        await dispatch(final, to: .agent(id: id, facts: facts), heard: heard, transformed: transformed, rewrite: rewrite)
+        await dispatch(final, to: .agent(id: id, facts: facts), heard: heard, transformed: transformed)
     }
     func cancelQuietly() {
         if machine.isBusy { finish(machine: .cancel, cue: .cancel, state: .hidden) }

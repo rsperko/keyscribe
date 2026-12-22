@@ -464,8 +464,8 @@ the way a release does — the recording is transcribed and inserted, never disc
 reuses what the Recording HUD already shows rather than adding to it: in the final stretch a thin
 orange ring drains around the level circle and the “Listening” line becomes a countdown. VoiceOver
 announces the countdown once when it begins, not every second. A take the limit stopped is inserted
-without the AI rewrite, and the completion state says so, so the user never mistakes a raw fragment
-for a rewritten result. An edit-in-place take stopped by the limit leaves the selection unchanged and
+without the AI rewrite. The completion state says a rewrite was skipped only if one was due, so the
+user never mistakes a raw fragment for a rewritten result. An edit-in-place take stopped by the limit leaves the selection unchanged and
 says so as an Error. It adds that what was said is in History only once that entry has been
 confirmed saved, so a failed save never sends the user looking for an entry that does not exist. A take
 stopped by the limit never presses the mode's Return, including a take that is only a spoken Return
@@ -3172,6 +3172,8 @@ Every entry's details show **Audio** (`On this Mac`, or, for a take a cloud spee
 `Sent to <host> · 12 s`, `May have been received by <host>`, or `Not sent — <reason>`) and **Text from** (the
 cloud model, `<model> (on this Mac)`, or No text), both from the take's one audio record, which also gives the
 entry its `Cloud transcription` badge when the audio was sent or may have been received.
+A textless audio receipt also identifies the AI rewrite service and what kinds of context were shared if
+its request went out, without keeping the prompt or reply.
 A speech record says **Text from**: No text only when neither speech model produced text. An older entry that
 recorded cloud use but not the connection says an AI service was used and that which one was not recorded, never
 "local only". Then the raw cloud exchange

@@ -103,6 +103,8 @@ as it sets `delegate.updater`; a sink set after launch is never read. Nil, the d
   it was started (the press style and whether the key is a modifier, a chord, or a mouse button, nil for a take no
   key started), why its mode was chosen (`ModeChoiceReason`), the input's transport (built in, USB, Bluetooth, or
   other), and for an agent take the kind of agent it went to. Events hold closed enums, numbers, and `ConfigRef`s.
+  A recording limit reports a skipped rewrite only when one was due. Sent or queued Agent dictation
+  with a skipped or failed rewrite reports local fallback; the delivery result is separate.
   They never hold transcripts, audio, selected text, text fingerprints, error messages, device names, or the app
   dictated into. `SourceInvariantsTests` pins the event files (`Usage.swift`, `UsageSettings.swift`,
   `UsageSpokenReply.swift`) to one string, the id inside `ConfigRef.Origin.builtIn`, and `UsageTests` walks every

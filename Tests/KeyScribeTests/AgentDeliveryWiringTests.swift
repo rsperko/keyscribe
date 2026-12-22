@@ -5232,10 +5232,21 @@ struct AgentDeliveryWiringTests {
             connection: Connection(id: "c", name: "C", provider: .gemini, model: "m", keyRef: "k"), llm: FailingLLM(),
             firstStatus: "busy")
         defer { rig.cleanUp() }
+        let sink = UsageWiringTests.Collected()
+        let usage = UsageChannel(sink: sink)
+        rig.controller.attach(usage: usage)
         await take(rig)
         let queued = await lastHistoryEntry(rig)
         #expect(queued?.summary == "Queued for keyscribe")
         #expect(queued?.outcome == .localFallback)
+        #expect(rig.controller.lastRecord?.outcome == .localFallback)
+        #expect(rig.controller.lastRecord?.fallbackReason == queued?.fallbackReason)
+        #expect(queued?.cloudInvolved == true)
+        #expect(rig.controller.hud.lastPresented == .commandDone(summary: "keyscribe", detail: "Queued. Sends when it finishes"))
+        _ = await sink.drained(through: usage)
+        #expect(sink.takes.map(\.outcome) == [.localFallback])
+        #expect(sink.takes.first?.rewrite?.result == .fellBack)
+        #expect(queued?.rewriteSkippedMs == nil)
         let reason = try? #require(queued?.fallbackReason)
 
         rig.registry.firstStatus = "idle"
@@ -5294,6 +5305,9 @@ struct AgentDeliveryWiringTests {
             connection: Connection(id: "c", name: "C", provider: .gemini, model: "m", keyRef: "k"), llm: llm,
             firstStatus: "busy")
         defer { rig.cleanUp() }
+        let sink = UsageWiringTests.Collected()
+        let usage = UsageChannel(sink: sink)
+        rig.controller.attach(usage: usage)
         rig.controller.setNextModeOverride(id: Mode.agentModeId)
         rig.controller.handleStart()
         await rig.controller.captureBringUpTask?.value
@@ -5305,7 +5319,15 @@ struct AgentDeliveryWiringTests {
         let queued = await lastHistoryEntry(rig)
         #expect(queued?.summary == "Queued for keyscribe")
         #expect(queued?.outcome == .localFallback)
+        #expect(rig.controller.lastRecord?.outcome == .localFallback)
+        #expect(rig.controller.lastRecord?.fallbackReason == "skipped by the user")
+        #expect(queued?.cloudInvolved == true)
+        #expect(rig.controller.hud.lastPresented == .commandDone(summary: "keyscribe", detail: "Queued. Sends when it finishes"))
+        _ = await sink.drained(through: usage)
+        #expect(sink.takes.map(\.outcome) == [.localFallback])
+        #expect(sink.takes.first?.rewrite?.result == .skipped)
         #expect(queued?.rewriteSkippedMs != nil)
+        #expect(queued?.fallbackReason == nil)
 
         rig.registry.firstStatus = "idle"
         rig.hub.handle(.turnComplete(session: "claude:s1", reason: "answer", answer: ""))

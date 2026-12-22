@@ -790,8 +790,9 @@ release would; recorded speech is never discarded.** It follows that:
   "Other audio" setting may have lowered or muted output anyway.
 - **A take the limit stopped is inserted without the AI rewrite.** It ends mid-thought, and a rewrite
   would present the fragment as finished (a closing, a smoothed-over last sentence) and make the user
-  wait before they can continue. The locally processed text is inserted and the HUD says the rewrite
-  was skipped. A take the user ends themselves, however long, rewrites as usual.
+  wait before they can continue. The locally processed text is inserted; the HUD says the rewrite
+  was skipped only if one was due. A whole-utterance replacement or blank result never needs a
+  rewrite. A take the user ends themselves, however long, rewrites as usual.
 - **A take the limit stopped is never submitted.** A mode's submit keystroke would send an unfinished
   message, and sending cannot be undone, so the text is inserted and left for the user to finish.
 - **Edit-in-place stopped by the limit changes nothing.** A cut-off instruction must not drive a

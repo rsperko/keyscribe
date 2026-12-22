@@ -431,10 +431,13 @@ struct HistoryPaneModelTests {
         return value
     }
 
-    private func rewriteDetails() -> RewriteDetails {
-        RewriteDetails(
-            connectionId: "c1", connection: "Smart", model: "m2", redaction: false, contextCategories: [],
-            prompt: "new prompt", fellBack: false, received: "The plan.")
+    private func rewriteDetails() -> RewriteRecord {
+        var record = RewriteRecord(
+            connection: Connection(id: "c1", name: "Smart", provider: .gemini, model: "m2", keyRef: "k"),
+            redaction: false, issuedTokenCount: 0)
+        record.request = .init(contextCategories: [], prompt: "new prompt", startedAt: .now())
+        _ = record.settle(.used(received: "The plan.", reasoning: nil))
+        return record
     }
 
     @Test func aRewriteAgainUpdatesTheSelectedFallbackInPlaceAndKeepsItSelected() async throws {

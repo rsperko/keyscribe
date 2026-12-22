@@ -148,7 +148,7 @@ struct CloudTranscriptTests {
     }
 
     @MainActor
-    private final class AbandoningCommand: VoiceCommandRunning {
+    final class AbandoningCommand: VoiceCommandRunning {
         var onProgress: (@MainActor (VoiceCommandProgress) -> Void)?
         var onRun: () -> Void = {}
         var outcome: VoiceCommandOutcome = .abandoned
@@ -254,6 +254,26 @@ struct CloudTranscriptTests {
         }
     }
 
+    enum RewriteEnding: CaseIterable {
+        case cancelDuringRequest, cancelAfterSkip, cancelBuildingRequest, selectionFailure, microphoneLoss, usedWithBackup
+    }
+
+    private struct HeldRewrite: LLMClient {
+        let gate: Gate
+        let ending: RewriteEnding
+
+        func complete(system: String, user: String, connection: Connection) async throws -> String {
+            if ending == .cancelDuringRequest || ending == .cancelAfterSkip { await gate.pause() }
+            if ending == .selectionFailure { throw URLError(.notConnectedToInternet) }
+            return "rewrite words"
+        }
+
+        func reasoningOutcome(for connection: Connection) async -> ReasoningOutcome? {
+            if ending == .microphoneLoss { await gate.pause() }
+            return nil
+        }
+    }
+
     @MainActor
     private final class Fixture {
         let directory: URL
@@ -273,7 +293,9 @@ struct CloudTranscriptTests {
              failure: CloudSpeechFailure.Kind = .http(500), historyEnabled: Bool = true, excludesHistory: Bool = false,
              sounds: Bool = false, output: Mode.Output = .cursor, backupReply: String? = "backup words",
              voiceCommands: (any VoiceCommandRunning)? = nil, onlineAtPress: Bool = true,
-             emptiesText: Bool = false, selectionAtLimit: Bool = false, backupUsable: Bool = true) throws {
+             emptiesText: Bool = false, selectionAtLimit: Bool = false, backupUsable: Bool = true,
+             rewrite: Connection? = nil, llm: any LLMClient = HTTPLLMClient(),
+             rewriteContext: Mode.ContextOptIn? = nil, editSelection: Bool = false, precedingTextGate: Gate? = nil) throws {
             self.refusal = refusal
             backup = BackupEngine(reply: backupReply)
             directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -287,11 +309,23 @@ struct CloudTranscriptTests {
             modeId = mode.id
             mode.trailing = .none
             mode.excludeFromHistory = excludesHistory
-            if selectionAtLimit { mode.source = .selection }
+            if selectionAtLimit || editSelection { mode.source = .selection }
             if emptiesText {
                 mode.replacements = .init(includeGlobal: false, rules: [.init(heard: "words", replace: "", regex: true)])
             }
+            if let rewrite {
+                mode.aiRewrite = .init(connection: rewrite.id, prompt: "Tidy this.", context: rewriteContext ?? .init())
+                mode.commands.privacy = rewriteContext == nil
+            }
             try ModeStore.write(mode, to: modesDir)
+            if precedingTextGate != nil {
+                var routed = mode
+                routed.id = "routed"
+                routed.triggerPhrases = ["as a note"]
+                try ModeStore.write(routed, to: modesDir)
+                mode.aiRewrite = nil
+                try ModeStore.write(mode, to: modesDir)
+            }
             let url = directory.appendingPathComponent("take.wav")
             let format = try #require(AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: 16000, channels: 1, interleaved: false))
             let file = try AVAudioFile(forWriting: url, settings: format.settings)
@@ -313,7 +347,7 @@ struct CloudTranscriptTests {
             case .missingCredential: connection.provider = .openai; chosenModel = "gpt-transcribe"
             default: break
             }
-            try ConnectionStore.write(ConnectionSet(connections: [connection]), to: directory)
+            try ConnectionStore.write(ConnectionSet(connections: [connection] + [rewrite].compactMap { $0 }), to: directory)
 
             var settings = Settings.defaults
             settings.stt = .init(engine: backup.id, eviction: .frugal)
@@ -327,7 +361,8 @@ struct CloudTranscriptTests {
             cloud = CloudSpy(online: onlineAtPress && refusal != .offline, key: refusal == .missingCredential ? nil : "test-key",
                              credentialGate: stall == .credential ? gate : nil, uploadGate: stall == .uploading ? gate : nil, reply: reply,
                              failure: failure, observeHUD: { observations.drawsSending })
-            let target = TargetSnapshot(bundleId: "test.bundle", isSecureField: refusal == .securePress)
+            let pid: Int32? = precedingTextGate == nil ? nil : 42
+            let target = TargetSnapshot(bundleId: "test.bundle", pid: pid, isSecureField: refusal == .securePress)
             let latePress = refusal == .lateSecurePress || stall == .settle
             let gate = self.gate
             let provider = try SpeechEngineProvider(engines: [backup], activeId: backup.id)
@@ -340,7 +375,7 @@ struct CloudTranscriptTests {
                     return TargetSnapshot(bundleId: "test.bundle", isSecureField: refusal == .lateSecurePress)
                 }
                 if stall == .release { await gate.pause() }
-                return TargetSnapshot(bundleId: "test.bundle", isSecureField: refusal == .secureRelease)
+                return TargetSnapshot(bundleId: "test.bundle", pid: pid, isSecureField: refusal == .secureRelease)
             }
             let uploader: (any CloudSpeechTranscribing)? = refusal == .noSeam ? nil : uploadOverride ?? cloud
             let config = ConfigCache(supportDir: directory)
@@ -359,10 +394,16 @@ struct CloudTranscriptTests {
                     observations.insertions += 1
                     return true
                 },
+                captureSelection: { _ in editSelection ? "selection words" : nil },
                 pressSnapshot: pressSnapshot, snapshot: { target }, snapshotAsync: snapshotAsync,
                 micStatus: { .granted }, accessibilityGranted: { true },
                 prefetchClipboard: { if stall == .afterReply { observations.interruptOnce() } },
+                precedingTextProbe: { _, _ in
+                    await precedingTextGate?.pause()
+                    return "preceding words"
+                },
                 activeEngineUsable: { _ in backupUsable },
+                llmClient: llm,
                 cloudSpeech: uploader, voiceCommands: voiceCommands,
                 maxRecordingSeconds: selectionAtLimit ? 0.05 : RecordingLimit.backstopSeconds, warmupClip: nil)
             if output == .agent {
@@ -402,6 +443,70 @@ struct CloudTranscriptTests {
         func clean() {
             gate.resume()
             try? FileManager.default.removeItem(at: directory)
+        }
+    }
+
+    @Test(arguments: RewriteEnding.allCases)
+    func cloudAudioReceiptsKeepRewriteMetadataWithoutKeepingWords(_ ending: RewriteEnding) async throws {
+        let gate = Gate()
+        let connection = Connection(id: "rewrite", name: "Rewrite", provider: .gemini, model: "m", keyRef: "k")
+        let building = ending == .cancelBuildingRequest
+        let selection = ending == .selectionFailure
+        let backup = ending == .usedWithBackup
+        let context: Mode.ContextOptIn? = building ? .init(precedingText: true) : selection ? .init(app: true) : nil
+        let fixture = try Fixture(
+            refusal: backup ? .offline : nil, reply: building ? "cloud words as a note" : "cloud words",
+            rewrite: connection, llm: HeldRewrite(gate: gate, ending: ending), rewriteContext: context,
+            editSelection: selection, precedingTextGate: building ? gate : nil)
+        defer { gate.resume(); fixture.clean() }
+        let sink = UsageWiringTests.Collected()
+        let usage = UsageChannel(sink: sink)
+        fixture.controller.attach(usage: usage)
+        try await fixture.start()
+        let take = try fixture.release()
+        if !selection, !backup {
+            try #require(await waitFor { gate.waiting })
+            if ending == .microphoneLoss {
+                fixture.capture.lose()
+            } else {
+                if ending == .cancelAfterSkip { fixture.controller.insertLocalTranscriptNow() }
+                fixture.controller.cancel()
+            }
+            gate.resume()
+        }
+        await take.value
+        _ = await sink.drained(through: usage)
+
+        let entry = try #require(fixture.writtenHistory().first)
+        let skipped = ending == .cancelAfterSkip
+        let cancelled = ending == .cancelDuringRequest || skipped || building
+        #expect(entry.outcome == (cancelled ? .cancelled : backup ? .inserted : .failed))
+        #expect(entry.cloudInvolved == !building)
+        #expect(entry.connection == (building ? nil : connection.name))
+        #expect(entry.model == (building ? nil : connection.model))
+        #expect(entry.redaction == (context == nil))
+        #expect(entry.contextCategories == (selection ? ["app"] : []))
+        #expect(entry.heard == (backup ? "backup words" : ""))
+        #expect(entry.result == (backup ? "rewrite words" : ""))
+        #expect((entry.prompt != nil) == backup && (entry.received != nil) == backup)
+        #expect(entry.fallbackReason == nil && entry.rewriteSkippedMs == nil)
+        let usageOutcome: UsageTake.Outcome = cancelled ? .cancelled(afterRelease: true)
+            : backup ? .inserted : .failed(selection ? .rewrite : .captureLost)
+        #expect(sink.takes.map(\.outcome) == [usageOutcome])
+        #expect(sink.takes.first?.rewrite?.result == (skipped ? .skipped : cancelled ? .unfinished : selection ? .fellBack : .used))
+        #expect(fixture.controller.lastRecord?.outcome == (cancelled ? .cancelled : backup ? .inserted : .failed))
+        #expect(fixture.controller.lastRecord?.cloudInvolved == !building)
+        #expect(fixture.controller.lastRecord?.fallbackReason == (skipped ? "skipped by the user"
+            : selection ? URLError(.notConnectedToInternet).localizedDescription : nil))
+        if cancelled {
+            let receipt = try #require(entry.speechAudio.flatMap(DataBoundary.speechCancelReceipt))
+            #expect(fixture.controller.hud.lastPresented == .advisory(message: receipt))
+        } else if selection {
+            #expect(fixture.controller.hud.lastPresented == .error(message: "Rewrite failed — selection unchanged", action: nil))
+        } else if backup {
+            #expect(fixture.controller.hud.lastPresented?.secondaryText == DataBoundary.speechFallbackNote(try #require(entry.speechAudio)))
+        } else {
+            #expect(fixture.controller.hud.lastPresented?.primaryText?.hasPrefix("The microphone stopped, so this dictation is incomplete.") == true)
         }
     }
 

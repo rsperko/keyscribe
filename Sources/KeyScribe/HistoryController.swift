@@ -631,10 +631,11 @@ final class HistoryPaneModel: ObservableObject {
             case .unavailable(let reason):
                 self.flash(reason)
             case .rewritten(let text, let details):
+                guard let request = details.request else { return }
                 let saved = self.store.update(id: id, near: entry.timestamp) {
                     $0.rewrittenAgain(
-                        text, connection: details.connection, model: details.model, redaction: details.redaction,
-                        prompt: details.prompt, received: details.received, reasoning: details.reasoning?.summary)
+                        text, connection: details.connection.name, model: details.connection.model, redaction: details.redaction,
+                        prompt: request.prompt, received: details.received, reasoning: details.reasoning?.summary)
                 }
                 switch saved {
                 case .updated:
@@ -648,7 +649,7 @@ final class HistoryPaneModel: ObservableObject {
                     self.flash("The rewrite could not be saved to History. Use Copy Rewrite to keep it.")
                     return
                 }
-                self.flash("Rewritten with \(details.connection). Nothing was inserted: copy the result to use it.")
+                self.flash("Rewritten with \(details.connection.name). Nothing was inserted: copy the result to use it.")
                 self.reload()
             }
         }
