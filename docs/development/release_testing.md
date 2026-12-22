@@ -52,6 +52,10 @@ and linked targets. Editing the same dirty paths changes the signature. App and 
 hash their contents too; timestamps and sizes alone do not establish identity. Preflight refuses to
 pass if source or app contents change during the run.
 
+If the Mac slept while preflight ran, the result says how often and for how long (from `pmset -g log`).
+Tests that wait on time can fail across a sleep, so rerun those failures plugged in with the lid open
+before looking for a code problem.
+
 - **Re-run just the failures:** `--only <id[,id]>` runs a subset; `--force [id[,id]]` ignores the cache
   (all checks, or the listed ones). The stamp is still only written once **every** required check is
   green for the commit — a partial `--only` run reports what is still outstanding and writes no stamp.
@@ -98,7 +102,8 @@ actually catches the list above.
   and A4; a machine without `uv` skips it loudly. Separately, `swift test` checks every phrase the sheet
   teaches against the real parsers (`CheatSheetPhraseTests`), so the sheet cannot drift from the grammar.
 - **The release version math and update feed pass their tests** (`make test-release-tools`): they pick
-  the tag a release ships under and write the feed every install reads.
+  the tag a release ships under and write the feed every install reads. The same target tests the sleep note
+  preflight prints with its result.
 - **Every agent connector's own tests pass** (`CONNECTOR_CHECKS` in `scripts/preflight.sh`): each
   connector runs inside its agent under Node, so these run there against a stubbed agent API. A machine
   without a recent Node skips them loudly.
