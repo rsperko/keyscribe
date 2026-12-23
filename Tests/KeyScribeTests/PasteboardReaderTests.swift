@@ -1,5 +1,6 @@
 import AppKit
 import KeyScribeKit
+import os
 import Testing
 @testable import KeyScribeApp
 
@@ -282,5 +283,144 @@ struct PasteboardReaderTests {
 
         #expect(snapshot?.readInChild == false)
         #expect(pb.data(forType: binaryType) == Data([1, 2]))
+    }
+
+    private func delayedHelper(delaySeconds: String, target: URL?) throws -> URL {
+        let script = FileManager.default.temporaryDirectory
+            .appendingPathComponent("keyscribe-delayed-helper-\(UUID().uuidString).sh")
+        let body: String
+        if let target {
+            let escaped = target.path.replacingOccurrences(of: "'", with: "'\\''")
+            body = "#!/bin/sh\nsleep \(delaySeconds)\nexec '\(escaped)' \"$@\"\n"
+        } else {
+            body = "#!/bin/sh\nsleep \(delaySeconds)\n"
+        }
+        try Data(body.utf8).write(to: script)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: script.path)
+        return script
+    }
+
+    @Test func aSlowHelperStartStillGetsItsFullReadBudget() async throws {
+        let binaryType = NSPasteboard.PasteboardType("com.keyscribe.test.binary")
+        let pb = pasteboard {
+            let item = NSPasteboardItem()
+            item.setString("kept after slow start", forType: .string)
+            item.setData(Data([0xCA, 0xFE]), forType: binaryType)
+            $0.clearContents()
+            $0.writeObjects([item])
+        }
+        defer { pb.releaseGlobally() }
+        let wrapper = try delayedHelper(delaySeconds: "2", target: Self.helper)
+        defer { try? FileManager.default.removeItem(at: wrapper) }
+
+        let snapshot = await PasteboardReader.$startupBudgetSeconds.withValue(30) {
+            await TextInserter.PasteboardSnapshot.read(
+                from: pb, deadline: .now.advanced(by: .seconds(1.5)), helper: wrapper)
+        }
+        restored(snapshot, to: pb)
+
+        #expect(snapshot?.readInChild == true)
+        #expect(snapshot?.loss == nil)
+        #expect(pb.string(forType: .string) == "kept after slow start")
+        #expect(pb.data(forType: binaryType) == Data([0xCA, 0xFE]))
+    }
+
+    @Test func aSlowHelperStartAndSlowImageStillKeepsPlainText() async throws {
+        let pb = pasteboard()
+        defer { pb.releaseGlobally() }
+        let source = try await SlowPasteboardSource(on: pb, delay: 600)
+        defer { source.stop() }
+        let wrapper = try delayedHelper(delaySeconds: "2", target: Self.helper)
+        defer { try? FileManager.default.removeItem(at: wrapper) }
+
+        let outcome = await finishes {
+            await PasteboardReader.$startupBudgetSeconds.withValue(30) {
+                await TextInserter.PasteboardSnapshot.read(
+                    from: pb, deadline: .now.advanced(by: .seconds(1.5)), helper: wrapper)
+            }
+        }
+        let snapshot = try #require(outcome, "Pasteboard read waited for the slow source")
+        restored(snapshot, to: pb)
+
+        #expect(snapshot?.readInChild == true)
+        #expect(snapshot?.loss == .textOnly)
+        #expect(pb.string(forType: .string) == "plain fallback")
+        #expect(pb.data(forType: SlowPasteboardSource.slowType) == nil)
+    }
+
+    @Test func aHelperThatNeverStartsTimesOutAtTheStartupBudget() async throws {
+        let pb = pasteboard {
+            $0.clearContents()
+            $0.setString("keepme", forType: .string)
+        }
+        defer { pb.releaseGlobally() }
+        let stalled = try delayedHelper(delaySeconds: "60", target: nil)
+        defer { try? FileManager.default.removeItem(at: stalled) }
+
+        let outcome = await finishes {
+            await PasteboardReader.$startupBudgetSeconds.withValue(0.2) {
+                await TextInserter.PasteboardSnapshot.read(
+                    from: pb, deadline: .now.advanced(by: .seconds(30)), helper: stalled)
+            }
+        }
+        let snapshot = try #require(outcome, "Pasteboard read waited past the startup budget")
+        #expect(snapshot == nil)
+    }
+
+    private enum FrameProgress: CaseIterable { case starting, ready, header, headerWithoutReady, items }
+
+    @Test func framesHandleEveryStateAndEventOrdering() async throws {
+        let readyPacket = try #require(PasteboardReader.encode(["ready": true]))
+        let headerPacket = try #require(PasteboardReader.encode(["changeCount": 7, "text": "hello"]))
+        let itemsPacket = try #require(PasteboardReader.encode(["items": [["public.utf8-plain-text": Data("hello".utf8)]]]))
+        let endings: [PasteboardReader.Ending] = [.startupDeadline, .readDeadline, .endOfOutput, .cancelled]
+
+        for progress in FrameProgress.allCases {
+            for event in endings {
+                let readyCount = OSAllocatedUnfairLock(initialState: 0)
+                let frames = PasteboardReader.Frames { _ in
+                    readyCount.withLock { $0 += 1 }
+                }
+                switch progress {
+                case .starting:
+                    break
+                case .ready:
+                    frames.append(readyPacket)
+                case .header:
+                    frames.append(readyPacket)
+                    frames.append(headerPacket)
+                case .headerWithoutReady:
+                    frames.append(headerPacket)
+                case .items:
+                    frames.append(readyPacket + headerPacket + itemsPacket)
+                }
+
+                let expectedReadyCount = progress == .starting ? 0 : 1
+                #expect(readyCount.withLock { $0 } == expectedReadyCount)
+
+                frames.finish(event)
+                let ignoredStartup = event == .startupDeadline && progress != .starting
+                if ignoredStartup {
+                    frames.finish(.endOfOutput)
+                }
+                let actualEnding = await frames.ended()
+                #expect(actualEnding == (ignoredStartup ? .endOfOutput : event))
+
+                frames.append(headerPacket + itemsPacket)
+                let reading = frames.reading()
+                switch progress {
+                case .starting, .ready:
+                    #expect(reading == nil)
+                case .header, .headerWithoutReady:
+                    #expect(reading?.changeCount == 7)
+                    #expect(reading?.text == "hello")
+                    #expect(reading?.items == nil)
+                case .items:
+                    #expect(reading?.changeCount == 7)
+                    #expect(reading?.text == "hello")
+                    #expect(reading?.items?.first?[.string] == Data("hello".utf8))
+                }
+            }
+        }
     }
 }
