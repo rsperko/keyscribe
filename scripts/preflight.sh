@@ -47,6 +47,7 @@ set -uo pipefail
 cd "$(dirname "$0")/.."
 REPO_ROOT="$PWD"
 RUN_STARTED="$(date +%s)"
+caffeinate -i -w $$ </dev/null >/dev/null 2>&1 &
 
 MODE="release"; PHASE="full"
 ONLY=""; FORCE_ALL=0; FORCE_LIST=""; LIST_ONLY=0; RESET=0
@@ -274,7 +275,7 @@ guard a-cheatsheet "$(sig_source)" chk_a_cheatsheet
 chk_a_release_tools() {
   # The version math picks the tag this release ships under, and the feed it writes reaches every install.
   if timeout --foreground 60 make -C "$REPO_ROOT" test-release-tools >/tmp/preflight-release-tools.log 2>&1; then
-    result pass "release tools — version bumps, the update feed, and the sleep note"
+    result pass "release tools — version bumps, the update feed, and preflight's sleep handling"
   else
     tail -20 /tmp/preflight-release-tools.log
     result fail "release tools — see /tmp/preflight-release-tools.log"

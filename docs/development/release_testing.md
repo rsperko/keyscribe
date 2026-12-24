@@ -52,6 +52,10 @@ and linked targets. Editing the same dirty paths changes the signature. App and 
 hash their contents too; timestamps and sizes alone do not establish identity. Preflight refuses to
 pass if source or app contents change during the run.
 
+Preflight keeps the Mac from going to sleep when idle for its whole run, on battery too
+(`caffeinate -i -w`, which ends with the script). Closing the lid still sleeps the Mac (unless it is
+on power with an external display), and so does choosing Sleep.
+
 If the Mac slept while preflight ran, the result says how often and for how long (from `pmset -g log`).
 Tests that wait on time can fail across a sleep, so rerun those failures plugged in with the lid open
 before looking for a code problem.
@@ -102,8 +106,8 @@ actually catches the list above.
   and A4; a machine without `uv` skips it loudly. Separately, `swift test` checks every phrase the sheet
   teaches against the real parsers (`CheatSheetPhraseTests`), so the sheet cannot drift from the grammar.
 - **The release version math and update feed pass their tests** (`make test-release-tools`): they pick
-  the tag a release ships under and write the feed every install reads. The same target tests the sleep note
-  preflight prints with its result.
+  the tag a release ships under and write the feed every install reads. The same target tests that preflight
+  holds off idle sleep, and the sleep note it prints with its result.
 - **Every agent connector's own tests pass** (`CONNECTOR_CHECKS` in `scripts/preflight.sh`): each
   connector runs inside its agent under Node, so these run there against a stubbed agent API. A machine
   without a recent Node skips them loudly.

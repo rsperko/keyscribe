@@ -69,7 +69,7 @@ test-kit: ## Run only the KeyScribeKit tests, without building the engine stack 
 test-kit-asan: ## Run the KeyScribeKit tests under AddressSanitizer, in their own build folder (FILTER=<regex> narrows)
 	./scripts/name-failed-tests.sh $(BUILD_LOCK) swift test -j $(KEYSCRIBE_JOBS) --package-path "$$(./scripts/kit-package.sh)" --scratch-path .build/kit-asan --sanitize=address $(BUILD_SYSTEM) $(if $(FILTER),--filter '$(FILTER)')
 
-test-release-tools: ## Check the release version math, the update feed, and preflight's sleep note
+test-release-tools: ## Check the release version math, the update feed, and preflight's sleep handling
 	python3 -B scripts/test_release_tools.py
 	python3 -B scripts/test_sleep_note.py
 

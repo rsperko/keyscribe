@@ -1,4 +1,8 @@
+import os
+import subprocess
 import sys
+import tempfile
+import time
 import unittest
 from datetime import datetime
 from pathlib import Path
@@ -6,6 +10,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from sleep_note import note, sleep_since
+
+PREFLIGHT = Path(__file__).resolve().parent / "preflight.sh"
 
 LOG = "\n".join([
     "2026-12-22 07:40:00 -0600 Sleep               \tEntering Sleep state due to 'Clamshell Sleep':TCPKeepAlive=active",
@@ -49,6 +55,34 @@ class SleepNoteTests(unittest.TestCase):
 
     def test_a_run_without_sleep_says_nothing(self):
         self.assertEqual(note(0, 0, failed=True), "")
+
+
+class StayAwakeTests(unittest.TestCase):
+    def run_preflight(self, argument):
+        with tempfile.TemporaryDirectory() as folder:
+            record = Path(folder) / "arguments"
+            stub = Path(folder) / "caffeinate"
+            stub.write_text(f'#!/bin/sh\nwhile kill -0 "$3"; do sleep 0.05; done\necho "$@" > "{record}.partial"\nmv "{record}.partial" "{record}"\n')
+            stub.chmod(0o755)
+            run = subprocess.Popen([PREFLIGHT, argument], env={**os.environ, "PATH": f"{folder}:{os.environ['PATH']}"},
+                                   stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+            try:
+                run.communicate(timeout=30)
+            finally:
+                run.kill()
+                run.wait()
+            deadline = time.monotonic() + 30
+            while not record.exists() and time.monotonic() < deadline:
+                time.sleep(0.02)
+            arguments = record.read_text().split() if record.exists() else None
+            return run.returncode, arguments, ["-i", "-w", str(run.pid)]
+
+    def test_the_run_holds_off_idle_sleep_without_blocking_or_changing_its_exit_code(self):
+        for argument, expected_status in [("--help", 0), ("--bogus", 2)]:
+            with self.subTest(argument=argument):
+                status, arguments, expected = self.run_preflight(argument)
+                self.assertEqual(arguments, expected)
+                self.assertEqual(status, expected_status)
 
 
 if __name__ == "__main__":
