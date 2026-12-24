@@ -47,8 +47,9 @@ LLM calls** to a service you configured, and all off unless you turn them on:
 
 - **LLM cleanup**, which rewrites a transcript (removing filler, fixing grammar, reformatting). It runs only
   for a mode you enabled it for. When a rewrite falls back, **Rewrite Again** in History sends that
-  dictation's transcript to the mode's service once more, with no context. It is redacted if the original
-  dictation was or the mode is now, so turning redaction off later never sends that dictation unredacted.
+  dictation's transcript to the mode's service, with no context. It is redacted if the original
+  dictation was, if the mode is now, or if that dictation was never sent for a rewrite, so turning redaction
+  off later never sends that dictation unredacted.
 - **Read Agent Replies Aloud**. Notices that a conversation is waiting for you or
   lost its connector are fixed sentences and send nothing, with one exception: when a Pi or omp conversation or a bb thread you
   dictated to opens a prompt, or you check on one and its prompt has no short

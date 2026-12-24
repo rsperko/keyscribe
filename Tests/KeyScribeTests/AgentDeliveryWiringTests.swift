@@ -5224,6 +5224,24 @@ struct AgentDeliveryWiringTests {
         #expect(fact(entry, "Delivery")?.contains("not confirmed by +") == true)
     }
 
+    @Test func aMessageWhoseServiceHasNoRewriteModelIsSentToTheAgentAsSaid() async {
+        var mode = agentMode()
+        mode.aiRewrite = .init(connection: "c", prompt: "Tidy it.")
+        let llm = HangingLLM()
+        let rig = await rig(
+            "Run the tests.", modes: [mode], focused: "claude:s1",
+            connection: Connection(id: "c", name: "C", provider: .openai, model: "", keyRef: "k"), llm: llm)
+        defer { rig.cleanUp() }
+        llm.release.fire()
+        await take(rig)
+        let entry = await lastHistoryEntry(rig)
+        #expect(!llm.started.hasFired)
+        #expect(rig.texts == ["Run the tests."])
+        #expect(entry?.outcome == .localFallback)
+        #expect(entry?.cloudInvolved == false)
+        #expect(entry?.fallbackReason == "This AI service has no rewrite model, so your local version was kept.")
+    }
+
     @Test func aQueuedMessageWhoseRewriteFellBackKeepsTheFallbackOnceSent() async {
         var mode = agentMode()
         mode.aiRewrite = .init(connection: "c", prompt: "Tidy it.")

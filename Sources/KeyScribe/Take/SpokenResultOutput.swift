@@ -481,7 +481,7 @@ final class SpokenResultOutput {
         let arrival = Arrival()
         let source = Source(origin: origin, failure: nil, agent: agent, arrival: arrival)
         let settings = settings()
-        let usable = connection(settings.connection).flatMap { permits($0) ? $0 : nil }
+        let usable = summaryService(settings)
         if plan == .nothing {
             unheard(.noText, source)
             return
@@ -538,6 +538,10 @@ final class SpokenResultOutput {
         var text = ""
         var returned: String?
         var failure: String?
+    }
+
+    private func summaryService(_ settings: SpokenResultSettings) -> Connection? {
+        connection(settings.connection).flatMap { RewriteService.refusal(of: $0, permits: permits, reply: .rewrite) == nil ? $0 : nil }
     }
 
     private func summary(of request: SpokenResult.Request, connection: Connection, handle: String, deadline: Double) async -> Summary {
@@ -655,7 +659,7 @@ final class SpokenResultOutput {
 
     private func description(of prompt: AgentPrompt, handle: String) async -> (text: String, connection: String)? {
         let settings = settings()
-        guard settings.isOn, let connection = connection(settings.connection), permits(connection),
+        guard settings.isOn, let connection = summaryService(settings),
               let request = SpokenResult.waitingRequest(prompt, tokenizer: Tokenizer())
         else { return nil }
         let text = await summary(of: request, connection: connection, handle: handle, deadline: describeDeadlineSeconds).text

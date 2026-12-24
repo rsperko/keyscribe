@@ -40,21 +40,23 @@ struct RewriteAgainTests {
     }
 
     private func entry(
-        heard: String, mode: String = "Email", redaction: Bool = false, routedPhrase: String? = nil
+        heard: String, mode: String = "Email", sent: Bool = true, redaction: Bool = false, routedPhrase: String? = nil
     ) -> HistoryEntry {
         HistoryEntry(
             id: "take", timestamp: Date(), modeName: mode, heard: heard, result: heard, outcome: .localFallback,
-            cloudInvolved: true, redaction: redaction, contextCategories: [],
+            cloudInvolved: sent, redaction: redaction, contextCategories: [],
             modeChoice: routedPhrase == nil ? .triggerKey : .spokenPhrase, routedPhrase: routedPhrase)
     }
 
-    private func makeController(mode: Mode, llm: any LLMClient, probed: @escaping @MainActor () -> Void) -> DictationController {
+    private func makeController(
+        mode: Mode, connection: Connection? = nil, llm: any LLMClient, probed: @escaping @MainActor () -> Void
+    ) -> DictationController {
         let supportDir = FileManager.default.temporaryDirectory
             .appendingPathComponent("keyscribe-rewrite-again-\(UUID().uuidString)", isDirectory: true)
         let modesDir = supportDir.appendingPathComponent("modes", isDirectory: true)
         try? FileManager.default.createDirectory(at: modesDir, withIntermediateDirectories: true)
         try? ModeStore.write(mode, to: modesDir)
-        try? ConnectionStore.write(ConnectionSet(connections: [conn]), to: supportDir)
+        try? ConnectionStore.write(ConnectionSet(connections: [connection ?? conn]), to: supportDir)
         var settings = Settings.defaults
         settings.stt = .init(engine: "fixed", eviction: .frugal)
         let provider = try! SpeechEngineProvider(engines: [FixedEngine()], activeId: "fixed")
@@ -92,6 +94,18 @@ struct RewriteAgainTests {
         #expect(await llm.users.isEmpty)
     }
 
+    @Test func aServiceWithNoRewriteModelIsSentNothing() async {
+        let llm = UpperLLM()
+        var speechOnly = conn
+        speechOnly.model = ""
+        let controller = makeController(mode: mode(), connection: speechOnly, llm: llm) {}
+        guard case .unavailable(let reason) = await controller.rewriteAgain(entry(heard: "draft the memo")) else {
+            Issue.record("expected unavailable"); return
+        }
+        #expect(reason.contains("no rewrite model"))
+        #expect(await llm.users.isEmpty)
+    }
+
     @Test func aDictationThatInsertedTheClipboardIsNotRewrittenWithTodaysClipboard() async {
         let llm = UpperLLM()
         let controller = makeController(mode: mode(liveEdits: true), llm: llm) {}
@@ -113,6 +127,18 @@ struct RewriteAgainTests {
         #expect(text.contains("bob@example.com"))
         let user = await llm.users.first ?? ""
         #expect(!user.contains("bob@example.com"))
+    }
+
+    @Test func aTakeThatWasNeverSentIsRedactedWhateverTheModeSaysNow() async {
+        let llm = UpperLLM()
+        let controller = makeController(mode: mode(), llm: llm) {}
+        guard case .rewritten(let text, let details) = await controller.rewriteAgain(
+            entry(heard: "email bob@example.com today", sent: false)) else {
+            Issue.record("expected a rewrite"); return
+        }
+        #expect(details.redaction)
+        #expect(text.contains("bob@example.com"))
+        #expect(await llm.users.first?.contains("bob@example.com") == false)
     }
 
     @Test func theSpokenPhraseThatChoseTheModeIsNotSentAsContent() async {

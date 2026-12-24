@@ -2245,7 +2245,8 @@ sections:
    choice: with no service it says no text is sent for rewriting (or, for an answer mode, that nothing is
    sent and a service is needed to answer). In an enabled mode, a rewrite with no service chosen, one that no
    longer exists, or one with no rewrite model (set up only for cloud speech) shows an `IssueText` above that
-   row, and the summary's **Text goes** line and the mode's row in the list say so.
+   row, and the summary's **Text goes** line and the mode's row in the list say so. A dictation in a mode whose
+   service has no rewrite model sends nothing: the local text goes in with the usual rewrite fallback notice.
 6. **Data sent with AI** — visible only after AI rewrite is enabled. Privacy and context are
    mutually exclusive by design; the UI makes the tradeoff explicit before allowing either. While a cloud
    speech model is current, the redaction switch's caption adds “This hides text only; your voice is sent
@@ -3343,7 +3344,8 @@ or was skipped (not an agent message, which was already sent), **Rewrite Again**
 Result/Details picker. It runs the AI rewrite again, with the
 mode as it is now, on what was heard (less the spoken phrase that chose the mode), without context: the
 original take's context was never stored, and the screen now is not what was dictated into. Redaction
-stays on when the original take had it, even if the mode has turned it off since. It shows a small
+stays on when the original take had it, even if the mode has turned it off since, and is always on for a take that
+was never sent, whose entry cannot say what the mode had. It shows a small
 spinner while it runs, Delete Dictation is unavailable until it finishes, and it inserts nothing. On success the entry is updated in place to **Rewritten later, not inserted**, its Result is the
 new text, and the status line says which service rewrote it and to copy the result. When it
 cannot run (the mode is gone or has no AI service, the dictation inserted the clipboard, a rule took the

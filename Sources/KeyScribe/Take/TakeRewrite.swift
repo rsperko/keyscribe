@@ -6,7 +6,7 @@ import os
 final class TakeRewrite {
     struct Finished {
         let ending: RewriteRecord.Ending
-        let milliseconds: Double
+        let milliseconds: Double?
         let modelOutput: String?
     }
 
@@ -32,6 +32,11 @@ final class TakeRewrite {
         request build: () async -> RewriteRequestBuilder.Assembled,
         requestReady: (RewriteRecord.Request) -> Void, presentsHUD: Bool = true
     ) async -> Result {
+        if let refusal = RewriteService.refusal(of: connection, permits: permits, reply: mode.reply) {
+            log.notice("rewrite not requested: \(refusal, privacy: .public)")
+            return Result(text: localText, finished: .init(
+                ending: .fellBack(reason: refusal, received: nil, cutOff: false), milliseconds: nil, modelOutput: nil))
+        }
         if mode.commands.privacy {
             log.debug("redaction: \(take.payload.issuedTokens.count, privacy: .public) span(s) tokenized before cloud rewrite")
         }

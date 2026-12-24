@@ -98,7 +98,9 @@
   and `routed_phrase` (present only for `spoken_phrase`). A cloud rewrite also stores the optional
   `received` — the provider's raw reply, verbatim (pre-enforcement, carrying `⟦SN:…⟧` tokens like
   `prompt`, never their originals) — behind History's "Show exactly what was received". Old rows
-  lacking optional fields decode as absent — History renders without the corresponding line. Audio
+  lacking optional fields decode as absent — History renders without the corresponding line. A rewrite
+  never requested, because its service has no model or the app does not offer it, keeps `outcome = "local_fallback"`
+  and its `fallback_reason` with `cloud_involved = false`, and names no connection, model, or prompt. Audio
   and the redaction map are never stored. An optional `speech_audio` records the upload status and
   transcript source for a dictation with a cloud speech model; it does not contain the recording.
   A textless audio receipt keeps rewrite boundary metadata once a rewrite request was made, but omits

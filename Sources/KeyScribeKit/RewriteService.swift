@@ -101,6 +101,20 @@ public actor RewriteService {
         return (error as? RewriteFailureReporting)?.rewriteFailureReason ?? genericFailureReason
     }
 
+    public static func refusal(
+        of connection: Connection, permits: (Connection) -> Bool, reply: ReplyKind
+    ) -> String? {
+        let refusal: String
+        if !permits(connection) {
+            refusal = "This AI service isn't available in this app"
+        } else if connection.lacksRewriteModel {
+            refusal = "This AI service has no rewrite model"
+        } else {
+            return nil
+        }
+        return refusal + (reply == .answer ? "." : ", so your local version was kept.")
+    }
+
     public func rewrite(
         payload: TokenizedPayload, inputs: PromptInputs, connection: Connection,
         allowedTokens: [String] = [], prompt: RewritePrompt? = nil, reply: ReplyKind = .rewrite
@@ -109,13 +123,8 @@ public actor RewriteService {
         // text; the caller's restore pass unwinds it. `allowedTokens` are minted outside payload.text
         // (selection-mode instruction redaction) — never required.
         let localText = payload.text
-        guard permits(connection) else {
-            return .localFallback(
-                localText: localText,
-                reason: reply == .answer
-                    ? "This AI service isn't available in this app."
-                    : "This AI service isn't available in this app, so your local version was kept.",
-                received: nil)
+        if let refusal = Self.refusal(of: connection, permits: permits, reply: reply) {
+            return .localFallback(localText: localText, reason: refusal, received: nil)
         }
         let base = prompt ?? PromptAssembler.assemble(inputs)
         let required = payload.issuedTokens.filter { payload.text.contains($0) }
