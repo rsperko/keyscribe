@@ -116,6 +116,7 @@ public enum SpokenResult {
     public static func ending(_ reason: String) -> String? {
         switch reason {
         case "answer", "complete", "aborted": nil
+        case "disconnected": notice(.disconnected)
         case "error": "Ended with an error."
         case "refusal": "Couldn\u{2019}t complete the request."
         default: repliedBody

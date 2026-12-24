@@ -63,7 +63,7 @@ public struct AgentIntegrations: Sendable {
 
     public static var builtIn: AgentIntegrations {
         var integrations = AgentIntegrations(surfaces: .builtIn, placeSources: [{ HerdrPlaceReader() }])
-        integrations.hosts = [BBHost.integration, CodexHost.integration, UltimateHost.integration]
+        integrations.hosts = [BBHost.integration, CodexHost.integration, OpencodeHost.integration, UltimateHost.integration]
         return integrations
     }
 }

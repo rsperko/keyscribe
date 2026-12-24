@@ -203,7 +203,11 @@ the plugin needs repair, and that uninstalling leaves `config.toml` as it was be
 connected, it checks that `make test-ultimate-live` passes against the Ultimate you ship with, that an idle
 conversation and a working one take a dictation, that a dictation to the conversation shown in a focused Ultimate page
 joins the text in its box, that a conversation asking a question holds dictation until you answer it, that “open”
-switches the page and brings its window forward, and that uninstalling removes only the extension's folder. A routine release with no subsystem change is just the two dictations.
+switches the page and brings its window forward, and that uninstalling removes only the extension's folder. With
+OpenCode turned on, it checks that an idle conversation takes a dictation and that a working one takes it into
+the running turn, that one waiting on an approval keeps it and adds it to the turn once the approval is answered, that
+the reply is read aloud, that “open” brings the conversation's terminal forward, and that Settings says the service
+isn't running after `opencode service stop`. A routine release with no subsystem change is just the two dictations.
 
 `scripts/verify-live.sh` remains the standalone companion — the same on-disk artifact checks plus the
 Settings commit-on-blur check — for when you want to exercise these outside a release.

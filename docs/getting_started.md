@@ -333,7 +333,7 @@ Checkpoint: duplicate a starter mode instead of editing the original if you want
 
 ### Talk to an agent in a terminal
 
-The Agent mode sends what you say to a coding agent such as Claude Code, Pi, or Codex. In Settings >
+The Agent mode sends what you say to a coding agent such as Claude Code, Codex, OpenCode, or Pi. In Settings >
 Modes > Agent, give the mode a
 shortcut (it starts with none) and [connect your agent](../FAQ.md#how-do-i-connect-an-agent-conversation).
 

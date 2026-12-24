@@ -187,6 +187,7 @@ public protocol AgentHost: AnyObject {
     var reportsDeliveredTurns: Bool { get }
     func watch(_ changed: @escaping @MainActor (AgentHostChange) -> Void)
     func unwatch()
+    func turnedOff()
     var queuesInHub: Bool { get }
     func confirm(request: String, at location: AgentHostLocation) async -> Bool?
     func taken(in turn: String, at location: AgentHostLocation) async -> [String]?
@@ -236,6 +237,7 @@ extension AgentHost {
     public var reportsDeliveredTurns: Bool { false }
     public func watch(_ changed: @escaping @MainActor (AgentHostChange) -> Void) {}
     public func unwatch() {}
+    public func turnedOff() {}
     public var queuesInHub: Bool { false }
     public func confirm(request: String, at location: AgentHostLocation) async -> Bool? { nil }
     public func taken(in turn: String, at location: AgentHostLocation) async -> [String]? { nil }
@@ -376,19 +378,16 @@ final class HostDiscovery: AgentDiscovery {
     }
 
     func scan(rereadingTitles: Bool, reusingProcesses: Bool) async -> AgentScan {
-        guard allowed() else {
-            last = nil
-            answered = false
-            return .found([])
-        }
+        guard allowed() else { turnedOff(); return .found([]) }
         guard host.isEnabled else {
-            last = nil
+            turnedOff()
             return .found([], AgentScanExtras(problem: "\(kind.displayName) isn\u{2019}t installed on this Mac. Install it, or turn this off."))
         }
         if let last, now().timeIntervalSince(last.at) < interval(after: last.scan) { return withPrompts(last.scan) }
         wanted = false
         let started = now()
         let scan = await fresh()
+        guard allowed() else { turnedOff(); return .found([]) }
         listings += 1
         last = (started, scan)
         if case .found(let sessions, _) = scan {
@@ -400,6 +399,16 @@ final class HostDiscovery: AgentDiscovery {
             if isEnabled { answered = true }
         }
         return withPrompts(scan)
+    }
+
+    func turnedOff() {
+        host.turnedOff()
+        last = nil
+        answered = false
+        prompting = [:]
+        answeredSinceList = []
+        observed = [:]
+        reportsTurns = []
     }
 
     private func interval(after scan: AgentScan) -> TimeInterval {

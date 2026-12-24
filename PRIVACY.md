@@ -59,8 +59,11 @@ LLM calls** to a service you configured, and all off unless you turn them on:
   what it asks. For Pi and omp, which tool call a prompt belongs to is a best guess, so another tool's arguments can be
   sent; for a bb thread it is the request bb itself is waiting on, along with a question's options or a plan's text.
   A Codex conversation's prompt is handled the same way: what can be sent is the tool and command an approval is
-  for, or the question's text. For an Ultimate conversation it is the question it asks you and its options. When an agent finishes an instruction you
-  dictated, or work you asked it to have KeyScribe read aloud, a longer final reply is sent to the service you chose
+  for, or the question's text. For OpenCode it can include what an approval is for or the question's text, and the
+  agent's last words if available. This includes an OpenCode prompt a subagent already had open when you dictated.
+  For an Ultimate conversation it is the question it asks you and its options.
+  When an agent finishes an instruction you dictated, or work you asked it to have KeyScribe read aloud, a longer
+  final reply is sent to the service you chose
   under Replies, only to be summarized into a sentence or two to read aloud or show, together with the words you
   dictated when the reply came right after them and you have since moved on (a couple of minutes have passed, you
   dictated to another conversation, or other replies are waiting), so the summary can open by naming what you asked; a short reply is read without it,
@@ -260,7 +263,7 @@ in the same `Application Support` folder:
   is too old to count (a few days for a dictation, a day for the rest) is removed when KeyScribe starts the Agent
   feature or next changes the file. When it is first created by
   this version, it is filled from History's Agent entries of the last few days, if you keep History. A conversation's name, whether you chose it or it came
-  from its folder, a terminal tab or pane label, or a bb thread's or Codex conversation's title, may also be remembered there, along with the name it had just before, and
+  from its folder, a terminal tab or pane label, or the title in the host app, may also be remembered there, along with the name it had just before, and
   appears in Settings, in History lines about that conversation, and in KeyScribe's logs on this Mac. The Pi and omp
   connectors' files live in the extensions folder of each folder you connected, because that is where the agent loads
   them from; they hold the same connection settings and nothing else. To find the conversations on your Mac and the
@@ -361,6 +364,23 @@ in the same `Application Support` folder:
   to switch its pages to it. While KeyScribe isn't running the extension sends nothing, and for a conversation you
   disconnected it sends nothing but that conversation's identity. Ultimate's own voice features are separate from
   KeyScribe, and what they send is up to Ultimate.
+  If you turn on OpenCode, KeyScribe connects, as a local client, to the background service OpenCode runs on your Mac,
+  using the address and password OpenCode writes to its own state folder (`~/.local/state/opencode/service.json`),
+  and only when that address is on your Mac and the process the file names is OpenCode's service; it keeps the
+  password in memory only. The connection stays on your Mac; what OpenCode itself sends is up to OpenCode. From
+  the service it reads each conversation's id, title, folder and start time, which ones are working, and what each
+  one is waiting on you for (the tool and what it asks about, or the question's text). For active sessions it reads
+  which conversation they belong to, and reads each session's pending approvals and questions separately. While
+  OpenCode is turned on, KeyScribe follows its stream of conversation events. It skips streaming text fragments and tool
+  output; it uses the turn's final text for a reply to what you dictated under the same rules as a connector's, and
+  the agent's latest text in that turn, in memory only, to describe a prompt. It distinguishes its own messages
+  by the message ID and keeps only an in-memory fingerprint of typed prompts. After a connection gap, KeyScribe
+  checks whether the turn ended while disconnected. It reads no reply text to make that check. It sends your
+  dictation, any image you pasted as a file path for OpenCode to read, and a name you give a conversation. To confirm
+  a message arrived, it looks for that message in the conversation or its inbox. It reads OpenCode's terminal
+  settings (`~/.config/opencode/cli.json`) only for whether the window title is on, and, as for Codex, the titles
+  of the terminal panes your running `opencode` processes are in and the
+  focused window's title, using a title only to find an OpenCode conversation's title in it.
   The Claude Code connector reports a short fingerprint of the prompt each turn starts with, never the prompt
   itself, so KeyScribe can tell which turn answers what you dictated. The fingerprint stays in memory and is
   not stored.

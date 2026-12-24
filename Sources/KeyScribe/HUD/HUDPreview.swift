@@ -331,12 +331,15 @@ enum HUDPreview {
             + [AgentKind(id: "sample-d", displayName: "Sample D", connectorName: "")]
     }()
 
-    static let mixedAgentConversations = mixedAgentKinds.enumerated().map { index, kind in
-        AgentConversation(
-            id: kind.id, agent: kind.id, pid: index + 1, cwd: "/src/\(["api", "web", "docs", "tests", "api", "web", "docs"][index])",
-            handle: ["keyscribe", "reviews", "docs", "tests", "backend", "frontend", "worker"][index],
-            state: index == 1 ? .working : .idle, connectorLive: true)
-    }
+    static let mixedAgentConversations = {
+        let folders = ["api", "web", "docs", "tests"]
+        let handles = ["keyscribe", "reviews", "docs", "tests", "backend", "frontend", "worker", "release"]
+        return mixedAgentKinds.enumerated().map { index, kind in
+            AgentConversation(
+                id: kind.id, agent: kind.id, pid: index + 1, cwd: "/src/\(folders[index % folders.count])", handle: handles[index % handles.count],
+                state: index == 1 ? .working : .idle, connectorLive: true)
+        }
+    }()
 
     static let longAgentConversations = [
         "api", "api blue", "backend", "backend blue", "build", "docs", "frontend", "frontend blue", "tests", "web", "web blue", "worker",
