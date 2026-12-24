@@ -237,13 +237,53 @@ struct RecordingLimitTests {
         let h = makeHarness(mode: rewriteMode(), connection: conn)
         defer { try? FileManager.default.removeItem(at: h.supportDir) }
 
+        let sink = UsageWiringTests.Collected()
+        let usage = UsageChannel(sink: sink)
+        h.controller.attach(usage: usage)
         await runUntilIdle(h)
 
         let entry = await historyEntry(h)
         #expect(entry?.outcome == .localFallback)
         #expect(entry?.stoppedAtLimit == true)
-        #expect(entry?.fallbackReason == DictationController.rewriteSkippedAtLimitReason)
+        #expect(entry?.fallbackReason == "The recording limit stopped this dictation, so the rewrite was skipped.")
+        #expect(entry?.rewriteSkippedMs == nil && entry?.cloudInvolved == false)
+        #expect(stoppedStates(h.hud) == [.stoppedAtLimit(outcome: .inserted, limit: limitPhrase, rewriteSkipped: true)])
         #expect(h.controller.lastRecord?.outcome == .localFallback)
+        #expect(h.controller.lastRecord?.fallbackReason == "recording limit")
+        _ = await sink.drained(through: usage)
+        #expect(sink.takes.map(\.outcome) == [.localFallback])
+        #expect(sink.takes.first?.rewrite?.result == .skipped)
+    }
+
+    @Test(arguments: [false, true])
+    func aWholeUtteranceReplacementOrBlankTextAtTheLimitDoesNotSkipARewrite(blank: Bool) async {
+        var mode = rewriteMode()
+        let rules: [ReplacementsSet.Rule] = blank
+            ? [.init(heard: #"hello\s+"#, replace: "", regex: true), .init(heard: "world", replace: "", regex: false)]
+            : [.init(heard: "hello world", replace: "/hello", regex: false)]
+        mode.replacements = .init(includeGlobal: false, rules: rules)
+        let h = makeHarness(mode: mode, connection: conn)
+        defer { try? FileManager.default.removeItem(at: h.supportDir) }
+        let sink = UsageWiringTests.Collected()
+        let usage = UsageChannel(sink: sink)
+        h.controller.attach(usage: usage)
+
+        await runUntilIdle(h)
+
+        h.controller.waitForHistoryWrites()
+        let entries = h.history.entries()
+        #expect(await h.inserts.texts == (blank ? [] : ["/hello"]))
+        #expect(entries.map(\.outcome) == (blank ? [] : [.inserted]))
+        #expect(entries.first?.stoppedAtLimit == (blank ? nil : true))
+        #expect(entries.first?.fallbackReason == nil && entries.first?.rewriteSkippedMs == nil)
+        #expect(entries.first?.cloudInvolved == (blank ? nil : false))
+        #expect(h.hud.states.last == (blank ? .complete(outcome: .noSpeech, mode: "Polish")
+            : .stoppedAtLimit(outcome: .inserted, limit: limitPhrase, rewriteSkipped: false)))
+        _ = await sink.drained(through: usage)
+        #expect(sink.takes.map(\.outcome) == [blank ? .noSpeech : .inserted])
+        #expect(sink.takes.first?.rewrite == nil)
+        #expect(h.controller.lastRecord?.outcome == (blank ? .noSpeech : .inserted))
+        #expect(h.controller.lastRecord?.fallbackReason == nil)
     }
 
     @Test func aTakeStoppedByTheLimitIsNeverSubmitted() async {

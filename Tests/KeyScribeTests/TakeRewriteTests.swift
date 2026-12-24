@@ -27,7 +27,7 @@ struct TakeRewriteTests {
     }
 
     private func run(
-        _ reply: String?, spy: HUDSpy = HUDSpy(), checkpoints: inout [TakeRewrite.Checkpoint],
+        _ reply: String?, spy: HUDSpy = HUDSpy(), requests: inout [RewriteRecord.Request],
         cancelWhileBuilding: Bool = false
     ) async -> TakeRewrite.Result {
         let plan = ResolvedConfig(
@@ -37,7 +37,7 @@ struct TakeRewriteTests {
             text: TakeStages.text(liveEdits: true, rules: [], numbers: false, dictionary: []), clipboard: nil, redaction: false)
         let take = TakeText("hello world", pipeline: pipeline, trimsTrailingPunctuation: false)
         let rewriter = TakeRewrite(client: Model(reply: reply), permits: { _ in true }, hud: HUDChannel(hud: spy))
-        var points: [TakeRewrite.Checkpoint] = []
+        var points: [RewriteRecord.Request] = []
         let mode = mode
         let connection = connection
         let result = await rewriter.rewrite(
@@ -48,40 +48,39 @@ struct TakeRewriteTests {
                     mode: mode, content: take.payload.text, instruction: "", issuedTokens: [],
                     capturedBundleId: nil, capturedPid: nil, plan: plan, connection: connection).build()
             },
-            checkpoint: { points.append($0) })
-        checkpoints = points
+            requestReady: { points.append($0) })
+        requests = points
         return result
     }
 
     @Test func aRewriteThatPassesTheGateIsTheText() async {
         let spy = HUDSpy()
-        var points: [TakeRewrite.Checkpoint] = []
-        let result = await run("Hello, world.", spy: spy, checkpoints: &points)
-        #expect(result.ok)
+        var points: [RewriteRecord.Request] = []
+        let result = await run("Hello, world.", spy: spy, requests: &points)
         #expect(result.text == "Hello, world.")
-        #expect(!result.details.fellBack)
+        #expect(result.finished?.ending == .used(received: "Hello, world.", reasoning: nil))
         #expect(result.finished?.modelOutput == "Hello, world.")
-        #expect(points.map(\.localText) == ["hello world"])
+        #expect(points.count == 1)
+        #expect(points.first?.prompt.contains("hello world") == true)
         #expect(spy.states.contains { if case .rewriting = $0 { true } else { false } })
     }
 
     @Test func aFailedRewriteFallsBackToTheLocalText() async {
-        var points: [TakeRewrite.Checkpoint] = []
-        let result = await run(nil, checkpoints: &points)
-        #expect(!result.ok)
+        var points: [RewriteRecord.Request] = []
+        let result = await run(nil, requests: &points)
         #expect(result.text == "hello world")
-        #expect(result.details.fellBack)
+        #expect(result.finished?.ending == .fellBack(
+            reason: RewriteService.sanitizedReason(for: URLError(.cannotConnectToHost)), received: nil, cutOff: false))
         #expect(result.finished != nil)
         #expect(result.finished?.modelOutput == nil)
     }
 
     @Test func aTakeCancelledWhileTheRequestBuildsNeverShowsTheRewriteOrOffersTheEscapeHatch() async {
         let spy = HUDSpy()
-        var points: [TakeRewrite.Checkpoint] = []
+        var points: [RewriteRecord.Request] = []
         let result = await Task { @MainActor in
-            await run("Hello, world.", spy: spy, checkpoints: &points, cancelWhileBuilding: true)
+            await run("Hello, world.", spy: spy, requests: &points, cancelWhileBuilding: true)
         }.value
-        #expect(!result.ok)
         #expect(result.text == "hello world")
         #expect(points.isEmpty)
         #expect(spy.states.isEmpty)

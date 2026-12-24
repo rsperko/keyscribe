@@ -101,6 +101,8 @@
   lacking optional fields decode as absent — History renders without the corresponding line. Audio
   and the redaction map are never stored. An optional `speech_audio` records the upload status and
   transcript source for a dictation with a cloud speech model; it does not contain the recording.
+  A textless audio receipt keeps rewrite boundary metadata once a rewrite request was made, but omits
+  `prompt`, `received`, `fallback_reason`, and `rewrite_skipped_ms`.
   Support fields, all optional and absent on older rows: `app_version` and `os_version` (what the
   dictation ran on), `target_app` (bundle id of the app focused when the dictation started — where the text was meant to
   go, even if it was diverted), `delivery_attempted` (the insertion action chosen before actuating, as
@@ -148,10 +150,10 @@
   empty for an Open. A queued or uncertain message's entry is updated in place, by `id`, when its receipt
   arrives while the app is still running; a receipt after a restart leaves the entry as it was. The update
   re-reads the entry, so a rewrite that fell back or was skipped keeps `outcome = "local_fallback"` with its `fallback_reason` or `rewrite_skipped_ms`, and
-  `fallback_reason` is kept even when delivery failed. `outcome` stays
-  the coarse `inserted` or `failed` that the rest of History keys on; read `summary` for what reached the
-  agent. These fields hold fixed local wording and names, never an agent's reply, a credential, or an
-  environment value, and they follow the same History setting and per-mode exclusion as everything else.
+  `fallback_reason` is kept even when delivery failed. Read `summary` for what reached the agent;
+  the coarse `outcome` records whether delivery failed and whether delivered text stayed local. These fields
+  hold fixed local wording and names, never an agent's reply, a credential, or an environment value, and
+  they follow the same History setting and per-mode exclusion as everything else.
   The optional `spoken_reply` is the agent reply that was given, written once it became audible, or, with the
   voice set to Off — text only, once it was shown: `{at, conversation, text, connection, voice, reason, shown}`, where
   `shown` is `true` only for a reply shown without speech (absent otherwise, and then `voice` is absent too), where `text` is the line exactly as heard (a reply, a summary, or how

@@ -289,7 +289,7 @@ public struct HistoryEntry: Codable, Equatable, Sendable {
     // Nothing was inserted: the user takes the new result from History. No context was sent, because the
     // context of the original dictation is never stored.
     public func rewrittenAgain(
-        _ text: String, connection: String, model: String, redaction: Bool, prompt: String, received: String?,
+        _ text: String, connection: String, model: String, redaction: Bool, prompt: String?, received: String?,
         reasoning: String?
     ) -> HistoryEntry {
         var next = self

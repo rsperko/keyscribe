@@ -127,7 +127,7 @@ protocol AgentTakeHost: AnyObject {
     func cancelQuietly()
     func finishAgent(
         state: HUDState, outcome: DictationOutcome, heard: String, body: String, transformed: String?,
-        rewrite: RewriteDetails?, transitioned: Bool, hideAfter: Double?, summary: String?,
+        transitioned: Bool, hideAfter: Double?, summary: String?,
         recorded: String?, facts: [HistoryEntry.Fact], onRecorded: ((HistoryEntry) -> Void)?
     ) -> Bool
 }
@@ -904,26 +904,26 @@ final class AgentTake {
         if !namesSettled, AgentRecipient.usesFocus(address), case .deliver(_, let body, _) = resolution {
             let line = "Couldn\u{2019}t check conversation names yet. Nothing sent. Say it again, or start with \u{201C}tell\u{201D} and a name or conversation number."
             finishAgent(state: .error(message: AgentOutput.kept(line, body: body), action: nil, heard: HeardExcerpt(heard: body)),
-                        outcome: .failed, heard: heard, body: body, transformed: nil, rewrite: nil, recorded: line, facts: facts)
+                        outcome: .failed, heard: heard, body: body, transformed: nil, recorded: line, facts: facts)
             return
         }
         if case .ask(let body, .nothingFocused) = resolution, host.agentFocusUnconfirmed {
             let line = Self.unconfirmedLine
             finishAgent(state: .error(message: AgentOutput.kept(line, body: body), action: .openAccessibilitySettings, heard: HeardExcerpt(heard: body)),
-                        outcome: .failed, heard: heard, body: body, transformed: nil, rewrite: nil, recorded: line, facts: facts)
+                        outcome: .failed, heard: heard, body: body, transformed: nil, recorded: line, facts: facts)
             return
         }
         if case .ask(let body, .nothingFocused) = resolution, let unanswered = unansweredLine(host) {
             let line = "\(unanswered.line) \(AgentOutput.nothingSent)"
             finishAgent(state: .error(message: AgentOutput.kept(line, body: body), action: unanswered.action, heard: HeardExcerpt(heard: body)),
-                        outcome: .failed, heard: heard, body: body, transformed: nil, rewrite: nil, recorded: line,
+                        outcome: .failed, heard: heard, body: body, transformed: nil, recorded: line,
                         facts: facts + [.init(label: AgentHistoryFacts.inFrontLabel, value: unanswered.line)])
             return
         }
         if case .ask(let body, .nothingFocused) = resolution, reader.traces.last?.windowChanged == true {
             let line = Self.windowChangedLine
             finishAgent(state: .error(message: AgentOutput.kept(line, body: body), action: nil, heard: HeardExcerpt(heard: body)),
-                        outcome: .failed, heard: heard, body: body, transformed: nil, rewrite: nil, recorded: line,
+                        outcome: .failed, heard: heard, body: body, transformed: nil, recorded: line,
                         facts: facts + [.init(label: AgentHistoryFacts.inFrontLabel, value: line)])
             return
         }
@@ -931,14 +931,14 @@ final class AgentTake {
             let line = AgentOutput.notReadyLine(notReady)
             let action = Self.action(for: notReady, mode: mode.id)
             finishAgent(state: .error(message: AgentOutput.kept(line, body: body), action: action, heard: HeardExcerpt(heard: body)),
-                        outcome: .failed, heard: heard, body: body, transformed: nil, rewrite: nil, recorded: line,
+                        outcome: .failed, heard: heard, body: body, transformed: nil, recorded: line,
                         facts: facts + [.init(label: "Conversation in front", value: line)] + AgentHistoryFacts.pageView(notReady.pageView))
             return
         }
         if case .ask(let body, .nothingFocused) = resolution, let pane = host.agentPaneProblem {
             let line = "\(AgentRecipient.nothingFocused). \(pane) \(AgentOutput.nothingSent) \(AgentRecipient.nothingFocusedAdvice)"
             finishAgent(state: .error(message: AgentOutput.kept(line, body: body), action: nil, heard: HeardExcerpt(heard: body)),
-                        outcome: .failed, heard: heard, body: body, transformed: nil, rewrite: nil, recorded: line,
+                        outcome: .failed, heard: heard, body: body, transformed: nil, recorded: line,
                         facts: facts + [.init(label: "Conversation in front", value: pane)])
             return
         }
@@ -946,7 +946,7 @@ final class AgentTake {
             let name = snapshot.disconnected.first { $0.value == id }?.key ?? "That conversation"
             let line = (front ? "The conversation in front is disconnected" : "\(name) is disconnected") + ". " + AgentOutput.nothingSent
             finishAgent(state: .error(message: AgentOutput.kept(line, body: body), action: .openAgents(mode.id, reveal: [id]), heard: HeardExcerpt(heard: body)),
-                        outcome: .failed, heard: heard, body: body, transformed: nil, rewrite: nil, recorded: line, facts: facts)
+                        outcome: .failed, heard: heard, body: body, transformed: nil, recorded: line, facts: facts)
             return
         }
         switch resolution {
@@ -974,7 +974,7 @@ final class AgentTake {
             if Task.isCancelled { return }
             let state = result.hudState(handle: handle, detail: mode.name, agent: agents.kind(of: id))
             let outcome: DictationOutcome = if case .notAllowed = result { .failed } else { .inserted }
-            finishAgent(state: state, outcome: outcome, heard: heard, body: "", transformed: nil, rewrite: nil,
+            finishAgent(state: state, outcome: outcome, heard: heard, body: "", transformed: nil,
                         hideAfter: state.errorAction != nil ? 8 : state.indicator == .advisory ? 5 : 2,
                         summary: result.historySummary(handle: handle, agent: agents.kind(of: id)), facts: facts,
                         actedOn: result.broughtForward ? id : nil)
@@ -987,12 +987,12 @@ final class AgentTake {
                 let shown = Self.unconnectedLine(meant)
                 let action = HUDErrorAction.openAgents(mode.id, reveal: meant.map(\.row))
                 finishAgent(state: .error(message: AgentOutput.kept(shown, body: body), action: action, heard: HeardExcerpt(heard: body)),
-                            outcome: .failed, heard: heard, body: body, transformed: nil, rewrite: nil, recorded: shown, facts: facts)
+                            outcome: .failed, heard: heard, body: body, transformed: nil, recorded: shown, facts: facts)
                 return
             }
             let shown = line(reason, retry, reachable(snapshot, agents, for: retry))
             finishAgent(state: .error(message: AgentOutput.kept(shown, body: body), action: Self.askAction(reason, mode: mode), heard: HeardExcerpt(heard: body)),
-                        outcome: .failed, heard: heard, body: body, transformed: nil, rewrite: nil,
+                        outcome: .failed, heard: heard, body: body, transformed: nil,
                         recorded: line(reason, nil, [:]), facts: facts)
         case .deliver(let id, let body, _):
             host.noteAgentDestination(id, facts: facts)
@@ -1069,7 +1069,7 @@ final class AgentTake {
             host.agentFrontTask?.cancel()
             if case .invalid(let problem) = rename {
                 finishAgent(state: .error(message: Self.renameProblem(problem), action: nil, heard: HeardExcerpt(heard: heard)),
-                            outcome: .failed, heard: heard, body: "", transformed: nil, rewrite: nil,
+                            outcome: .failed, heard: heard, body: "", transformed: nil,
                             facts: AgentHistoryFacts.rename(focused: nil, to: nil, conversations: snapshot.conversations))
             }
             return
@@ -1082,7 +1082,7 @@ final class AgentTake {
             + [held.map(AgentHistoryFacts.frontHeld)].compactMap { $0 } + frontReadFacts(host, nothingFocused: target == nil)
         func fail(_ message: String, action: HUDErrorAction? = nil, inFront: String? = nil, pageView: AgentPageView? = nil) {
             finishAgent(state: .error(message: message, action: action, heard: HeardExcerpt(heard: heard)),
-                        outcome: .failed, heard: heard, body: "", transformed: nil, rewrite: nil, transitioned: true,
+                        outcome: .failed, heard: heard, body: "", transformed: nil, transitioned: true,
                         facts: facts + [inFront.map { .init(label: AgentHistoryFacts.inFrontLabel, value: $0) }].compactMap { $0 }
                             + AgentHistoryFacts.pageView(pageView))
         }
@@ -1117,7 +1117,7 @@ final class AgentTake {
         agents.noteUsed(id)
         let onlyHere = "\(old) is disconnected, so only \(Branding.appName)\u{2019}s name changed"
         finishAgent(state: .commandDone(summary: "Renamed \(old) to \(name)", detail: disconnected ? onlyHere : mode.name), outcome: .inserted,
-                    heard: heard, body: "", transformed: nil, rewrite: nil, transitioned: true, hideAfter: 4,
+                    heard: heard, body: "", transformed: nil, transitioned: true, hideAfter: 4,
                     facts: facts + (disconnected ? [.init(label: "App title", value: onlyHere)] : []), actedOn: id)
     }
 
@@ -1183,7 +1183,7 @@ final class AgentTake {
             let body = keepingWords ? heard : ""
             if keepingWords { host.rememberResult(heard) }
             finishAgent(state: .error(message: AgentOutput.kept(message, body: body), action: action, heard: HeardExcerpt(heard: heard)),
-                        outcome: .failed, heard: heard, body: body, transformed: nil, rewrite: nil, transitioned: true,
+                        outcome: .failed, heard: heard, body: body, transformed: nil, transitioned: true,
                         facts: facts + AgentHistoryFacts.pageView(pageView))
         }
         let lease = host.lease(stopsAtPress: nil)
@@ -1246,7 +1246,7 @@ final class AgentTake {
         whileTrue stillTrue: @escaping () -> Bool
     ) {
         _ = host?.spokenUpdates?.answer(conversation: conversation, handle: handle, line, whileTrue: stillTrue)
-        finishAgent(state: .advisory(message: shown), outcome: .inserted, heard: heard, body: "", transformed: nil, rewrite: nil,
+        finishAgent(state: .advisory(message: shown), outcome: .inserted, heard: heard, body: "", transformed: nil,
                     transitioned: true, hideAfter: 8, summary: summary, facts: facts, actedOn: conversation.isEmpty ? nil : conversation)
     }
 
@@ -1284,12 +1284,12 @@ final class AgentTake {
             return
         }
         finishAgent(state: shown.state, outcome: shown.failure == nil ? .inserted : .failed, heard: heard, body: "",
-                    transformed: nil, rewrite: nil, transitioned: true, hideAfter: shown.hideAfter, summary: shown.result,
+                    transformed: nil, transitioned: true, hideAfter: shown.hideAfter, summary: shown.result,
                     facts: facts)
     }
 
     func deliver(
-        _ id: String, text: String, heard: String, transformed: String?, rewrite: RewriteDetails?, facts: [HistoryEntry.Fact]
+        _ id: String, text: String, heard: String, transformed: String?, facts: [HistoryEntry.Fact]
     ) async {
         guard let host else { return }
         host.clearRewriteEscapeHatch()
@@ -1303,7 +1303,7 @@ final class AgentTake {
         }
         guard let agents = host.agents, let mode = host.takeMode else {
             finishAgent(state: .error(message: "Agent connection is unavailable. Nothing sent.", action: nil, heard: HeardExcerpt(heard: text)),
-                        outcome: .failed, heard: heard, body: text, transformed: transformed, rewrite: rewrite, facts: facts)
+                        outcome: .failed, heard: heard, body: text, transformed: transformed, facts: facts)
             return
         }
         if host.stoppedAtLimit {
@@ -1311,7 +1311,7 @@ final class AgentTake {
                 state: .error(
                     message: "Stopped at the \(host.limitPhrase) limit, so it was not sent. Use \u{201C}Paste last dictation\u{201D} to see what was captured.",
                     action: nil, heard: HeardExcerpt(heard: text)),
-                outcome: .failed, heard: heard, body: text, transformed: transformed, rewrite: rewrite, facts: facts)
+                outcome: .failed, heard: heard, body: text, transformed: transformed, facts: facts)
             return
         }
         let lease = host.lease(stopsAtPress: nil)
@@ -1330,7 +1330,7 @@ final class AgentTake {
             note(receipt, for: id, agent: runningAgent(of: id), request: request)
             finishAgent(state: AgentOutput.receiptState(receipt, mode: mode.name, heard: text, settingsMode: mode.id, clipboard: clipboard),
                         outcome: AgentOutput.dictationOutcome(receipt),
-                        heard: heard, body: text, transformed: transformed, rewrite: rewrite, transitioned: true,
+                        heard: heard, body: text, transformed: transformed, transitioned: true,
                         summary: AgentOutput.receiptSummary(receipt, clipboard: clipboard),
                         facts: facts, awaitingReceipt: (request, receipt))
             speakRefusal(receipt, conversation: id)
@@ -1354,7 +1354,7 @@ final class AgentTake {
         note(receipt, for: id, agent: runningAgent(of: id), request: request)
         finishAgent(state: AgentOutput.receiptState(receipt, mode: mode.name, heard: text, settingsMode: mode.id, conversation: id, clipboard: clipboard),
                     outcome: AgentOutput.dictationOutcome(receipt),
-                    heard: heard, body: text, transformed: transformed, rewrite: rewrite, transitioned: true,
+                    heard: heard, body: text, transformed: transformed, transitioned: true,
                     summary: AgentOutput.receiptSummary(receipt, clipboard: clipboard),
                     facts: facts + [agents.deliveryFact(of: request)].compactMap { $0 }, awaitingReceipt: (request, receipt))
         speakRefusal(receipt, conversation: id)
@@ -1439,7 +1439,7 @@ final class AgentTake {
 
     private func finishAgent(
         state: HUDState, outcome: DictationOutcome, heard: String, body: String, transformed: String?,
-        rewrite: RewriteDetails?, transitioned: Bool = false, hideAfter: Double? = nil, summary: String? = nil,
+        transitioned: Bool = false, hideAfter: Double? = nil, summary: String? = nil,
         recorded: String? = nil, facts: [HistoryEntry.Fact], awaitingReceipt awaited: (request: String, receipt: AgentReceipt)? = nil,
         actedOn: String? = nil
     ) {
@@ -1447,7 +1447,7 @@ final class AgentTake {
         let traced = [FrontReadTrace.reportLabel, FrontReadTrace.readLabel, FrontReadTrace.droppedLabel]
         let facts = facts.contains { traced.contains($0.label) } ? facts : facts + frontReadFacts(host, nothingFocused: false)
         guard host.finishAgent(
-            state: state, outcome: outcome, heard: heard, body: body, transformed: transformed, rewrite: rewrite,
+            state: state, outcome: outcome, heard: heard, body: body, transformed: transformed,
             transitioned: transitioned, hideAfter: hideAfter, summary: summary, recorded: recorded, facts: facts,
             onRecorded: awaited.map { awaited in { [weak output] entry in
                 output?.noteRecorded(entry, request: awaited.request)

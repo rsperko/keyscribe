@@ -75,8 +75,8 @@ struct RewriteAgainTests {
         guard case .rewritten(let text, let details) = await controller.rewriteAgain(entry(heard: "draft the memo"))
         else { Issue.record("expected a rewrite"); return }
         #expect(text.hasPrefix("DRAFT THE MEMO"))
-        #expect(details.connection == "C1")
-        #expect(details.contextCategories.isEmpty)
+        #expect(details.connection.name == "C1")
+        #expect(details.request?.contextCategories.isEmpty == true)
         #expect(probes.count == 0)
         let user = await llm.users.first ?? ""
         #expect(!user.contains("PRECEDINGCTX"))

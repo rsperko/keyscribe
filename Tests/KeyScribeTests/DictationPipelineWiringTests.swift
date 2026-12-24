@@ -8,7 +8,7 @@ import Testing
 // uses the real HTTP client.
 @MainActor
 struct DictationPipelineWiringTests {
-    private final class FixedEngine: SpeechEngine, @unchecked Sendable {
+    final class FixedEngine: SpeechEngine, @unchecked Sendable {
         let id: String
         let displayName = "Fixed"
         let supportsRecognitionBias: Bool
@@ -31,7 +31,7 @@ struct DictationPipelineWiringTests {
         func evict() async { lock.withLock { _evictions += 1 } }
     }
 
-    private final class FakeAudio: AudioCapturing, @unchecked Sendable {
+    final class FakeAudio: AudioCapturing, @unchecked Sendable {
         private let url: URL
         init(url: URL) { self.url = url }
         func start(sampleRate: Int) async throws -> URL { url }
@@ -1322,7 +1322,7 @@ struct DictationPipelineWiringTests {
         func silence(agents: Set<String>) { calls += 1 }
     }
 
-    private struct ScriptedPresence: SpeechPresenceDetecting {
+    struct ScriptedPresence: SpeechPresenceDetecting {
         let presence: @Sendable () async -> SpeechPresence
         func read(samples: [Float]?, url: URL, sampleRate: Int) async -> SpeechPresenceReading {
             .init(presence: await presence(), peak: 0, latencyMs: 0, modelUsed: false)

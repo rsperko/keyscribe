@@ -633,8 +633,8 @@ final class HistoryPaneModel: ObservableObject {
             case .rewritten(let text, let details):
                 let saved = self.store.update(id: id, near: entry.timestamp) {
                     $0.rewrittenAgain(
-                        text, connection: details.connection, model: details.model, redaction: details.redaction,
-                        prompt: details.prompt, received: details.received, reasoning: details.reasoning?.summary)
+                        text, connection: details.connection.name, model: details.connection.model, redaction: details.redaction,
+                        prompt: details.request?.prompt, received: details.received, reasoning: details.reasoning?.summary)
                 }
                 switch saved {
                 case .updated:
@@ -648,7 +648,7 @@ final class HistoryPaneModel: ObservableObject {
                     self.flash("The rewrite could not be saved to History. Use Copy Rewrite to keep it.")
                     return
                 }
-                self.flash("Rewritten with \(details.connection). Nothing was inserted: copy the result to use it.")
+                self.flash("Rewritten with \(details.connection.name). Nothing was inserted: copy the result to use it.")
                 self.reload()
             }
         }
@@ -1195,7 +1195,7 @@ private struct HistoryDetailView: View {
                 .accessibilityIdentifier(AccessibilityID.History.whatHappened)
             }
             if let reply = entry.spokenReply { readAloud(reply) }
-            if entry.summary != nil, entry.cloudInvolved {
+            if offersRewriteComparison(entry) {
                 DisclosureSection("Compare with the AI rewrite", isExpanded: $rewriteComparisonExpanded, headerID: AccessibilityID.History.rewriteComparison) {
                     comparison
                 }
@@ -1700,6 +1700,10 @@ func serviceSummary(_ entry: HistoryEntry) -> String {
 
 func deleteTitle(_ entry: HistoryEntry) -> String {
     entry.isSpokenReplyOnly ? "Delete Reply" : "Delete Dictation"
+}
+
+func offersRewriteComparison(_ entry: HistoryEntry) -> Bool {
+    entry.summary != nil && entry.cloudInvolved && !(entry.heard.isEmpty && entry.result.isEmpty)
 }
 
 func showsUnusedReplyNote(_ entry: HistoryEntry) -> Bool {

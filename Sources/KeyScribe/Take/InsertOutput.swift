@@ -29,7 +29,6 @@ final class InsertOutput {
         var insertMs: Double?
         var targetBundleId: String?
         var delivery: String?
-        var clipboardReason: String?
         var insertion: UsageTake.Insertion?
     }
 
@@ -67,7 +66,6 @@ final class InsertOutput {
         report.targetBundleId = request.captured?.bundleId ?? current.bundleId
         report.delivery = Self.delivery(decision, method: method)
         report.insertion = UsageTake.Insertion(method: method, decision: decision)
-        if case .clipboardFallback(let reason) = decision { report.clipboardReason = String(describing: reason) }
         let initialOutcome = DictationMachine.outcomeForTranscript(
             finalText: request.text, heard: request.heard, decision: decision)
         switch initialOutcome {
