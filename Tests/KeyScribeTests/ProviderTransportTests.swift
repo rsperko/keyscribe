@@ -126,6 +126,20 @@ struct ProviderTransportTests {
         id: "c", name: "C", provider: .openaiCompatible,
         model: "m", keyRef: "ref", baseUrl: "http://127.0.0.1/v1")
 
+    @Test func defaultRequestAdaptersUseTheCompiledCatalog() {
+        let url = URL(string: "https://proxy.example.com/v1/chat/completions")!
+        let expectedAdvice = AIServiceCatalog.connectionFailureAdvice(for: url)
+        let providerTransport = transport(keyProvider: { _ in nil })
+        let lister = HTTPModelLister()
+
+        #expect(providerTransport.connectionFailureAdvice(url) == expectedAdvice)
+        #expect(HTTPLLMClient().connectionFailureAdvice(url) == expectedAdvice)
+        #expect(lister.connectionFailureAdvice(url) == expectedAdvice)
+        for entry in [["id": "listed", "callable_id": "route"], ["id": "listed"]] {
+            #expect(lister.offeredModelID("listed", entry) == AIServiceCatalog.offeredModelID(listed: "listed", in: entry))
+        }
+    }
+
     @Test func apiKeyOverrideIsPreferredAndTrimmed() async throws {
         let t = transport(keyProvider: { _ in "stored" })
         let key = try await t.credential(for: connection, apiKey: "  override  ")

@@ -12,10 +12,10 @@ struct AIServiceCatalogTests {
         }
     }
 
-    @Test func offersTheCallableIDWhenPresentAndNonEmpty() {
+    @Test func offersTheCallableIDOrPrefixesTheListedID() {
         #expect(AIServiceCatalog.offeredModelID(listed: "listed", in: ["callable_id": "callable"]) == "callable")
-        #expect(AIServiceCatalog.offeredModelID(listed: "listed", in: ["callable_id": ""]) == "listed")
-        #expect(AIServiceCatalog.offeredModelID(listed: "listed", in: ["id": "listed"]) == "listed")
+        #expect(AIServiceCatalog.offeredModelID(listed: "listed", in: ["callable_id": ""]) == "proxy/listed")
+        #expect(AIServiceCatalog.offeredModelID(listed: "listed", in: ["id": "listed"]) == "proxy/listed")
     }
 
     @Test func lineupIsTheStandInProxyOfferedTwice() {

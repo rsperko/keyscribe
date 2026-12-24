@@ -21,16 +21,18 @@ import Foundation
 // downstream's. The bare `Connection.configIssue` stays permissive, so narrowing the lineup never changes
 // what "are these fields valid?" means.
 //
-// `connectionFailureAdvice` returns whole sentences for a request URL nothing answered at. The advice
-// comes from the build's lineup, never from endpoint text: it is shown in Settings, first run, and the
-// HUD and written to History and the public log, so it must hold no secret or user content.
+// `connectionFailureAdvice` returns whole sentences when nothing answered at the full request URL,
+// not the preset's base URL. The advice comes from the build's lineup, never from endpoint text: it is
+// shown in Settings, first run, and the HUD and written to History and the public log, so it must hold
+// no secret or user content.
 //
 // `offeredModelID` is asked for each entry of an OpenAI-style model list and returns the ID the
 // endpoint routes. Two entries that map to the same ID are offered once; the first wins.
 //
-// Unlike `permits`, both are defaulted properties where used (`ProviderTransport`, `HTTPLLMClient`,
-// `HTTPModelLister`): omitting one at a call site gives the build's own lineup rather than permitting
-// anything. Tests about these paths pass their own.
+// Unlike `permits`, `connectionFailureAdvice` is a defaulted property on `ProviderTransport`,
+// `HTTPLLMClient`, and `HTTPModelLister`; `offeredModelID` is a defaulted property on `HTTPModelLister`.
+// Omitting one at a call site gives the build's own lineup rather than permitting anything. Tests about
+// these paths pass their own.
 //
 // AIServiceCatalogContractTests must stay green under any lineup, and scripts/check-catalog-contract.sh runs
 // the whole suite against a restrictive stand-in to prove no other test leans on the public one.

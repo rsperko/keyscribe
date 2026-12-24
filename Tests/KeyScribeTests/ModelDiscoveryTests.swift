@@ -94,7 +94,8 @@ struct ModelDiscoveryTests {
             let body = #"{"object":"list","data":[{"id":"qwen"},{"id":"llama"}]}"#.data(using: .utf8)!
             return (HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!, body)
         }
-        let lister = HTTPModelLister(session: session(), keyProvider: { _ in .found("local-key") })
+        let lister = HTTPModelLister(
+            session: session(), keyProvider: { _ in .found("local-key") }, offeredModelID: { id, _ in id })
         let connection = Connection(
             id: "local", name: "Local", provider: .openaiCompatible,
             model: "", keyRef: "k", baseUrl: "http://127.0.0.1:11234/v1")
@@ -118,7 +119,7 @@ struct ModelDiscoveryTests {
                 #expect(command == "print-token")
                 return #"{"access_token":"fresh-token"}"#
             },
-            tokenCache: TokenCommandCache())
+            tokenCache: TokenCommandCache(), offeredModelID: { id, _ in id })
         let connection = Connection(
             id: "local", name: "Local", provider: .openaiCompatible,
             model: "", keyRef: "k", baseUrl: "http://127.0.0.1:11234/v1",
@@ -136,7 +137,8 @@ struct ModelDiscoveryTests {
             let body = #"{"object":"list","data":[{"id":"standard-model"}]}"#.data(using: .utf8)!
             return (HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!, body)
         }
-        let lister = HTTPModelLister(session: session(), keyProvider: { _ in .found("stored-key") })
+        let lister = HTTPModelLister(
+            session: session(), keyProvider: { _ in .found("stored-key") }, offeredModelID: { id, _ in id })
         let connection = Connection(
             id: "open", name: "Open Gateway", provider: .openaiCompatible,
             model: "", keyRef: "k", baseUrl: "https://gateway.example.com/open/v1",

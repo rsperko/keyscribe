@@ -7,9 +7,11 @@ import Testing
 struct AIServiceCatalogContractTests {
     @Test func catalogHooksReturnUsableValues() throws {
         for baseURL in AIServiceCatalog.all.compactMap(\.baseURL) {
-            let url = try #require(URL(string: baseURL))
-            if let advice = AIServiceCatalog.connectionFailureAdvice(for: url) {
-                #expect(!advice.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            let base = try #require(URL(string: baseURL))
+            for url in [base.appending(path: "chat/completions"), base.appending(path: "models")] {
+                if let advice = AIServiceCatalog.connectionFailureAdvice(for: url) {
+                    #expect(!advice.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }
             }
         }
         #expect(!AIServiceCatalog.offeredModelID(listed: "listed", in: ["id": "listed"]).isEmpty)
