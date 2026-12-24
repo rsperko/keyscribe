@@ -126,6 +126,20 @@ struct ProviderTransportTests {
         id: "c", name: "C", provider: .openaiCompatible,
         model: "m", keyRef: "ref", baseUrl: "http://127.0.0.1/v1")
 
+    @Test func defaultRequestAdaptersUseTheCompiledCatalog() {
+        let url = URL(string: "https://proxy.example.com/v1/chat/completions")!
+        let expectedAdvice = AIServiceCatalog.connectionFailureAdvice(for: url)
+        let providerTransport = transport(keyProvider: { _ in nil })
+        let lister = HTTPModelLister()
+
+        #expect(providerTransport.connectionFailureAdvice(url) == expectedAdvice)
+        #expect(HTTPLLMClient().connectionFailureAdvice(url) == expectedAdvice)
+        #expect(lister.connectionFailureAdvice(url) == expectedAdvice)
+        for entry in [["id": "listed", "callable_id": "route"], ["id": "listed"]] {
+            #expect(lister.offeredModelID("listed", entry) == AIServiceCatalog.offeredModelID(listed: "listed", in: entry))
+        }
+    }
+
     @Test func apiKeyOverrideIsPreferredAndTrimmed() async throws {
         let t = transport(keyProvider: { _ in "stored" })
         let key = try await t.credential(for: connection, apiKey: "  override  ")
@@ -220,9 +234,11 @@ struct ProviderTransportTests {
 private final class ScriptedStubProtocol: URLProtocol, @unchecked Sendable {
     nonisolated(unsafe) static var script: [(Int, [String: String])] = []
     nonisolated(unsafe) static var requests = 0
+    nonisolated(unsafe) static var urlError: URLError.Code?
 
     static func reset(_ script: [(Int, [String: String])]) {
         self.script = script
+        urlError = nil
         requests = 0
     }
 
@@ -230,8 +246,12 @@ private final class ScriptedStubProtocol: URLProtocol, @unchecked Sendable {
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
 
     override func startLoading() {
-        let (code, headers) = Self.script[min(Self.requests, Self.script.count - 1)]
         Self.requests += 1
+        if let urlError = Self.urlError {
+            client?.urlProtocol(self, didFailWithError: URLError(urlError))
+            return
+        }
+        let (code, headers) = Self.script[min(Self.requests - 1, Self.script.count - 1)]
         let resp = HTTPURLResponse(url: request.url!, statusCode: code, httpVersion: nil, headerFields: headers)!
         client?.urlProtocol(self, didReceive: resp, cacheStoragePolicy: .notAllowed)
         client?.urlProtocol(self, didLoad: Data("{}".utf8))
@@ -255,10 +275,57 @@ struct ProviderTransportRetryTests {
         let sleeps = Sleeps()
         var t = transport(keyProvider: { _ in nil }, session: URLSession(configuration: config))
         t.sleep = { await sleeps.record($0) }
+        t.connectionFailureAdvice = { _ in
+            Issue.record("HTTP responses must not request connection advice")
+            return "Start the proxy."
+        }
         let request = URLRequest(url: URL(string: "http://127.0.0.1/v1/chat/completions")!)
         let result: Result<Data, Error>
         do { result = .success(try await t.send(request)) } catch { result = .failure(error) }
         return (result, await sleeps.waits)
+    }
+
+    @Test(arguments: [
+        (URLError.Code.cannotConnectToHost, 3, true), (.cannotFindHost, 1, true), (.dnsLookupFailed, 3, true),
+        (.timedOut, 1, false), (.networkConnectionLost, 3, false), (.notConnectedToInternet, 1, false),
+        (.cancelled, 1, false), (.badServerResponse, 1, false),
+    ], [true, false])
+    func adviceOnlyReplacesErrorsWhereNothingAnswered(
+        example: (URLError.Code, Int, Bool), hasAdvice: Bool
+    ) async {
+        let (code, attempts, eligible) = example
+        ScriptedStubProtocol.reset([])
+        ScriptedStubProtocol.urlError = code
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [ScriptedStubProtocol.self]
+        let sleeps = Sleeps()
+        let url = URL(string: "https://proxy.example.com/v1/models")!
+        let advice = "Start the proxy, then try again."
+        var t = transport(keyProvider: { _ in nil }, session: URLSession(configuration: config))
+        t.sleep = { await sleeps.record($0) }
+        t.connectionFailureAdvice = { requestedURL in
+            #expect(eligible)
+            #expect(requestedURL == url)
+            #expect(ScriptedStubProtocol.requests == attempts)
+            return hasAdvice ? advice : nil
+        }
+
+        do {
+            _ = try await t.send(URLRequest(url: url))
+            Issue.record("Expected a connection failure")
+        } catch {
+            if eligible && hasAdvice {
+                guard case ProviderTransportError.nothingAnswered(let text) = error else {
+                    Issue.record("Expected connection advice, got \(error)")
+                    return
+                }
+                #expect(text == advice)
+            } else {
+                #expect((error as? URLError)?.code == code)
+            }
+        }
+        #expect(ScriptedStubProtocol.requests == attempts)
+        #expect(await sleeps.waits.count == attempts - 1)
     }
 
     private func status(_ result: Result<Data, Error>) -> Int? {

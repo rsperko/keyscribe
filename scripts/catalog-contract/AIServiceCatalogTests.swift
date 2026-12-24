@@ -1,9 +1,23 @@
+import Foundation
 import Testing
 @testable import KeyScribeKit
 
 // Replaces the public-lineup tests in the swapped copy. It also proves the swap took effect: without it a
 // broken swap would run the permissive public catalog and pass vacuously.
 struct AIServiceCatalogTests {
+    @Test func advisesForBothProxyAndUnrelatedURLs() {
+        for endpoint in ["https://proxy.example.com/v1", "http://localhost:8080/models"] {
+            #expect(AIServiceCatalog.connectionFailureAdvice(for: URL(string: endpoint)!) ==
+                    "The proxy isn't running. Start it with “proxy-cli start”, then try again.")
+        }
+    }
+
+    @Test func offersTheCallableIDOrPrefixesTheListedID() {
+        #expect(AIServiceCatalog.offeredModelID(listed: "listed", in: ["callable_id": "callable"]) == "callable")
+        #expect(AIServiceCatalog.offeredModelID(listed: "listed", in: ["callable_id": ""]) == "proxy/listed")
+        #expect(AIServiceCatalog.offeredModelID(listed: "listed", in: ["id": "listed"]) == "proxy/listed")
+    }
+
     @Test func lineupIsTheStandInProxyOfferedTwice() {
         #expect(AIServiceCatalog.all.map(\.id) == ["proxy", "proxy-open"])
         #expect(AIServiceCatalog.defaultPreset.allowedAuthMethods == [.tokenCommand])

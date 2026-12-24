@@ -81,6 +81,14 @@ struct RewriteErrorPrivacyTests {
         return Result(historyReason: entry?.fallbackReason, recordReason: controller.lastRecord?.fallbackReason)
     }
 
+    @Test func connectionAdviceReachesHistoryAndTheRecordUnchanged() async {
+        let advice = "Start the proxy, then try again."
+        let result = await run(error: ProviderTransportError.nothingAnswered(advice: advice))
+
+        #expect(result.historyReason == advice)
+        #expect(result.recordReason == advice)
+    }
+
     @Test func aProviderErrorBodyNeverReachesHistoryOrTheRecord() async {
         let body = #"{"error":{"message":"upstream rejected: \#(promptEcho) key=\#(secret)"}}"#
         let result = await run(error: ProviderTransportError.http(400, body: body))

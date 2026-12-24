@@ -54,7 +54,7 @@ private final class SlowReplyServer: @unchecked Sendable {
 private func transport(session: URLSession, connectTimeout: Duration) -> ProviderTransport {
     var t = ProviderTransport(
         session: session, keyProvider: { _ in .absent }, tokenCommandRunner: { _ in "" },
-        tokenCache: TokenCommandCache(), now: { Date() })
+        tokenCache: TokenCommandCache(), now: { Date() }, connectionFailureAdvice: { _ in nil })
     t.connectTimeout = connectTimeout
     return t
 }
@@ -73,17 +73,28 @@ private actor ConnectWaits {
 
 @Suite(.serialized)
 struct ProviderConnectTimeoutTests {
-    @Test func aServiceThatNeverConnectsGivesUpAtTheConfiguredConnectTimeout() async {
+    @Test(arguments: [false, true])
+    func aServiceThatNeverConnectsGivesUpAtTheConfiguredConnectTimeout(hasAdvice: Bool) async {
         let config = URLSessionConfiguration.ephemeral
         config.protocolClasses = [SilentStubProtocol.self]
         var t = transport(session: URLSession(configuration: config), connectTimeout: .milliseconds(300))
         let waits = ConnectWaits()
         t.sleep = { await waits.record($0) }
+        let advice = "Start the proxy, then try again."
+        if hasAdvice { t.connectionFailureAdvice = { _ in advice } }
         var caught: Error?
         do { _ = try await t.send(post(to: URL(string: "http://192.0.2.1/v1/chat/completions")!)) } catch { caught = error }
-        guard case .unreachable? = caught as? ProviderTransportError else {
-            Issue.record("expected unreachable, got \(String(describing: caught))")
-            return
+        if hasAdvice {
+            guard case .nothingAnswered(let text)? = caught as? ProviderTransportError else {
+                Issue.record("expected connection advice, got \(String(describing: caught))")
+                return
+            }
+            #expect(text == advice)
+        } else {
+            guard case .unreachable? = caught as? ProviderTransportError else {
+                Issue.record("expected unreachable, got \(String(describing: caught))")
+                return
+            }
         }
         #expect(await waits.all == [.milliseconds(300)])
     }

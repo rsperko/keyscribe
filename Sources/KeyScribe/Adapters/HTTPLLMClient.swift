@@ -19,13 +19,15 @@ struct HTTPLLMClient: LLMClient {
     var adaptationCache: RequestAdaptationCache = .shared
     var wireOverrideCache: WireAPIOverrideCache = .shared
     var now: @Sendable () -> Date = { Date() }
+    var connectionFailureAdvice: @Sendable (URL) -> String? = { AIServiceCatalog.connectionFailureAdvice(for: $0) }
 
     private static let maxRemediations = 7
     static let preconnectTimeout: TimeInterval = 10
 
     private var transport: ProviderTransport {
         ProviderTransport(session: session, keyProvider: keyProvider,
-                          tokenCommandRunner: tokenCommandRunner, tokenCache: tokenCache, now: now)
+                          tokenCommandRunner: tokenCommandRunner, tokenCache: tokenCache, now: now,
+                          connectionFailureAdvice: connectionFailureAdvice)
     }
 
     // Bodyless, auth-less HEAD warm-up — carries no user content — so a rewrite moments later reuses the

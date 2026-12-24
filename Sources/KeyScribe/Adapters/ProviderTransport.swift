@@ -13,6 +13,7 @@ enum ProviderTransportError: Error, CustomStringConvertible, LocalizedError {
     case reasoningLevelRefused(String)
     case noRouteForReasoningLevel(String)
     case unreachable
+    case nothingAnswered(advice: String)
 
     // Routes `description` through localizedDescription so a caught rewrite error carries the real cause
     // into logs and history, instead of the generic "The operation couldn't be completed" a bare Error yields.
@@ -32,7 +33,7 @@ enum ProviderTransportError: Error, CustomStringConvertible, LocalizedError {
             }
             return "The model service returned an error (\(code))."
         case .badResponse, .truncated, .limitBeforeAnswer, .incompleteReply, .reasoningLevelRefused, .noRouteForReasoningLevel,
-             .unreachable:
+             .unreachable, .nothingAnswered:
             return rewriteFailureReason
         }
     }
@@ -64,6 +65,7 @@ extension ProviderTransportError: RewriteFailureReporting {
         case .incompleteReply: return "The model service returned an incomplete reply."
         case .reasoningLevelRefused(let level):
             return "This model doesn't accept the reasoning level “\(ReasoningReport.displayName(level))”. Change it in Settings."
+        case .nothingAnswered(let advice): return advice
         case .unreachable:
             return "The AI service didn't connect in time."
         case .noRouteForReasoningLevel(let level):
@@ -142,6 +144,7 @@ struct ProviderTransport: Sendable {
     var now: @Sendable () -> Date
     var sleep: @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
     var connectTimeout: Duration = .seconds(3)
+    var connectionFailureAdvice: @Sendable (URL) -> String? = { AIServiceCatalog.connectionFailureAdvice(for: $0) }
 
     static func makeSession(requestTimeout: TimeInterval, resourceTimeout: TimeInterval) -> URLSession {
         let config = URLSessionConfiguration.ephemeral
@@ -204,11 +207,26 @@ struct ProviderTransport: Sendable {
                 else { throw failure.error }
                 try await sleep(wait)
             } catch {
-                guard let wait = Self.retryWait(for: error, serverAskedSeconds: nil, retry: retry) else { throw error }
+                guard let wait = Self.retryWait(for: error, serverAskedSeconds: nil, retry: retry) else {
+                    throw finalFailure(error, at: request.url)
+                }
                 try await sleep(wait)
             }
             retry += 1
         }
+    }
+
+    private func finalFailure(_ error: Error, at url: URL?) -> Error {
+        switch error {
+        case ProviderTransportError.unreachable:
+            break
+        case let failure as URLError where [.cannotConnectToHost, .cannotFindHost, .dnsLookupFailed].contains(failure.code):
+            break
+        default:
+            return error
+        }
+        guard let url, let advice = connectionFailureAdvice(url) else { return error }
+        return ProviderTransportError.nothingAnswered(advice: advice)
     }
 
     // The server's ask is compared as a Double BEFORE it becomes a Duration: converting an enormous value

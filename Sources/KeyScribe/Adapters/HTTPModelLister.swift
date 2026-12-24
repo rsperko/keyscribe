@@ -8,10 +8,13 @@ struct HTTPModelLister {
     var tokenCache: TokenCommandCache = .shared
     var now: @Sendable () -> Date = { Date() }
     var pageLimit = 20
+    var connectionFailureAdvice: @Sendable (URL) -> String? = { AIServiceCatalog.connectionFailureAdvice(for: $0) }
+    var offeredModelID: @Sendable (String, [String: Any]) -> String = { AIServiceCatalog.offeredModelID(listed: $0, in: $1) }
 
     private var transport: ProviderTransport {
         ProviderTransport(session: session, keyProvider: keyProvider,
-                          tokenCommandRunner: tokenCommandRunner, tokenCache: tokenCache, now: now)
+                          tokenCommandRunner: tokenCommandRunner, tokenCache: tokenCache, now: now,
+                          connectionFailureAdvice: connectionFailureAdvice)
     }
 
     func listModels(for connection: Connection, apiKey: String?) async throws -> [String] {
@@ -98,7 +101,7 @@ struct HTTPModelLister {
             guard let data = json["data"] as? [[String: Any]] else { throw ProviderTransportError.badResponse }
             let listings = data.compactMap { entry -> ModelListing? in
                 guard let id = entry["id"] as? String, !id.isEmpty else { return nil }
-                return ModelListing(id: id, reasoning: ModelReasoningSupport.openRouter(entry))
+                return ModelListing(id: offeredModelID(id, entry), reasoning: ModelReasoningSupport.openRouter(entry))
             }
             return Page(listings: listings, nextPageToken: nil)
         case .anthropic:

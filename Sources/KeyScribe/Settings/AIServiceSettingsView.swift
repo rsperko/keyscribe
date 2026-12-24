@@ -10,8 +10,9 @@ struct ConnectionTester {
     var listModels: @Sendable (Connection, String?) async -> [String]? = {
         try? await firstPageLister.listModels(for: $0, apiKey: $1)
     }
-    private static let firstPageLister = HTTPModelLister(
-        session: ProviderTransport.makeSession(requestTimeout: 5, resourceTimeout: 5), pageLimit: 1)
+    static let firstPageLister = HTTPModelLister(
+        session: ProviderTransport.makeSession(requestTimeout: 5, resourceTimeout: 5), pageLimit: 1,
+        offeredModelID: { id, _ in id })
 
     func reasoningSummary(for connection: Connection) async -> String? {
         await client.reasoningOutcome(for: connection).map { "Reasoning: \($0.summary)" }

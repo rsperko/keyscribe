@@ -4,6 +4,8 @@ import KeyScribeKit
 enum PromptRunnerCommand {
     static let flag = "--prompt-runner"
 
+    static var client: HTTPLLMClient { HTTPLLMClient(connectionFailureAdvice: { _ in nil }) }
+
     static func run(_ args: [String]) async -> Int32 {
         let parsed: PromptRunnerArguments
         do {
@@ -36,7 +38,7 @@ enum PromptRunnerCommand {
             return 1
         }
 
-        let client = HTTPLLMClient()
+        let client = Self.client
         var files: [String: Data]
         let body: Data
         do {
