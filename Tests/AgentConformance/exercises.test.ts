@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { test } from "node:test"
-import { exercises, type Context } from "./exercises.ts"
+import { exercises, removal, type Context } from "./exercises.ts"
 import type { AgentDriver, Message } from "./lib/driver.ts"
 import type { Instance, TakeResult } from "./lib/instance.ts"
 import { sha256 } from "./lib/util.ts"
@@ -352,4 +352,42 @@ test("a look-away window the instance lists without its title is brought forward
   }
   assert.ok(context.focused.includes("away"))
   assert.ok(!context.focused.includes("6:cg:0"))
+})
+
+test("L1 switches a live host off and requires the name to stay unreachable after relaunch", async () => {
+  for (const [reachable, changed, failure] of [
+    [false, false, undefined],
+    [true, false, /still reachable/],
+    [false, true, /agent config changed/],
+  ] as const) {
+    const context = fakeContext()
+    context.settleSeconds = 2
+    const steps: string[] = []
+    let relaunched = false
+    let liveChecks = 0
+    context.agent = { ...context.agent, hostOnly: true, untouched: () => {
+      steps.push("audit agent config")
+      return changed ? ["agent config changed"] : []
+    } }
+    Object.assign(context.instance, {
+      quit: async () => { steps.push("quit") },
+      setHostEnabled: (kind: string, enabled: boolean) => {
+        assert.equal(kind, context.agent.kind)
+        assert.equal(enabled, false)
+        steps.push("disable host")
+      },
+      launch: async () => { steps.push("launch"); relaunched = true },
+      take: (said: string): TakeResult => {
+        assert.equal(said, "check on kestrel")
+        steps.push("check name")
+        const found = relaunched ? reachable : liveChecks++ === 0
+        return { id: "t", ok: found, conversation: found ? "fake:1" : undefined }
+      },
+      connector: () => { assert.fail("a host has no connector") },
+    })
+    assert.equal(exercises.find((exercise) => exercise.id === "L2")!.applies!(context.agent), false)
+    if (failure) await assert.rejects(removal.run(context), failure)
+    else await removal.run(context)
+    assert.deepEqual(steps, ["disable host", "check name", "check name", "quit", "launch", "check name", ...(reachable ? [] : ["audit agent config"])])
+  }
 })

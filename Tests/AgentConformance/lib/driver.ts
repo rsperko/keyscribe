@@ -45,6 +45,8 @@ export interface AgentDriver {
   readonly project: string
   readonly tool: string | undefined
   readonly conversation: string | undefined
+  readonly hostOnly?: true
+  readonly environment?: Record<string, string>
   readonly addresses?: { said: string; absent: string }
   readonly busyTake?: "joins" | "waits"
   readonly window?: AppWindow

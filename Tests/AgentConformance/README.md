@@ -100,13 +100,14 @@ a downstream one, point `KEYSCRIBE_APP` at its executable inside the `.app` bund
    hotkeys or mouse buttons and only reaches the agent setups enrolled in that folder. Its passive input monitor
    still detects focus changes during a take. Your own KeyScribeDev keeps
    running.
-3. Gives the agent a scratch configuration folder, a scratch project, and a private tmux server. The agent's login is
-   copied into the scratch folder and deleted with it.
-4. Installs the connector into that folder with `--connector install`, the way Settings does.
+3. Gives the agent a scratch configuration folder and project, and terminal agents a private tmux server. Any login
+   the driver copies into the scratch folder is deleted with it.
+4. Installs the connector with `--connector install`, or enables a host that has nothing to install, the way Settings does.
 5. Runs each exercise with `--agent-take --json --wait-reply`, then checks the outcome against the agent's own record
    of the conversation, never against KeyScribe's receipt alone. A reply is compared by SHA-256: its text never
    leaves the app.
-6. Uninstalls the connector, checks the agent's own settings survived, and deletes the scratch folders.
+6. Uninstalls the connector (or switches the host off and checks the conversation is no longer reachable by name),
+   checks the agent's own settings survived, and deletes the scratch folders.
 
 Each run spends a little of the agent's model on short replies. Set the agent's model through its driver's variable
 (for Codex, `CODEX_MODEL`).
@@ -122,6 +123,7 @@ agent in a scratch project folder called `kestrel`, which is the name the exerci
 | Pi | `auth.json` and `models.json` copied from `~/.pi/agent` (or `PI_LOGIN_HOME`), plus your default model | `PI_MODEL`, `PI_BIN` |
 | omp | `config.yml`, `models.yml` and a backup of `agent.db` from `~/.omp/agent` (or `OMP_LOGIN_HOME`) | `OMP_BIN`, `SQLITE_BIN` |
 | Codex | `auth.json` copied from `~/.codex` (or `CODEX_AUTH_HOME`), and the provider its `config.toml` chooses (`model_provider` and that provider's table, read with Python 3.11 or later, `PYTHON_BIN`), so a provider with its own auth command works without `auth.json`. KeyScribe reaches Codex only through its shared app server, so a Codex that starts none fails setup saying so | `CODEX_MODEL`, `CODEX_BIN` |
+| OpenCode | No login for the default free model; `OPENCODE_CONFIG_FILE` can supply the `providers` from an OpenCode 2 `opencode.json` | `OPENCODE_MODEL` (default `opencode/big-pickle`), `OPENCODE_BIN` |
 | bb | a second copy of `bb.app` (`BB_APP`), cloned into the scratch folder so it runs from a location of its own as a separate copy of bb does, and started on a scratch data folder, its own ports and its own Electron profile (bb runs one copy per profile, so without one it quits at once beside yours). The driver marks bb's first-run setup guide done, as for a scratch Ultimate home, since the guide covers the window. The run stops it with SIGKILL, never a quit, and keeps killing every process whose arguments or environment name its scratch folder until none is left, because a packaged bb installs a downloaded update into its app when it quits, and that app is yours; its threads run on Codex with a copy of your Codex login (`CODEX_AUTH_HOME`) in a scratch `CODEX_HOME`, and its Pi folder is scratch too, so nothing the scratch copy runs is recorded in your own Codex or omp history | `BB_MODEL` (default `gpt-6-luna`), `BB_APP` |
 | Ultimate | your Pi login, which Ultimate shares | `ULTIMATE_MODEL`, `ULTIMATE_BIN` |
 
@@ -129,6 +131,12 @@ A terminal agent runs in a private tmux server (`TMUX_BIN` names tmux), started 
 driver answers the screens a fresh setup shows (trust this folder, review hooks, an update notice) the way a person
 would. A screen it does not know fails setup with that screen in the failure bundle. If the agent drops the first
 Return while it loads, the driver presses Return again while the words are still in its prompt.
+
+OpenCode and the test instance share scratch XDG folders. Its background service uses a private port,
+and the driver stops it as well as the TUI. KeyScribe installs nothing in OpenCode; the run switches the
+host on before discovery, and the reinstall exercise does not apply. OpenCode auto-approves tool
+permissions only in runs that include the exercises that use the shell tool. A custom OpenAI-compatible
+provider in OpenCode 2 uses `package: "@opencode/ai/providers/openai-compatible"` and `settings.baseURL`.
 
 A driver offers `window` when its conversation can be put in a window of its own: show it there, report whether a
 focused window shows it and what its message box holds, and add text to that box. bb's is its app window; a terminal
@@ -146,7 +154,7 @@ window its app can open again on its own (`reopens`, bb) runs the exercise for o
 also declares what its agent does with a take named to it while it is behind and its box holds a draft
 (`takeBehindDraft`): keeps it, saying so, or sends it alone; and what it does with a take while it is in front and
 its box holds a draft (`takeInFrontOfDraft`): sends the two joined, or sends the take alone and leaves the draft
-(Codex, whose box KeyScribe can only send to, not add to). D10 fails when the agent does the other. A driver
+(Codex and OpenCode, whose boxes KeyScribe cannot add to). D10 fails when the agent does the other. A driver
 declares what its agent does with a take sent while it works (`busyTake`): it joins the running turn (the default),
 or it waits for that turn to end and the app says it is queued (Claude Code, which offers a plugin no way to add the
 user's own words to a running turn). D2 checks the declared one, and that the agent's last answer follows the take. A window
@@ -165,9 +173,10 @@ Stopping Ultimate closes its Chrome browsers and its server and fails, keeping t
 anywhere else. A driver whose agent's app can add its own note to a running turn (bb's notice that a child thread
 finished) offers `noteFromHost`, which R7 uses. One whose app can be
 made unreachable offers `server` to stop and start it (bb: its server is killed, then the scratch copy is started
-again on the same folder and ports; Ultimate: its server is stopped and started again on the same port and
-project). One whose running turn the user can stop offers `interrupt` (a terminal agent: Escape). bb's scratch threads run on a small model at a low reasoning level, since every exercise asks
-for one short reply.
+again on the same folder and ports; OpenCode: its scratch service restarts while the TUI stays open; Ultimate: its
+server is stopped and started again on the same port and project). One whose running turn the user can stop offers
+`interrupt` (Escape in a terminal agent, twice in OpenCode). bb's scratch threads run on a small model at a low
+reasoning level, since every exercise asks for one short reply.
 
 Exercises that copy something set the clipboard through the context (`clipboard.set`) inside `clipboard.keep`, which
 saves your clipboard first and restores it afterwards, through `clipboard.swift`. The `mark` it hands the exercise

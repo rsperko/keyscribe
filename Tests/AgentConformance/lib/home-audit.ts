@@ -6,6 +6,8 @@ import { basename, join } from "node:path"
 export const watchedInHome = [
   ".codex/config.toml",
   ".codex/hooks.json",
+  ".config/opencode/opencode.json",
+  ".config/opencode/opencode.jsonc",
   ".claude/settings.json",
   ".claude/plugins/installed_plugins.json",
   ".claude/plugins/known_marketplaces.json",
