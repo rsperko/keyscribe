@@ -179,6 +179,8 @@ extension Connection {
 
     public var configIssue: ConfigIssue? { configIssue(permits: { _ in true }) }
 
+    public var lacksRewriteModel: Bool { configIssue == .missingModel }
+
     public func configIssue(permits: (Connection) -> Bool, hasSpeechModel: Bool = false) -> ConfigIssue? {
         guard permits(self) else { return .notPermitted }
         let model = model.trimmingCharacters(in: .whitespacesAndNewlines)

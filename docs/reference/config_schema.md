@@ -67,7 +67,7 @@
 - **Check the folder from a terminal** with `<app>/Contents/MacOS/KeyScribe --check-config` (honors
   `--config-dir`). It loads every file the way the app does and prints each file it cannot read, each key
   nothing reads, each trigger phrase or routing pattern that can never match, each enabled mode whose
-  `[ai_rewrite]` connection is missing, and each shortcut another mode already uses
+  `[ai_rewrite]` connection is missing or has no model, and each shortcut another mode already uses
   (`TriggerKeyConflicts`; a press made on the way into another mode's chord is a technique note, not a
   problem), or `OK`; any problem exits non-zero. It writes nothing, and a missing folder is
   a failure.
@@ -976,7 +976,7 @@ menu bar).
 The template catalog defaults (`enabled = false` in the catalog, `polish`/`edit-selection` carrying
 Right-⌥/Right-⌘ and `email` carrying the "as an email" phrase) describe the mode a template
 materializes into: materializing sets `enabled = true`, drops any trigger already held by an enabled
-mode, and prefills the connection when exactly one exists. `message`, `ai-prompt`, `code`, `markdown`,
+mode, and prefills the connection when exactly one has a rewrite model. `message`, `ai-prompt`, `code`, `markdown`,
 and `shell` are added from the gallery/menu when the user wants them.
 
 The **Direct** system mode (`_direct`, shown to users as **"Plain Dictation"**) works with zero

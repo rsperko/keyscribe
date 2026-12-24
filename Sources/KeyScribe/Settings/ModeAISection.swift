@@ -215,12 +215,8 @@ struct ModeAISection: View {
     }
 
     private var aiServiceIssueText: String? {
-        guard mode.enabled, let rewrite = mode.aiRewrite else { return nil }
-        if rewrite.connection.isEmpty { return "Choose an AI service for this enabled mode." }
-        if !connections.contains(where: { $0.id == rewrite.connection }) {
-            return "The selected AI service no longer exists."
-        }
-        return nil
+        guard mode.enabled else { return nil }
+        return mode.rewriteServiceIssue(in: connections)?.message
     }
 
     private var unusedFragmentIds: [String] {
@@ -286,5 +282,30 @@ struct ModeAISection: View {
         var updated = mode
         updated.aiRewrite = rewrite
         onUpdate(updated)
+    }
+}
+
+extension Mode.RewriteServiceIssue {
+    var summary: String {
+        switch self {
+        case .notChosen: "Needs AI service"
+        case .missing: "AI service missing"
+        case .noModel: "No rewrite model"
+        }
+    }
+
+    var menuReason: String {
+        switch self {
+        case .notChosen, .missing: "needs an AI service"
+        case .noModel: "needs a rewrite model"
+        }
+    }
+
+    var message: String {
+        switch self {
+        case .notChosen: "Choose an AI service for this enabled mode."
+        case .missing: "The selected AI service no longer exists."
+        case .noModel: "The selected AI service has no rewrite model. Choose one in AI Services, or select another service."
+        }
     }
 }

@@ -1481,7 +1481,8 @@ the source checkout.
 
 The modes listed under `Next Dictation` are the user's enabled dictation modes. **Agent** is listed only when an
 agent is connected and the agent bridge is available, as **Read Agent Replies Aloud** is; Settings ▸ Modes always
-shows it. A fresh install shows **Plain Dictation** (the Direct floor, with no rewrite, on Fn), and **Agent** (no
+shows it. A mode whose rewrite cannot run is listed but disabled, with the reason after its name (“needs an AI
+service”, or “needs a rewrite model” when its service has none). A fresh install shows **Plain Dictation** (the Direct floor, with no rewrite, on Fn), and **Agent** (no
 shortcut by default) once an agent is connected. First AI
 setup materializes and connects the two headline rewrite modes (Cleanup and Edit Selection); the other
 starters stay available in the Modes pane's **Add Mode…** template chooser. Templates are reusable, so
@@ -1517,7 +1518,8 @@ glance and can show simultaneously:
   *Wired to:* a malformed config, any missing required permission, an **unusable active STT model**
   (deleted out from under us), a **mode whose shortcut can never fire** (another mode claims the same
   press written a different way, so shadowing drops this one), and the AI checks — a **dangling
-  connection** (a mode names a deleted connection), a **structurally misconfigured connection** (no
+  connection** (a mode names a deleted connection), a mode whose rewrite uses a **service with no rewrite
+  model** (one set up only for cloud speech), a **structurally misconfigured connection** (no
   model, or OpenAI-compatible with no base URL, or token-command auth with no command), and a **failed
   Test Connection**. The
   **`Settings…` menu item carries a matching red dot** while any of these hold, so opening the menu
@@ -2241,7 +2243,9 @@ sections:
    examples, the order they apply in, that they win over the mode's own instruction when the two conflict,
    and that editing one changes it for every mode that uses it. The service row's caption follows the
    choice: with no service it says no text is sent for rewriting (or, for an answer mode, that nothing is
-   sent and a service is needed to answer).
+   sent and a service is needed to answer). In an enabled mode, a rewrite with no service chosen, one that no
+   longer exists, or one with no rewrite model (set up only for cloud speech) shows an `IssueText` above that
+   row, and the summary's **Text goes** line and the mode's row in the list say so.
 6. **Data sent with AI** — visible only after AI rewrite is enabled. Privacy and context are
    mutually exclusive by design; the UI makes the tradeoff explicit before allowing either. While a cloud
    speech model is current, the redaction switch's caption adds “This hides text only; your voice is sent
@@ -2544,7 +2548,7 @@ master/detail conversation list. Its everyday view is, in order:
    that, when open, shows **Words**, **Rewrite instructions before sending** (an optional AI rewrite with its
    **Rewrite service** and instruction), **Data sent with AI** (best-effort redaction of that rewrite request,
    only while a rewrite is set), and **History** (**Do not save this mode in history**). It opens by itself
-   when the rewrite's service is missing.
+   when the rewrite's service is missing or has no rewrite model.
 
 Until any integration is set up (no connector setup enrolled and no host turned on),
 **Connections** comes before **Where instructions go**, since setting
@@ -2694,7 +2698,7 @@ even if its state has since ended.
 **Summary service** picks **None** or one of the saved AI services, used for summaries and for describing a Pi prompt. No
 service is ever chosen for the user. With **None**, a short finished reply is still read as it is, a longer one is
 announced as "Replied. Open the conversation for the result.", and a Pi or bb prompt is said by its kind as above; the row's caption
-says so. A chosen service that no longer exists is an `IssueText`, and a longer reply
+says so. A chosen service that no longer exists or has no rewrite model is an `IssueText`, and a longer reply
 is then spoken as unavailable. With no saved services, an advisory saying summaries need one and what plays without it,
 and **Open AI Services**, take its place. While a service is chosen, the row's caption
 states the data boundary in one line, naming the service ("Long replies, the dictation they answer, and waiting

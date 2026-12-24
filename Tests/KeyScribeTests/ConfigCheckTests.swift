@@ -111,6 +111,27 @@ struct ConfigCheckTests {
         #expect(result.lines.contains { $0.contains("modes/commit-message.toml") && $0.contains("nowhere") })
     }
 
+    @Test func aModeWiredToAServiceWithNoRewriteModelFails() throws {
+        let mode = commitMode + """
+
+            [ai_rewrite]
+            connection = "speech"
+            prompt = "Format this as a git commit message."
+            """
+        let connections = """
+            schema_version = 1
+
+            [[connection]]
+            id = "speech"
+            provider = "openai"
+            model = ""
+            key_ref = "keyscribe.llm.speech"
+            """
+        let result = run(try supportDir(modes: ["commit-message": mode], connections: connections))
+        #expect(result.status != 0)
+        #expect(result.lines.contains { $0.contains("modes/commit-message.toml") && $0.contains("speech") && $0.contains("model") })
+    }
+
     @Test func aDisabledModeWithoutAConnectionPassesLikeInTheApp() throws {
         let mode = """
             schema_version = 2

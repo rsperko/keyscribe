@@ -1506,8 +1506,8 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
             config.modes, agentConnected: agentRuntime != nil && settingsController.agents.hasAnyConnection)
         let automatic = modes.first { $0.id == Mode.directId } ?? modes.first
         var inertReasons: [String: String] = [:]
-        for mode in modes where connectionUnavailable(for: mode) {
-            inertReasons[mode.id] = "needs an AI service"
+        for mode in modes {
+            inertReasons[mode.id] = mode.rewriteServiceIssue(in: config.connections.connections)?.menuReason
         }
         menu.setModes(
             modes, automaticName: automatic?.name, overrideName: controller.nextModeOverrideID,
@@ -1541,7 +1541,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
                 connection.configIssue(permits: AIServiceCatalog.permits,
                                        hasSpeechModel: settings.stt.cloudModels.contains { $0.connection == connection.id }) != nil
             },
-            modeNeedsAIService: modes.contains { connectionUnavailable(for: $0) },
+            modeNeedsAIService: modes.contains { $0.rewriteServiceIssue(in: config.connections.connections) != nil },
             modeUsesFailedConnection: modes.contains { usesFailedConnection($0, failed: failedConnectionIds) },
             // Every enabled mode, NOT the currently-claimable set: this badge describes the CONFIG, so it
             // must not blink on and off as the user switches apps.
@@ -1549,10 +1549,6 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
                 shadowed: shadowedHotkeyIds(in: config.modes.filter(\.enabled))),
             modeTriggerUnreachable: TriggerKeyConflicts.hasUnreachableTrigger(in: config.modes) || config.voiceCommandsShutOut,
             agentConnectionFailed: settingsController?.agents.hasError ?? false)
-    }
-
-    private func connectionUnavailable(for mode: Mode) -> Bool {
-        mode.lacksConnection(in: config.connections)
     }
 
     // The mode is wired to an AI connection whose last Test Connection failed — the mode itself won't

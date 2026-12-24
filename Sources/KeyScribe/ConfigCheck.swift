@@ -33,10 +33,13 @@ enum ConfigCheck {
                     problems.append("\(file) — shortcut \(trigger.key) is also another mode's, so it never starts Voice Commands")
                 }
             }
-            if mode.lacksConnection(in: config.connections), let rewrite = mode.aiRewrite {
-                problems.append(rewrite.connection.isEmpty
-                    ? "\(file) — [ai_rewrite] names no connection"
-                    : "\(file) — [ai_rewrite] connection \"\(rewrite.connection)\" is not in \(ConnectionStore.fileName)")
+            if let issue = mode.rewriteServiceIssue(in: config.connections.connections), let rewrite = mode.aiRewrite {
+                let detail = switch issue {
+                case .notChosen: "[ai_rewrite] names no connection"
+                case .missing: "[ai_rewrite] connection \"\(rewrite.connection)\" is not in \(ConnectionStore.fileName)"
+                case .noModel: "[ai_rewrite] connection \"\(rewrite.connection)\" has no model in \(ConnectionStore.fileName)"
+                }
+                problems.append("\(file) — \(detail)")
             }
             if let conflict = TriggerKeyConflicts.conflict(for: mode, in: registered), let effect = effect(of: conflict.kind) {
                 problems.append("\(file) — shortcut \(conflict.triggerKey) \(effect) \"\(conflict.modeName)\" (\(conflict.key))")

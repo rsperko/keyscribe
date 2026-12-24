@@ -72,4 +72,16 @@ struct ModeTemplateTests {
             template: template, existing: [], connections: [connection("a"), connection("b")])
         #expect(two.mode.aiRewrite?.connection == "")
     }
+
+    @Test func aSpeechOnlyServiceIsNeverPrefilled() {
+        let template = ModeStore.templates().first { $0.id == "polish" }!
+        var speech = connection("speech")
+        speech.model = ""
+        let alone = ModeTemplateInstantiation.materialize(template: template, existing: [], connections: [speech])
+        #expect(alone.mode.aiRewrite?.connection == "")
+
+        let beside = ModeTemplateInstantiation.materialize(
+            template: template, existing: [], connections: [speech, connection("a")])
+        #expect(beside.mode.aiRewrite?.connection == "a")
+    }
 }
