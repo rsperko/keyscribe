@@ -9,6 +9,11 @@ This overrides the Conventional Commits line: the commit subject is a plain sent
 user-visible behaviour, with no type prefix (`feat:`, `fix:`), and the commit carries no AI references or trailers.
 Never add code comments; `make check-diff` rejects them.
 
+## What you report
+
+- Give figures per model or item; say "all match" only when each one was checked (#42/67279). Keep a cause exactly as
+  uncertain as its source: a log line that fits a cause doesn't confirm it (#42/69562).
+
 ## Running the app on Rick's Mac
 
 - The clipboard is Rick's: save everything on it (every type, not only `pbpaste` text) before anything writes it

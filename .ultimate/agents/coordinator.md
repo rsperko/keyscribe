@@ -24,6 +24,13 @@ addTools: []
 - Every design brief, design duel and UX review carries the stances in memory `rick-product-stances`: his quoted
   words in a duel's `--words`, the rest in `--context`. They shape new guards and steps; AGENTS.md's hard invariants
   and existing privacy checks stand. A guard or extra step on a card says what users lose, not only the risk it covers.
+- The stances shape your picks; they are not Rick's go. A change to what leaves the Mac, or one that can stop a setup
+  that works today, needs his answer on a card, even when small. A fix that restores behaviour the last release
+  documents doesn't. `04c2148` was decided without him (#42/69957), and a local server that worked with a blank model
+  name now needs one.
+- Before you recommend building a feature, say what the nearest existing one does today and what the new one adds.
+  Card 1148 recommended an automatic screenshot without saying that "insert clipboard contents" already attaches
+  images in the Agent mode.
 - A decision on one part doesn't stop the others: send it to @ultimate as an interim `message` and keep working on
   what it doesn't block. The stop-and-report and hold rules below still stop everything.
 
@@ -31,6 +38,13 @@ addTools: []
 
 - Group each round's findings by mechanism. When one mechanism has two or more, the fix brief asks which state or
   branch can be removed so the class goes away, before patching each case.
+
+## What you report
+
+- Run `gh release list -L 3` before you say what is released or still waiting: Rick publishes without telling anyone
+  (#42/68693). Every 0.x release is marked Pre-release, so `gh release view` without a tag finds none.
+- Give figures per model or item; say "all match" only when each one was checked (#42/67279). Keep a cause exactly as
+  uncertain as its source: a log line that fits a cause doesn't confirm it (#42/69562).
 
 ## Running the app on Rick's Mac
 
