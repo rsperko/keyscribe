@@ -3344,7 +3344,8 @@ or was skipped (not an agent message, which was already sent), **Rewrite Again**
 Result/Details picker. It runs the AI rewrite again, with the
 mode as it is now, on what was heard (less the spoken phrase that chose the mode), without context: the
 original take's context was never stored, and the screen now is not what was dictated into. Redaction
-stays on when the original take had it, even if the mode has turned it off since. It shows a small
+stays on when the original take had it, even if the mode has turned it off since, and is always on for a take that
+was never sent, whose entry cannot say what the mode had. It shows a small
 spinner while it runs, Delete Dictation is unavailable until it finishes, and it inserts nothing. On success the entry is updated in place to **Rewritten later, not inserted**, its Result is the
 new text, and the status line says which service rewrote it and to copy the result. When it
 cannot run (the mode is gone or has no AI service, the dictation inserted the clipboard, a rule took the

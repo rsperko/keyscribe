@@ -138,6 +138,7 @@ struct RewriteRecordWiringTests {
         _ = await sink.drained(through: usage)
         check(row, history.entries(), controller.hud.lastPresented, sink.takes, controller.lastRecord)
         #expect(model.requested.hasFired == path.cloud)
+        if path == .used { #expect(await waitFor { model.preconnected.hasFired }) }
         if path.unsent { #expect(!model.preconnected.hasFired) }
         let fallback: FallbackReason? = row.divert ? .accessibilityDenied : path == .password ? .secureField : nil
         #expect(delivery == (path.delivered ? fallback.map { .clipboardFallback(reason: $0) } ?? .insert : nil))

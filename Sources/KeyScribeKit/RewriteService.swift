@@ -101,7 +101,9 @@ public actor RewriteService {
         return (error as? RewriteFailureReporting)?.rewriteFailureReason ?? genericFailureReason
     }
 
-    public nonisolated func refusal(of connection: Connection, reply: ReplyKind) -> String? {
+    public static func refusal(
+        of connection: Connection, permits: (Connection) -> Bool, reply: ReplyKind
+    ) -> String? {
         let refusal: String
         if !permits(connection) {
             refusal = "This AI service isn't available in this app"
@@ -121,7 +123,7 @@ public actor RewriteService {
         // text; the caller's restore pass unwinds it. `allowedTokens` are minted outside payload.text
         // (selection-mode instruction redaction) — never required.
         let localText = payload.text
-        if let refusal = refusal(of: connection, reply: reply) {
+        if let refusal = Self.refusal(of: connection, permits: permits, reply: reply) {
             return .localFallback(localText: localText, reason: refusal, received: nil)
         }
         let base = prompt ?? PromptAssembler.assemble(inputs)

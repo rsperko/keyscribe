@@ -541,7 +541,7 @@ final class SpokenResultOutput {
     }
 
     private func summaryService(_ settings: SpokenResultSettings) -> Connection? {
-        connection(settings.connection).flatMap { permits($0) && !$0.lacksRewriteModel ? $0 : nil }
+        connection(settings.connection).flatMap { RewriteService.refusal(of: $0, permits: permits, reply: .rewrite) == nil ? $0 : nil }
     }
 
     private func summary(of request: SpokenResult.Request, connection: Connection, handle: String, deadline: Double) async -> Summary {

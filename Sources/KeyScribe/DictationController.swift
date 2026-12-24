@@ -2391,7 +2391,7 @@ final class DictationController {
         guard let connection = connection(for: mode) else {
             return .unavailable("\(mode.name) has no AI service now.")
         }
-        if entry.redaction { mode.commands.privacy = true }
+        if entry.redaction || !entry.cloudInvolved { mode.commands.privacy = true }
         let heard = entry.modeChoice == .spokenPhrase
             ? entry.routedPhrase.map { ModeResolver.strippingRoutingPhrase($0, from: entry.heard) } ?? entry.heard
             : entry.heard

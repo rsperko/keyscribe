@@ -40,11 +40,11 @@ struct RewriteAgainTests {
     }
 
     private func entry(
-        heard: String, mode: String = "Email", redaction: Bool = false, routedPhrase: String? = nil
+        heard: String, mode: String = "Email", sent: Bool = true, redaction: Bool = false, routedPhrase: String? = nil
     ) -> HistoryEntry {
         HistoryEntry(
             id: "take", timestamp: Date(), modeName: mode, heard: heard, result: heard, outcome: .localFallback,
-            cloudInvolved: true, redaction: redaction, contextCategories: [],
+            cloudInvolved: sent, redaction: redaction, contextCategories: [],
             modeChoice: routedPhrase == nil ? .triggerKey : .spokenPhrase, routedPhrase: routedPhrase)
     }
 
@@ -127,6 +127,18 @@ struct RewriteAgainTests {
         #expect(text.contains("bob@example.com"))
         let user = await llm.users.first ?? ""
         #expect(!user.contains("bob@example.com"))
+    }
+
+    @Test func aTakeThatWasNeverSentIsRedactedWhateverTheModeSaysNow() async {
+        let llm = UpperLLM()
+        let controller = makeController(mode: mode(), llm: llm) {}
+        guard case .rewritten(let text, let details) = await controller.rewriteAgain(
+            entry(heard: "email bob@example.com today", sent: false)) else {
+            Issue.record("expected a rewrite"); return
+        }
+        #expect(details.redaction)
+        #expect(text.contains("bob@example.com"))
+        #expect(await llm.users.first?.contains("bob@example.com") == false)
     }
 
     @Test func theSpokenPhraseThatChoseTheModeIsNotSentAsContent() async {
