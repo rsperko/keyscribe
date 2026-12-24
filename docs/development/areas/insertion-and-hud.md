@@ -51,9 +51,15 @@ Read before changing text insertion, pasteboard capture or restore, selection ca
   renders a promised flavor (a large image, typically) only when it is read, and macOS offers no bounded or
   cancellable read, so a read in the app blocks the main thread, and with it the HUD and every hotkey, for the
   whole render. `PasteboardSnapshot.read` runs `PasteboardReader`: a copy of the app binary started with
-  `--read-pasteboard`, which reads the named pasteboard, sends its `changeCount` and plain text first and then
-  every flavor, and is killed at the deadline (`readBudgetSeconds`, 1 s: it overlaps transcription for a take;
-  a paste whose prefetch got nothing reads once more, so a declined paste waits at most two budgets). Both reads keep the same number of flavor bytes
+  `--read-pasteboard`, which sends a `ready` frame before touching `NSPasteboard`, then reads the named pasteboard,
+  sends its `changeCount` and plain text first and then every flavor, and is killed if startup outlasts its startup
+  budget (`defaultStartupBudgetSeconds`, 5 s, or the caller's read budget if longer) or if reading after `ready`
+  outlasts `readBudgetSeconds` (1 s: it overlaps transcription for a take; a paste whose prefetch got nothing reads
+  once more, so a declined paste waits at most two budgets). Separating startup from the read budget keeps cold
+  launches under memory pressure from burning the 1 s read budget before `serve` even runs: on an 8 GB Apple Silicon
+  Mac with clean pages evicted after ~100 s idle, launching the 47 MB binary incurred ~2,100 major page faults and
+  took 0.28–0.47 s at rest and >1.0 s under Parakeet Ultra memory pressure (measured 2026-12-22), killing the child
+  before frame 1 on both prefetch and insert. Both reads keep the same number of flavor bytes
   (`maxSnapshotBytes`), so the in-process read, the fallback for a child that cannot start, keeps what the child
   would: a 26.6 MB TIFF alone on the clipboard was emptied by a paste while the child kept a smaller cap (downstream,
   2026-11-27), and an image-only clipboard of over 8 MB read in the app was emptied (downstream, 2026-11-30), which the
@@ -74,7 +80,7 @@ Read before changing text insertion, pasteboard capture or restore, selection ca
   keep, not what a later restore did, which is still true when the user copies something newer first. A
   selection capture's restored snapshot, kept for the next paste, holds only what it put back, so that paste
   reports nothing again. A restore whose full write is refused, which also falls
-  back to the text, happens after the take ends and is not reported. A read that got nothing in time (the owner is slow to render even its plain text) returns
+  back to the text, happens after the take ends and is not reported. A read that got nothing in time (the owner is slow to render even its plain text, or the child never started within the startup budget) returns
   nil and the paste is declined, keeping the user's clipboard; the words stay for Paste last dictation. Even a
   plain-text-only clipboard goes to the child: its types say nothing about whether its text is already rendered
   (`aSlowPlainTextOnlyClipboardIsReadInTheChildToo`). A full read through the child took 0.02 s, a 4 MB PNG
@@ -84,7 +90,9 @@ Read before changing text insertion, pasteboard capture or restore, selection ca
   read. The child also ends itself after `childLifetimeSeconds` in case the app is gone. Tests:
   `aSlowImageInAnotherAppIsRenderedForTheChild` (a JXA script in its own process is the slow source; a
   slow provider in the test process would render on the test's own main thread),
-  `aSourceSlowerThanTheDeadlineKeepsOnlyItsPlainText`, `aSlowPlainTextGivesNothingToRestore`. Other clipboard
+  `aSourceSlowerThanTheDeadlineKeepsOnlyItsPlainText`, `aSlowPlainTextGivesNothingToRestore`,
+  `aSlowHelperStartStillGetsItsFullReadBudget`, `aSlowHelperStartAndSlowImageStillKeepsPlainText`,
+  `aHelperThatNeverStartsTimesOutAtTheStartupBudget`, `framesHandleEveryStateAndEventOrdering`. Other clipboard
   reads (the Agent mode's spoken "clipboard", `currentClipboardText`) still read in the app.
 - **One clipboard transaction at a time.** `TextInserter.exclusively` serializes every clipboard snapshot: a
   paste holds it from its snapshot through the ⌘V and the registered restore, a selection capture through its
