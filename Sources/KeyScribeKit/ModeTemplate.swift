@@ -28,9 +28,10 @@ public enum ModeTemplateInstantiation {
         // live shortcut (generalizes `fnIsFree`); stored keys are canonical, compared case-insensitively.
         let taken = Set(existing.filter(\.enabled).flatMap { $0.triggerKeys.map { $0.key.lowercased() } })
         mode.triggerKeys = mode.triggerKeys.filter { !taken.contains($0.key.lowercased()) }
-        // Prefill the rewrite connection only when the choice is unambiguous (exactly one exists).
-        if mode.aiRewrite != nil, connections.count == 1 {
-            mode.aiRewrite?.connection = connections[0].id
+        // Prefill the rewrite connection only when the choice is unambiguous (exactly one can rewrite).
+        let rewriters = connections.filter { !$0.lacksRewriteModel }
+        if mode.aiRewrite != nil, rewriters.count == 1 {
+            mode.aiRewrite?.connection = rewriters[0].id
         }
         if existing.contains(where: { $0.id == template.id }) {
             mode.id = ModeStore.newID(for: template.name, existing: existing.map(\.id))

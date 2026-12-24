@@ -1481,7 +1481,8 @@ the source checkout.
 
 The modes listed under `Next Dictation` are the user's enabled dictation modes. **Agent** is listed only when an
 agent is connected and the agent bridge is available, as **Read Agent Replies Aloud** is; Settings ▸ Modes always
-shows it. A fresh install shows **Plain Dictation** (the Direct floor, with no rewrite, on Fn), and **Agent** (no
+shows it. A mode whose rewrite cannot run is listed but disabled, with the reason after its name (“needs an AI
+service”, or “needs a rewrite model” when its service has none). A fresh install shows **Plain Dictation** (the Direct floor, with no rewrite, on Fn), and **Agent** (no
 shortcut by default) once an agent is connected. First AI
 setup materializes and connects the two headline rewrite modes (Cleanup and Edit Selection); the other
 starters stay available in the Modes pane's **Add Mode…** template chooser. Templates are reusable, so
@@ -2244,7 +2245,7 @@ sections:
    choice: with no service it says no text is sent for rewriting (or, for an answer mode, that nothing is
    sent and a service is needed to answer). In an enabled mode, a rewrite with no service chosen, one that no
    longer exists, or one with no rewrite model (set up only for cloud speech) shows an `IssueText` above that
-   row, and the mode's row in the list says so.
+   row, and the summary's **Text goes** line and the mode's row in the list say so.
 6. **Data sent with AI** — visible only after AI rewrite is enabled. Privacy and context are
    mutually exclusive by design; the UI makes the tradeoff explicit before allowing either. While a cloud
    speech model is current, the redaction switch's caption adds “This hides text only; your voice is sent

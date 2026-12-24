@@ -474,13 +474,6 @@ public struct Mode: Codable, Equatable, Sendable, Identifiable {
         return categories
     }
 
-    public func lacksConnection(in connections: ConnectionSet) -> Bool {
-        switch rewriteServiceIssue(in: connections.connections) {
-        case .notChosen, .missing: true
-        case .noModel, nil: false
-        }
-    }
-
     public enum RewriteServiceIssue: Equatable, Sendable {
         case notChosen
         case missing
@@ -491,7 +484,7 @@ public struct Mode: Codable, Equatable, Sendable, Identifiable {
         guard let aiRewrite else { return nil }
         guard !aiRewrite.connection.isEmpty else { return .notChosen }
         guard let connection = connections.first(where: { $0.id == aiRewrite.connection }) else { return .missing }
-        return connection.configIssue == .missingModel ? .noModel : nil
+        return connection.lacksRewriteModel ? .noModel : nil
     }
 
     public var invalidRoutingPatternFields: [String] {

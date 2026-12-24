@@ -294,6 +294,13 @@ extension Mode.RewriteServiceIssue {
         }
     }
 
+    var menuReason: String {
+        switch self {
+        case .notChosen, .missing: "needs an AI service"
+        case .noModel: "needs a rewrite model"
+        }
+    }
+
     var message: String {
         switch self {
         case .notChosen: "Choose an AI service for this enabled mode."
