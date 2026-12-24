@@ -15,6 +15,12 @@ struct SystemTerminalFactsTests {
         #expect(parsed.environment == ["HERDR_SOCKET_PATH": "/s=1.sock"])
     }
 
+    @Test func terminalCommandsRunInAUTF8LocaleSoTmuxKeepsTheTabsBetweenItsFields() {
+        let locale = ["/bin/sh", "-c", "printf %s \"$LC_ALL\""]
+        #expect(SystemTerminalFacts(environmentKeys: []).run(locale).output == "en_US.UTF-8")
+        #expect(TerminalTitleReader.outputOnly(locale).output == "en_US.UTF-8")
+    }
+
     @Test func truncatedProcessArgumentsAreUnreadableNotEmpty() {
         #expect(SystemTerminalFacts.parse(procargs: [1, 0], keeping: []) == nil)
         #expect(SystemTerminalFacts.parse(procargs: [], keeping: []) == nil)

@@ -250,8 +250,10 @@ struct SystemTerminalFacts: TerminalFacts {
         return read ? false : nil
     }
 
+    static let commandEnvironment = ProcessInfo.processInfo.environment.merging(["LC_ALL": "en_US.UTF-8"]) { $1 }
+
     func run(_ argv: [String]) -> (status: Int32, output: String) {
-        let (status, output) = ToolCLI.run(argv, timeout: 3)
+        let (status, output) = ToolCLI.run(argv, timeout: 3, environment: Self.commandEnvironment)
         return (status, output)
     }
 
