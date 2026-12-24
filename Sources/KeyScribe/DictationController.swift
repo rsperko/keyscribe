@@ -2383,7 +2383,8 @@ final class DictationController {
 
     // Asked for from History, after the take is over: no HUD, no insertion, and no context, since the
     // original take's context is never stored and today's screen is not what was dictated into. Redaction
-    // stays on when the original take had it, even if the mode has turned it off since.
+    // stays on when the original take had it, even if the mode has turned it off since, and is always on
+    // for a take that was never sent, whose entry cannot say what the mode had.
     func rewriteAgain(_ entry: HistoryEntry) async -> RewriteAgain {
         guard var mode = plan.modes.first(where: { $0.name == entry.modeName }) else {
             return .unavailable("No mode is named \u{201C}\(entry.modeName)\u{201D} now.")
