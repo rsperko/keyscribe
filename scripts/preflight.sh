@@ -46,6 +46,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.."
 REPO_ROOT="$PWD"
+RUN_STARTED="$(date +%s)"
 
 MODE="release"; PHASE="full"
 ONLY=""; FORCE_ALL=0; FORCE_LIST=""; LIST_ONLY=0; RESET=0
@@ -273,7 +274,7 @@ guard a-cheatsheet "$(sig_source)" chk_a_cheatsheet
 chk_a_release_tools() {
   # The version math picks the tag this release ships under, and the feed it writes reaches every install.
   if timeout --foreground 60 make -C "$REPO_ROOT" test-release-tools >/tmp/preflight-release-tools.log 2>&1; then
-    result pass "release tools — version bumps and the update feed"
+    result pass "release tools — version bumps, the update feed, and the sleep note"
   else
     tail -20 /tmp/preflight-release-tools.log
     result fail "release tools — see /tmp/preflight-release-tools.log"
@@ -777,6 +778,10 @@ if [ "$SOURCE_SIG" != "$CURRENT_SOURCE_SIG" ] || [ "$ARTIFACT_SIG" != "$CURRENT_
 fi
 printf '  %s passed (%s cached, %s overridden) · %s failed · %s skipped\n' \
   "$PASSED" "$CACHED" "$OVERRIDDEN" "$FAILED" "$SKIPPED"
+SLEEP_ARGS=("$RUN_STARTED")
+[ "$FAILED" -gt 0 ] && SLEEP_ARGS+=(--failed)
+SLEEP_NOTE="$(timeout 45 python3 -B "$REPO_ROOT/scripts/sleep_note.py" "${SLEEP_ARGS[@]}" 2>/dev/null)"
+[ -n "$SLEEP_NOTE" ] && info "$SLEEP_NOTE"
 
 # Any required check that is currently failing, or was never evaluated for this commit, blocks the stamp.
 if [ "$PHASE" = "pre" ]; then

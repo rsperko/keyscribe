@@ -210,9 +210,14 @@ protocol AudioPlaying: AnyObject {
 
 @MainActor
 final class WAVPlayer: NSObject, AudioPlaying, AVAudioPlayerDelegate {
+    private let start: (AVAudioPlayer) -> Bool
     private var player: AVAudioPlayer?
     var onFinished: (() -> Void)?
     private(set) var lastPlaybackFailed = false
+
+    init(start: @escaping (AVAudioPlayer) -> Bool = { $0.play() }) {
+        self.start = start
+    }
 
     var isPlaying: Bool { player?.isPlaying ?? false }
     var current: AVAudioPlayer? { player }
@@ -223,7 +228,7 @@ final class WAVPlayer: NSObject, AudioPlaying, AVAudioPlayerDelegate {
         guard let player = try? AVAudioPlayer(data: audio) else { return false }
         self.player = player
         player.delegate = self
-        return player.play()
+        return start(player)
     }
 
     func stop() {

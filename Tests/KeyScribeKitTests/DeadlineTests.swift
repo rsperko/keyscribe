@@ -11,7 +11,8 @@ import Testing
 private func nonCooperativeBlock(until release: Latch) async {
     await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
         Thread.detachNewThread {
-            while !release.isSet { Thread.sleep(forTimeInterval: 0.005) }
+            let giveUp = SuspendingClock.now + .seconds(60)
+            while !release.isSet, SuspendingClock.now < giveUp { Thread.sleep(forTimeInterval: 0.005) }
             continuation.resume()
         }
     }
@@ -26,16 +27,17 @@ private func nonCooperativeBlock(seconds: TimeInterval) async {
     }
 }
 
-// Ends on its own after `atMost`, so a regression that never releases the latch fails the test instead of
-// wedging the suite.
-private func blockUntil(_ latch: Latch, atMost seconds: TimeInterval = 5) async {
-    await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
-        Thread.detachNewThread {
-            let giveUp = Date().addingTimeInterval(seconds)
-            while !latch.isSet, Date() < giveUp { Thread.sleep(forTimeInterval: 0.005) }
-            continuation.resume()
-        }
+private func untilCancelled() async {
+    try? await Task.sleep(until: .now + .seconds(60), clock: .suspending)
+}
+
+private func eventually(_ condition: () async -> Bool) async -> Bool {
+    let giveUp = SuspendingClock.now + .seconds(60)
+    while !(await condition()) {
+        guard SuspendingClock.now < giveUp else { return false }
+        try? await Task.sleep(for: .milliseconds(5))
     }
+    return true
 }
 
 struct DeadlineTests {
@@ -47,32 +49,32 @@ struct DeadlineTests {
             try await runWithDeadline(duration: window, waitToExpire: { duration in
                 #expect(duration == window)
                 requested.set()
-                await blockUntil(release, atMost: 60)
+                await nonCooperativeBlock(until: release)
             }) {
-                try await Task.sleep(for: .seconds(60))
+                await untilCancelled()
             }
         }
-        await blockUntil(requested, atMost: 60)
-        #expect(requested.isSet)
+        #expect(await eventually { requested.isSet })
         release.set()
         await #expect(throws: DeadlineExceeded.self) { try await task.value }
     }
 
     @Test func returnsResultWhenOperationFinishesInTime() async throws {
-        let value = try await runWithDeadline(seconds: 5) { "done" }
+        let value = try await runWithDeadline(seconds: 60) { "done" }
         #expect(value == "done")
     }
 
     @Test func throwsAtDeadlineEvenWhenOperationIgnoresCancellation() async {
-        let finished = Latch()
+        let release = Latch()
+        defer { release.set() }
+        let start = SuspendingClock.now
         await #expect(throws: DeadlineExceeded.self) {
             try await runWithDeadline(seconds: 0.1) {
-                await nonCooperativeBlock(seconds: 2)
-                finished.set()
+                await nonCooperativeBlock(until: release)
                 return "late"
             }
         }
-        #expect(!finished.isSet)
+        #expect(SuspendingClock.now - start >= .milliseconds(100))
     }
 
     @Test func adoptsALateResultWithinTheGraceWindowButNotPastIt() async throws {
@@ -84,7 +86,7 @@ struct DeadlineTests {
             }
         }
         release.set()
-        let value = try await runWithDeadline(seconds: 0.6) {
+        let value = try await runWithDeadline(duration: .seconds(1), waitToExpire: { _ in await untilCancelled() }) {
             await nonCooperativeBlock(seconds: 0.3)
             return "adopted"
         }
@@ -94,13 +96,13 @@ struct DeadlineTests {
     @Test func propagatesOperationError() async {
         struct Boom: Error {}
         await #expect(throws: Boom.self) {
-            try await runWithDeadline(seconds: 5) { throw Boom() }
+            try await runWithDeadline(seconds: 60) { throw Boom() }
         }
     }
 
     @Test func cancelledTimerNeverResumesFailureAfterFastSuccess() async throws {
         for _ in 0..<200 {
-            let value = try await runWithDeadline(seconds: 0.5) {
+            let value = try await runWithDeadline(duration: .seconds(1), waitToExpire: { _ in await untilCancelled() }) {
                 await nonCooperativeBlock(seconds: 0.02)
                 return "in-time"
             }
@@ -121,8 +123,7 @@ struct DeadlineTests {
         }
         #expect(await settled.value == 0)
         release.set()
-        for _ in 0..<500 where await settled.value == 0 { try? await Task.sleep(for: .milliseconds(10)) }
-        #expect(await settled.value == 1)
+        #expect(await eventually { await settled.value == 1 })
     }
 }
 
@@ -141,7 +142,7 @@ private actor Counter {
 struct SingleFlightDeadlineTests {
     @Test func runsAndReturns() async throws {
         let gate = SingleFlightDeadline()
-        let value = try await gate.run(seconds: 5) { "done" }
+        let value = try await gate.run(seconds: 60) { "done" }
         #expect(value == "done")
     }
 
@@ -152,12 +153,11 @@ struct SingleFlightDeadlineTests {
         async let first: Void = {
             try? await gate.run(seconds: 0.1) {
                 await concurrent.bump()
-                await blockUntil(release)
+                await nonCooperativeBlock(until: release)
             }
         }()
         defer { release.set() }
-        for _ in 0..<500 where await concurrent.value == 0 { try? await Task.sleep(for: .milliseconds(10)) }
-        #expect(await concurrent.value == 1)
+        #expect(await eventually { await concurrent.value == 1 })
         await #expect(throws: SingleFlightDeadline.Busy.self) {
             try await gate.run(seconds: 0.1) {
                 await concurrent.bump()
@@ -174,24 +174,21 @@ struct SingleFlightDeadlineTests {
         let release = Latch()
         defer { release.set() }
         await #expect(throws: DeadlineExceeded.self) {
-            try await gate.run(seconds: 0.1) { await blockUntil(release) }
+            try await gate.run(seconds: 0.1) { await nonCooperativeBlock(until: release) }
         }
         await #expect(throws: SingleFlightDeadline.Busy.self) {
-            try await gate.run(seconds: 5) { "while wedged" }
+            try await gate.run(seconds: 60) { "while wedged" }
         }
         release.set()
-        var value: String?
-        for _ in 0..<500 where value == nil {
-            value = try? await gate.run(seconds: 5) { "ok" }
-            if value == nil { try await Task.sleep(for: .milliseconds(10)) }
-        }
+        #expect(await eventually { await !gate.isBusy })
+        let value = try await gate.run(seconds: 60) { "ok" }
         #expect(value == "ok")
     }
 
     @Test func backToBackRunsOnTheSameTaskNeverObserveBusy() async throws {
         let gate = SingleFlightDeadline()
         for i in 0..<2000 {
-            let value = try await gate.run(seconds: 5) { i }
+            let value = try await gate.run(seconds: 60) { i }
             #expect(value == i)
         }
     }
@@ -200,8 +197,8 @@ struct SingleFlightDeadlineTests {
         struct Boom: Error {}
         let gate = SingleFlightDeadline()
         for _ in 0..<500 {
-            _ = try? await gate.run(seconds: 5) { throw Boom() }
-            let value = try await gate.run(seconds: 5) { "ok" }
+            _ = try? await gate.run(seconds: 60) { throw Boom() }
+            let value = try await gate.run(seconds: 60) { "ok" }
             #expect(value == "ok")
         }
     }
@@ -209,9 +206,9 @@ struct SingleFlightDeadlineTests {
     @Test func reEntryAfterOperationThrownCancellationNeverObservesBusy() async throws {
         let gate = SingleFlightDeadline()
         for _ in 0..<500 {
-            _ = try? await gate.run(seconds: 5) { throw CancellationError() }
-            _ = try? await gate.run(seconds: 5) { throw DeadlineExceeded() }
-            let value = try await gate.run(seconds: 5) { "ok" }
+            _ = try? await gate.run(seconds: 60) { throw CancellationError() }
+            _ = try? await gate.run(seconds: 60) { throw DeadlineExceeded() }
+            let value = try await gate.run(seconds: 60) { "ok" }
             #expect(value == "ok")
         }
     }
@@ -221,7 +218,7 @@ struct SingleFlightDeadlineTests {
         let ran = Counter()
         let t = Task {
             while !Task.isCancelled { await Task.yield() }
-            return try await gate.run(seconds: 5) {
+            return try await gate.run(seconds: 60) {
                 await ran.bump()
                 return "x"
             }

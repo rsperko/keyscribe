@@ -26,7 +26,7 @@ struct HUDPositionPickerTests {
         init() {
             let defaults = ScratchDefaults.make()
             self.defaults = defaults
-            let hud = HUDController(defaults: defaults)
+            let hud = testHUD(defaults: defaults)
             self.hud = hud
             picker = HUDPositionPickerController(
                 currentAnchor: { hud.currentAnchor },

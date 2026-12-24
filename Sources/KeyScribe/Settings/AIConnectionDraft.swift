@@ -177,19 +177,10 @@ struct AIConnectionDraft: Equatable {
         return message
     }
 
-    // What the editor reports and enables: the draft's own fields plus whether this build offers the service
-    // at all, since a refused endpoint must not look testable.
-    private func draftIssue(permits: (Connection) -> Bool) -> Connection.ConfigIssue? {
-        connection(id: "draft", keyRef: "draft").configIssue(permits: permits)
-    }
-
     var canConnectForSetup: Bool {
         nameIssue == nil
             && modelIssue == nil
-            && baseURLIssue == nil
-            && tokenCommandIssue == nil
-            && apiKeyIssue == nil
-            && setupCredentialReady
+            && canFetchModelsForSetup
     }
 
     var nameIssue: UserInputValidation.Issue? { UserInputValidation.nameIssue(name) }
@@ -202,135 +193,74 @@ struct AIConnectionDraft: Equatable {
     }
     var apiKeyIssue: UserInputValidation.Issue? { UserInputValidation.secretIssue(apiKey) }
 
-    var canFetchModelsForSetup: Bool {
-        setupCredentialReady
-    }
+    var canFetchModelsForSetup: Bool { setupModelFetchBlocker == nil }
 
-    var setupModelFetchDisabledReason: String? {
-        guard !isFetchingModels, !canFetchModelsForSetup else { return nil }
-        return setupCredentialDisabledReason(action: "fetching models")
-    }
+    var setupModelFetchDisabledReason: String? { isFetchingModels ? nil : setupModelFetchBlocker }
 
-    var setupCredentialReady: Bool {
-        if provider == .openaiCompatible, baseURLIssue != nil { return false }
-        switch effectiveAuthMethod {
-        case .none:
-            return true
-        case .apiKey:
-            return hasUnsavedAPIKey
-        case .tokenCommand:
-            return !tokenCommand.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        }
-    }
-
-    func setupCredentialDisabledReason(action: String) -> String? {
-        let base = baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
-        if provider == .openaiCompatible, base.isEmpty {
-            return "Base URL is required before \(action)."
-        }
-        switch effectiveAuthMethod {
-        case .none:
-            return nil
-        case .apiKey:
+    private var setupModelFetchBlocker: String? {
+        if let blocker = endpointOrCommandBlocker(purpose: " before fetching models") { return blocker }
+        if let apiKeyIssue { return apiKeyIssue.message }
+        if effectiveAuthMethod == .apiKey, !hasUnsavedAPIKey {
             return provider == .openaiCompatible
-                ? "Enter an API key or choose No Auth before \(action)."
-                : "API key is required before \(action)."
-        case .tokenCommand:
-            return "Token command is required before \(action)."
-        }
-    }
-
-    func canFetchModelsInSettings(hasStoredKey: Bool, permits: (Connection) -> Bool) -> Bool {
-        if hasUnsavedAPIKey { return false }
-        if draftIssue(permits: permits) == .notPermitted { return false }
-        switch provider {
-        case .openaiCompatible:
-            guard baseURLIssue == nil else { return false }
-            switch effectiveAuthMethod {
-            case .none:
-                return true
-            case .apiKey:
-                return hasStoredKey
-            case .tokenCommand:
-                return !tokenCommand.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            }
-        case .openai, .anthropic, .gemini:
-            return hasStoredKey || effectiveAuthMethod == .tokenCommand
-        }
-    }
-
-    func canTestInSettings(hasStoredKey: Bool, permits: (Connection) -> Bool) -> Bool {
-        if hasUnsavedAPIKey || nameIssue != nil || modelIssue != nil || baseURLIssue != nil || tokenCommandIssue != nil || apiKeyIssue != nil || draftIssue(permits: permits) != nil { return false }
-        switch provider {
-        case .openaiCompatible:
-            switch effectiveAuthMethod {
-            case .none:
-                return true
-            case .apiKey:
-                return hasStoredKey
-            case .tokenCommand:
-                return !tokenCommand.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            }
-        case .openai, .anthropic, .gemini:
-            return hasStoredKey || effectiveAuthMethod == .tokenCommand
-        }
-    }
-
-    func modelFetchDisabledReasonInSettings(hasStoredKey: Bool, permits: (Connection) -> Bool) -> String? {
-        guard !isFetchingModels, !canFetchModelsInSettings(hasStoredKey: hasStoredKey, permits: permits) else { return nil }
-        if hasUnsavedAPIKey { return "Save the typed key before fetching models." }
-        switch draftIssue(permits: permits) {
-        case .notPermitted:
-            return "This AI service isn't available in this app."
-        case .missingBaseURL:
-            return "Base URL is required before fetching models."
-        case .invalidBaseURL:
-            return UserInputValidation.endpointIssue(baseURL)?.message
-        case .missingTokenCommand:
-            return "Token command is required before fetching models."
-        case .invalidTokenCommand:
-            return UserInputValidation.identifierIssue(tokenCommand, required: true)?.message
-        case .missingModel, .invalidModel, nil:
-            break
-        }
-        if let baseURLIssue { return baseURLIssue.message }
-        if provider == .openaiCompatible {
-            if effectiveAuthMethod == .apiKey && !hasStoredKey {
-                return "Save an API key or choose No Auth before fetching models."
-            }
-        } else if effectiveAuthMethod == .apiKey && !hasStoredKey {
-            return "Save an API key before fetching models."
+                ? "Enter an API key or choose No Auth before fetching models."
+                : "API key is required before fetching models."
         }
         return nil
     }
 
-    func testDisabledReasonInSettings(hasStoredKey: Bool, permits: (Connection) -> Bool) -> String? {
-        if hasUnsavedAPIKey { return "Typed key is not saved yet." }
-        switch draftIssue(permits: permits) {
-        case .notPermitted:
-            return "This AI service isn't available in this app."
-        case .missingModel:
-            return "Model ID is required."
-        case .missingBaseURL:
-            return "Base URL is required."
-        case .invalidBaseURL:
-            return UserInputValidation.endpointIssue(baseURL)?.message
-        case .missingTokenCommand:
-            return "Token command is required."
-        case .invalidTokenCommand:
-            return UserInputValidation.identifierIssue(tokenCommand, required: true)?.message
-        case .invalidModel:
-            return UserInputValidation.identifierIssue(model, required: true)?.message
-        case nil:
-            break
+    private func endpointOrCommandBlocker(purpose: String) -> String? {
+        if let baseURLIssue {
+            return baseURLIssue == .empty ? "Base URL is required\(purpose)." : baseURLIssue.message
         }
-        if let baseURLIssue { return baseURLIssue.message }
-        if let modelIssue { return modelIssue.message }
-        if let tokenCommandIssue { return tokenCommandIssue.message }
-        if provider == .openaiCompatible {
-            if effectiveAuthMethod == .apiKey && !hasStoredKey { return "Save an API key or choose No Auth." }
-        } else if effectiveAuthMethod == .apiKey && !hasStoredKey {
-            return "Save an API key before testing."
+        if let tokenCommandIssue {
+            return tokenCommandIssue == .empty ? "Token command is required\(purpose)." : tokenCommandIssue.message
+        }
+        return nil
+    }
+
+    func canFetchModelsInSettings(hasStoredKey: Bool, permits: (Connection) -> Bool) -> Bool {
+        settingsBlocker(of: .fetchModels, hasStoredKey: hasStoredKey, permits: permits) == nil
+    }
+
+    func canTestInSettings(hasStoredKey: Bool, permits: (Connection) -> Bool) -> Bool {
+        settingsBlocker(of: .test, hasStoredKey: hasStoredKey, permits: permits) == nil
+    }
+
+    func modelFetchDisabledReasonInSettings(hasStoredKey: Bool, permits: (Connection) -> Bool) -> String? {
+        isFetchingModels ? nil : settingsBlocker(of: .fetchModels, hasStoredKey: hasStoredKey, permits: permits)
+    }
+
+    func testDisabledReasonInSettings(hasStoredKey: Bool, permits: (Connection) -> Bool) -> String? {
+        settingsBlocker(of: .test, hasStoredKey: hasStoredKey, permits: permits)
+    }
+
+    private enum SettingsAction {
+        case test
+        case fetchModels
+    }
+
+    private func settingsBlocker(
+        of action: SettingsAction, hasStoredKey: Bool, permits: (Connection) -> Bool
+    ) -> String? {
+        let isTest = action == .test
+        let purpose = isTest ? "" : " before fetching models"
+        if hasUnsavedAPIKey {
+            return isTest ? "Typed key is not saved yet." : "Save the typed key before fetching models."
+        }
+        guard permits(connection(id: "draft", keyRef: "draft")) else {
+            return "This AI service isn't available in this app."
+        }
+        if isTest, let modelIssue {
+            return modelIssue == .empty ? "Model ID is required." : modelIssue.message
+        }
+        if let blocker = endpointOrCommandBlocker(purpose: purpose) { return blocker }
+        if effectiveAuthMethod == .apiKey, !hasStoredKey {
+            return provider == .openaiCompatible
+                ? "Save an API key or choose No Auth\(purpose)."
+                : "Save an API key before \(isTest ? "testing" : "fetching models")."
+        }
+        if isTest, let nameIssue {
+            return nameIssue == .empty ? "Service name is required." : nameIssue.message
         }
         return nil
     }

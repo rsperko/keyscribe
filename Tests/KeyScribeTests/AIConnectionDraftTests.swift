@@ -219,6 +219,138 @@ struct AIConnectionDraftTests {
         #expect(draft.modelFetchDisabledReasonInSettings(hasStoredKey: true, permits: refused) == reason)
     }
 
+    private struct SettingsCheck {
+        var label: String
+        var draft: AIConnectionDraft
+        var hasStoredKey = false
+        var permitted = true
+        var testReason: String?
+        var fetchReason: String?
+
+        var canTest: Bool { draft.canTestInSettings(hasStoredKey: hasStoredKey, permits: { _ in permitted }) }
+        var canFetch: Bool { draft.canFetchModelsInSettings(hasStoredKey: hasStoredKey, permits: { _ in permitted }) }
+        var shownTestReason: String? {
+            draft.testDisabledReasonInSettings(hasStoredKey: hasStoredKey, permits: { _ in permitted })
+        }
+        var shownFetchReason: String? {
+            draft.modelFetchDisabledReasonInSettings(hasStoredKey: hasStoredKey, permits: { _ in permitted })
+        }
+    }
+
+    @Test func settingsTestAndModelFetchAgreeOnEveryServiceSetup() {
+        let providers: [Connection.Provider] = [.openai, .anthropic, .gemini, .openaiCompatible]
+        let methods: [Connection.AuthMethod] = [.none, .apiKey, .tokenCommand]
+        for provider in providers {
+            for method in methods {
+                for baseURL in ["https://gateway.example.com/v1", "", "  ", "gateway", "https://user:pass@gateway.example.com"] {
+                    for command in ["print-token", "", "  ", "print\ntoken"] {
+                        for apiKey in ["", "  ", "sk-typed"] {
+                            for hasStoredKey in [true, false] {
+                                for permitted in [true, false] {
+                                    let check = SettingsCheck(
+                                        label: "\(provider) \(method) url=\(baseURL) command=\(command) typed=\(apiKey) stored=\(hasStoredKey) permitted=\(permitted)",
+                                        draft: fixtureDraft(
+                                            provider: provider, baseURL: baseURL, authMethod: method,
+                                            apiKey: apiKey, tokenCommand: command),
+                                        hasStoredKey: hasStoredKey, permitted: permitted)
+                                    #expect(check.canTest == check.canFetch, "\(check.label)")
+                                    #expect(check.canTest == (check.shownTestReason == nil), "\(check.label)")
+                                    #expect(check.canFetch == (check.shownFetchReason == nil), "\(check.label)")
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    @Test func settingsTestAndModelFetchExplainWhatEachSetupNeeds() {
+        let url = "https://gateway.example.com/v1"
+        let checks = [
+            SettingsCheck(label: "no auth", draft: fixtureDraft(baseURL: url, authMethod: .none)),
+            SettingsCheck(label: "saved key", draft: fixtureDraft(baseURL: url), hasStoredKey: true),
+            SettingsCheck(label: "hosted saved key", draft: fixtureDraft(provider: .openai), hasStoredKey: true),
+            SettingsCheck(label: "command", draft: fixtureDraft(baseURL: url, authMethod: .tokenCommand, tokenCommand: "print-token")),
+            SettingsCheck(label: "hosted command", draft: fixtureDraft(provider: .anthropic, authMethod: .tokenCommand, tokenCommand: "print-token")),
+            SettingsCheck(
+                label: "saved key beside an oversized blank one",
+                draft: fixtureDraft(
+                    baseURL: url, apiKey: String(repeating: " ", count: UserInputValidation.secretLimit + 1)),
+                hasStoredKey: true),
+            SettingsCheck(
+                label: "typed key", draft: fixtureDraft(baseURL: url, apiKey: "sk-typed"), hasStoredKey: true,
+                testReason: "Typed key is not saved yet.", fetchReason: "Save the typed key before fetching models."),
+            SettingsCheck(
+                label: "missing key", draft: fixtureDraft(baseURL: url),
+                testReason: "Save an API key or choose No Auth.",
+                fetchReason: "Save an API key or choose No Auth before fetching models."),
+            SettingsCheck(
+                label: "hosted missing key", draft: fixtureDraft(provider: .gemini),
+                testReason: "Save an API key before testing.", fetchReason: "Save an API key before fetching models."),
+            SettingsCheck(
+                label: "missing base URL", draft: fixtureDraft(), hasStoredKey: true,
+                testReason: "Base URL is required.", fetchReason: "Base URL is required before fetching models."),
+            SettingsCheck(
+                label: "invalid base URL", draft: fixtureDraft(baseURL: "gateway"), hasStoredKey: true,
+                testReason: "Enter a complete http or https URL.", fetchReason: "Enter a complete http or https URL."),
+            SettingsCheck(
+                label: "missing command", draft: fixtureDraft(baseURL: url, authMethod: .tokenCommand),
+                testReason: "Token command is required.", fetchReason: "Token command is required before fetching models."),
+            SettingsCheck(
+                label: "hosted missing command", draft: fixtureDraft(provider: .openai, authMethod: .tokenCommand),
+                testReason: "Token command is required.", fetchReason: "Token command is required before fetching models."),
+            SettingsCheck(
+                label: "invalid command",
+                draft: fixtureDraft(baseURL: url, authMethod: .tokenCommand, tokenCommand: "print\ntoken"),
+                testReason: "Use one line.", fetchReason: "Use one line."),
+            SettingsCheck(
+                label: "missing model", draft: fixtureDraft(model: "", baseURL: url, authMethod: .none),
+                testReason: "Model ID is required."),
+            SettingsCheck(
+                label: "invalid model", draft: fixtureDraft(model: "one\ntwo", baseURL: url, authMethod: .none),
+                testReason: "Use one line."),
+            SettingsCheck(
+                label: "missing model and base URL", draft: fixtureDraft(model: ""), hasStoredKey: true,
+                testReason: "Model ID is required.", fetchReason: "Base URL is required before fetching models."),
+            SettingsCheck(
+                label: "missing model and command", draft: fixtureDraft(model: "", baseURL: url, authMethod: .tokenCommand),
+                testReason: "Model ID is required.", fetchReason: "Token command is required before fetching models."),
+            SettingsCheck(
+                label: "missing name", draft: fixtureDraft(name: "", baseURL: url, authMethod: .none),
+                testReason: "Service name is required."),
+        ]
+        for check in checks {
+            #expect(check.shownTestReason == check.testReason, "\(check.label)")
+            #expect(check.canTest == (check.testReason == nil), "\(check.label)")
+            #expect(check.shownFetchReason == check.fetchReason, "\(check.label)")
+            #expect(check.canFetch == (check.fetchReason == nil), "\(check.label)")
+        }
+    }
+
+    @Test func settingsHidesTheModelFetchReasonWhileModelsLoad() {
+        var draft = fixtureDraft(provider: .gemini)
+        draft.modelDiscoveryState = .loading
+
+        #expect(draft.modelFetchDisabledReasonInSettings(hasStoredKey: false, permits: { _ in true }) == nil)
+    }
+
+    @Test func setupRefusesABaseURLOrCommandItCannotUseAndSaysWhy() {
+        let badURL = fixtureDraft(baseURL: "gateway", apiKey: "secret")
+        #expect(!badURL.canFetchModelsForSetup)
+        #expect(badURL.setupModelFetchDisabledReason == "Enter a complete http or https URL.")
+
+        let badCommand = fixtureDraft(provider: .openai, authMethod: .tokenCommand, tokenCommand: "print\ntoken")
+        #expect(!badCommand.canConnectForSetup)
+        #expect(!badCommand.canFetchModelsForSetup)
+        #expect(badCommand.setupModelFetchDisabledReason == "Use one line.")
+
+        let badKey = fixtureDraft(provider: .openai, apiKey: "sk-\u{7}secret")
+        #expect(!badKey.canConnectForSetup)
+        #expect(!badKey.canFetchModelsForSetup)
+        #expect(badKey.setupModelFetchDisabledReason == "Remove control characters.")
+    }
+
     @Test func applyHostedPresetSeedsEndpointModelAndAPIKeyAuth() {
         var draft = fixtureDraft(name: AIServiceCatalog.defaultPreset.name, provider: .openai)
 

@@ -162,8 +162,8 @@ enum SourceInvariants {
                 "Sources/KeyScribe/Adapters/SessionLockMonitor.swift": 1,
                 "Sources/KeyScribe/AppDelegate.swift": 2,
             ],
-            reason: "Only the composition root reads the real screen lock; a component's default is unlocked, so a test decides "
-                + "the lock state and passes the same whether the screen is locked or not."
+            reason: "Only the composition root reads the real screen lock in production; components default to unlocked. "
+                + "The only test code reading the real lock is the HUD focus check, which cancels the test if the session cannot take focus."
         ),
         SourceRule(
             pattern: #"\bhud\??\.render\("#,

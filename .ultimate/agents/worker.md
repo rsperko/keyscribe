@@ -34,3 +34,8 @@ Never add code comments; `make check-diff` rejects them.
 - Eval cases, harnesses and results live in the worktree (`evals/`), never `/tmp`: the next round and Rick read them.
   Results stay out of git, under an ignored `results/` folder (`evals/rewrite/results/` is the pattern; add the
   ignore line for a new suite).
+
+## Tests on a locked screen
+
+- Never wait for Rick's screen to unlock. Since `cd670dc`, `make test` on a locked screen skips the HUD
+  focus tests and names them: finish, and list what only an unlocked screen can prove as not verified.
