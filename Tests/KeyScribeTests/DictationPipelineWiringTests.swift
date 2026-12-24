@@ -1091,6 +1091,27 @@ struct DictationPipelineWiringTests {
             message: "Couldn\u{2019}t get an answer. \(ProviderTransportError.missingBaseURL.rewriteFailureReason)", action: nil))
     }
 
+    @Test(arguments: [true, false])
+    func aSelectionIsNeverSentToAServiceWithNoRewriteModel(answers: Bool) async {
+        let conn = Connection(id: "c", name: "C", provider: .openai, model: "", keyRef: "k")
+        let llm = AnswerLLM()
+        let speech = SpokenResultOutputTests.FakeSpeech()
+        let output = SpokenAnswerOutput(speech: speech, silencer: SpeechSilencer(), voice: { nil })
+        let mode = answers ? askMode() : mode(id: "edit", connectionId: "c", source: .selection)
+        let out = await run(
+            transcript: "summarize this", modes: [mode], defaultModeId: mode.id, connection: conn, llm: llm,
+            captureSelection: { _ in "A long page." }, answers: output)
+
+        #expect(await llm.users.isEmpty)
+        #expect(speech.spoken.isEmpty)
+        #expect(out.insertedText == nil)
+        #expect(out.lastHUD == .error(
+            message: answers
+                ? "Couldn\u{2019}t get an answer. This AI service has no rewrite model."
+                : "Rewrite failed — selection unchanged",
+            action: nil))
+    }
+
     @Test func withoutASelectionNothingIsAskedOrSpoken() async {
         let conn = Connection(id: "c", name: "C", provider: .gemini, model: "m", keyRef: "k")
         let llm = AnswerLLM()

@@ -112,17 +112,19 @@ struct SpokenResultOutputTests {
     private let connection = Connection(id: "omlx", name: "Local", provider: .openaiCompatible, model: "qwen", keyRef: "k")
 
     private func make(
-        settings: SpokenResultSettings = SpokenResultSettings(enabled: true, connection: "omlx"), llm: FakeLLM = FakeLLM(), permits: Bool = true,
+        settings: SpokenResultSettings = SpokenResultSettings(enabled: true, connection: "omlx"), llm: FakeLLM = FakeLLM(), permits: Bool = true, model: String? = nil,
         silencer: SpeechSilencer = SpeechSilencer(), deadlineSeconds: Double = 3600, describeDeadlineSeconds: Double = 3600,
         inFront: @escaping @MainActor (String) async -> Bool = { _ in false }, duck: @escaping (Bool) -> Void = { _ in },
         duckGrace: Duration = .seconds(60), note: @escaping (String) -> Void = { _ in },
         liveSettings: (() -> SpokenResultSettings)? = nil
     ) -> (SpokenResultOutput, FakeSpeech, FakeLLM) {
         let speech = FakeSpeech()
-        let connection = connection
+        var connection = connection
+        if let model { connection.model = model }
+        let service = connection
         let output = SpokenResultOutput(
             client: llm, permits: { _ in permits }, speech: speech, silencer: silencer, settings: liveSettings ?? { settings },
-            connection: { $0 == connection.id ? connection : nil }, deadlineSeconds: deadlineSeconds,
+            connection: { $0 == service.id ? service : nil }, deadlineSeconds: deadlineSeconds,
             describeDeadlineSeconds: describeDeadlineSeconds, inFront: inFront, duck: duck, duckGrace: duckGrace, note: note)
         made.made.append((output, llm))
         return (output, speech, llm)
@@ -1017,6 +1019,11 @@ struct SpokenResultOutputTests {
         await settled()
         #expect(bareSpeech.spoken.map(\.text) == ["api: Waiting for you."])
         #expect(bareLLM.requests.isEmpty)
+        let (speechOnly, speechOnlySpeech, speechOnlyLLM) = make(model: "")
+        speechOnly.attention(conversation: "pi:s1", handle: "api", .waiting(AgentPrompt(title: "Allow?")))
+        await settled()
+        #expect(speechOnlySpeech.spoken.map(\.text) == ["api: Waiting for you."])
+        #expect(speechOnlyLLM.requests.isEmpty)
         let failing = FakeLLM()
         failing.fails = true
         let (output, speech, _) = make(llm: failing)
@@ -1507,12 +1514,13 @@ struct SpokenResultOutputTests {
         #expect(short.2.requests.isEmpty && longer.2.requests.isEmpty)
     }
 
-    @Test func aChosenServiceThatIsGoneOrRefusedStillReadsAShortReplyAndSaysTheSummaryIsUnavailable() async {
-        for (settings, permits) in [(SpokenResultSettings(enabled: true, connection: "gone"), true), (SpokenResultSettings(enabled: true, connection: "omlx"), false)] {
-            let short = make(settings: settings, permits: permits)
+    @Test func aChosenServiceThatIsGoneRefusedOrHasNoRewriteModelStillReadsAShortReplyAndSaysTheSummaryIsUnavailable() async {
+        for (service, permits, model) in [("gone", true, "qwen"), ("omlx", false, "qwen"), ("omlx", true, "")] {
+            let settings = SpokenResultSettings(enabled: true, connection: service)
+            let short = make(settings: settings, permits: permits, model: model)
             short.0.finished(conversation: "pi:s1", handle: "api", answer: "Done.")
             await settled()
-            let longer = make(settings: settings, permits: permits)
+            let longer = make(settings: settings, permits: permits, model: model)
             longer.0.finished(conversation: "pi:s1", handle: "api", answer: long)
             await settled()
             #expect(short.1.spoken.map(\.text) == ["api: Done."])

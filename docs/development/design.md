@@ -311,7 +311,8 @@ returns **exactly once** (unless the mode explicitly allows deletion), no **stra
 tokens** are present — including an issued token that was not in the sent payload — and the output is
 **non-empty**. On failure the rewrite is **retried once** with a stricter minimal prompt; if it still
 fails, KeyScribe **falls back to the local (un-rewritten) text** with a HUD notice and never inserts
-partially-restored text. A dropped redaction token would leak the protected span; a dropped verbatim
+partially-restored text. A service with no rewrite model, or one the build does not offer, is never asked
+(`RewriteService.refusal`): nothing is assembled or sent, and the take takes that same local fallback. A dropped redaction token would leak the protected span; a dropped verbatim
 token would corrupt the insert — so this gate is a **safety requirement**, not output normalization.
 Opted-in context (visible/selected text) is treated as **untrusted data, not instructions** — kept in
 separate delimited blocks (`prompt_design.md`); the

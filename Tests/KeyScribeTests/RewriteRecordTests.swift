@@ -7,12 +7,14 @@ import Testing
 struct RewriteRecordWiringTests {
     enum Path: CaseIterable, Sendable {
         case used, error, deadline, cutOff, skip, lateReply, reasoningLookup, cancel, cancelAfterSkip
-        case noService, password, wholeReplacement, blank, dryRun, command
+        case noService, noModel, refused, password, wholeReplacement, blank, dryRun, command
 
         var historyReason: String? {
             switch self {
             case .deadline: RewriteService.deadlineReason(seconds: 0.2)
             case .error, .dryRun: "Service refused the request."
+            case .noModel: "This AI service has no rewrite model, so your local version was kept."
+            case .refused: "This AI service isn't available in this app, so your local version was kept."
             case .cutOff: ProviderTransportError.limitBeforeAnswer(reasoningEvidence: true).rewriteFailureReason
             default: nil
             }
@@ -21,13 +23,15 @@ struct RewriteRecordWiringTests {
         var skipped: Bool { [.skip, .lateReply, .reasoningLookup, .cancelAfterSkip].contains(self) }
         var cancelled: Bool { [.cancel, .cancelAfterSkip].contains(self) }
         var delivered: Bool { !cancelled && ![.dryRun, .command, .blank].contains(self) }
-        var cloud: Bool { ![.noService, .password, .wholeReplacement, .blank, .command].contains(self) }
+        var unsent: Bool { [.noModel, .refused].contains(self) }
+        var cloud: Bool { !unsent && ![.noService, .password, .wholeReplacement, .blank, .command].contains(self) }
     }
 
     private struct Model: LLMClient {
         struct Failure: RewriteFailureReporting { let rewriteFailureReason = "Service refused the request." }
         let path: Path
         let requested = Signal("rewrite request")
+        let preconnected = Signal("preconnect")
         let reasoning = Signal("reasoning lookup")
         let release = Signal("release late rewrite")
         let returned = Signal("late model reply")
@@ -47,6 +51,8 @@ struct RewriteRecordWiringTests {
             return "Model text."
         }
 
+        func preconnect(connection: Connection) async { preconnected.fire() }
+
         func reasoningOutcome(for connection: Connection) async -> ReasoningOutcome? {
             if path == .reasoningLookup {
                 reasoning.fire()
@@ -62,7 +68,7 @@ struct RewriteRecordWiringTests {
     }
 
     nonisolated static let rows = Path.allCases.map { Row(path: $0, divert: false) }
-        + [Path.used, .error, .skip].map { Row(path: $0, divert: true) }
+        + [Path.used, .error, .skip, .noModel].map { Row(path: $0, divert: true) }
 
     @Test(arguments: rows)
     func allReadersAgreeOnTheSameTake(_ row: Row) async throws {
@@ -81,7 +87,7 @@ struct RewriteRecordWiringTests {
             ])
         }
         try ModeStore.write(mode, to: modes)
-        let connection = Connection(id: "c", name: "Service", provider: .gemini, model: "m", keyRef: "k")
+        let connection = Connection(id: "c", name: "Service", provider: .gemini, model: path == .noModel ? " " : "m", keyRef: "k")
         try ConnectionStore.write(.init(connections: [connection]), to: directory)
         var settings = Settings.defaults
         settings.stt = .init(engine: "fixed", eviction: .frugal)
@@ -97,7 +103,7 @@ struct RewriteRecordWiringTests {
         var deliveredText: String?
         let controller = DictationController(
             settings: settings, provider: provider, config: ConfigCache(supportDir: directory),
-            history: history, hud: nil, permits: { _ in true },
+            history: history, hud: nil, permits: { _ in path != .refused },
             audio: DictationPipelineWiringTests.FakeAudio(url: clip),
             presenceDetector: DictationPipelineWiringTests.ScriptedPresence { .speech },
             insert: { decision, _, _, text, _ in delivery = decision; deliveredText = text; return true },
@@ -132,6 +138,7 @@ struct RewriteRecordWiringTests {
         _ = await sink.drained(through: usage)
         check(row, history.entries(), controller.hud.lastPresented, sink.takes, controller.lastRecord)
         #expect(model.requested.hasFired == path.cloud)
+        if path.unsent { #expect(!model.preconnected.hasFired) }
         let fallback: FallbackReason? = row.divert ? .accessibilityDenied : path == .password ? .secureField : nil
         #expect(delivery == (path.delivered ? fallback.map { .clipboardFallback(reason: $0) } ?? .insert : nil))
         let text = path == .used ? "Model text." : path == .wholeReplacement ? "/do" : "local text"
@@ -159,11 +166,13 @@ struct RewriteRecordWiringTests {
         #expect(record?.outcome == expected.2)
         #expect(entries.first?.fallbackReason == (expected.0 == nil ? nil : reason))
         #expect(entries.first?.cloudInvolved == expected.0.map { _ in path.cloud })
-        #expect(takes.first?.rewrite?.result == (!path.cloud || path == .dryRun ? nil
+        #expect(takes.first?.rewrite?.result == ((!path.cloud && !path.unsent) || path == .dryRun ? nil
             : path.skipped ? .skipped : path.cancelled ? .unfinished : fallback ? .fellBack : .used))
         #expect(record?.fallbackReason == (path.cancelled ? nil : path.skipped ? "skipped by the user"
             : reason ?? copied.map { String(describing: $0) }))
         #expect(record?.cloudInvolved == expected.2.map { _ in path.cloud })
+        #expect((entries.first?.prompt != nil) == (expected.0 != nil && path.cloud))
+        if path.unsent { #expect(record?.stageMillis[.rewrite] == nil) }
         if path.skipped { #expect(record?.fingerprints[.llmOut] == nil) }
         if path.cancelled {
             #expect(hud == .hidden)

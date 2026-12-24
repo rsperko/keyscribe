@@ -48,13 +48,15 @@ struct RewriteAgainTests {
             modeChoice: routedPhrase == nil ? .triggerKey : .spokenPhrase, routedPhrase: routedPhrase)
     }
 
-    private func makeController(mode: Mode, llm: any LLMClient, probed: @escaping @MainActor () -> Void) -> DictationController {
+    private func makeController(
+        mode: Mode, connection: Connection? = nil, llm: any LLMClient, probed: @escaping @MainActor () -> Void
+    ) -> DictationController {
         let supportDir = FileManager.default.temporaryDirectory
             .appendingPathComponent("keyscribe-rewrite-again-\(UUID().uuidString)", isDirectory: true)
         let modesDir = supportDir.appendingPathComponent("modes", isDirectory: true)
         try? FileManager.default.createDirectory(at: modesDir, withIntermediateDirectories: true)
         try? ModeStore.write(mode, to: modesDir)
-        try? ConnectionStore.write(ConnectionSet(connections: [conn]), to: supportDir)
+        try? ConnectionStore.write(ConnectionSet(connections: [connection ?? conn]), to: supportDir)
         var settings = Settings.defaults
         settings.stt = .init(engine: "fixed", eviction: .frugal)
         let provider = try! SpeechEngineProvider(engines: [FixedEngine()], activeId: "fixed")
@@ -89,6 +91,18 @@ struct RewriteAgainTests {
         guard case .unavailable = await controller.rewriteAgain(entry(heard: "draft the memo", mode: "Gone")) else {
             Issue.record("expected unavailable"); return
         }
+        #expect(await llm.users.isEmpty)
+    }
+
+    @Test func aServiceWithNoRewriteModelIsSentNothing() async {
+        let llm = UpperLLM()
+        var speechOnly = conn
+        speechOnly.model = ""
+        let controller = makeController(mode: mode(), connection: speechOnly, llm: llm) {}
+        guard case .unavailable(let reason) = await controller.rewriteAgain(entry(heard: "draft the memo")) else {
+            Issue.record("expected unavailable"); return
+        }
+        #expect(reason.contains("no rewrite model"))
         #expect(await llm.users.isEmpty)
     }
 

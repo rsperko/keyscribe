@@ -2245,7 +2245,8 @@ sections:
    choice: with no service it says no text is sent for rewriting (or, for an answer mode, that nothing is
    sent and a service is needed to answer). In an enabled mode, a rewrite with no service chosen, one that no
    longer exists, or one with no rewrite model (set up only for cloud speech) shows an `IssueText` above that
-   row, and the summary's **Text goes** line and the mode's row in the list say so.
+   row, and the summary's **Text goes** line and the mode's row in the list say so. A dictation in a mode whose
+   service has no rewrite model sends nothing: the local text goes in with the usual rewrite fallback notice.
 6. **Data sent with AI** — visible only after AI rewrite is enabled. Privacy and context are
    mutually exclusive by design; the UI makes the tradeoff explicit before allowing either. While a cloud
    speech model is current, the redaction switch's caption adds “This hides text only; your voice is sent

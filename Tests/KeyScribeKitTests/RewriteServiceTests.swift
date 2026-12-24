@@ -108,6 +108,17 @@ struct RewriteServiceTests {
         #expect(await client.calls == 0)
     }
 
+    @Test func keepsLocalTextWithoutCallingAServiceThatHasNoRewriteModel() async {
+        let client = FakeClient([.success("Hello.")])
+        var speechOnly = conn
+        speechOnly.model = " "
+        let out = await RewriteService(client: client, permits: { _ in true }).rewrite(
+            payload: TokenizedPayload(text: "hello", issuedTokens: []), inputs: inputs(), connection: speechOnly)
+        #expect(out == .localFallback(
+            localText: "hello", reason: "This AI service has no rewrite model, so your local version was kept.", received: nil))
+        #expect(await client.calls == 0)
+    }
+
     // Whatever the lineup, the client-only initializer applies the build's catalog, so a call written before
     // the policy became an argument is never looser than the build.
     @available(*, deprecated)
