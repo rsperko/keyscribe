@@ -36,7 +36,7 @@ enum PromptRunnerCommand {
             return 1
         }
 
-        let client = HTTPLLMClient()
+        let client = HTTPLLMClient(connectionFailureAdvice: { _ in nil })
         var files: [String: Data]
         let body: Data
         do {

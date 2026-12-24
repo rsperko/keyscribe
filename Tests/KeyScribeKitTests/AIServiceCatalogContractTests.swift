@@ -1,9 +1,20 @@
+import Foundation
 import Testing
 @testable import KeyScribeKit
 
 // Holds for any lineup, so it runs unchanged against a downstream catalog. AIServiceCatalogTests pins the
 // public lineup and is the one test file a downstream replaces alongside AIServiceCatalog.swift.
 struct AIServiceCatalogContractTests {
+    @Test func catalogHooksReturnUsableValues() throws {
+        for baseURL in AIServiceCatalog.all.compactMap(\.baseURL) {
+            let url = try #require(URL(string: baseURL))
+            if let advice = AIServiceCatalog.connectionFailureAdvice(for: url) {
+                #expect(!advice.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            }
+        }
+        #expect(!AIServiceCatalog.offeredModelID(listed: "listed", in: ["id": "listed"]).isEmpty)
+    }
+
     @Test func defaultPresetBelongsToTheLineup() {
         #expect(AIServiceCatalog.all.contains(AIServiceCatalog.defaultPreset))
     }

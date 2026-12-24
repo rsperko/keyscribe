@@ -36,6 +36,57 @@ struct ModelDiscoveryTests {
         return URLSession(configuration: config)
     }
 
+    private let proxy = Connection(
+        id: "proxy", name: "Proxy", provider: .openaiCompatible, model: "route", keyRef: "k",
+        baseUrl: "https://proxy.example.com/v1", authMethod: Connection.AuthMethod.none)
+
+    @Test func offeredIDsDeduplicateAndRetainTheFirstListingsReasoning() async throws {
+        StubURLProtocol.handler = { request in
+            let body = """
+            {"data":[
+              {"id":"first","callable_id":"route","reasoning":{"supported_efforts":["low"]}},
+              {"id":"second","callable_id":"route","reasoning":{"supported_efforts":["high"]}},
+              {"id":"","callable_id":"ignore"},
+              {"id":"plain"}
+            ]}
+            """
+            return (HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!, Data(body.utf8))
+        }
+        let lister = HTTPModelLister(
+            session: session(), offeredModelID: { id, entry in entry["callable_id"] as? String ?? id })
+
+        let listings = try await lister.listModelDetails(for: proxy, apiKey: nil)
+
+        try #require(listings.map(\.id) == ["route", "plain"])
+        let reasoningByID = Dictionary(uniqueKeysWithValues: listings.compactMap { listing in
+            listing.reasoning.map { (listing.id, $0) }
+        })
+        #expect(reasoningByID[proxy.model]?.levels == ["low"])
+        #expect(reasoningByID["first"] == nil)
+    }
+
+    @Test func aModelListRequestThatCannotReachTheHostReportsAdvice() async {
+        StubURLProtocol.handler = { _ in throw URLError(.cannotFindHost) }
+        let advice = "Start the proxy, then try again."
+        let lister = HTTPModelLister(session: session(), connectionFailureAdvice: { _ in advice })
+        await #expect {
+            _ = try await lister.listModels(for: proxy, apiKey: nil)
+        } throws: { error in
+            guard case ProviderTransportError.nothingAnswered(let text) = error else { return false }
+            return text == advice
+        }
+    }
+
+    @Test func theConnectionTestFirstPageListerKeepsTheListedID() async throws {
+        StubURLProtocol.handler = { request in
+            let body = #"{"data":[{"id":"listed","callable_id":"route"}]}"#
+            return (HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!, Data(body.utf8))
+        }
+        var lister = ConnectionTester.firstPageLister
+        lister.session = session()
+        #expect(try await lister.listModels(for: proxy, apiKey: nil) == ["listed"])
+    }
+
     @Test func openAICompatibleListsModelIdsFromBaseURL() async throws {
         StubURLProtocol.handler = { request in
             #expect(request.url?.absoluteString == "http://127.0.0.1:11234/v1/models")

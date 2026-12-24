@@ -92,8 +92,8 @@ actually catches the list above.
 
 - `swift test` — full suite green.
 - **The suite also passes under a restrictive stand-in AI service catalog** (`make check-catalog-contract`):
-  a downstream build replaces the lineup, and the public catalog permits everything, so this is the only
-  place a test or a code path that quietly depends on the public providers shows up upstream.
+  this catches tests or code that assume the public lineup’s permissive policy, lack of connection
+  advice, or unchanged model IDs instead of working with the compiled lineup.
 - **The package and its tests build with the oldest supported Xcode** (`make check-min-xcode`), installed
   beside the current one, and so does the app library in release. A newer compiler accepts code an older one
   rejects, no flag makes it behave like the older one, some of its errors appear only when optimizing, and

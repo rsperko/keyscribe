@@ -6,6 +6,14 @@ import Testing
 // every lineup must keep live in AIServiceCatalogContractTests, and every other test file stays
 // lineup-agnostic (scripts/check-catalog-contract.sh proves it).
 struct AIServiceCatalogTests {
+    @Test func publicCatalogLeavesConnectionFailuresAndListedIDsUnchanged() throws {
+        for baseURL in AIServiceCatalog.all.compactMap(\.baseURL) + ["http://localhost:8080/v1"] {
+            let url = try #require(URL(string: baseURL))
+            #expect(AIServiceCatalog.connectionFailureAdvice(for: url) == nil)
+        }
+        #expect(AIServiceCatalog.offeredModelID(listed: "listed", in: ["callable_id": "callable"]) == "listed")
+    }
+
     @Test func lineupIsTheSevenPublicServicesInPickerOrder() {
         #expect(AIServiceCatalog.all.map(\.id) == [
             "openai", "anthropic", "gemini", "openrouter", "groq", "mistral", "custom",

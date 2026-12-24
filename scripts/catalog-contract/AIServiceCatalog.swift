@@ -3,7 +3,8 @@ import Foundation
 // The stand-in lineup scripts/check-catalog-contract.sh swaps in. It takes every freedom the swap contract
 // gives a downstream at once: no first-party providers, Custom left out of the picker, a policy that refuses
 // everything but one endpoint, and no API-key sign-in anywhere. That endpoint is offered twice, differing only
-// in sign-in: a token-command-only default and a no-auth-only alternative.
+// in sign-in: a token-command-only default and a no-auth-only alternative. It also supplies connection
+// advice and prefers callable IDs in the model picker.
 public enum AIServiceCatalog {
     public static let proxy = ConnectionPreset(
         id: "proxy", name: "Proxy", provider: .openaiCompatible,
@@ -29,5 +30,14 @@ public enum AIServiceCatalog {
     public static func permits(_ connection: Connection) -> Bool {
         connection.provider == .openaiCompatible
             && ConnectionPreset.normalize(connection.baseUrl) == ConnectionPreset.normalize(proxy.baseURL)
+    }
+
+    public static func connectionFailureAdvice(for url: URL) -> String? {
+        "The proxy isn't running. Start it with “proxy-cli start”, then try again."
+    }
+
+    public static func offeredModelID(listed id: String, in entry: [String: Any]) -> String {
+        guard let callableID = entry["callable_id"] as? String, !callableID.isEmpty else { return id }
+        return callableID
     }
 }

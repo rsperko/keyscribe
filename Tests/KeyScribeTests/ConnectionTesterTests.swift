@@ -76,6 +76,23 @@ struct ConnectionTesterTests {
     private let connection = Connection(
         id: "c", name: "C", provider: .openai, model: "m", keyRef: "k")
 
+    @Test func aRefusedConnectionReportsAdviceUnchanged() async {
+        StubURLProtocol.handler = { _ in throw URLError(.cannotConnectToHost) }
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [StubURLProtocol.self]
+        let advice = "Start the proxy, then try again."
+        let client = HTTPLLMClient(session: URLSession(configuration: config), keyProvider: { _ in .absent },
+                                   connectionFailureAdvice: { _ in advice })
+        let connection = Connection(
+            id: "proxy", name: "Proxy", provider: .openaiCompatible, model: "route", keyRef: "k",
+            baseUrl: "https://proxy.example.com/v1", authMethod: Connection.AuthMethod.none)
+        let tester = ConnectionTester(client: client, listModels: { _, _ in
+            Issue.record("A refused connection is not a refused model")
+            return nil
+        })
+        #expect(await tester.test(connection) == .failed(advice))
+    }
+
     @Test func passesWhenClientReplies() async {
         let tester = ConnectionTester(client: FakeClient(result: .success("OK")))
         #expect(await tester.test(connection) == .passed)

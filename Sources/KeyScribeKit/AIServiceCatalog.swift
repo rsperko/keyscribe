@@ -4,10 +4,11 @@ import Foundation
 // sign-in methods, onboarding default). A rebranded downstream build swaps only this file plus its
 // test-side mirror (AIServiceCatalogTests) — everything else derives from the catalog untouched.
 //
-// Swap contract: `all`, `defaultPreset`, `custom`, and `permits` must stay defined; `defaultPreset` must
-// be a member of `all`; `custom` must remain defined even if a lineup omits it from the picker — `matching`
-// and the managed-preset demotion fall back to it. Several presets may share one base URL when they differ
-// in sign-in; `matching` tells them apart by the connection's auth method.
+// Swap contract: `all`, `defaultPreset`, `custom`, `permits`, `connectionFailureAdvice`, and
+// `offeredModelID` must stay defined; `defaultPreset` must be a member of `all`; `custom` must remain
+// defined even if a lineup omits it from the picker — `matching` and the managed-preset demotion fall
+// back to it. Several presets may share one base URL when they differ in sign-in; `matching` tells them
+// apart by the connection's auth method.
 //
 // `permits` decides which connections the build will talk to at all. It answers `true` here, so the public
 // build restricts nothing; a lineup that exists to pin one endpoint narrows it (e.g. the base URL must
@@ -19,6 +20,17 @@ import Foundation
 // site cannot silently permit everything and the test suite passes its own policy instead of inheriting a
 // downstream's. The bare `Connection.configIssue` stays permissive, so narrowing the lineup never changes
 // what "are these fields valid?" means.
+//
+// `connectionFailureAdvice` returns whole sentences for a request URL nothing answered at. The advice
+// comes from the build's lineup, never from endpoint text: it is shown in Settings, first run, and the
+// HUD and written to History and the public log, so it must hold no secret or user content.
+//
+// `offeredModelID` is asked for each entry of an OpenAI-style model list and returns the ID the
+// endpoint routes. Two entries that map to the same ID are offered once; the first wins.
+//
+// Unlike `permits`, both are defaulted properties where used (`ProviderTransport`, `HTTPLLMClient`,
+// `HTTPModelLister`): omitting one at a call site gives the build's own lineup rather than permitting
+// anything. Tests about these paths pass their own.
 //
 // AIServiceCatalogContractTests must stay green under any lineup, and scripts/check-catalog-contract.sh runs
 // the whole suite against a restrictive stand-in to prove no other test leans on the public one.
@@ -64,4 +76,8 @@ public enum AIServiceCatalog {
     public static let defaultPreset = openAI
 
     public static func permits(_ connection: Connection) -> Bool { true }
+
+    public static func connectionFailureAdvice(for url: URL) -> String? { nil }
+
+    public static func offeredModelID(listed id: String, in entry: [String: Any]) -> String { id }
 }
