@@ -61,6 +61,50 @@ struct AIServiceModelFetchTests {
         #expect(model.modelSuggestions(for: connection.id) == ["server-a", "server-b"])
     }
 
+    @Test(arguments: [
+        ("set", "typed", "typed"), ("set", "", "server-a"), ("", "typed", "typed"), ("", "", "server-a"),
+    ])
+    func findModelsJudgesTheModelAsItIsWhenTheListArrives(start: String, atArrival: String, expected: String) async {
+        var editModel: () -> Void = {}
+        let (model, support) = makeModel { _, _ in
+            editModel()
+            return ["server-a", "server-b"]
+        }
+        defer { try? FileManager.default.removeItem(at: support) }
+        model.update(openAICompatConnection(from: model, baseUrl: "http://host/v1", modelId: start), apiKey: nil)
+        editModel = {
+            var edited = model.selected!
+            edited.model = atArrival
+            model.update(edited, apiKey: nil)
+        }
+        defer { editModel = {} }
+
+        await model.fetchModels(for: model.selected!, apiKey: nil)
+
+        #expect(model.selected?.model == expected)
+    }
+
+    @Test func aKeptModelMissingFromTheListLosesItsOldOutputCeiling() async {
+        let support = FileManager.default.temporaryDirectory.appendingPathComponent("keyscribe-ai-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: support) }
+        let repository = ConfigRepository(supportDir: support, config: ConfigCache(supportDir: support))
+        var seed = Connection(
+            id: "router", name: "Router", provider: .openaiCompatible, model: "unlisted",
+            keyRef: "k", baseUrl: "https://router.example.com/v1")
+        seed.params.outputCeiling = 4096
+        try! repository.upsertConnection(seed)
+        let listed = ModelReasoningSupport(levels: ["low"], canTurnOff: false, maxOutputTokens: 32768)
+        let model = AIServiceSettingsModel(
+            repository: repository, permits: { _ in true },
+            listModelDetails: { _, _ in [ModelListing(id: "listed", reasoning: listed)] })
+
+        await model.fetchModels(for: seed, apiKey: nil)
+
+        let saved = ConnectionStore.loadOrDefault(supportDir: support).connections.first
+        #expect(saved?.model == "unlisted")
+        #expect(saved != nil && saved?.params.outputCeiling == nil)
+    }
+
     @Test func modelEditPublishesSuggestionsButKeepsTheUsersModel() async {
         let (model, support) = makeModel { _, _ in ["server-a", "server-b"] }
         defer { try? FileManager.default.removeItem(at: support) }

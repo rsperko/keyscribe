@@ -337,6 +337,30 @@ struct FirstRunAISetupTests {
         #expect(model.aiModelDiscoveryError == nil)
     }
 
+    @Test(arguments: [true, false])
+    func aModelListArrivingAfterTheServiceChangedIsDropped(succeeds: Bool) async {
+        let supportDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("keyscribe-first-run-ai-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: supportDir) }
+        var changeService: () -> Void = {}
+        let model = makeModel(
+            supportDir: supportDir, modesDir: supportDir.appendingPathComponent("modes", isDirectory: true),
+            listModels: { _, _ in
+                changeService()
+                guard succeeds else { throw URLError(.timedOut) }
+                return ["only-on-old-server"]
+            })
+        model.aiDraft = aiDraft(provider: .openaiCompatible, model: "", baseURL: "http://old/v1", authMethod: .none)
+        changeService = { model.aiDraft.baseURL = "http://new/v1" }
+        defer { changeService = {} }
+
+        await model.fetchAIModels()
+
+        #expect(model.aiModel.isEmpty)
+        #expect(model.aiDraft.availableModels.isEmpty)
+        #expect(model.aiDraft.modelDiscoveryState == nil)
+    }
+
     @Test func fetchingModelsCanUseOpenAICompatibleNoAuth() async throws {
         let supportDir = FileManager.default.temporaryDirectory
             .appendingPathComponent("keyscribe-first-run-ai-\(UUID().uuidString)", isDirectory: true)

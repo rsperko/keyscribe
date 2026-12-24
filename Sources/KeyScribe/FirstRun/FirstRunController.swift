@@ -605,10 +605,17 @@ final class FirstRunModel: ObservableObject {
             return
         }
         aiDraft.modelDiscoveryState = .loading
-        do {
-            let models = try await listModels(connection, aiDraft.requestAPIKey)
+        let endpoint = aiDraft.endpointIdentity
+        let fetched: Result<[String], Error>
+        do { fetched = .success(try await listModels(connection, aiDraft.requestAPIKey)) } catch { fetched = .failure(error) }
+        guard aiDraft.endpointIdentity == endpoint else {
+            aiDraft.modelDiscoveryState = nil
+            return
+        }
+        switch fetched {
+        case .success(let models):
             aiDraft.applyFetchedModels(models)
-        } catch {
+        case .failure(let error):
             let message = (error as? ProviderTransportError)?.description ?? error.localizedDescription
             aiDraft.modelDiscoveryState = .failed("Could not fetch models: \(message)")
         }
