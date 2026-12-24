@@ -47,6 +47,20 @@ struct AIServiceModelFetchTests {
         #expect(model.modelDiscoveryState(for: id) == nil)
     }
 
+    @Test(arguments: [("my-model", "my-model"), ("", "server-a"), ("  ", "server-a")])
+    func findModelsFillsOnlyAnEmptyModel(current: String, expected: String) async {
+        let (model, support) = makeModel { _, _ in ["server-a", "server-b"] }
+        defer { try? FileManager.default.removeItem(at: support) }
+        let connection = openAICompatConnection(from: model, baseUrl: "http://host/v1", modelId: current)
+        model.update(connection, apiKey: nil)
+
+        await model.fetchModels(for: model.selected!, apiKey: nil)
+
+        #expect(model.connections.first { $0.id == connection.id }?.model == expected)
+        #expect(ConnectionStore.loadOrDefault(supportDir: support).connections.first { $0.id == connection.id }?.model == expected)
+        #expect(model.modelSuggestions(for: connection.id) == ["server-a", "server-b"])
+    }
+
     @Test func modelEditPublishesSuggestionsButKeepsTheUsersModel() async {
         let (model, support) = makeModel { _, _ in ["server-a", "server-b"] }
         defer { try? FileManager.default.removeItem(at: support) }

@@ -503,6 +503,15 @@ struct AIConnectionDraftTests {
         #expect(UserInputValidation.outputRoomIssue(" 4096 ") == nil)
     }
 
+    @Test(arguments: [("my-model", "my-model"), ("", "server-a"), ("  ", "server-a")])
+    func fetchedModelsFillOnlyAnEmptyModel(current: String, expected: String) {
+        var draft = AIConnectionDraft()
+        draft.model = current
+        draft.applyFetchedModels(["server-a", "server-b"])
+        #expect(draft.model == expected)
+        #expect(draft.availableModels == ["server-a", "server-b"])
+    }
+
     @Test func pickerOffersOnlyListedLevelsWhenMetadataIsKnown() {
         var draft = AIConnectionDraft()
         draft.model = "moonshotai/kimi-k3"

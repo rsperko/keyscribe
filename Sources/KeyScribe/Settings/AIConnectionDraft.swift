@@ -323,9 +323,7 @@ struct AIConnectionDraft: Equatable {
         availableModels = models
         modelReasoning = reasoning
         modelDiscoveryState = .loaded
-        if !models.isEmpty, !models.contains(model.trimmingCharacters(in: .whitespacesAndNewlines)) {
-            model = models[0]
-        }
+        if let first = models.first, model.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { model = first }
     }
 
     mutating func resetModelDiscovery() {

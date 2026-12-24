@@ -293,12 +293,9 @@ final class AIServiceSettingsModel: ObservableObject {
             modelSuggestionsByConnection[id] = models
             modelReasoningByConnection[id] = ModelReasoningCatalog(for: latest, models: reasoning)
             modelDiscoveryStates[id] = .loaded
-            // Auto-select requires the model to be unchanged — a changed model is the user's own
-            // deliberate pick and must not be overwritten.
             var updated = latest
-            if !models.isEmpty, latest.model == connection.model {
-                let current = latest.model.trimmingCharacters(in: .whitespacesAndNewlines)
-                if !models.contains(current) { updated.model = models[0] }
+            if let first = models.first, latest.model.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                updated.model = first
             }
             if !reasoning.isEmpty {
                 updated.params.outputCeiling = reasoning[updated.model.trimmingCharacters(in: .whitespacesAndNewlines)]?.maxOutputTokens

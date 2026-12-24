@@ -2117,7 +2117,8 @@ Mac.”, or, when its cloud model is not current, that the cloud model is remove
   or an unsaved key + enabled **Save key**. Command shows its field and an inline required-state message.
   Generated tokens stay in memory only.
 - **Model** — model id is always visible. Fetching models is a helper; when fetched models exist, a
-  visible picker selects one while the chosen id remains visible in the model field.
+  visible picker selects one while the chosen id remains visible in the model field. Find models never
+  replaces a model already set, listed or not; it fills in the first one found only when the field is empty.
 - **Connection test** — user-initiated only, disabled until the visible prerequisites are met. A passed
   test adds one secondary line naming where reasoning landed for this model (“Reasoning: Off”,
   “Reasoning: Low — the lowest this model accepts”, “Reasoning: Off — requested; the service doesn't confirm it”), so
