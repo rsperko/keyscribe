@@ -42,12 +42,27 @@ loads (see Preparation and stand-in takes).
   and scored 7.9% WER (GPU 7.7%). On M1, memory was 79 MB vs 1.18 GB on GPU.
 - **Parakeet TDT-CTC 110M:** CPU WER was 11.8% / 11.5% (GPU 12.0%); first dictation took 54 / 75 ms
   (GPU 412 / 226 ms), later dictations 30 / 50 ms (GPU 15 / 33 ms). Memory was 18–32 MB vs 189–336 MB
-  on GPU. The Neural Engine still decodes blank on macOS 27.0.1.
+  on GPU. The Neural Engine still decodes blank on macOS 27.0.1; an M1 Pro on 27.3 decodes (below).
 - **Spoken reply voice:** the vocoder uses the Neural Engine; noise and tail use the CPU. The CPU-tail
   route took 61 / 50 ms of compute per second of speech versus 129 / 52 ms on the GPU-tail route,
   with no failed takes.
 
-The Neural Engine compile was cached across processes on both tested macOS builds. The June 2026
+Re-measured 2026-12-22 on the M1 Pro with 16 GB under macOS 27.3 (26C62), one run, against its macOS 26.5.2
+results above. Every speech model and the spoken reply voice passed. No compute route changed.
+
+- **Accuracy:** WER matched, except Parakeet TDT-CTC 110M on the CPU (11.5% to 11.8%) and Whisper Large v3 with
+  bias (5.9% to 5.8%). Cohere Transcribe 2 Nano scored every clip, but neither run recorded its WER.
+- **Speed over the corpus:** slower for Parakeet TDT v3 (RTF 0.016 to 0.048), Whisper Large v3 (0.278 to 0.354)
+  and Whisper Small (0.122 to 0.165). The other recorded RTFs, Parakeet Ultra and Unified included, moved by
+  0.013 or less. With a single run each, the cause is unknown. On the warm-up clip, Parakeet TDT v3's first
+  pass went from about 80 to 100 ms; its later passes stayed at about 62 ms. Later passes were about 3% slower for
+  Whisper Small and 10–13% for Whisper Large.
+- **Parakeet TDT-CTC 110M on the Neural Engine:** it decodes on this Mac under 27.3, at 11.5% WER and RTF 0.006
+  against 0.012 on the CPU. No earlier Neural Engine run on this Mac is recorded, and the M5 Pro was not re-run, so
+  this does not show that 27.3 fixed the blank decodes. The Neural Engine compiler still logs the `multiple of 8`
+  error that came with them on 27.0.1 (see *Platform facts*), so the model stays on the CPU.
+
+The Neural Engine compile was cached across processes on every tested macOS build. The June 2026
 observation that Whisper paid for the compile on every load no longer holds.
 
 ## Core ML compile cache
