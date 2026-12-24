@@ -187,14 +187,10 @@ struct ModesSettingsView: View {
         if mode.runsVoiceCommands, VoiceCommandTriggers.isShutOut(model.modes) {
             return .voiceCommandsShutOut
         }
-        guard let rewrite = mode.aiRewrite else { return nil }
-        if rewrite.connection.isEmpty {
-            return .needsService
+        if let issue = mode.rewriteServiceIssue(in: model.connections) {
+            return .rewriteService(issue)
         }
-        if !model.connections.contains(where: { $0.id == rewrite.connection }) {
-            return .missingService
-        }
-        if brokenConnectionIds.contains(rewrite.connection) {
+        if let rewrite = mode.aiRewrite, brokenConnectionIds.contains(rewrite.connection) {
             return .failedService
         }
         return nil
@@ -439,8 +435,7 @@ private struct ModeSummaryRow: View {
 }
 
 private enum ModeSummaryIssue {
-    case needsService
-    case missingService
+    case rewriteService(Mode.RewriteServiceIssue)
     case failedService
     case triggerUnreachable
     case voiceCommandsShutOut
@@ -448,8 +443,7 @@ private enum ModeSummaryIssue {
 
     var summary: String {
         switch self {
-        case .needsService: "Needs AI service"
-        case .missingService: "AI service missing"
+        case .rewriteService(let issue): issue.summary
         case .failedService: "AI service failed"
         case .triggerUnreachable, .voiceCommandsShutOut: "Shortcut never fires"
         case .agentFailed: "Needs attention"
@@ -458,8 +452,7 @@ private enum ModeSummaryIssue {
 
     var help: String {
         switch self {
-        case .needsService: "Choose an AI service for this enabled mode."
-        case .missingService: "The selected AI service no longer exists."
+        case .rewriteService(let issue): issue.message
         case .failedService: "This mode's AI service failed its last connection test."
         case .triggerUnreachable: "Another mode claims the same press, written a different way, so no shortcut on this mode fires."
         case .voiceCommandsShutOut: "Another mode uses this shortcut, and it keeps it, so Voice Commands never starts. Select Voice Commands and choose Move Shortcut to take it, or record a different shortcut."

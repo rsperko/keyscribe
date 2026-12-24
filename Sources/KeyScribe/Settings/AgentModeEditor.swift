@@ -15,11 +15,6 @@ struct AgentModeEditor: View {
     @State private var advancedExpanded = false
     @State private var showingPhrases = false
 
-    private var rewriteNeedsService: Bool {
-        guard let rewrite = mode.aiRewrite else { return false }
-        return !connections.contains { $0.id == rewrite.connection }
-    }
-
     var body: some View {
         Form {
             Section {
@@ -45,7 +40,7 @@ struct AgentModeEditor: View {
             }
             SpokenResultSection(model: agents, connections: connections)
             Section {
-                DisclosureSection(headerOnly: $advancedExpanded, hasError: rewriteNeedsService, headerID: AccessibilityID.Mode.Agents.advanced) {
+                DisclosureSection(headerOnly: $advancedExpanded, hasError: mode.rewriteServiceIssue(in: connections) != nil, headerID: AccessibilityID.Mode.Agents.advanced) {
                     DisclosureSummaryLabel(title: "Advanced", summary: "Vocabulary, rewriting before sending, and history")
                 }
             }

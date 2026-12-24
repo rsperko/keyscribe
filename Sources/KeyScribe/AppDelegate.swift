@@ -1541,7 +1541,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
                 connection.configIssue(permits: AIServiceCatalog.permits,
                                        hasSpeechModel: settings.stt.cloudModels.contains { $0.connection == connection.id }) != nil
             },
-            modeNeedsAIService: modes.contains { connectionUnavailable(for: $0) },
+            modeNeedsAIService: modes.contains { $0.rewriteServiceIssue(in: config.connections.connections) != nil },
             modeUsesFailedConnection: modes.contains { usesFailedConnection($0, failed: failedConnectionIds) },
             // Every enabled mode, NOT the currently-claimable set: this badge describes the CONFIG, so it
             // must not blink on and off as the user switches apps.

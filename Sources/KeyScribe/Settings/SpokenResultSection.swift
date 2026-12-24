@@ -97,6 +97,8 @@ struct SpokenResultSection: View {
             }
             if missing {
                 IssueText("That AI service no longer exists. Choose another.")
+            } else if chosen?.configIssue == .missingModel {
+                IssueText("That AI service has no rewrite model. Choose one in AI Services, or select another service.")
             }
         }
     }
