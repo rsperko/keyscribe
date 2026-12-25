@@ -583,7 +583,7 @@ Automatically generated titles never rename a conversation. For Claude Code, cus
 separate from generated titles. For
 Pi, the name is the session name its user set (`/name`), as the connector reports it; for omp, the name its
 user set (`/rename`), never the title omp generates, read by the connector at each run boundary because omp
-announces no rename.
+announces no rename; for Copilot, the name its user set (`/rename`), as reported by the connector.
 A recording HUD row carries one small mark before its name, and only when it tells the rows apart: when the
 list mixes agents, each row's agent mark: the symbol the agent's own definition gives
 (vector artwork for a built-in integration, otherwise its supplied glyph), else the
@@ -1102,7 +1102,7 @@ in an agent message as they do in any dictation when the clipboard holds text. W
 files, the message gets their full paths; when it holds an image or a PDF, the app saves it as a file in the
 temporary folder and the message gets that path. A saved file is deleted once it is a day old: by an hourly
 check while the app runs, at launch, and on the next save. History keeps the message as sent, path
-included. Paths are never put in a code block. Pi and omp also receive the image itself with the message; Claude
+included. Paths are never put in a code block. Pi, omp and GitHub Copilot CLI also receive the image itself with the message; Claude
 Code opens the file from its path. Saying the phrase again before copying anything new reuses the file
 already saved. When the clipboard's text is only a web address and it also holds an image, as a browser's
 Copy Image can leave it, the image is used. The HUD says what went: “Sent to docs with 1 image” when the
@@ -2908,7 +2908,8 @@ listed with those that connect), that other setups are
 unaffected, that the app keeps this connector up to date and open conversations keep the version they loaded
 until they reload, the folder it installs in as a `CopyableValue`, and the reload advice when conversations
 are already open. The details grow only to a bounded height and then scroll, while the title and
-**Cancel** and **Install and Connect** remain visible. The buttons carry the standard cancel and default shortcuts.
+**Cancel** and **Install and Connect** remain visible. When the installation changes an agent setting, the
+sheet explains what changes before the user confirms. The buttons carry the standard cancel and default shortcuts.
 Opening the sheet changes nothing, and Install and Connect is the consent: there is no second confirmation
 and no result sheet. Progress and the outcome appear in the folder's row and the conversation rows.
 
@@ -2967,6 +2968,18 @@ configuration. An omp below the oldest version the connector supports shows
 connector), and advice to run `omp update`. Its **Configuration folders** help says that a conversation
 started with `--profile` uses that profile's folder, learned once it connects, and that when another agent reads
 the same folder each agent's connector works only in that agent.
+
+The GitHub Copilot CLI connector needs experimental features. The consent sheet says installing turns them on
+if they’re off, and that Copilot asks whether to launch the connector. Approving for “any repository or folder”
+applies to future conversations across folders. The configuration folder help explains that choosing **No** keeps
+that conversation from connecting; **Not connected** alone doesn’t diagnose why. If Copilot has experimental
+features, extensions, or this connector turned off, Settings shows **Turned off in GitHub Copilot** and advises
+using `copilot config experimental on` or `/extensions` as appropriate. If the settings cannot be checked, the
+folder is unconfirmed and offers **Try Again**. Reopen open conversations with `copilot --resume` after an
+install, update or removal. If the app turned on experimental features, uninstall also offers **Uninstall and
+Turn Off Experimental Features**, noting that other extensions need them; plain **Uninstall** leaves the setting as it is.
+Uninstall never removes approval that Copilot saved. Renaming a connected Copilot conversation also sets its
+name in Copilot. The connector never reads or joins a draft in Copilot’s prompt box.
 
 **Conversation rows and their connection.** Besides the conversations whose connectors connected, the list
 shows agent processes found without one, described honestly ("Pi in atlas", Not connected) with no Rename

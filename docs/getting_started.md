@@ -190,7 +190,7 @@ In the Agent mode, the clipboard can hold more than text:
 - **Copied files** (from the Finder, for example) are inserted as their full paths, so the agent can
   open them.
 - **A copied image or PDF**, such as a screenshot, is saved as a file and inserted as its path. Claude
-  Code opens it from there. Pi and omp also receive the image itself along with your message. The saved file
+  Code opens it from there. Pi, omp and GitHub Copilot CLI also receive the image itself along with your message. The saved file
   stays in your Mac's temporary folder for about a day, so ask about it while it is fresh. History keeps
   the path, which points to nothing once the file is gone. The message's confirmation says whether the
   image went with it or only its path did.
@@ -336,6 +336,10 @@ Checkpoint: duplicate a starter mode instead of editing the original if you want
 The Agent mode sends what you say to a coding agent such as Claude Code, Codex, OpenCode, or Pi. In Settings >
 Modes > Agent, give the mode a
 shortcut (it starts with none) and [connect your agent](../FAQ.md#how-do-i-connect-an-agent-conversation).
+
+For **GitHub Copilot CLI**, choose **Connect…** beside **GitHub Copilot** under **Connections**. Installing
+turns on Copilot’s experimental features if needed. Reopen an open conversation with `copilot --resume` and
+approve the launch in Copilot. This connects Copilot in the terminal, not Copilot in an editor.
 
 A dictation that names no conversation, by name or by number, goes to the conversation in front of you. Some
 terminals, such as Ghostty, Terminal, and iTerm2, need your permission before KeyScribe can see which conversation

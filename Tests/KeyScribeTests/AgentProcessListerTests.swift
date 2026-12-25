@@ -5,7 +5,7 @@ import Testing
 
 struct AgentProcessListerTests {
     @Test func theScanKeepsEachRulesSetupAndProfileVariablesBesideTheTerminalOnes() {
-        let kept = AgentProcessLister.environmentKeys(keeping: ["TMUX_PANE"], rules: [.pi, .omp])
-        #expect(kept == ["TMUX_PANE", "PI_CODING_AGENT_DIR", "OMP_PROFILE", "PI_PROFILE"])
+        let kept = AgentProcessLister.environmentKeys(keeping: ["TMUX_PANE"], rules: [.pi, .omp, .copilot])
+        #expect(kept == ["TMUX_PANE", "PI_CODING_AGENT_DIR", "OMP_PROFILE", "PI_PROFILE", "COPILOT_HOME"])
     }
 }

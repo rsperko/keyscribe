@@ -738,6 +738,16 @@ connectors) delivers dictated text to another program, so every rule above appli
   the copy is built from the agent's name and reload command, so every agent's wording stays the same. A connector
   whose files are current but whose agent cannot say whether it is turned off is installed but unconfirmed: never
   Ready, never repaired by an update, and checked again by Try Again.
+- **GitHub Copilot CLI’s extension behavior was measured on 1.0.129 (2026-12-25).** Copilot echoes the
+  submission ticket as `clientTurnId` on `user.message`. Its `delivery: "steering"` joins the active turn;
+  `"queued"` starts another turn, even when no idle event intervenes. `assistant.idle` ends the foreground
+  reply; `session.idle` also waits for background work. Its permission handler returns `no-result` to see
+  requests without ever answering them. Several conversations in one process share the terminal; the
+  connector reads `session.getForeground` through the private session connection to tell which is showing.
+  Approved extensions also load in `copilot -p`, but the connector admits only `github/cli` with the UI
+  `canvases` capability; `-p` had no canvases, so it never connects. Process discovery still uses the same
+  terminal rule as other agents: without a terminal it doesn’t list the process; with one it can show it as
+  **Not connected**. It does not list Copilot’s extension children as separate conversations.
 - **A host says who delivers each conversation's dictation** (`AgentHost.deliveryRoute`): the host itself, through
   its own command or server, or the connector it installs, through the bridge `submit` path with its
   receipts, steering and checks. The hub takes the declared route and never infers it from a delivery result: a host

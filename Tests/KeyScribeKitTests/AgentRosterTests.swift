@@ -59,11 +59,12 @@ struct AgentRosterTests {
         #expect(AgentRoster(frozen: alone, live: alone, focused: nil, agentSymbols: ["omp": symbol]).rows.allSatisfy { $0.mark == nil })
     }
 
-    @Test func piAndOmpHaveDistinctArtwork() throws {
+    @Test func extensionAgentsHaveDistinctArtwork() throws {
         let pi = try #require(AgentKind.pi.symbol)
         let omp = try #require(AgentKind.omp.symbol)
         #expect(pi.artwork == "pi")
         #expect(omp.artwork == "omp")
+        #expect(AgentKind.copilot.symbol?.artwork == "copilot")
         #expect(AgentKind.claude.symbol?.artwork == "claude")
     }
 

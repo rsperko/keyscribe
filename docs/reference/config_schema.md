@@ -264,8 +264,8 @@ never hand-edited, and a write to it does not reload configuration.
 ## Agent bridge
 
 Every agent connector talks to KeyScribe over HTTP on `agents/bridge.sock`, presenting `agents/token`
-as a bearer token; the Claude Code connector is a plugin, the Pi and omp connectors one extension (a shared core
-with an adapter for each agent), and all speak the same protocol. It sends events with `POST /event` and long-polls for commands with `POST /poll`; a
+as a bearer token; the Claude Code connector is a plugin, the extension connectors use a shared core
+with an adapter for each agent, and all speak the same protocol. It sends events with `POST /event` and long-polls for commands with `POST /poll`; a
 `409` answer means KeyScribe no longer knows that connector, which says hello again. The message types are
 `AgentEvent` and `AgentCommand` in `AgentBridge.swift`, versioned by `AgentBridgeCodec.protocolVersion`;
 a hello on any other protocol is refused with `426` and is never registered or sent commands.
@@ -274,7 +274,8 @@ a hello on any other protocol is refused with `426` and is never registered or s
   agent loads its configuration from: Pi's agent folder (`~/.pi/agent` unless a conversation's
   `PI_CODING_AGENT_DIR` names another), omp's (`~/.omp/agent` unless its `PI_CODING_AGENT_DIR` names another; a
   conversation started with `--profile`, `OMP_PROFILE` or `PI_PROFILE` uses its profile's folder, which is unknown
-  until its connector says hello, and is never guessed) and Claude Code's config folder (`~/.claude` unless its
+  until its connector says hello, and is never guessed), GitHub Copilot CLI’s (`~/.copilot` unless `COPILOT_HOME`
+  names another), and Claude Code's config folder (`~/.claude` unless its
   `CLAUDE_CONFIG_DIR` names another). KeyScribe finds the setups conversations actually use from their own
   processes, never from its own environment, and lists the default too; finding a setup never installs into
   it. `agents/connectors.json` (`ConnectorSetups`, with `schema_version`) lists each setup a connector was
@@ -327,6 +328,16 @@ a hello on any other protocol is refused with `426` and is never registered or s
   not that setting) leaves the connector installed but unconfirmed, shown as failed with omp's reason and **Try Again**, which asks again; it is never shown
   as ready, and startup never reinstalls the connector over it. KeyScribe never
   parses omp's `config.yml`.
+- **The GitHub Copilot CLI connector is installed as `<plugin>-copilot` under `extensions/`.** Copilot
+  loads `extension.mjs`, which starts the connector. The bundle and setup-specific `keyscribe.json` follow
+  the same file checks as other extension connectors, including the loader. `copilot config --list --json`
+  checks the selected setup: unset or off `experimental`, `extensions.enabled: false`, or
+  `user:<plugin>-copilot` in `extensions.disabledExtensions` means it is turned off. An unreadable answer
+  for a current connector is unconfirmed. Install uses `copilot config experimental on` only if needed and
+  keeps `settings-changed.json` (`{"turnedOn":true}`) in the connector folder only when it made that change.
+  Updating leaves the setting and record alone. Uninstall removes the record with the folder; an explicit
+  undo first runs `copilot config experimental off` if the record says the app turned it on. Copilot's launch
+  approvals are separate and never written or removed by KeyScribe.
 - **The Codex plugin is installed into a Codex home with Codex's own commands.** A setup is a Codex home
   (`~/.codex`, or the folder `CODEX_HOME` names). Each gets its own local marketplace under
   `codex/home-<digest>/`, registered and installed with `codex plugin marketplace add` and `codex plugin add`
@@ -363,7 +374,7 @@ a hello on any other protocol is refused with `426` and is never registered or s
 - **The connector connects only when KeyScribe is listening.** KeyScribe writes `agents/ready.json`
   (`launch`, a new random id each time the bridge starts, and `protocol`) after its socket is listening,
   and removes it when it quits, the feature is turned off, or the bridge fails to start. While the file
-  is missing the connector makes no connection attempt: one that can watch the folder (Pi, omp, bb, Ultimate) waits
+  is missing the connector makes no connection attempt: one that can watch the folder waits
   for the folder to change and connects as soon as the file appears; Claude Code's plugin runtime offers no file watch,
   so its connector rereads the file on its backoff. A launch whose socket refuses the connection is not tried again until `launch` changes. A
   bridge that stops answering is greeted once at once, then after growing waits (about 30, 60, 120,

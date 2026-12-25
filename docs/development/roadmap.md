@@ -23,6 +23,8 @@ intentionally short. It records work with a concrete user outcome, not a running
   typed prompts, joining drafts, opening background tabs, and starting conversations by voice are not supported.
   After an OpenCode update, recheck the service record, terminal titles and how the rename event distinguishes a
   generated title from one the user set.
+- Recheck GitHub Copilot CLI after updates. Its extension support is experimental; verify launch approval,
+  reply boundaries and the front conversation when several share a terminal before shipping.
 - Record `corpus/voice-commands` in a real voice and run its check on the recommended speech model; so far
   it has run only on synthetic speech. Check saved web places live in each browser that can list tabs,
   including a denied Automation grant and the first command after install, which waits on the prompt.

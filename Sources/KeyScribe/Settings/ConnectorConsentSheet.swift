@@ -73,6 +73,9 @@ struct ConnectorConsentSheet: View {
         let excluded = model.stayingDisconnected(by: request)
         return VStack(alignment: .leading, spacing: 14) {
             Text(lead(affected)).fixedSize(horizontal: false, vertical: true)
+            if let note = request.connector.copy.installNote {
+                Text(note).fixedSize(horizontal: false, vertical: true)
+            }
             if affected.count > Self.shownBeforeDisclosure {
                 DisclosureSection("All \(affected.count) open conversations", isExpanded: $showingAll, headerID: AccessibilityID.Mode.Agents.consentConversations) {
                     ForEach(Array(affected.enumerated()), id: \.offset) { _, name in Text(name).font(.caption) }

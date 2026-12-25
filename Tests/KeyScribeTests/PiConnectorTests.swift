@@ -28,7 +28,7 @@ struct PiCLITests {
     @Test func piIsAlsoLookedForUnderTheNewestNodeVersionManagerInstallFirst() {
         let home = URL(fileURLWithPath: "/Users/me")
         let listing: (URL) -> [String] = { $0.path.hasSuffix(".nvm/versions/node") ? ["v22.1.0", "v24.21.0", "v9.0.0"] : [] }
-        #expect(PiCLI.extraFolders(home: home, listing: listing) == [
+        #expect(ToolSearch.nodeInstallFolders(home: home, listing: listing) == [
             "/Users/me/.nvm/versions/node/v24.21.0/bin", "/Users/me/.nvm/versions/node/v22.1.0/bin", "/Users/me/.nvm/versions/node/v9.0.0/bin",
             "/Users/me/.bun/bin", "/Users/me/.npm-global/bin",
         ])
@@ -315,7 +315,7 @@ struct PiConnectorStatusTests {
         }
     }
 
-    private func make(pi: String? = "/bin/pi-test", cli: CLI = CLI(), load: (String) -> String? = ExtensionConnectorFiles.bundled) -> (ExtensionConnector, CLI, URL, URL) {
+    private func make(pi: String? = "/bin/pi-test", cli: CLI = CLI(), load: (String, String) -> String? = ExtensionConnectorFiles.bundled) -> (ExtensionConnector, CLI, URL, URL) {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("ks-pi-conn-\(UUID().uuidString)")
         let agents = root.appendingPathComponent("agents")
         let home = root.appendingPathComponent("home")
@@ -426,7 +426,7 @@ struct PiConnectorStatusTests {
     }
 
     @Test func aMissingBundledExtensionIsUnavailable() async {
-        let (connector, cli, _, folder) = make(load: { _ in nil })
+        let (connector, cli, _, folder) = make(load: { _, _ in nil })
         #expect(!connector.isBundled)
         #expect(await connector.check(tool: "/bin/pi-test", target: target(folder)) == .unavailable)
         await #expect(throws: AgentConnectorError.self) { try await connector.install(tool: "/bin/pi-test", target: target(folder)) }

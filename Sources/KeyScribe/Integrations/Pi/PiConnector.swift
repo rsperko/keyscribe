@@ -4,16 +4,6 @@ import KeyScribeKit
 enum PiCLI {
     static let minimumVersion = [1, 4, 0]
 
-    static func extraFolders(
-        home: URL = FileManager.default.homeDirectoryForCurrentUser,
-        listing: (URL) -> [String] = { (try? FileManager.default.contentsOfDirectory(atPath: $0.path)) ?? [] }
-    ) -> [String] {
-        let nodeVersions = home.appendingPathComponent(".nvm/versions/node", isDirectory: true)
-        let nvm = listing(nodeVersions).sorted { $0.compare($1, options: .numeric) == .orderedDescending }
-            .map { nodeVersions.appendingPathComponent($0).appendingPathComponent("bin").path }
-        return nvm + [".bun/bin", ".npm-global/bin"].map { home.appendingPathComponent($0).path }
-    }
-
     static func version(in output: String) -> [Int]? {
         for line in output.split(whereSeparator: \.isNewline) {
             let words = line.split(whereSeparator: { $0.isWhitespace })
@@ -50,7 +40,7 @@ extension ExtensionAgent {
         kind: .pi,
         rule: .pi,
         keepsPluginName: true,
-        extraFolders: { PiCLI.extraFolders(home: $0) },
+        extraFolders: { ToolSearch.nodeInstallFolders(home: $0) },
         minimumVersion: PiCLI.minimumVersion,
         version: { PiCLI.version(in: $0) },
         turnedOff: { PiCLI.turnedOff(setupFolder: $0.setupFolder, pluginDir: $0.pluginDir, home: $0.home) },

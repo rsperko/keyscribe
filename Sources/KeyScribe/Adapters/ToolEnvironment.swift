@@ -195,10 +195,10 @@ final class ToolEnvironment: @unchecked Sendable {
         return environment
     }
 
-    func check(tool: String, agent: String) async -> ToolCheck {
+    func check(tool: String, agent: String, overrides: [String: String] = [:]) async -> ToolCheck {
         let stamp = modified(tool)
         if let known = lock.withLock({ checks[tool] }), known.modified == stamp { return known.result }
-        let environment = runEnvironment(tool: tool, agent: agent, base: appEnvironment)
+        let environment = runEnvironment(tool: tool, agent: agent, base: appEnvironment.merging(overrides) { _, override in override })
         let execute = execute
         let ran = await Task.detached { execute([tool, "--version"], Self.versionTimeout, environment, 64 * 1024, true) }.value
         let result = ToolCheck.judge(ran.end, output: ran.text)
@@ -206,8 +206,8 @@ final class ToolEnvironment: @unchecked Sendable {
         return result
     }
 
-    func run(_ argv: [String], tool: String, agent: String) async -> ToolCLI.Ran {
-        let environment = runEnvironment(tool: tool, agent: agent, base: appEnvironment)
+    func run(_ argv: [String], tool: String, agent: String, overrides: [String: String] = [:]) async -> ToolCLI.Ran {
+        let environment = runEnvironment(tool: tool, agent: agent, base: appEnvironment.merging(overrides) { _, override in override })
         let execute = execute
         return await Task.detached { execute(argv, Self.versionTimeout, environment, Self.outputLimit, true) }.value
     }
