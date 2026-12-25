@@ -123,7 +123,7 @@ agent in a scratch project folder called `kestrel`, which is the name the exerci
 | Pi | `auth.json` and `models.json` copied from `~/.pi/agent` (or `PI_LOGIN_HOME`), plus your default model | `PI_MODEL`, `PI_BIN` |
 | omp | `config.yml`, `models.yml` and a backup of `agent.db` from `~/.omp/agent` (or `OMP_LOGIN_HOME`) | `OMP_BIN`, `SQLITE_BIN` |
 | Codex | `auth.json` copied from `~/.codex` (or `CODEX_AUTH_HOME`), and the provider its `config.toml` chooses (`model_provider` and that provider's table, read with Python 3.11 or later, `PYTHON_BIN`), so a provider with its own auth command works without `auth.json`. KeyScribe reaches Codex only through its shared app server, so a Codex that starts none fails setup saying so | `CODEX_MODEL`, `CODEX_BIN` |
-| OpenCode | No login for the default free model; `OPENCODE_CONFIG_FILE` can supply the `providers` from an OpenCode 2 `opencode.json` | `OPENCODE_MODEL` (default `opencode/big-pickle`), `OPENCODE_BIN` |
+| OpenCode | No login for the default free model, which has a daily limit; `OPENCODE_CONFIG_FILE` can supply the `providers` from an OpenCode 2 `opencode.json` | `OPENCODE_MODEL` (default `opencode/big-pickle`), `OPENCODE_BIN` |
 | bb | a second copy of `bb.app` (`BB_APP`), cloned into the scratch folder so it runs from a location of its own as a separate copy of bb does, and started on a scratch data folder, its own ports and its own Electron profile (bb runs one copy per profile, so without one it quits at once beside yours). The driver marks bb's first-run setup guide done, as for a scratch Ultimate home, since the guide covers the window. The run stops it with SIGKILL, never a quit, and keeps killing every process whose arguments or environment name its scratch folder until none is left, because a packaged bb installs a downloaded update into its app when it quits, and that app is yours; its threads run on Codex with a copy of your Codex login (`CODEX_AUTH_HOME`) in a scratch `CODEX_HOME`, and its Pi folder is scratch too, so nothing the scratch copy runs is recorded in your own Codex or omp history | `BB_MODEL` (default `gpt-6-luna`), `BB_APP` |
 | Ultimate | your Pi login, which Ultimate shares | `ULTIMATE_MODEL`, `ULTIMATE_BIN` |
 
@@ -137,6 +137,19 @@ and the driver stops it as well as the TUI. KeyScribe installs nothing in OpenCo
 host on before discovery, and the reinstall exercise does not apply. OpenCode auto-approves tool
 permissions only in runs that include the exercises that use the shell tool. A custom OpenAI-compatible
 provider in OpenCode 2 uses `package: "@opencode/ai/providers/openai-compatible"` and `settings.baseURL`.
+OpenCode unpacks its native libraries into the temporary folder on its first start, and macOS checks each one
+before it loads, which froze its service for 10 s in a temporary folder of 450,000 leftovers (measured
+2026-12-25). So the scratch OpenCode has a temporary folder of its own, and setup gives its service 90 s for the first
+answer. The free model stops after a few messages a day, too few for a whole run; a run on local oMLX writes its
+provider to a private file first (this model answers without thinking, which `body` turns off):
+
+```sh
+(umask 077; jq '{providers: {omlx: {name: "oMLX", package: "@opencode/ai/providers/openai-compatible",
+  settings: {baseURL: "http://127.0.0.1:11234/v1", apiKey: .auth.api_key},
+  models: {"Qwen4-35B-A3B-MLX-4bit": {name: "Qwen4", body: {chat_template_kwargs: {enable_thinking: false}}}}}}}' \
+  ~/.omlx/settings.json > .build/opencode-omlx.json)
+OPENCODE_CONFIG_FILE=.build/opencode-omlx.json OPENCODE_MODEL=omlx/Qwen4-35B-A3B-MLX-4bit make test-agents AGENT=opencode
+```
 
 A driver offers `window` when its conversation can be put in a window of its own: show it there, report whether a
 focused window shows it and what its message box holds, and add text to that box. bb's is its app window; a terminal

@@ -1,6 +1,9 @@
 import assert from "node:assert/strict"
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
 import { test } from "node:test"
-import { openCodeMessages } from "./lib/opencode.ts"
+import { OpencodeDriver, openCodeMessages } from "./lib/opencode.ts"
 
 test("OpenCode's newest-first log puts steering in the running turn and ends only on idle records", () => {
   const messages = openCodeMessages([
@@ -29,4 +32,53 @@ test("OpenCode's newest-first log puts steering in the running turn and ends onl
     { id: "msg_reply", type: "assistant", content: [{ type: "text", text: "fig" }] },
     { id: "msg_prompt", type: "user", text: "Reply with fig." },
   ]).map((message) => message.role), ["user", "agent"])
+})
+
+const slowOpenCode = `#!${process.execPath}
+const { mkdirSync, readFileSync, writeFileSync } = require("node:fs")
+const { createServer } = require("node:http")
+const { join } = require("node:path")
+const state = join(process.env.XDG_STATE_HOME, "opencode")
+const chosen = join(state, "port")
+mkdirSync(state, { recursive: true })
+if (process.argv[2] === "service") {
+  if (process.argv[3] === "set") writeFileSync(chosen, process.argv[5])
+  process.exit(0)
+}
+writeFileSync(join(state, "temporary-folder"), process.env.TMPDIR)
+const port = Number(readFileSync(chosen, "utf8"))
+const loaded = Date.now() + 1000
+const answers = {
+  "/api/session": { data: [{ id: "ses_scratch", location: { directory: process.cwd() } }] },
+  "/api/session/active": { data: {} },
+  "/api/session/ses_scratch/message": { data: [{ id: "msg_idle", type: "idle", outcome: "succeeded" }] },
+}
+createServer((request, response) => {
+  if (request.method === "PATCH") process.stdout.write("\\x1b]2;OC | kestrel\\x07")
+  const body = JSON.stringify(answers[request.url.split("?")[0]] ?? {})
+  setTimeout(() => response.end(body), Math.max(0, loaded - Date.now()))
+}).listen(port, "127.0.0.1", () => {
+  writeFileSync(join(state, "service.json"), JSON.stringify({ pid: process.pid, url: "http://127.0.0.1:" + port, password: "scratch" }))
+})
+`
+
+test("a scratch OpenCode whose service takes longer than an ordinary call to give its first answer still starts, on a temporary folder of its own", async (context) => {
+  const folder = mkdtempSync(join(tmpdir(), "ks-opencode-"))
+  const chosen = process.env.OPENCODE_BIN
+  const timeout = AbortSignal.timeout.bind(AbortSignal)
+  context.mock.method(AbortSignal, "timeout", (ms: number) => timeout(ms / 20), { times: 1 })
+  process.env.OPENCODE_BIN = join(folder, "opencode")
+  writeFileSync(process.env.OPENCODE_BIN, slowOpenCode, { mode: 0o755 })
+  const driver = new OpencodeDriver("kestrel")
+  try {
+    await driver.setUp()
+    await driver.start()
+    assert.equal(driver.conversation, "opencode:ses_scratch")
+    assert.equal(readFileSync(join(driver.environment.XDG_STATE_HOME, "opencode", "temporary-folder"), "utf8"), join(driver.root, "tmp"))
+  } finally {
+    await driver.stop(false)
+    if (chosen === undefined) delete process.env.OPENCODE_BIN
+    else process.env.OPENCODE_BIN = chosen
+    rmSync(folder, { recursive: true, force: true })
+  }
 })

@@ -61,6 +61,7 @@ export class OpencodeDriver implements AgentDriver {
     this.environment = {
       XDG_CONFIG_HOME: join(root, "config"), XDG_DATA_HOME: join(root, "data"),
       XDG_STATE_HOME: join(root, "state"), XDG_CACHE_HOME: join(root, "cache"),
+      TMPDIR: join(root, "tmp"),
     }
     this.folder = join(this.environment.XDG_CONFIG_HOME, "opencode")
     this.tmux = new Tmux(`ks-conf-${process.pid}`, command("tmux", "TMUX_BIN"))
@@ -107,11 +108,11 @@ export class OpencodeDriver implements AgentDriver {
     return service
   }
 
-  private async api<T>(path: string, method = "GET", body?: unknown): Promise<T> {
+  private async api<T>(path: string, method = "GET", body?: unknown, seconds = 10): Promise<T> {
     const service = this.service()
     if (!service) throw new Error("OpenCode's scratch service is not running")
     const headers = { authorization: `Basic ${Buffer.from(`opencode:${service.password}`).toString("base64")}`, "content-type": "application/json", connection: "close" }
-    const response = await fetch(`${service.url}${path}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body), redirect: "error", signal: AbortSignal.timeout(10_000) })
+    const response = await fetch(`${service.url}${path}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body), redirect: "error", signal: AbortSignal.timeout(seconds * 1000) })
     if (!response.ok) throw new Error(`OpenCode ${method} ${path} returned HTTP ${response.status}`)
     return (response.status === 204 ? undefined : await response.json()) as T
   }
@@ -123,7 +124,7 @@ export class OpencodeDriver implements AgentDriver {
     this.tmux.start(this.project, `exec env ${environment} ${quote(this.tool)}${this.auto ? " --auto" : ""} --prompt ${quote(first)}`)
     this.thread = await until("the scratch OpenCode session", async () => {
       if (!this.service()) return undefined
-      const sessions = await this.api<Page<Session>>("/api/session?parentID=null&archived=false&limit=50")
+      const sessions = await this.api<Page<Session>>("/api/session?parentID=null&archived=false&limit=50", "GET", undefined, 90)
       return sessions.data.find((session) => session.location.directory === this.project)?.id
     }, 90, 500)
     const outcome = await this.waitForIdle(180)
