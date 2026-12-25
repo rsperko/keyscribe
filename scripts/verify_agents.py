@@ -498,7 +498,7 @@ def execute(check, root, run_folder, env, force=False, stop=None, provenance=Non
                         output.flush()
                         last_output = time.monotonic()
                         if check.lane == "swift":
-                            *lines, partial = (partial + block).split(b"\n")
+                            *lines, partial = re.split(rb"[\r\n]", partial + block)
                             for line in lines:
                                 if line.startswith(LOCK_WAITING):
                                     waiting = True

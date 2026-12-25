@@ -199,18 +199,24 @@ class VerificationTests(unittest.TestCase):
         check = self.command("import runpy, time\n"
                              "lock = runpy.run_path('scripts/build-lock.py')\n"
                              "lock['acquire'](lock['lock_path'](), 60)\n"
-                             "time.sleep(.5)\n"
-                             "print('built')\n"
-                             "time.sleep(30)", lane="swift")
-        check.timeout, check.silence = 4, 20
+                             "time.sleep(.5)", lane="swift")
+        check.timeout, check.silence = 8, 60
+        log = self.root / ".verification/run/fixture/output.log"
+
+        def release_after_the_deadline(held):
+            while not (log.exists() and b"Waiting" in log.read_bytes()):
+                time.sleep(.05)
+            time.sleep(check.timeout + 1)
+            fcntl.flock(held, fcntl.LOCK_UN)
+
         with (self.root / ".git/keyscribe-build.lock").open("w") as held:
             fcntl.flock(held, fcntl.LOCK_EX)
-            release = threading.Timer(5, fcntl.flock, (held, fcntl.LOCK_UN))
+            release = threading.Thread(target=release_after_the_deadline, args=(held,), daemon=True)
             release.start()
             result = self.run_check(check)
-            release.join()
-        self.assertEqual(result["problem"], "check deadline exceeded")
-        self.assertIn("built", Path(result["log"]).read_text())
+            release.join(20)
+        self.assertEqual(result["status"], "passed", result.get("problem"))
+        self.assertIn("got the KeyScribe build lock", log.read_text())
 
     def test_a_changed_source_cannot_publish_a_passing_receipt(self):
         result = self.run_check(self.command("from pathlib import Path; Path('source.txt').write_text('changed')"))
@@ -506,7 +512,8 @@ class VerificationTests(unittest.TestCase):
         plan_ids = {check.id for check in plan}
         self.assertTrue(set(table_ids) <= plan_ids)
         makefile = (repo_root / "Makefile").read_text()
-        lock_wait = 1800
+        build_lock = (repo_root / "scripts/build-lock.py").read_text()
+        lock_wait = int(re.search(r'"KEYSCRIBE_BUILD_LOCK_TIMEOUT", "(\d+)"', build_lock).group(1))
         for target, profile in (("verify-agents", "full"), ("verify-agents-unit", "unit")):
             serial = [c for c in verification_plan(repo_root, os.environ.copy(), profile) if c.lane]
             serial_budget = sum(c.timeout + (lock_wait if c.lane == "swift" else 0) for c in serial)
