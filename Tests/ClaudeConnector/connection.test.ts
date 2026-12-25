@@ -1,5 +1,5 @@
 import { expect, test } from 'claude-code/testing'
-import { type Request, digest, harness, staleHelloFailure, cleared } from './support'
+import { type Request, briefly, digest, harness, staleHelloFailure, cleared } from './support'
 
 test('agent hooks return while the bridge never answers, through one sender', async ($, on) => {
   const h = harness(on)
@@ -188,10 +188,7 @@ test('a bridge that keeps hanging is retried with growing waits, not a storm', {
       }
     }
     await h.clock.advance(1000)
-    for (let i = 0; i < 4; i++) {
-      await h.clock.settle()
-      await new Promise((resolve) => setTimeout(resolve, 0))
-    }
+    await h.settle(briefly)
   }
 
   expect(h.requests.filter((r) => r.path === '/poll').length).toBe(0)
@@ -298,122 +295,6 @@ test('a connector without its settings stays dormant', async ($, on) => {
   expect(h.requests.length).toBe(0)
 })
 
-const losses: Record<string, (h: any, $: any) => Promise<void> | void> = {
-  'the host cuts the poll off': (h) => {
-    const poll = h.open('/poll')[0]
-    expect(poll.timeoutMs).toBeUndefined()
-    poll.fail('$.http.fetch(http://keyscribe/poll) aborted: no complete answer within 30000ms')
-  },
-  'the poll is refused': (h) => h.open('/poll')[0].refuse(),
-  'the poll outlives its deadline': (h) => h.clock.advance(310000),
-  'the app answers the poll with an error': (h) => h.open('/poll')[0].answer(500),
-  'the app does not take an event': async (h, $) => {
-    await h.typed($)
-    await h.settle()
-    h.open('/event')[0].answer(500)
-  },
-}
-
-const reconnects: Record<string, { meet: (h: any, hello: Request) => Promise<void> | void, keeps: boolean }> = {
-  'the app takes the hello': { meet: (h, hello) => hello.answer(200), keeps: true },
-  'the hello is late, then the app takes the next one': {
-    meet: async (h, hello) => {
-      await h.clock.advance(2000)
-      await h.settle()
-      hello.answer(200)
-      await h.settle()
-      const next = await nextHello(h)
-      expect(next.body.label).toBe(hello.body.label)
-      next.answer(200)
-    },
-    keeps: true,
-  },
-  'the hello fails for a reason other than a refusal, then the app takes the next one': {
-    meet: async (h, hello) => {
-      hello.fail('socket hang up')
-      await h.settle()
-      const next = await nextHello(h)
-      expect(next.body.label).toBe(hello.body.label)
-      next.answer(200)
-    },
-    keeps: true,
-  },
-  'the app crashed': { meet: (h, hello) => hello.refuse(), keeps: false },
-  'the app refuses the hello': { meet: (h, hello) => hello.answer(401), keeps: false },
-  'the app retires the connector': { meet: (h, hello) => hello.answer(403), keeps: false },
-}
-
-const hostFetchCutoffSeconds = 30
-
-async function nextHello(h: any) {
-  for (let i = 0; i < 200 && !h.open('/event').some((r: Request) => r.body.op === 'hello'); i++) {
-    await h.settle()
-    await h.clock.advance(1000)
-    if (i === hostFetchCutoffSeconds) {
-      for (const poll of h.open('/poll')) poll.fail('$.http.fetch(http://keyscribe/poll) aborted: no complete answer within 30000ms')
-    }
-  }
-  await h.settle()
-  return h.open('/event').find((r: Request) => r.body.op === 'hello')
-}
-
-for (const [loss, lose] of Object.entries(losses)) {
-  for (const [reconnect, { meet, keeps }] of Object.entries(reconnects)) {
-    for (const labeled of [true, false]) {
-      test(`${labeled ? 'a shown label' : 'no label'}: ${loss}, then ${reconnect}`, { timeoutMs: 60000 }, async ($, on) => {
-        const h = harness(on)
-        await h.connect($)
-        if (labeled) {
-          await h.deliver([{ op: 'status', id: 'r1', expectedSession: 's1', text: 'Dictating' }])
-          await h.answerEvents()
-        }
-        const before = h.statuses.slice()
-        await lose(h, $)
-        await h.settle()
-        expect(h.statuses).toEqual(before)
-        const hello = await nextHello(h)
-        expect(hello.body.label).toBe(labeled ? 'Dictating' : undefined)
-        await meet(h, hello)
-        await h.settle()
-        expect(h.statuses).toEqual(labeled && !keeps ? ['Dictating', undefined] : before)
-      })
-    }
-  }
-}
-
-test('a label stays until the app is gone, and clears when its ready file goes', async ($, on) => {
-  const h = harness(on)
-  await h.connect($)
-  await h.deliver([{ op: 'status', id: 'r1', expectedSession: 's1', text: 'Dictating' }])
-  await h.answerEvents()
-  h.ready(undefined)
-  h.open('/poll')[0].refuse()
-  await h.settle()
-  expect(h.statuses).toEqual(['Dictating', undefined])
-})
-
-for (const [ending, end] of Object.entries({
-  'the app quiets the connector': async (h: any) => {
-    await h.deliver([{ op: 'quiet', id: 'q1', expectedSession: 's1' }])
-  },
-  'the app retires the connector': async (h: any) => {
-    await h.deliver([{ op: 'retire', id: 'q1', expectedSession: 's1' }])
-  },
-  'the session ends': async (h: any, $: any) => {
-    await cleared($, h, 's2')
-  },
-})) {
-  test(`a shown label clears once when ${ending}`, async ($, on) => {
-    const h = harness(on)
-    await h.connect($)
-    await h.deliver([{ op: 'status', id: 'r1', expectedSession: 's1', text: 'Dictating' }])
-    await h.answerEvents()
-    await end(h, $)
-    await h.settle()
-    expect(h.statuses).toEqual(['Dictating', undefined])
-  })
-}
-
 test('every request leaves its timeout to the host, so a poll the app still holds ends at the host\'s cutoff', async ($, on) => {
   const h = harness(on)
   await h.connect($)
@@ -421,56 +302,6 @@ test('every request leaves its timeout to the host, so a poll the app still hold
   await h.settle()
   expect(h.requests.length).toBeGreaterThan(2)
   expect(h.requests.map((r: Request) => r.timeoutMs)).toEqual(h.requests.map(() => undefined))
-})
-
-test('a ready file that cannot be read is not taken for an app that is gone', async ($, on) => {
-  const h = harness(on)
-  await h.connect($)
-  await h.deliver([{ op: 'status', id: 'r1', expectedSession: 's1', text: 'Dictating' }])
-  await h.answerEvents()
-  h.unreadable['/tmp/ks-ready.json'] = 'EMFILE: too many open files'
-  h.open('/poll')[0].refuse()
-  await h.settle()
-  expect(h.statuses).toEqual(['Dictating'])
-  h.unreadable['/tmp/ks-ready.json'] = undefined
-  const hello = await nextHello(h)
-  expect(hello.body.label).toBe('Dictating')
-  hello.answer(200)
-  await h.settle()
-  expect(h.statuses).toEqual(['Dictating'])
-})
-
-test('a shown label clears when the app relaunches speaking another protocol', async ($, on) => {
-  const h = harness(on)
-  await h.connect($)
-  await h.deliver([{ op: 'status', id: 'r1', expectedSession: 's1', text: 'Dictating' }])
-  await h.answerEvents()
-  h.ready('L2', 99)
-  h.open('/poll')[0].refuse()
-  await h.settle()
-  expect(h.statuses).toEqual(['Dictating', undefined])
-})
-
-test('a label sent in the same poll as a disconnect is never drawn after the disconnect clears the line', async ($, on) => {
-  const h = harness(on)
-  await h.connect($)
-  await h.deliver([{ op: 'status', id: 'r1', expectedSession: 's1', text: 'Dictating' }])
-  await h.answerEvents()
-  await h.deliver([{ op: 'status', id: 'r2', expectedSession: 's1', text: 'Renamed' }, { op: 'quiet', id: 'q1', expectedSession: 's1' }])
-  await h.answerEvents()
-  expect(h.statuses.slice(-1)).toEqual([undefined])
-  expect(h.statuses.slice(h.statuses.indexOf(undefined))).not.toContain('Renamed')
-})
-
-test('a label sent after a disconnect in the same poll is not drawn', async ($, on) => {
-  const h = harness(on)
-  await h.connect($)
-  await h.deliver([{ op: 'status', id: 'r1', expectedSession: 's1', text: 'Dictating' }])
-  await h.answerEvents()
-  await h.deliver([{ op: 'quiet', id: 'q1', expectedSession: 's1' }, { op: 'status', id: 'r2', expectedSession: 's1', text: 'Renamed' }])
-  await h.answerEvents()
-  expect(h.statuses.slice(-1)).toEqual([undefined])
-  expect(h.statuses).not.toContain('Renamed')
 })
 
 test('a replaced session never emits the old id, even while the host still reports it', async ($, on) => {

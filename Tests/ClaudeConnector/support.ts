@@ -12,6 +12,8 @@ export const surfaces = {
   ],
 }
 
+export const briefly = 4
+
 export function harness(on: any) {
   const clockHold = { on: false, held: [] as Array<() => void> }
   const clock = mock.clock((name: string, handler: any) => on(name, name !== 'clock.now' ? handler : async ($: any, e: any) => {
@@ -163,8 +165,8 @@ export function harness(on: any) {
   on('tool.call', () => downstream['tool.call'] ?? { result: 'tool output' })
   on('turn.step', async function* ($: any, e: any) { return { turnId: e.turnId, index: e.index, answer: '', toolUses: [] } } as any)
 
-  const settle = async () => {
-    for (let i = 0; i < 20; i++) {
+  const settle = async (rounds = 20) => {
+    for (let i = 0; i < rounds; i++) {
       await clock.settle()
       await new Promise((resolve) => setTimeout(resolve, 0))
     }
