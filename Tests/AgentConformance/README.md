@@ -150,7 +150,8 @@ COPILOT_MODEL=claude-haiku-5.5 make test-agents AGENT=copilot
 COPILOT_FAKE_MODEL=1 make test-agents AGENT=copilot ONLY=D2,D14,N15,N16 FAIL_FAST=1
 ```
 
-The scripted model lives on a random loopback port, runs Copilot offline, and needs no account or credits. It can
+The scripted model lives on a random loopback port, runs Copilot offline, and needs no account or credits. The full
+verification gate refuses `COPILOT_FAKE_MODEL=1`. The scripted model can
 run every applicable exercise, including the shell and interrupt cases; it does not verify that a real model follows
 the requests or can understand a picture. I2 checks delivery of the image path, not recognition of the image. The
 real model run checks the actual Copilot service and spends credits. N6/N7 (app-specific addresses), N10 (reopening

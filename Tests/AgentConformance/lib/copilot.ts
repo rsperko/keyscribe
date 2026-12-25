@@ -145,7 +145,10 @@ export class CopilotDriver extends TerminalAgent {
   untouched() {
     try {
       const { experimental, ...settings } = JSON.parse(readFileSync(join(this.folder, "settings.json"), "utf8"))
-      return isDeepStrictEqual(settings, userSettings) ? [] : ["Copilot's settings.json changed outside experimental"]
+      return [
+        ...(experimental === true ? [] : ["Copilot's settings.json must keep experimental set to true"]),
+        ...(isDeepStrictEqual(settings, userSettings) ? [] : ["Copilot's settings.json changed outside experimental"]),
+      ]
     } catch {
       return ["Copilot's settings.json is missing or unreadable"]
     }

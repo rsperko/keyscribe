@@ -40,6 +40,9 @@ if (!agentKind || (!drivers[agentKind] && agentKind !== "all")) {
 }
 const { only, failFast, repeat, keep, replyWait } = options
 const offscreen = runOffscreen()
+const scripted = (agentKind === "copilot" || agentKind === "all") && process.env.COPILOT_FAKE_MODEL === "1"
+const limitations = [offscreen && "OFFSCREEN", scripted && "scripted Copilot model"].filter(Boolean)
+const notFullGate = limitations.length ? `${limitations.join(", ")} (not a full gate)` : ""
 const needsNativeWindow = (kind: string) => offscreen && kind === "bb"
 if (agentKind === "all") {
   const passthrough = process.argv.slice(2).filter((_, index, args) => args[index] !== "--agent" && args[index - 1] !== "--agent")
@@ -49,7 +52,7 @@ if (agentKind === "all") {
     const ran = spawnSync(process.execPath, [fileURLToPath(import.meta.url), "--agent", kind, ...passthrough], { stdio: "inherit" })
     return `${kind}: ${ran.status === 0 ? "passed" : "FAILED"}`
   })
-  console.log(`\n${outcomes.join("\n")}`)
+  console.log(`\n${outcomes.join("\n")}${notFullGate ? `\nagent-conformance: ${notFullGate}` : ""}`)
   process.exit(outcomes.some((line) => line.endsWith("FAILED")) ? 1 : 0)
 }
 if (needsNativeWindow(agentKind)) {
@@ -173,5 +176,5 @@ const homeAfter = auditHome()
 const touched = typeof homeAfter === "string" ? [homeAfter] : homeChanges(homeBefore, homeAfter)
 if (touched.length) console.log(`FAIL the run changed the user's own setup outside its scratch folders:\n     ${touched.join("\n     ")}`)
 const failed = results.filter((result) => !result.ok).length
-console.log(`agent-conformance: ${results.length - failed} passed, ${failed} failed${setupFailure ? ", setup failed" : ""}${stopFailure ? ", agent not stopped" : ""}${touched.length ? ", user's setup changed" : ""}${offscreen ? ", OFFSCREEN (not a full gate)" : ""}`)
+console.log(`agent-conformance: ${results.length - failed} passed, ${failed} failed${setupFailure ? ", setup failed" : ""}${stopFailure ? ", agent not stopped" : ""}${touched.length ? ", user's setup changed" : ""}${notFullGate ? `, ${notFullGate}` : ""}`)
 process.exit(setupFailure || stopFailure || failed || touched.length ? 1 : 0)

@@ -299,6 +299,16 @@ class VerificationTests(unittest.TestCase):
         execute.assert_not_called()
         self.assertFalse((folder / "receipt.json").exists())
 
+    def test_the_scripted_copilot_model_cannot_run_screen_checks_or_write_a_receipt(self):
+        folder = self.root / ".verification/plan"
+        checks = [self.command("print('not started')", screen=True)]
+        with contextlib.redirect_stdout(io.StringIO()) as output, patch("verify_agents.execute", return_value={"id": "fixture", "status": "passed"}) as execute:
+            code = run_plan(checks, self.root, folder, dict(os.environ, COPILOT_FAKE_MODEL="1"), "full", ["fixture"])
+        self.assertEqual(code, 2)
+        self.assertIn("COPILOT_FAKE_MODEL", output.getvalue())
+        execute.assert_not_called()
+        self.assertFalse((folder / "receipt.json").exists())
+
     def test_a_harness_filter_in_the_caller_environment_never_narrows_a_check(self):
         seen = {}
 

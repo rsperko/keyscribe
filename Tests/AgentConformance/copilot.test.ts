@@ -1,9 +1,26 @@
 import assert from "node:assert/strict"
 import { fork } from "node:child_process"
 import { once } from "node:events"
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
 import { test } from "node:test"
-import { copilotEnd, copilotHistory } from "./lib/copilot.ts"
+import { CopilotDriver, copilotEnd, copilotHistory } from "./lib/copilot.ts"
 import { scriptedCopilotReply } from "./lib/copilot-model.ts"
+
+test("Copilot's settings audit requires experimental to stay on", (context) => {
+  const folder = mkdtempSync(join(tmpdir(), "ks-copilot-settings-"))
+  context.after(() => rmSync(folder, { recursive: true, force: true }))
+  const audit = (settings: object) => {
+    writeFileSync(join(folder, "settings.json"), JSON.stringify(settings))
+    return CopilotDriver.prototype.untouched.call({ folder })
+  }
+  assert.deepEqual(audit({ theme: "dark", experimental: true }), [])
+  for (const settings of [{ theme: "dark" }, { theme: "dark", experimental: false }, { theme: "dark", experimental: "true" }]) {
+    assert.match(audit(settings)[0] ?? "", /experimental/)
+  }
+  assert.match(audit({ theme: "light", experimental: true })[0] ?? "", /changed outside experimental/)
+})
 
 const entries = [
   '{"type":"user.message","id":"e1","data":{"content":"SLEEPY again","messageId":"m1","clientTurnId":"ks-5","delivery":"idle","turnId":"0"}}',
