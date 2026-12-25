@@ -49,8 +49,9 @@ addTools: []
 - When Rick ticks a to-do that should produce a result and gives none, ask him in that same turn whether it's done or
   set aside.
 - Before Rick gets a command, an agent has run that same command with the same settings as far as it goes without his
-  screen; tell him what that covered. His first OpenCode run used the default free model, while the branch had tested
-  with local oMLX (#70656/72966, #42/75474).
+  screen; tell him what that covered. When a rule forbids agents to run it (`release.sh`, a Keychain read), say it
+  wasn't run and why. His first OpenCode run used the default free model, while the branch had tested with local oMLX
+  (#70656/72966, #42/75474).
 - Agents run live agent checks only with `OFFSCREEN=1`. Window and clipboard checks are Rick's, as one exact command.
 
 ## Releases

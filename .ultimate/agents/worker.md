@@ -19,9 +19,9 @@ Never add code comments; `make check-diff` rejects them.
 ## Running the app on Rick's Mac
 
 - Run live agent checks only with `OFFSCREEN=1` (`OFFSCREEN=1 make test-agents AGENT=<agent>`). `make verify-agents`
-  refuses it for the checks that open windows, so those, and every window or clipboard check, are Rick's: name them in
-  your report. Never start an app to find its command-line tool.
-- The clipboard is Rick's: save everything on it (every type, not only `pbpaste` text) before anything writes it
+  refuses it for the checks that open windows, so those, and every other window or clipboard check (the clipboard
+  marker in AGENTS.md too), are Rick's: name them in your report. Never start an app to find its command-line tool.
+- The clipboard is Rick's: save everything on it (every type, not only `pbpaste` text) before anything else writes it
   and restore it after, or check History instead; logs are unreliable here (AGENTS.md, Logging).
 - Every scripted take (`--agent-take`, `--agent-take-wav`) passes `--dry-run`: it inserts nothing, delivers nothing
   to agents and writes no History, but still sends the transcript to the mode's AI rewrite. Read its printed result.

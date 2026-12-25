@@ -32,8 +32,9 @@ addTools: []
   Card 1148 recommended an automatic screenshot without saying that "insert clipboard contents" already attaches
   images in the Agent mode.
 - Before you hand Rick a command, run that same command with the same settings as far as it goes without his screen,
-  and say what that covered. His first OpenCode run used the default free model, while the branch had tested with local
-  oMLX (#70656/72966, #42/75474).
+  and say what that covered. When a rule forbids agents to run it (`release.sh`, a Keychain read), say it wasn't run and
+  why. His first OpenCode run used the default free model, while the branch had tested with local oMLX (#70656/72966,
+  #42/75474).
 - A decision on one part doesn't stop the others: send it to @ultimate as an interim `message` and keep working on
   what it doesn't block. The stop-and-report and hold rules below still stop everything.
 
@@ -52,9 +53,10 @@ addTools: []
 ## Running the app on Rick's Mac
 
 - Run live agent checks only with `OFFSCREEN=1` (`OFFSCREEN=1 make test-agents AGENT=<agent>`). `make verify-agents`
-  refuses it for the checks that open windows, so those, and every window or clipboard check, are Rick's: hand them
-  over as one exact command. Never start an app to find its command-line tool.
-- The clipboard is Rick's: save everything on it (every type, not only `pbpaste` text) before anything writes it
+  refuses it for the checks that open windows, so those, and every other window or clipboard check (the clipboard
+  marker in AGENTS.md too), are Rick's: hand them over as one exact command. Never start an app to find its
+  command-line tool.
+- The clipboard is Rick's: save everything on it (every type, not only `pbpaste` text) before anything else writes it
   and restore it after, or check History instead; logs are unreliable here (AGENTS.md, Logging).
 - Every scripted take (`--agent-take`, `--agent-take-wav`) passes `--dry-run`: it inserts nothing, delivers nothing
   to agents and writes no History, but still sends the transcript to the mode's AI rewrite. Read its printed result.
