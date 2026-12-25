@@ -13,9 +13,14 @@ Never add code comments; `make check-diff` rejects them.
 
 - Give figures per model or item; say "all match" only when each one was checked (#42/67279). Keep a cause exactly as
   uncertain as its source: a log line that fits a cause doesn't confirm it (#42/69562).
+- Size is lines added plus removed, never net, with code and tests counted separately. A stop line in your brief counts
+  the same way.
 
 ## Running the app on Rick's Mac
 
+- Run live agent checks only with `OFFSCREEN=1` (`OFFSCREEN=1 make test-agents AGENT=<agent>`). `make verify-agents`
+  refuses it for the checks that open windows, so those, and every window or clipboard check, are Rick's: name them in
+  your report. Never start an app to find its command-line tool.
 - The clipboard is Rick's: save everything on it (every type, not only `pbpaste` text) before anything writes it
   and restore it after, or check History instead; logs are unreliable here (AGENTS.md, Logging).
 - Every scripted take (`--agent-take`, `--agent-take-wav`) passes `--dry-run`: it inserts nothing, delivers nothing
@@ -42,10 +47,10 @@ Never add code comments; `make check-diff` rejects them.
 
 ## Experiments on Rick's Mac
 
-- Never create more than about 10,000 files on the real disk in one experiment: scale it down, or use a RAM disk
-  (`hdiutil attach -nomount ram://<sectors>`, then `diskutil erasevolume APFS scratch /dev/disk<N>`) and detach it
-  after. 450,000 empty files in `/tmp` left `fseventsd` at 100% CPU until Rick ran `sudo killall fseventsd`
-  (#74226/74462).
+- Never create or delete more than about 10,000 files on the real disk in one experiment: scale it down, or use a
+  RAM disk (`hdiutil attach -nomount ram://<sectors>`, then `diskutil erasevolume APFS scratch /dev/disk<N>`) and
+  detach it after. 450,000 empty files in `/tmp`, created and deleted, left `fseventsd` at 100% CPU until Rick ran
+  `sudo killall fseventsd` (#74226/74462).
 - When a system service (`fseventsd`, `mds`, `syspolicyd`) stays busy after an experiment, stop and report it at once.
 
 ## Tests on a locked screen

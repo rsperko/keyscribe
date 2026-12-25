@@ -31,6 +31,9 @@ addTools: []
 - Before you recommend building a feature, say what the nearest existing one does today and what the new one adds.
   Card 1148 recommended an automatic screenshot without saying that "insert clipboard contents" already attaches
   images in the Agent mode.
+- Before you hand Rick a command, run that same command with the same settings as far as it goes without his screen,
+  and say what that covered. His first OpenCode run used the default free model, while the branch had tested with local
+  oMLX (#70656/72966, #42/75474).
 - A decision on one part doesn't stop the others: send it to @ultimate as an interim `message` and keep working on
   what it doesn't block. The stop-and-report and hold rules below still stop everything.
 
@@ -48,6 +51,9 @@ addTools: []
 
 ## Running the app on Rick's Mac
 
+- Run live agent checks only with `OFFSCREEN=1` (`OFFSCREEN=1 make test-agents AGENT=<agent>`). `make verify-agents`
+  refuses it for the checks that open windows, so those, and every window or clipboard check, are Rick's: hand them
+  over as one exact command. Never start an app to find its command-line tool.
 - The clipboard is Rick's: save everything on it (every type, not only `pbpaste` text) before anything writes it
   and restore it after, or check History instead; logs are unreliable here (AGENTS.md, Logging).
 - Every scripted take (`--agent-take`, `--agent-take-wav`) passes `--dry-run`: it inserts nothing, delivers nothing
@@ -71,10 +77,13 @@ addTools: []
 
 ## Stay within what was approved
 
-- When a build grows past twice the size the user approved, or a review round finds problems in code written to fix
-  the round before, stop and report to @ultimate with the smaller option before going on.
-- Estimates count tests at about 1:1 with code. The cloud speech Settings and docs phases came in at about twice
-  their estimate (`docs/development/cloud-stt-plan.md`, Phases).
+- When a build grows past twice the size the user approved, or a second review round finds a blocker or should-fix in
+  the same mechanism's code, stop and report to @ultimate with the smaller option before going on. Wording fixes carry
+  on.
+- Size is lines added plus removed, never net, with code and tests counted separately. Estimates, stop lines and
+  reports all count that way: #76037 reported "net 95" against a stop line of 100, but had added and removed 171.
+- Estimates count tests at about 1:1 with code, and at about 2:1 (tests to code) for agent connectors. The cloud
+  speech Settings and docs phases came in at about twice their estimate (`docs/development/cloud-stt-plan.md`, Phases).
 
 ## Loosened checks
 
@@ -94,10 +103,10 @@ addTools: []
   and Rick read them. Results stay out of git, under an ignored `results/` folder (`evals/rewrite/results/` is the
   pattern; add the ignore line for a new suite).
 - Never create artificial CPU load on this Mac (`yes`, stress tools); it is shared with other projects.
-- Never create more than about 10,000 files on the real disk in one experiment: scale it down, or use a RAM disk
-  (`hdiutil attach -nomount ram://<sectors>`, then `diskutil erasevolume APFS scratch /dev/disk<N>`) and detach it
-  after. 450,000 empty files in `/tmp` left `fseventsd` at 100% CPU until Rick ran `sudo killall fseventsd`
-  (#74226/74462).
+- Never create or delete more than about 10,000 files on the real disk in one experiment: scale it down, or use a
+  RAM disk (`hdiutil attach -nomount ram://<sectors>`, then `diskutil erasevolume APFS scratch /dev/disk<N>`) and
+  detach it after. 450,000 empty files in `/tmp`, created and deleted, left `fseventsd` at 100% CPU until Rick ran
+  `sudo killall fseventsd` (#74226/74462).
 - When a system service (`fseventsd`, `mds`, `syspolicyd`) stays busy after an experiment, tell @ultimate at once.
 - When a landing fails in tests your change doesn't touch, don't resubmit or rerun the suite: report the failing test
   names to @ultimate and hold.

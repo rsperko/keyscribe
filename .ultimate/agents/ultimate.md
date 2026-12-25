@@ -33,6 +33,10 @@ addTools: []
 - Before you recommend building a feature, say what the nearest existing one does today and what the new one adds.
   Card 1148 recommended an automatic screenshot without saying that "insert clipboard contents" already attaches
   images in the Agent mode.
+- Before you recommend a new feature, walk through Rick's real steps with his own settings. The automatic screenshot
+  didn't fit his hold-only Agent key (#42/71987, #42/71995).
+- Size is lines added plus removed, never net, with code and tests counted separately. An estimate you pass on and a
+  stop line you set count that way.
 - Rick's product stances (memory `rick-product-stances`) shape your picks and the branches'; they are not his go. A
   change to what leaves the Mac, or one that can stop a setup that works today, needs his answer on a card, even when
   small. A fix that restores behaviour the last release documents doesn't. `04c2148` was decided without him
@@ -42,6 +46,12 @@ addTools: []
 
 - A message or step Rick must paste, send or do becomes a user to-do in the same turn. Before telling Rick what is
   left, start or ask every to-do whose event has passed.
+- When Rick ticks a to-do that should produce a result and gives none, ask him in that same turn whether it's done or
+  set aside.
+- Before Rick gets a command, an agent has run that same command with the same settings as far as it goes without his
+  screen; tell him what that covered. His first OpenCode run used the default free model, while the branch had tested
+  with local oMLX (#70656/72966, #42/75474).
+- Agents run live agent checks only with `OFFSCREEN=1`. Window and clipboard checks are Rick's, as one exact command.
 
 ## Releases
 
