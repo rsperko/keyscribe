@@ -61,15 +61,16 @@ command -v xcodegen >/dev/null 2>&1 || { log "!! xcodegen not found — brew ins
 # `xcrun -f metal` finds Xcode 26's "missing Metal Toolchain" stub whether or not it is installed, so
 # compile a one-line kernel instead.
 PROBE_DIR="$(mktemp -d)"
+trap 'rm -rf "$PROBE_DIR"' EXIT
 printf 'kernel void probe(uint i [[thread_position_in_grid]]) { (void)i; }\n' > "$PROBE_DIR/probe.metal"
 if ! xcrun -sdk macosx metal -c "$PROBE_DIR/probe.metal" -o "$PROBE_DIR/probe.air" >"$PROBE_DIR/metal.err" 2>&1; then
   cat "$PROBE_DIR/metal.err" >&2
   log "!! The Metal Toolchain cannot compile shaders, and Qwen3-ASR cannot run without them."
   log "!! run: xcodebuild -downloadComponent MetalToolchain"
-  rm -rf "$PROBE_DIR"
   exit 1
 fi
 rm -rf "$PROBE_DIR"
+trap - EXIT
 
 if [ -n "$LOCKFILE" ]; then
   [ -f "$LOCKFILE" ] || { log "!! lockfile not found: $LOCKFILE"; exit 1; }

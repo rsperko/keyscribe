@@ -1,3 +1,6 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { mkdir, writeFile } from "node:fs/promises";
 import { spawn } from "node:child_process";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -16,10 +19,10 @@ const height = Number(heightArg);
 const frameCount = Math.ceil((durationMs / 1000) * fps);
 const chrome = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 const port = 9333 + Math.floor(Math.random() * 1000);
-const profile = `/tmp/keyscribe-chrome-${Date.now()}`;
 const url = `file://${htmlPath}`;
 
 await mkdir(outDir, { recursive: true });
+const profile = mkdtempSync(join(tmpdir(), "keyscribe-chrome-"));
 
 const proc = spawn(chrome, [
   "--headless=new",
@@ -31,6 +34,14 @@ const proc = spawn(chrome, [
   `--window-size=${width},${height}`,
   "about:blank"
 ], { stdio: ["ignore", "ignore", "pipe"] });
+
+process.on("exit", () => {
+  proc.kill("SIGKILL");
+  rmSync(profile, { recursive: true, force: true, maxRetries: 5 });
+});
+for (const [signal, status] of [["SIGHUP", 129], ["SIGINT", 130], ["SIGTERM", 143]]) {
+  process.once(signal, () => process.exit(status));
+}
 
 let stderr = "";
 proc.stderr.on("data", (chunk) => { stderr += chunk.toString(); });

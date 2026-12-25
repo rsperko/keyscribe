@@ -171,14 +171,14 @@ verify: ## Interactive manual-verification checklist (mic, cloud rewrite, paste)
 	./scripts/verify-live.sh
 
 icon: ## Regenerate Resources/AppIcon.icns from scripts/render_app_icon.swift
-	@tmp=$$(mktemp -d); set=$$tmp/AppIcon.iconset; mkdir -p $$set; \
+	@set -e; tmp=$$(mktemp -d); trap 'rm -rf "$$tmp"' EXIT; set=$$tmp/AppIcon.iconset; mkdir -p $$set; \
 		swift scripts/render_app_icon.swift $$tmp/icon.png; \
 		for s in 16 32 128 256 512; do d=$$((s * 2)); \
 			sips -z $$s $$s $$tmp/icon.png --out $$set/icon_$${s}x$${s}.png    >/dev/null; \
 			sips -z $$d $$d $$tmp/icon.png --out $$set/icon_$${s}x$${s}@2x.png >/dev/null; \
 		done; \
 		iconutil -c icns $$set -o Resources/AppIcon.icns; \
-		rm -rf $$tmp; echo "wrote Resources/AppIcon.icns"
+		echo "wrote Resources/AppIcon.icns"
 
 clean: ## Remove build artifacts (.build, the generated Xcode project, the .app bundles, the release DMG)
 	rm -rf .build App/KeyScribe.xcodeproj KeyScribe.app KeyScribeDev.app KeyScribe-*.dmg
