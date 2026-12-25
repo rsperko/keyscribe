@@ -25,17 +25,11 @@ extension ExtensionAgent {
             foldersHelp: "A configuration folder is where GitHub Copilot CLI loads its settings: \(AgentProcesses.Rule.copilot.defaultSetup), or the folder \(AgentProcesses.Rule.copilot.setupVariable) names. Copilot asks whether to launch the connector. Choosing No keeps that conversation from connecting.",
             installNote: "GitHub Copilot needs experimental features to load extensions. Installing turns them on if they’re off. When Copilot first asks whether to launch the connector, choose “any repository or folder” to approve it once for all folders.",
             undoOnUninstallLabel: "Uninstall and Turn Off Experimental Features",
-            undoOnUninstallNote: "\(Branding.appName) turned on GitHub Copilot’s experimental features to load the connector. Choose whether to turn them back off; other extensions also need them."),
+            undoOnUninstallNote: "\(Branding.appName) turned on GitHub Copilot’s experimental features to load the connector. Other extensions need them too. Check the setting with copilot config --list --json, or turn it off with copilot config experimental off."),
         connectorFiles: .init(
             entry: .init("copilot", installedAs: "index.ts"),
             shared: [.init("core"), .init("node-host"), .init("extension", extension: "mjs")]),
-        installSetting: .init(
-            isOn: { try await CopilotSetup.readSettings($0).experimental }, set: CopilotSetup.setExperimental,
-            undoFailure: { reason, query in
-                let folder = ShellWord.path(query.setupFolder.path, home: query.home.path)
-                let command = "\(AgentProcesses.Rule.copilot.setupVariable)=\(folder) copilot config experimental off"
-                return "Couldn’t turn off GitHub Copilot’s experimental features: \(reason)\nRun \(command) to turn them off."
-            }))
+        installSetting: .init(isOn: { try await CopilotSetup.readSettings($0).experimental }, set: CopilotSetup.setExperimental))
 }
 
 private enum CopilotSetup {

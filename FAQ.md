@@ -911,9 +911,10 @@ in it, or quit and reopen it (use `omp --resume` in omp or `copilot --resume` in
 folders stay connected, and your settings, history, conversation names and disconnections are kept. The folder itself and its conversations are never deleted. If the uninstall cannot finish, the folder's row says what went wrong and offers **Finish
 Uninstalling**.
 
-If KeyScribe turned on Copilot’s experimental features, **Uninstall and Turn Off Experimental Features** turns
-them back off; plain **Uninstall** leaves the setting as it is. Other Copilot extensions need them too. If the
-setting change fails, KeyScribe still removes the connector and shows the command to turn it off yourself.
+If KeyScribe turned on Copilot’s experimental features, **Uninstall and Turn Off Experimental Features** tries
+once to turn them off before removing the connector. Plain **Uninstall** leaves the setting alone. Other Copilot
+extensions need it too. To check `experimental`, run `copilot config --list --json`; to turn it off yourself, run
+`copilot config experimental off`. Use the same `COPILOT_HOME` if you use a different configuration folder.
 Copilot keeps any approval you saved by connector name, even after uninstalling. Reinstalling it, or putting
 different files under that name, doesn’t ask you again if that approval still applies.
 
