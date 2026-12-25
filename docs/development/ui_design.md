@@ -3019,7 +3019,8 @@ future conversations in this pane, rename the pane in herdr.” When the name is
 herdr pane title, a bb thread title), it says instead that the name is that title, so it changes when the
 surface changes it (“This name is the title bb shows, so it changes when bb changes it. Rename it here to keep
 a name of your own.”). Renaming changes the
-name used in KeyScribe and leaves Claude Code's own title alone. A chosen name stays with its session
+name used in KeyScribe. A connected agent that supports renaming can update its own title too; if it cannot,
+only KeyScribe's name changes. A chosen name stays with its session
 across restarts of either app and is held for it while it is closed. A name KeyScribe gave a session
 stays with it across KeyScribe restarts while that session keeps running, and is free once it closes. If those names
 cannot be saved, the Conversations row shows an orange advisory that they may change when the app restarts, with

@@ -40,11 +40,13 @@ struct AgentDeliveryWiringTests {
         var onMerge: (() -> Void)?
         var promptBox: String?
         var onCheck: (() -> Void)?
+        var onFront: ((String) -> Void)?
         weak var hub: AgentHub?
         func rehello(session: String) {}
         func silence(agents: Set<String>) {}
         func enqueue(_ command: AgentCommand, for session: String, instance: String?, waitsForInstance: Bool) {
             sent.append((command, session))
+            if case .front = command { onFront?(command.id); return }
             if case .submit = command { onSubmit?() }
             if case .check(let check, _, let request, _) = command {
                 onCheck?()
@@ -334,7 +336,7 @@ struct AgentDeliveryWiringTests {
         glance: (any AgentFronting)? = nil, engine: (any SpeechEngine)? = nil, frontGrace: Duration = .seconds(1), clock: FrontClock? = nil,
         maxRecordingSeconds: Double = RecordingLimit.backstopSeconds, places: (any AgentPlaceReading)? = nil,
         clipboard: String? = nil, pasteboard: ((NSPasteboard) -> Void)? = nil, unconnected: [AgentCandidate] = [],
-        hosts: [AgentHostIntegration] = [], addresses: [AgentNativeAddress] = []
+        hosts: [AgentHostIntegration] = [], addresses: [AgentNativeAddress] = [], discoveries: [any AgentDiscovery] = []
     ) async -> Rig {
         let board = Self.pasteboard(clipboard, pasteboard)
         let glance = glance ?? focused.map { Front($0) }
@@ -369,7 +371,7 @@ struct AgentDeliveryWiringTests {
             try? Data(namesFile.utf8).write(to: agentsDir.appendingPathComponent(AgentNameStore.fileName))
         }
         let hub = AgentHub(
-            transport: transport, discovery: [ClaudeDiscovery(scan: { entries() }), Unconnected(candidates: unconnected)],
+            transport: transport, discovery: [ClaudeDiscovery(scan: { entries() }), Unconnected(candidates: unconnected)] + discoveries,
             names: AgentNameStore(directory: agentsDir), focus: focus, front: sessionInFront, glance: glance,
             receiptTimeout: receiptTimeout, handOffLimit: handOffLimit, scanDeadline: .seconds(30), places: places,
             hosts: hosts, addresses: addresses, hostAllowed: { _ in true }, accessibilityTrusted: { true })
@@ -1960,6 +1962,90 @@ struct AgentDeliveryWiringTests {
         #expect(rig.hud.states.contains {
             if case .error(let shown, _, _, _) = $0 { shown.contains("\(Branding.appName)\u{2019}s own window is in front.") } else { false }
         })
+    }
+
+    private final class SharedPane: AgentFronting, @unchecked Sendable {
+        var tty = "/dev/ttys01"
+        let ids: [String]
+        let app = FrontApp(bundle: "com.mitchellh.ghostty", pid: 9, name: "Ghostty", window: "cg:3")
+        init(_ ids: [String]) { self.ids = ids }
+        func shown(among agents: [AgentFrontCandidate], asking: @escaping @MainActor @Sendable (String) -> Void) async -> FrontSession? {
+            await answer(among: agents, asking: asking).session
+        }
+        func answer(among agents: [AgentFrontCandidate], asking: @escaping @MainActor @Sendable (String) -> Void) async -> FrontAnswer {
+            let present = ids.filter { id in agents.contains { $0.id == id } }
+            if present.count == 1 { return .shown(FrontSession(id: present[0], app: app)) }
+            if present.isEmpty { return .nothing }
+            return .several(ids: present, app: app, pane: FrontPane(app: app.bundle, tty: tty, multiplexers: []))
+        }
+    }
+
+    enum SharedFrontReply: CaseIterable, Sendable { case own, another, untied, none, refused, late }
+
+    @Test(arguments: [1, 2, 3], SharedFrontReply.allCases)
+    func anUnnamedAgentTakeUsesOnlyAConfirmedConversationInAOneTwoOrThreeConversationPane(count: Int, reply: SharedFrontReply) async {
+        await sharedPaneTake(count: count, reply: reply)
+    }
+
+    enum SharedFrontEdge: CaseIterable, Sendable { case disconnected, differentProcess, changedPane, unsupported }
+
+    @Test(arguments: SharedFrontEdge.allCases)
+    func anUnnamedAgentTakeDoesNotSendWhenTheSharedPaneCannotBeResolvedOrItsConversationIsDisconnected(edge: SharedFrontEdge) async {
+        await sharedPaneTake(count: 2, reply: .another, edge: edge)
+    }
+
+    private func sharedPaneTake(count: Int, reply: SharedFrontReply, edge: SharedFrontEdge? = nil) async {
+        let kind = AgentKind(id: "shared", displayName: "Shared Agent", connectorName: "Shared Connector")
+        let discovery = ExtensionDiscovery(kind: kind, processStart: { _ in .gone }, isRunning: { _ in true }, processes: { _ in .init() })
+        let ids = (1...count).map { "shared:s\($0)" }
+        let tied = edge == .differentProcess ? [ids[0], "claude:s2"] : ids
+        let pane = SharedPane(tied)
+        let rig = await rig("Run the tests.", front: FrontWindow(Self.terminal), glance: pane, frontGrace: .seconds(30), discoveries: [discovery])
+        defer { rig.cleanUp() }
+        for (index, id) in ids.enumerated() {
+            rig.hub.handle(.hello(.init(protocolVersion: 3, agent: kind.id, agentVersion: "", instance: "i\(index)", session: id, pid: 70,
+                                       connectorPid: 71 + index, features: edge == .unsupported ? ["readiness"] : ["readiness", "front"], idle: true)))
+        }
+        await rig.hub.rescan()
+        #expect(rig.hub.frontCandidates.filter { $0.pid == 70 }.map(\.id).sorted() == ids)
+        if edge == .disconnected {
+            rig.hub.disconnect(ids[1])
+            rig.transport.sent = []
+        }
+        var request: String?
+        rig.transport.onFront = { wire in
+            request = wire
+            if edge == .changedPane { pane.tty = "/dev/ttys02" }
+            switch reply {
+            case .own: rig.hub.handle(.fronted(request: wire, session: ids[0]))
+            case .another: rig.hub.handle(.fronted(request: wire, session: ids[1]))
+            case .untied: rig.hub.handle(.fronted(request: wire, session: "shared:other"))
+            case .none: rig.hub.handle(.fronted(request: wire))
+            case .refused: rig.hub.handle(.refused(request: wire, reason: "unavailable"))
+            case .late: break
+            }
+        }
+        defer { rig.transport.onFront = nil }
+        await take(rig, readingTheFront: true)
+        if reply == .late, let request { rig.hub.handle(.fronted(request: request, session: ids[0])) }
+        let asked = count > 1 && edge != .differentProcess && edge != .unsupported
+        let queries = rig.sent.compactMap { command, _ in
+            if case .front(_, let expected, _, false) = command { expected } else { nil }
+        }
+        #expect(queries == (asked ? [ids[0]] : []))
+        let target = if count == 1 || reply == .own && edge == nil { ids[0] }
+            else if reply == .another && edge == nil { ids[1] }
+            else { nil as String? }
+        let delivered = rig.sent.compactMap { command, id in if case .submit = command { id } else { nil } }
+        #expect(delivered == (target.map { [$0] } ?? []))
+        if target == nil {
+            let name = kind.displayName
+            let expected = edge == .disconnected ? "The conversation in front is disconnected."
+                : "\(name) didn’t confirm which conversation this pane shows, so \(Branding.appName) can’t tell which one is in front."
+            #expect(rig.hud.states.contains {
+                if case .error(let shown, _, _, _) = $0 { shown.contains(expected) && shown.contains(AgentOutput.nothingSent) } else { false }
+            })
+        }
     }
 
     @Test func aConversationInFrontThatWasDisconnectedSendsNothing() async {

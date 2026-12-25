@@ -90,6 +90,14 @@ struct AgentFrontTests {
             .showing(tmuxPane: tty)
     }
 
+    @Test func aPaneMatchingSeveralConversationsReturnsTheTieWithoutChoosingOne() async {
+        let reader = front(Front(Self.ghosttyApp))
+        let candidates = [AgentFrontCandidate(id: "second", pid: 30), AgentFrontCandidate(id: "first", pid: 30), AgentFrontCandidate(id: "elsewhere", pid: 40)]
+        #expect(await reader.answer(among: candidates) == .several(ids: ["first", "second"], app: Self.ghosttyApp,
+                                                                   pane: FrontPane(app: Self.ghostty, tty: "/dev/ttys004", multiplexers: [])))
+        #expect(await reader.shown(among: candidates) == nil)
+    }
+
     @Test func aNonAgentInTheFocusedSplitNamesTheProgramThatHasFocus() async {
         let facts = Self.tmux(showing: "/dev/ttys006")
             .add(50, parent: 1, tty: "/dev/ttys006", "/bin/zsh")

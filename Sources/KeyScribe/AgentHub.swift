@@ -4,6 +4,7 @@ import KeyScribeKit
 
 protocol AgentTransport: AnyObject {
     func enqueue(_ command: AgentCommand, for session: String, instance: String?, waitsForInstance: Bool)
+    func enqueue(_ command: AgentCommand, for session: String, on holder: AgentCommandQueue.Holder)
     func isLive(session: String) -> Bool
     func isLive(instance: String) -> Bool
     func liveness(sessions: Set<String>, instances: Set<String>) -> AgentLiveness
@@ -21,6 +22,10 @@ struct AgentLiveness: Equatable {
 extension AgentBridgeServer: AgentTransport {}
 
 extension AgentTransport {
+    func enqueue(_ command: AgentCommand, for session: String, on holder: AgentCommandQueue.Holder) {
+        enqueue(command, for: session, instance: holder.instance)
+    }
+
     func enqueue(_ command: AgentCommand, for session: String, instance: String? = nil) {
         enqueue(command, for: session, instance: instance, waitsForInstance: false)
     }
@@ -239,6 +244,7 @@ final class AgentHub {
         let isHost: Bool
         let features: Set<String>
         let codeVersion: String?
+        let connection: String
     }
     private var connectors: [String: Connector] = [:]
     private var sessionInstances: [String: [String]] = [:]
@@ -583,38 +589,69 @@ final class AgentHub {
             }
         }
         guard let pid = conversation.pid else { return .none }
-        return await focus?.focus(
+        let pane = await focus?.focus(
             session: id, pid: pid, environment: environments[id] ?? [:], stillWanted: stillWanted, asking: asking) ?? .none
+        guard pane == .exact, sharesProcess(of: conversation) else { return pane }
+        return await askFront(id, show: true, stillWanted: stillWanted) == id ? .exact : .conversationNotShown
+    }
+
+    private func sharesProcess(of conversation: AgentConversation) -> Bool {
+        guard let pid = conversation.pid else { return false }
+        return (directory.conversations + disconnected).contains { $0.pid == pid && $0.id != conversation.id }
     }
 
     func opensConversation(_ id: String) async -> Bool {
         guard let conversation = directory.conversations.first(where: { $0.id == id }) else { return false }
         if let (source, _) = host(of: conversation), source.host.opensConversations { return true }
         guard let pid = conversation.pid, let focus else { return false }
+        if sharesProcess(of: conversation), connector(for: id, with: "front") == nil { return false }
         return await focus.selects(pid: pid, environment: environments[id] ?? [:])
     }
 
     func sessionInFront(asking: @escaping @MainActor @Sendable (String) -> Void = { _ in }) async -> FrontSession? {
-        if let front, let shown = await front.shown(among: frontCandidates, asking: asking) { return shown }
+        let answer = if let front { await answerInFront(front, asking: asking) } else { FrontAnswer.nothing }
+        if case .refused = answer { return nil }
+        if let shown = answer.session { return shown }
         return await hostInFront()
     }
 
     func sessionInFrontWithoutAsking() async -> FrontSession? {
-        if let shown = await terminalSessionInFrontWithoutAsking() { return shown }
+        if let glance, !frontCandidates.isEmpty {
+            let answer = await answerInFront(glance)
+            if case .refused = answer { return nil }
+            if let shown = answer.session { return shown }
+        }
         return await hostInFront()
     }
 
     func terminalSessionInFrontWithoutAsking() async -> FrontSession? {
-        let candidates = frontCandidates
-        guard let glance, !candidates.isEmpty else { return nil }
-        return await glance.answer(among: candidates, asking: { _ in }).session
+        guard let glance, !frontCandidates.isEmpty else { return nil }
+        return await answerInFront(glance).session
     }
 
     func terminalAnswerInFrontWithoutAsking() async -> FrontAnswer {
-        let candidates = frontCandidates
         guard let glance else { return .nothing }
-        guard !candidates.isEmpty else { return await glance.refusal().map(FrontAnswer.refused) ?? .nothing }
-        return await glance.answer(among: candidates, asking: { _ in })
+        guard !frontCandidates.isEmpty else { return await glance.refusal().map(FrontAnswer.refused) ?? .nothing }
+        return await answerInFront(glance)
+    }
+
+    private func answerInFront(
+        _ reader: AgentFronting, asking: @escaping @MainActor @Sendable (String) -> Void = { _ in }
+    ) async -> FrontAnswer {
+        let candidates = frontCandidates
+        let answer = await reader.answer(among: candidates, asking: asking)
+        guard case .several(let ids, let app, _) = answer, let first = ids.first else { return answer }
+        let refusal = FrontAnswer.refused(
+            "\(agentName(of: first)) didn\u{2019}t confirm which conversation this pane shows, so \(Branding.appName) can\u{2019}t tell which one is in front.")
+        let tied = Set(ids)
+        let matches = candidates.filter { tied.contains($0.id) }.sorted { $0.id < $1.id }
+        guard matches.count == tied.count, Set(matches.map(\.pid)).count == 1,
+              let reporter = ids.first(where: { connector(for: $0, with: "front") != nil }),
+              let shown = await askFront(reporter), tied.contains(shown), !Task.isCancelled,
+              await reader.answer(among: frontCandidates, asking: { _ in }) == answer, !Task.isCancelled,
+              frontCandidates.filter({ tied.contains($0.id) }).sorted(by: { $0.id < $1.id }) == matches
+        else { return refusal }
+        return .shown(FrontSession(id: shown, app: app))
     }
 
     static func newConversation(in host: String) -> String {
@@ -1079,7 +1116,7 @@ final class AgentHub {
     func showsInFront(_ id: String, glancing front: AgentFronting) async -> Bool {
         if await hostShows(id) == true { return true }
         guard (directory.conversations + disconnected).first(where: { $0.id == id })?.pid != nil else { return false }
-        return await front.shown(among: frontCandidates, asking: { _ in })?.id == id
+        return await answerInFront(front).session?.id == id
     }
 
     private func inFront(of source: HostDiscovery, focus: AgentHostFocus? = nil) async -> FrontSession? {
@@ -1171,6 +1208,51 @@ final class AgentHub {
         }
     }
 
+    private func connector(for session: String, with feature: String) -> AgentCommandQueue.Holder? {
+        guard !exclusions.excludes(session), liveSession(session), let instance = holder(of: session), liveInstance(instance),
+              let connector = connectors[instance], !connector.isHost, connector.features.contains(feature) else { return nil }
+        return AgentCommandQueue.Holder(instance: instance, connection: connector.connection)
+    }
+
+    private static let conversationCommandTimeout: Duration = .milliseconds(750)
+
+    private func askFront(
+        _ session: String, show: Bool = false, stillWanted: @escaping @MainActor () -> Bool = { true }
+    ) async -> String? {
+        guard let holder = connector(for: session, with: "front") else { return nil }
+        let event = await conversationCommand(in: session, on: holder, stillWanted: stillWanted) { id, expiresAt in
+            .front(id: id, expectedSession: session, expiresAt: expiresAt, show: show)
+        } answeredBy: { event in
+            if case .fronted = event { true } else { false }
+        }
+        if case .fronted(_, let shown) = event { return shown }
+        return nil
+    }
+
+    private func conversationCommand(
+        in session: String, on holder: AgentCommandQueue.Holder, stillWanted: @MainActor () -> Bool = { true },
+        make: (String, Date) -> AgentCommand, answeredBy: @escaping (AgentEvent) -> Bool
+    ) async -> AgentEvent? {
+        let id = makeId()
+        let timeout = Self.conversationCommandTimeout
+        let command = make(id, deadline(after: timeout))
+        return await pending.wait(
+            for: id, in: session, timeout: timeout, timedOut: nil, cancelled: .ends(nil), disconnected: .ends(nil),
+            send: {
+                guard stillWanted(), !Task.isCancelled else {
+                    _ = pending.handle(.undelivered(request: id, reason: "cancelled", handedOff: false))
+                    return
+                }
+                transport.enqueue(command, for: session, on: holder)
+            }
+        ) { event in
+            switch event {
+            case .refused, .undelivered: return .some(nil)
+            default: return answeredBy(event) ? .some(event) : nil
+            }
+        }
+    }
+
     func runsOlderConnector(_ conversation: AgentConversation) -> Bool {
         runsOlderConnector(conversation, holder: holder(of: conversation.id))
     }
@@ -1183,8 +1265,12 @@ final class AgentHub {
 
     var olderConnectors: Set<String> { Set(directory.conversations.filter(runsOlderConnector).map(\.id)) }
 
-    private var hostRenames: [String: String] = [:]
-    private var renamingInHost: Set<String> = []
+    private enum RenameTarget {
+        case host(HostDiscovery, AgentHostLocation)
+        case connector(AgentCommandQueue.Holder)
+    }
+    private var queuedRenames: [String: (name: String, target: RenameTarget)] = [:]
+    private var renaming: Set<String> = []
 
     func rename(_ id: String, to name: String) throws {
         guard namesProblem == nil else { throw NamesUnavailable() }
@@ -1197,18 +1283,36 @@ final class AgentHub {
         directory = renamed
         sendLabels()
         onChange?()
-        if let conversation = directory.conversations.first(where: { $0.id == id }), let (source, location) = host(of: conversation) {
-            hostRenames[id] = conversation.handle
-            guard renamingInHost.insert(id).inserted else { return }
-            Task { [weak self] in
-                while let self, let name = self.hostRenames.removeValue(forKey: id) {
-                    let renamed = await source.host.rename(location, to: name)
-                    guard renamed, self.hostRenames[id] == nil else { continue }
+        guard let conversation = directory.conversations.first(where: { $0.id == id }) else { return }
+        let target: RenameTarget
+        if let (source, location) = host(of: conversation) {
+            target = .host(source, location)
+        } else if conversation.host == nil, let holder = connector(for: id, with: "rename") {
+            target = .connector(holder)
+        } else {
+            queuedRenames[id] = nil
+            return
+        }
+        queuedRenames[id] = (conversation.handle, target)
+        guard renaming.insert(id).inserted else { return }
+        Task { [weak self] in
+            while let self, let rename = self.queuedRenames.removeValue(forKey: id) {
+                switch rename.target {
+                case .host(let source, let location):
+                    let renamed = await source.host.rename(location, to: rename.name)
+                    guard renamed, self.queuedRenames[id] == nil else { continue }
                     source.expect()
                     await self.rescan(rereadingTitles: false, agents: [source.kind.id])
+                case .connector(let holder):
+                    guard self.connector(for: id, with: "rename") == holder else { continue }
+                    _ = await self.conversationCommand(in: id, on: holder) { request, expiresAt in
+                        .rename(id: request, expectedSession: id, text: rename.name, expiresAt: expiresAt)
+                    } answeredBy: { event in
+                        if case .renamed = event { true } else { false }
+                    }
                 }
-                self?.renamingInHost.remove(id)
             }
+            self?.renaming.remove(id)
         }
     }
 
@@ -1293,7 +1397,8 @@ final class AgentHub {
                 settle(request, .notSent(entry.handle, reason: .disconnected))
             }
         }
-        pending.withdraw(sessions: Set([id] + [counterpart(of: id)].compactMap { $0 }))
+        queuedRenames[id] = nil
+        pending.withdraw(sessions: Set(sessions))
         stopAwaiting(id)
         nextRequested.remove(id)
         waitingPrompts[id] = nil
@@ -1979,6 +2084,7 @@ final class AgentHub {
         reconcileAttention()
         shownProblems = discoveryProblems
         let processes = Set((directory.conversations + directory.disconnected).compactMap(\.pid))
+            .union(discoveries.flatMap(\.watchedProcesses))
             .union(directory.remembered.filter { !listed.contains($0.key) }.compactMap(\.value.pid))
         if processes != processesShown {
             processesShown = processes
@@ -2455,7 +2561,15 @@ final class AgentHub {
         }
     }
 
+    private func discardRenameOnGap(_ hello: AgentEvent.Hello) {
+        guard case .connector(let holder) = queuedRenames[hello.session]?.target else { return }
+        if hello.resumesAfterGap || hello.instance != holder.instance || (hello.connection ?? "") != holder.connection {
+            queuedRenames[hello.session] = nil
+        }
+    }
+
     func prepare(for hello: AgentEvent.Hello) {
+        discardRenameOnGap(hello)
         guard !exclusions.excludes(hello.session) else { return }
         if hello.resumesAfterGap { outbox.noteConnectionGap(conversation: hello.session) }
         running[hello.session] = hello.knownIdle ? nil : now()
@@ -2512,7 +2626,7 @@ final class AgentHub {
     private static func readsRoster(_ event: AgentEvent) -> Bool {
         switch event {
         case .hello, .title, .shown, .waiting: false
-        case .ack, .submitted, .checked, .refused, .undelivered, .focused, .typed, .turnStarted, .turnInput, .absorbed, .turnComplete, .notify: true
+        case .ack, .submitted, .checked, .refused, .undelivered, .focused, .fronted, .renamed, .typed, .turnStarted, .turnInput, .absorbed, .turnComplete, .notify: true
         }
     }
 
@@ -2617,7 +2731,7 @@ final class AgentHub {
             }
             shownWithDraft[slot] = on && draft ? session : nil
             newConversationShown[slot] = !on && newConversation ? session : nil
-        case .focused:
+        case .focused, .fronted, .renamed:
             break
         case .ack:
             break
@@ -3625,12 +3739,14 @@ final class AgentHub {
     }
 
     private func register(_ hello: AgentEvent.Hello) {
+        discardRenameOnGap(hello)
         let isHost = hosts.contains { $0.kind.id == hello.agent }
         if let earlier = connectors[hello.instance]?.session, earlier != hello.session {
             sessionInstances[earlier]?.removeAll { $0 == hello.instance }
         }
         connectors[hello.instance] = Connector(
-            session: hello.session, isHost: isHost, features: Set(hello.features), codeVersion: isHost ? nil : hello.codeVersion)
+            session: hello.session, isHost: isHost, features: Set(hello.features), codeVersion: isHost ? nil : hello.codeVersion,
+            connection: hello.connection ?? "")
         let replaced = (sessionInstances[hello.session] ?? []).filter { $0 != hello.instance && connectors[$0]?.isHost == isHost }
         for instance in replaced { connectors[instance] = nil }
         sessionInstances[hello.session, default: []].removeAll { $0 == hello.instance || replaced.contains($0) }

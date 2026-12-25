@@ -849,7 +849,7 @@ final class VoiceCommandRunner: VoiceCommandRunning {
                 return .done(summary: handle, command: command)
             case .none:
                 break
-            case .app, .pane, .unsupported, .notAllowed, .connectorOutdated, .refused:
+            case .app, .pane, .unsupported, .notAllowed, .connectorOutdated, .refused, .conversationNotShown:
                 return .failed(message: result.historySummary(handle: handle), command: command)
             }
         }

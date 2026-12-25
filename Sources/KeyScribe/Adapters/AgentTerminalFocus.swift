@@ -5,6 +5,7 @@ import KeyScribeKit
 enum AgentFocusResult: Equatable, Sendable {
     case exact
     case requested(String)
+    case conversationNotShown
     case app(String, noun: String = "tab")
     case pane(app: String, multiplexer: String, uncertain: Bool)
     case unsupported(String, noun: String = "tab")
@@ -15,7 +16,7 @@ enum AgentFocusResult: Equatable, Sendable {
 
     var broughtForward: Bool {
         switch self {
-        case .exact, .requested, .app, .pane: true
+        case .exact, .requested, .app, .pane, .conversationNotShown: true
         case .unsupported, .connectorOutdated, .notAllowed, .refused, .none: false
         }
     }
@@ -24,6 +25,7 @@ enum AgentFocusResult: Equatable, Sendable {
         switch self {
         case .exact: .commandDone(summary: "Opened \(handle)", detail: detail)
         case .requested(let app): .commandDone(summary: "Asked \(app) to show \(handle)", detail: detail)
+        case .conversationNotShown: .advisory(message: "Brought the window forward. Couldn\u{2019}t show \(handle).")
         case .app(let app, let noun): .advisory(message: "Brought \(app) forward. Couldn\u{2019}t find \(handle)\u{2019}s \(noun).")
         case .pane(let app, let multiplexer, let uncertain):
             .advisory(message: "Brought \(app) forward. Couldn\u{2019}t \(uncertain ? "confirm" : "select") \(handle)\u{2019}s \(multiplexer) pane.")
@@ -45,6 +47,7 @@ enum AgentFocusResult: Equatable, Sendable {
         return switch self {
         case .exact: "Opened \(handle)"
         case .requested(let app): "Asked \(app) to show \(handle)"
+        case .conversationNotShown: forward("the window", "couldn\u{2019}t show \(handle)")
         case .app(let app, let noun): forward(app, "\(handle)\u{2019}s \(noun) not found")
         case .pane(let app, let multiplexer, let uncertain):
             forward(app, "\(handle)\u{2019}s \(multiplexer) pane not \(uncertain ? "confirmed" : "selected")")

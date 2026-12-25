@@ -5,6 +5,7 @@ import KeyScribeKit
 final class ExtensionDiscovery: AgentDiscovery {
     let kind: AgentKind
     private var sessions: [String: AgentSession] = [:]
+    private var connectorPids: [String: Int] = [:]
     private var inTurn: Set<String> = []
     private var waiting: Set<String> = []
     private let processStart: (Int) -> ProcessStart.Reading
@@ -37,7 +38,9 @@ final class ExtensionDiscovery: AgentDiscovery {
     func observe(_ event: AgentEvent) {
         switch event {
         case .hello(let hello):
-            sessions = sessions.filter { $0.key == hello.session || $0.value.pid != hello.pid }
+            let connector = hello.connectorPid ?? hello.pid
+            retire(sessions: Set(sessions.keys.filter { $0 != hello.session && connectorPids[$0] == connector }))
+            connectorPids[hello.session] = connector
             let same = sessions[hello.session].flatMap { $0.pid == hello.pid ? $0 : nil }
             let known = same?.explicitName
             sessions[hello.session] = AgentSession(
@@ -61,30 +64,32 @@ final class ExtensionDiscovery: AgentDiscovery {
             resolve(session)
         case .title(let session, let text):
             sessions[session]?.explicitName = Self.name(text)
-        case .typed, .turnInput, .absorbed, .ack, .submitted, .checked, .refused, .undelivered, .focused, .notify, .shown:
+        case .typed, .turnInput, .absorbed, .ack, .submitted, .checked, .refused, .undelivered, .focused, .fronted, .renamed, .notify, .shown:
             break
         }
     }
 
     func listed(_ native: String) -> AgentSession? { sessions[native] }
 
-    func current(_ scanned: [AgentSession]) -> [AgentSession] { scanned.map { sessions[$0.id] ?? $0 } }
+    func current(_ scanned: [AgentSession]) -> [AgentSession] { scanned.compactMap { sessions[$0.id] } }
+
+    var watchedProcesses: Set<Int> { Set(connectorPids.values) }
 
     func scan(rereadingTitles: Bool, reusingProcesses: Bool) async -> AgentScan {
-        let (pids, isRunning, processes) = (Set(sessions.values.compactMap(\.pid)), isRunning, processes)
+        let (pids, isRunning, processes) = (Set(sessions.values.compactMap(\.pid)).union(watchedProcesses), isRunning, processes)
         let (alive, found) = await Task.detached { (pids.filter(isRunning), processes(reusingProcesses)) }.value
-        sessions = sessions.filter { $0.value.pid.map { !pids.contains($0) || alive.contains($0) } ?? true }
+        let dead = pids.subtracting(alive)
+        retire(sessions: Set(sessions.filter { key, session in
+            session.pid.map(dead.contains) == true || connectorPids[key].map(dead.contains) == true
+        }.keys))
         inTurn.formIntersection(sessions.keys)
         waiting.formIntersection(sessions.keys)
-        installations = installations.filter { sessions[$0.key] != nil }
         let candidates = found.candidates
         var unmatched: [AgentCandidate] = []
         for candidate in candidates {
-            if let key = sessions.first(where: { Self.same(candidate, $0.value) })?.key {
-                sessions[key]?.setup = installations[key].flatMap(folder) ?? candidate.setup
-            } else {
-                unmatched.append(candidate)
-            }
+            let matching = sessions.filter { Self.same(candidate, $0.value) }.keys
+            if matching.isEmpty { unmatched.append(candidate) }
+            for key in matching { sessions[key]?.setup = installations[key].flatMap(folder) ?? candidate.setup }
         }
         for key in sessions.keys {
             if let reported = installations[key].flatMap(folder) { sessions[key]?.setup = reported }
@@ -107,10 +112,13 @@ final class ExtensionDiscovery: AgentDiscovery {
     }
 
     func retire(sessions retiring: Set<String>) {
-        sessions = sessions.filter { !retiring.contains($0.key) }
-        installations = installations.filter { !retiring.contains($0.key) }
-        inTurn.subtract(retiring)
-        waiting.subtract(retiring)
+        for session in retiring {
+            sessions[session] = nil
+            connectorPids[session] = nil
+            installations[session] = nil
+            inTurn.remove(session)
+            waiting.remove(session)
+        }
     }
 
     private func mark(_ set: inout Set<String>, _ session: String, _ member: Bool) {

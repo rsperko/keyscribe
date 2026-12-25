@@ -84,7 +84,7 @@ final class AgentEventInbox: @unchecked Sendable {
     private static func joinsBurst(_ event: AgentEvent) -> Bool {
         switch event {
         case .hello, .title, .shown, .waiting: true
-        case .ack, .submitted, .checked, .refused, .undelivered, .focused, .typed, .turnStarted, .turnInput, .absorbed, .turnComplete, .notify: false
+        case .ack, .submitted, .checked, .refused, .undelivered, .focused, .fronted, .renamed, .typed, .turnStarted, .turnInput, .absorbed, .turnComplete, .notify: false
         }
     }
 }

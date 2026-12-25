@@ -3217,6 +3217,96 @@ struct AgentHubTests {
         #expect(notices.items == [.notSent("keyscribe", reason: .refused("nope"))])
     }
 
+    private func sharedProcessHub(
+        firstFeatures: [String], focus: AgentTerminalFocusing? = nil
+    ) async -> (AgentHub, FakeTransport, [String]) {
+        let kind = AgentKind(id: "shared", displayName: "Shared Agent", connectorName: "Shared Connector")
+        let discovery = ExtensionDiscovery(kind: kind, processStart: { _ in .gone }, isRunning: { _ in true }, processes: { _ in .init() })
+        let transport = FakeTransport()
+        let hub = AgentHub(transport: transport, discovery: [discovery], focus: focus)
+        let ids = ["shared:one", "shared:two"]
+        for (index, id) in ids.enumerated() {
+            transport.live.insert(id)
+            hub.handle(.hello(transport.register(.init(protocolVersion: 3, agent: kind.id, agentVersion: "", instance: "i\(index)", session: id,
+                                                      pid: 10, connectorPid: 11 + index,
+                                                      features: (index == 0 ? firstFeatures : ["front", "rename"]) + ["readiness"], idle: true,
+                                                      gap: false, connection: "c1"))))
+        }
+        await hub.rescan()
+        return (hub, transport, ids)
+    }
+
+    enum SharedOpen: CaseIterable, Sendable { case shown, notShown, cancelled, unsupported }
+
+    @Test(arguments: SharedOpen.allCases)
+    func openingASharedProcessIsExactOnlyWhenItShowsTheRequestedConversation(_ outcome: SharedOpen) async {
+        let focus = FakeFocus()
+        focus.selecting = true
+        let (hub, transport, ids) = await sharedProcessHub(firstFeatures: outcome == .unsupported ? [] : ["front"], focus: focus)
+        let id = ids[0]
+        #expect(await hub.opensConversation(id) == (outcome != .unsupported))
+        let task = Task { await hub.open(id, stillWanted: { outcome != .cancelled || focus.focused.isEmpty }) }
+        if outcome == .shown || outcome == .notShown {
+            await waitFor { transport.sent.contains { if case .front = $0.0 { true } else { false } } }
+            guard let command = transport.sent.last(where: { if case .front = $0.0 { true } else { false } })?.0,
+                  case .front(let request, let session, _, true) = command else { Issue.record("no show command"); return }
+            #expect(session == id)
+            hub.handle(.fronted(request: request, session: outcome == .shown ? id : ids[1]))
+        }
+        #expect(await task.value == (outcome == .shown ? .exact : .conversationNotShown))
+        if outcome == .cancelled || outcome == .unsupported {
+            #expect(!transport.sent.contains { if case .front = $0.0 { true } else { false } })
+        }
+    }
+
+    enum SharedRename: CaseIterable, Sendable { case accepted, refused, disconnected, unsupported, lost }
+
+    @Test(arguments: SharedRename.allCases)
+    func aSharedProcessRenameCoalescesAndNeverReplaysOnAReplacementConnector(_ outcome: SharedRename) async throws {
+        let (hub, transport, ids) = await sharedProcessHub(firstFeatures: outcome == .unsupported ? [] : ["rename"])
+        let id = ids[0]
+        func commands(_ session: String) -> [(request: String, name: String)] {
+            transport.sent.compactMap { command, id in
+                guard id == session, case .rename(let request, let expected, let name, _) = command, expected == session else { return nil }
+                return (request, name)
+            }
+        }
+        if outcome == .disconnected { hub.disconnect(id) }
+        try hub.rename(id, to: "First name")
+        let asks = outcome != .disconnected && outcome != .unsupported
+        if asks { await waitFor { commands(id).count == 1 } }
+        try hub.rename(id, to: "Middle name")
+        try hub.rename(id, to: "Final name")
+        if asks, let first = commands(id).first {
+            if outcome == .lost {
+                hub.handle(.hello(transport.register(.init(protocolVersion: 3, agent: "shared", agentVersion: "", instance: "i0", session: id,
+                                                          pid: 10, connectorPid: 11, features: ["readiness", "rename"], idle: true, gap: true,
+                                                          connection: "c2"))))
+                hub.handle(.undelivered(request: first.request, reason: "connectionGap", handedOff: true))
+            } else {
+                hub.handle(.renamed(request: first.request))
+                await waitFor { commands(id).count == 2 }
+                if let last = commands(id).last {
+                    if outcome == .accepted {
+                        hub.handle(.title(session: id, text: last.name))
+                        hub.handle(.renamed(request: last.request))
+                    } else {
+                        hub.handle(.refused(request: last.request, reason: "not supported here"))
+                    }
+                }
+            }
+        }
+        try hub.rename(ids[1], to: "Other name")
+        await waitFor { commands(ids[1]).count == 1 }
+        if let other = commands(ids[1]).first { hub.handle(.renamed(request: other.request)) }
+        let expected = if outcome == .lost { ["first name"] }
+            else if asks { ["first name", "final name"] }
+            else { [] as [String] }
+        #expect(commands(id).map(\.name) == expected)
+        #expect(hub.directory.conversation(id: id)?.handle == "final name")
+        #expect(hub.directory.conversations.filter { $0.handle == "final name" }.count == (outcome == .disconnected ? 0 : 1))
+    }
+
     final class FakeFocus: AgentTerminalFocusing, @unchecked Sendable {
         var focused: [(String, Int)] = []
         var environments: [[String: String]] = []

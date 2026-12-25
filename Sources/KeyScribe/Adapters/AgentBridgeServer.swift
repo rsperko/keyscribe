@@ -241,6 +241,17 @@ final class AgentBridgeServer: @unchecked Sendable {
         }
     }
 
+    func enqueue(_ command: AgentCommand, for session: String, on holder: AgentCommandQueue.Holder) {
+        queue.async {
+            guard self.commands.enqueue(command, for: session, on: holder, at: self.now()) else {
+                self.onEvent(.undelivered(request: command.id, reason: "connectionGap", handedOff: false, instance: holder.instance))
+                return
+            }
+            self.flush(session: session)
+            self.wake(by: self.commands.nextDue(of: command.id, at: self.now()))
+        }
+    }
+
     func retire() {
         queue.async {
             self.agentByInstance = [:]
@@ -553,6 +564,10 @@ final class AgentBridgeServer: @unchecked Sendable {
                 self?.queue.async { [weak self] in self?.register(hello, filedUnder: filed, answering: fd) }
             }
             return
+        case .fronted, .renamed:
+            guard let instance = envelope.instance, let connection = envelope.connection,
+                  commands.accept(event, from: .init(instance: instance, connection: connection), at: now())
+            else { return respond(fd, body: Data(#"{"ok":true}"#.utf8)) }
         case .ack(let request), .submitted(let request, _, _), .refused(let request, _, _), .focused(let request):
             if let instance = envelope.instance, let connection = envelope.connection {
                 commands.ack(request, instance: instance, connection: connection)

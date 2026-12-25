@@ -93,6 +93,44 @@ struct PiDiscoveryTests {
         #expect(found.map(\.cwd) == ["/src/docs"])
     }
 
+    @Test func extensionDiscoveryKeepsEveryConnectorInOneProcessUntilEitherProcessExits() async {
+        let processes = Processes()
+        processes.running = [10, 11, 12]
+        let candidate = AgentCandidate(agent: "pi", pid: 10, startedAt: nil, cwd: "/src/api", setup: "/setup")
+        processes.found = .init(candidates: [candidate])
+        let discovery = make(processes)
+        func greet(_ id: String, connector: Int?) {
+            discovery.observe(.hello(.init(protocolVersion: 3, agent: "pi", agentVersion: "", instance: id,
+                                           session: id, pid: 10, connectorPid: connector)))
+        }
+        var previous: [AgentSession] = []
+        for (running, greetings, listed, unmatched): (Set<Int>, [(String, Int?)], [String], Bool) in [
+            ([10, 11, 12], [], [], true),
+            ([10, 11, 12], [("s1", 11), ("s2", 12)], ["s1", "s2"], false),
+            ([10, 11, 12], [("s3", 11)], ["s2", "s3"], false),
+            ([10, 11], [], ["s3"], false),
+            ([10], [], [], true),
+            ([10, 12], [("s4", 12)], ["s4"], false),
+            ([12], [], [], false),
+            ([10], [("legacy", nil)], ["legacy"], false),
+            ([10], [("legacyNew", nil)], ["legacyNew"], false),
+            ([], [], [], false),
+        ] {
+            processes.running = running
+            processes.found = .init(candidates: running.contains(10) ? [candidate] : [])
+            for (id, connector) in greetings { greet(id, connector: connector) }
+            guard case .found(let sessions, let extras) = await discovery.scan(rereadingTitles: false) else {
+                Issue.record("scan not found"); return
+            }
+            #expect(sessions.map(\.id) == listed)
+            #expect(discovery.current(previous).map(\.id) == previous.map(\.id).filter(listed.contains))
+            previous = sessions
+            #expect(sessions.allSatisfy { $0.pid == 10 && $0.setup == "/setup" })
+            #expect(extras.candidates == (unmatched ? [candidate] : []))
+            #expect(discovery.watchedProcesses.isSubset(of: running))
+        }
+    }
+
     @Test func aSecondHelloForTheSameSessionKeepsItsStartTimeAndUpdatesTheRest() async {
         let processes = Processes()
         let discovery = make(processes)
