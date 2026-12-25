@@ -378,9 +378,10 @@ a hello on any other protocol is refused with `426` and is never registered or s
   `codeVersion` comes from a connector older than that field, so it reads as an older connector. A connector
   that shows a label reports the one it still shows as `label`, and KeyScribe sends a `status` after the hello
   only when its label differs; a hello without `label` gets the label sent again. A connector whose agent keeps no session registry (Pi) also sends the session's
-  working directory (`cwd`), and its hello is how KeyScribe learns the session exists: the session is listed
-  while its process runs, and a hello from the same process for another session id replaces the earlier one
-  (`/new`, `/resume`, `/fork`). The start time recorded for such a session is its process's start time; a
+  working directory (`cwd`), and its hello is how KeyScribe learns the session exists: it is listed while both
+  the agent process (`pid`) and its connector process (`connectorPid`, if separate) run. A hello from the same
+  connector process for another session id replaces the earlier one (`/new`, `/resume`, `/fork`). The start time
+  recorded for such a session is the agent process's start time; a
   session whose start cannot be read has none, so its name is not remembered across a restart, until a later
   hello reads it. A hello for a known session from another process takes that process's start time.
   KeyScribe uses only what was announced: `label` for the label naming the conversation (an agent's status
@@ -542,6 +543,9 @@ a hello on any other protocol is refused with `426` and is never registered or s
   clears the box only when it still holds exactly what was sent. It treats `merge` as "join a draft if the page in
   front has one": with no such page, an empty box, or a page that does not take up the request within a second,
   the dictation is sent alone, and a box that starts with `/` or `!` refuses the submit as `draft`.
+- **Shared-process `front` and connector `rename` are opt-in.** A connector lists the command's name in its hello
+  to offer it. See [the bridge contract](agent_bridge.md#conversations-that-share-a-process) for their wire fields,
+  replies and effects.
 - **A `start` command starts a new conversation from a host's new-conversation page.** A host's plugin whose
   hello lists `start` sends `shown` with `on: false` and `newConversation: true` while the window it reports in
   front shows a page that starts a conversation and no thread (bb's new-thread page), carried on any of its

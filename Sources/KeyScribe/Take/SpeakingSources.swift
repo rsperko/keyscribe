@@ -6,6 +6,8 @@ enum SpeakingSources {
     static func conversation(_ result: AgentFocusResult, listed: Bool) -> SpeakingSourceOpen {
         switch result {
         case .exact: .opened
+        case .conversationNotShown:
+            .reported(.init(text: "Conversation not shown", app: nil, spoken: "Brought the window forward. Couldn\u{2019}t show the conversation."))
         case .requested(let app): .reported(.init("Asked \(app) to open it"))
         case .app(let app, let noun), .unsupported(let app, let noun), .connectorOutdated(let app, let noun):
             .reported(SpeakingNote(

@@ -30,6 +30,22 @@ Effects are grouped by how far they reach.
 A command the app sends in answer to a message never carries text the message supplied. Any text it carries is the
 user's own take, unchanged, for the conversation the user chose.
 
+## Conversations that share a process
+
+- Hello's `pid` is the agent process in the terminal. When the connector runs separately, `connectorPid` names
+  its own process. A hello can replace an earlier listing from that connector process, not from other connectors
+  in the same agent process. Both processes must still run for the listing to remain.
+- `front` (`id`, `expectedSession`, `expiresAt`) asks a connector that announced `front` which conversation its
+  agent is showing. The read cannot change focus. `show: true` also asks the agent to show `expectedSession` first;
+  only a user's Open action sends it, after selecting the pane. `fronted` answers with `request` and an optional
+  native `session` (absent when not known). The bridge namespaces it; the answer can resolve the existing take's
+  destination or report how far Open got, but does not itself move focus or cache what the pane shows.
+- `rename` (`id`, `expectedSession`, `text`, `expiresAt`) asks a connector that announced `rename` to set that
+  conversation's own title. The text is the name the user just chose, not text supplied by the connector. It
+  cannot send a prompt. `renamed` (`request`) confirms the command; it does not change KeyScribe's saved name.
+- Both can answer `refused` instead. The connector checks the current connection, session and expiry before
+  acting. The app does not retry a lost command on another connection.
+
 ## What a message can never do
 
 - Start a take, supply text for an agent to act on, or focus a conversation. A submit or focus begins only with

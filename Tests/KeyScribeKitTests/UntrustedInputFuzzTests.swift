@@ -77,7 +77,9 @@ struct UntrustedInputFuzzTests {
     }
 
     static let bridgeEvents = [
-        #"{"op":"hello","protocol":3,"agent":"pi","agentVersion":"1","session":"s1","pid":42,"instance":"i1","features":["submit","label"],"title":"Fix the build","prompts":2,"idle":true,"gap":true,"connection":"c1","installation":"in1","environment":{"TMUX":"/tmp/t,1,0"},"cwd":"/w","waiting":{"kind":"approval","title":"Run it?","tool":"bash","detail":"ls","said":"May I?"},"turn":"t0","label":"one"}"#,
+        #"{"op":"hello","protocol":3,"agent":"pi","agentVersion":"1","session":"s1","pid":42,"connectorPid":43,"instance":"i1","features":["submit","label"],"title":"Fix the build","prompts":2,"idle":true,"gap":true,"connection":"c1","installation":"in1","environment":{"TMUX":"/tmp/t,1,0"},"cwd":"/w","waiting":{"kind":"approval","title":"Run it?","tool":"bash","detail":"ls","said":"May I?"},"turn":"t0","label":"one"}"#,
+        #"{"op":"fronted","request":"r1","session":"s2"}"#,
+        #"{"op":"renamed","request":"r2"}"#,
         #"{"op":"checked","request":"r1","check":"k1","state":"seen","reason":"filled","turn":"t1","handedAt":1700000000000,"seenAt":1700000000100,"altered":false,"withDraft":true,"promptBox":"empty","miss":"none"}"#,
         #"{"op":"refused","request":"r1","reason":"filled","detail":"text in the box"}"#,
         #"{"op":"waiting","session":"s1","waiting":{"kind":"question","title":"Pick one","said":"Which?"}}"#,
@@ -98,6 +100,8 @@ struct UntrustedInputFuzzTests {
             .admit(id: "c5", expectedSession: "s1"),
             .check(id: "c6", expectedSession: "s1", request: "r1", expiresAt: at),
             .start(id: "c7", expectedSession: "s1", text: "new work", expiresAt: at),
+            .front(id: "c8", expectedSession: "s1", expiresAt: at, show: true),
+            .rename(id: "c9", expectedSession: "s1", text: "Next name", expiresAt: at),
         ]
         return try [AgentBridgeCodec.encode(commands)] + commands.map { try AgentBridgeCodec.encode([$0]) }
     }

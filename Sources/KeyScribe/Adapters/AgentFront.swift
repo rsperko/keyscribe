@@ -29,6 +29,7 @@ struct FrontSession: Equatable, Sendable {
 
 enum FrontAnswer: Equatable, Sendable {
     case shown(FrontSession)
+    case several(ids: [String], app: FrontApp, pane: FrontPane)
     case nothing
     case unread
     case neverAsked(bundle: String, name: String)
@@ -37,7 +38,7 @@ enum FrontAnswer: Equatable, Sendable {
     var isUnread: Bool {
         switch self {
         case .unread, .neverAsked: true
-        case .shown, .nothing, .refused: false
+        case .shown, .several, .nothing, .refused: false
         }
     }
 
@@ -144,12 +145,16 @@ struct AgentFront: AgentFronting, Sendable {
                     reading.check(
                         agent: $0.pid, facts: facts().reporting($0.environment, for: $0.pid, keeping: surfaces.environmentKeys),
                         surfaces: surfaces) == .shown
-                }.map(\.id)
+                }.map(\.id).sorted()
             }.value
         }
         switch result {
         case .success(let confirmed):
-            return confirmed.value.count == 1 ? .shown(FrontSession(id: confirmed.value[0], app: confirmed.app)) : .nothing
+            switch confirmed.value.count {
+            case 0: return .nothing
+            case 1: return .shown(FrontSession(id: confirmed.value[0], app: confirmed.app))
+            default: return .several(ids: confirmed.value, app: confirmed.app, pane: confirmed.pane)
+            }
         case .failure(.unreadable(_)), .failure(.processesUnreadable):
             return .unread
         case .failure(.neverAsked(let bundle, let name)):

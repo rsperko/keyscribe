@@ -10,6 +10,37 @@ struct AgentCommandQueueTests {
     private static let i1 = AgentCommandQueue.Holder(instance: "i1", connection: "i1")
     private static let c1 = AgentCommandQueue.Holder(instance: "i1", connection: "c1")
 
+    @Test(arguments: [false, true])
+    func aSharedProcessCommandOnlyAcceptsItsCurrentConnectorsTimelyAnswerAndIsNeverReplayed(rename: Bool) {
+        var queue = AgentCommandQueue()
+        let command: AgentCommand = rename ? .rename(id: "r", expectedSession: "s1", text: "New name", expiresAt: at(2))
+            : .front(id: "r", expectedSession: "s1", expiresAt: at(2))
+        let event: AgentEvent = rename ? .renamed(request: "r") : .fronted(request: "r", session: "s2")
+        let other = AgentCommandQueue.Holder(instance: "i2", connection: "c1")
+        queue.hello(session: "s1", instance: Self.c1.instance, connection: Self.c1.connection, at: t0)
+        queue.hello(session: "s2", instance: other.instance, connection: other.connection, at: t0)
+        let queued = queue.enqueue(command, for: "s1", on: Self.c1, at: t0)
+        #expect(queued)
+        let unsolicited = queue.accept(event, from: Self.c1, at: t0)
+        #expect(!unsolicited)
+        #expect(queue.poll(session: "s1", instance: Self.c1.instance, connection: Self.c1.connection, at: at(1)) == [command])
+        let otherAnswer = queue.accept(event, from: other, at: at(1))
+        #expect(!otherAnswer)
+        var late = queue
+        let lateAnswer = late.accept(event, from: Self.c1, at: at(2))
+        #expect(!lateAnswer)
+        let answer = queue.accept(event, from: Self.c1, at: at(1))
+        #expect(answer)
+        let repeated = queue.accept(event, from: Self.c1, at: at(1))
+        #expect(!repeated)
+        let next = queue.enqueue(command, for: "s1", on: Self.c1, at: at(1))
+        #expect(next)
+        #expect(queue.hello(session: "s1", instance: Self.c1.instance, connection: "c2", at: at(1)).map(\.command) == [command])
+        let onOldConnection = queue.enqueue(command, for: "s1", on: Self.c1, at: at(1))
+        #expect(!onOldConnection)
+        #expect(queue.poll(session: "s1", instance: Self.c1.instance, connection: "c2", at: at(1)) == [])
+    }
+
     @Test func aCommandWhoseReplyIsStillBeingWrittenIsNeverRequeuedAndItsAckClockStartsWhenTheWriteEnds() {
         var queue = AgentCommandQueue()
         queue.hello(session: "s1", instance: "i1", connection: "i1", at: t0)
@@ -856,11 +887,40 @@ struct AgentBridgeCodecTests {
             .status(id: "r5", expectedSession: "s1", text: "🎙 keyscribe"),
             .focus(id: "r6", expectedSession: "s1", expiresAt: Date(timeIntervalSince1970: 1_793_400_000.25)),
             .focus(id: "r7", expectedSession: "s1", expiresAt: Date(timeIntervalSince1970: 1_793_400_000.25), definition: "cmux"),
+            .front(id: "r8", expectedSession: "s1", expiresAt: .distantFuture),
+            .front(id: "r9", expectedSession: "s1", expiresAt: .distantFuture, show: true),
+            .rename(id: "r10", expectedSession: "s1", text: "New name", expiresAt: .distantFuture),
             .check(id: "check-r1", expectedSession: "s1", request: "r1", expiresAt: Date(timeIntervalSince1970: 1_793_400_010.5)),
         ]
         let data = try AgentBridgeCodec.encode(commands)
         #expect(try AgentBridgeCodec.decodeCommands(data) == commands)
         #expect(commands.last?.expiresAt == Date(timeIntervalSince1970: 1_793_400_010.5))
+    }
+
+    @Test func sharedProcessRepliesUseNativeIdsWithoutTreatingThemAsTheSender() throws {
+        let hello = Data(#"{"op":"hello","protocol":3,"agent":"agent","instance":"i","session":"s1","pid":42,"connectorPid":43}"#.utf8)
+        guard case .hello(let greeting) = try AgentBridgeCodec.decodeEvent(hello) else { Issue.record("not a hello"); return }
+        #expect(greeting.pid == 42)
+        #expect(greeting.connectorPid == 43)
+        let fronted = try AgentBridgeCodec.decodeEvent(Data(#"{"op":"fronted","request":"r","session":"s2"}"#.utf8))
+        #expect(fronted.session == nil)
+        #expect(fronted.renamingSession { "agent:\($0)" } == .fronted(request: "r", session: "agent:s2"))
+        #expect(try AgentBridgeCodec.decodeEvent(Data(#"{"op":"fronted","request":"r"}"#.utf8)) == .fronted(request: "r"))
+        #expect(try AgentBridgeCodec.decodeEvent(Data(#"{"op":"renamed","request":"r"}"#.utf8)) == .renamed(request: "r"))
+    }
+
+    @Test func malformedSharedProcessMessagesAreRefused() {
+        for json in [#"{"op":"fronted"}"#, #"{"op":"renamed"}"#, #"{"op":"fronted","request":"r","session":42}"#,
+                     #"{"op":"hello","protocol":3,"agent":"agent","instance":"i","session":"s","pid":42,"connectorPid":"43"}"#] {
+            #expect(throws: (any Error).self) { try AgentBridgeCodec.decodeEvent(Data(json.utf8)) }
+        }
+        for json in [#"[{"op":"front","id":"r","expectedSession":"s"}]"#,
+                     #"[{"op":"front","id":"r","expectedSession":"s","expiresAt":10,"show":"yes"}]"#,
+                     #"[{"op":"front","id":"r","expectedSession":"s","expiresAt":10,"show":false}]"#,
+                     #"[{"op":"rename","id":"r","expectedSession":"s","expiresAt":10}]"#,
+                     #"[{"op":"unknown","id":"r","expectedSession":"s","expiresAt":10}]"#] {
+            #expect(throws: (any Error).self) { try AgentBridgeCodec.decodeCommands(Data(json.utf8)) }
+        }
     }
 
     @Test func aFocusNamesItsDefinitionOnTheWireOnlyWhenItHasOne() throws {

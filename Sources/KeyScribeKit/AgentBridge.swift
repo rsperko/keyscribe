@@ -4,6 +4,8 @@ public enum AgentCommand: Equatable, Sendable {
     case submit(id: String, expectedSession: String, text: String, expectedPrompts: Int? = nil, expiresAt: Date, images: [String] = [], box: Bool = false, merge: Bool = false)
     case status(id: String, expectedSession: String, text: String)
     case focus(id: String, expectedSession: String, expiresAt: Date, definition: String? = nil)
+    case front(id: String, expectedSession: String, expiresAt: Date, show: Bool = false)
+    case rename(id: String, expectedSession: String, text: String, expiresAt: Date)
     case quiet(id: String, expectedSession: String)
     case admit(id: String, expectedSession: String)
     case check(id: String, expectedSession: String, request: String, expiresAt: Date)
@@ -11,14 +13,15 @@ public enum AgentCommand: Equatable, Sendable {
 
     public var id: String {
         switch self {
-        case .submit(let id, _, _, _, _, _, _, _), .status(let id, _, _), .start(let id, _, _, _): id
-        case .focus(let id, _, _, _), .quiet(let id, _), .admit(let id, _), .check(let id, _, _, _): id
+        case .submit(let id, _, _, _, _, _, _, _), .status(let id, _, _), .start(let id, _, _, _), .rename(let id, _, _, _): id
+        case .focus(let id, _, _, _), .front(let id, _, _, _), .quiet(let id, _), .admit(let id, _), .check(let id, _, _, _): id
         }
     }
 
     public var expiresAt: Date? {
         switch self {
-        case .focus(_, _, let expiresAt, _), .submit(_, _, _, _, let expiresAt, _, _, _), .check(_, _, _, let expiresAt), .start(_, _, _, let expiresAt):
+        case .focus(_, _, let expiresAt, _), .front(_, _, let expiresAt, _), .rename(_, _, _, let expiresAt),
+             .submit(_, _, _, _, let expiresAt, _, _, _), .check(_, _, _, let expiresAt), .start(_, _, _, let expiresAt):
             expiresAt
         case .status, .quiet, .admit: nil
         }
@@ -27,7 +30,7 @@ public enum AgentCommand: Equatable, Sendable {
     public var isState: Bool {
         switch self {
         case .status, .quiet, .admit: true
-        case .submit, .focus, .check, .start: false
+        case .submit, .focus, .front, .rename, .check, .start: false
         }
     }
 }
@@ -88,6 +91,7 @@ public enum AgentEvent: Equatable, Sendable {
         public var instance: String
         public var session: String
         public var pid: Int
+        public var connectorPid: Int?
         public var features: [String]
         public var title: String?
         public var prompts: Int?
@@ -104,7 +108,7 @@ public enum AgentEvent: Equatable, Sendable {
         public var label: String?
         public init(
             protocolVersion: Int, agent: String, agentVersion: String, instance: String, session: String, pid: Int,
-            features: [String] = [], title: String? = nil, prompts: Int? = nil, idle: Bool? = nil, gap: Bool? = nil,
+            connectorPid: Int? = nil, features: [String] = [], title: String? = nil, prompts: Int? = nil, idle: Bool? = nil, gap: Bool? = nil,
             connection: String? = nil, installation: String? = nil, environment: [String: String] = [:], cwd: String? = nil,
             waiting: AgentPrompt? = nil, codeVersion: String? = nil, quiet: Bool = false, turn: String? = nil, label: String? = nil
         ) {
@@ -128,6 +132,7 @@ public enum AgentEvent: Equatable, Sendable {
             self.instance = instance
             self.session = session
             self.pid = pid
+            self.connectorPid = connectorPid
         }
     }
 
@@ -143,6 +148,8 @@ public enum AgentEvent: Equatable, Sendable {
     case turnComplete(session: String, reason: String, answer: String, after: AgentTurnInput? = nil, turn: String? = nil)
     case undelivered(request: String, reason: String, handedOff: Bool, instance: String? = nil)
     case focused(request: String)
+    case fronted(request: String, session: String? = nil)
+    case renamed(request: String)
     case title(session: String, text: String)
     case waiting(session: String, prompt: AgentPrompt?)
     case notify(session: String, turn: String, on: Bool)
@@ -229,7 +236,7 @@ extension AgentEvent {
         case .hello(let hello): hello.session
         case .typed(let session, _), .turnStarted(let session, _, _), .turnInput(let session, _, _), .absorbed(let session, _, _, _), .turnComplete(let session, _, _, _, _),
              .title(let session, _), .waiting(let session, _), .notify(let session, _, _), .shown(let session, _, _, _, _, _, _, _, _, _, _): session
-        case .ack, .submitted, .checked, .refused, .undelivered, .focused: nil
+        case .ack, .submitted, .checked, .refused, .undelivered, .focused, .fronted, .renamed: nil
         }
     }
 
@@ -253,7 +260,8 @@ extension AgentEvent {
                 session: rename(session), on: on, draft: draft, newConversation: newConversation, problem: problem,
                 pageConversation: pageConversation, visible: visible?.map(rename), disconnected: disconnected.map(rename), away: away,
                 seq: seq, choices: choices)
-        case .ack, .submitted, .checked, .refused, .undelivered, .focused: return self
+        case .fronted(let request, let session): return .fronted(request: request, session: session.map(rename))
+        case .ack, .submitted, .checked, .refused, .undelivered, .focused, .renamed: return self
         }
     }
 }
@@ -265,6 +273,8 @@ extension AgentCommand {
             .submit(id: id, expectedSession: rename(s), text: text, expectedPrompts: prompts, expiresAt: expiresAt, images: images, box: box, merge: merge)
         case .status(let id, let s, let text): .status(id: id, expectedSession: rename(s), text: text)
         case .focus(let id, let s, let expiresAt, let definition): .focus(id: id, expectedSession: rename(s), expiresAt: expiresAt, definition: definition)
+        case .front(let id, let s, let expiresAt, let show): .front(id: id, expectedSession: rename(s), expiresAt: expiresAt, show: show)
+        case .rename(let id, let s, let text, let expiresAt): .rename(id: id, expectedSession: rename(s), text: text, expiresAt: expiresAt)
         case .quiet(let id, let s): .quiet(id: id, expectedSession: rename(s))
         case .admit(let id, let s): .admit(id: id, expectedSession: rename(s))
         case .check(let id, let s, let request, let expiresAt): .check(id: id, expectedSession: rename(s), request: request, expiresAt: expiresAt)
@@ -393,6 +403,7 @@ public enum AgentBridgeCodec {
         var agentVersion: String?
         var instance: String?
         var pid: Int?
+        var connectorPid: Int?
         var features: [String]?
         var expiresAt: Double?
         var title: String?
@@ -430,6 +441,7 @@ public enum AgentBridgeCodec {
         var altered: Bool?
         var miss: String?
         var definition: String?
+        var show: Bool?
         var prompt: String?
         var from: String?
         var accepted: [AcceptedWire]?
@@ -466,7 +478,7 @@ public enum AgentBridgeCodec {
             else { throw CodecError.malformed }
             return .hello(.init(
                 protocolVersion: p, agent: agent, agentVersion: w.agentVersion ?? "", instance: instance, session: session, pid: pid,
-                features: w.features ?? [], title: w.title, prompts: w.prompts, idle: w.idle, gap: w.gap, connection: w.connection,
+                connectorPid: w.connectorPid, features: w.features ?? [], title: w.title, prompts: w.prompts, idle: w.idle, gap: w.gap, connection: w.connection,
                 installation: w.installation, environment: w.environment ?? [:], cwd: w.cwd, waiting: w.waiting,
                 codeVersion: w.codeVersion, turn: w.turn, label: w.label))
         case "ack":
@@ -486,6 +498,10 @@ public enum AgentBridgeCodec {
             return .absorbed(session: try required(w.session), turn: try required(w.turn), prompt: try required(w.prompt), request: w.request)
         case "focused":
             return .focused(request: try required(w.request))
+        case "fronted":
+            return .fronted(request: try required(w.request), session: w.session)
+        case "renamed":
+            return .renamed(request: try required(w.request))
         case "title":
             return .title(session: try required(w.session), text: try required(w.text))
         case "turnStarted" where w.opening == true:
@@ -537,6 +553,10 @@ public enum AgentBridgeCodec {
         case .status(let id, let s, let t): Wire(op: "status", id: id, expectedSession: s, text: t)
         case .focus(let id, let s, let expiresAt, let definition):
             Wire(op: "focus", id: id, expectedSession: s, expiresAt: milliseconds(expiresAt), definition: definition)
+        case .front(let id, let s, let expiresAt, let show):
+            Wire(op: "front", id: id, expectedSession: s, expiresAt: milliseconds(expiresAt), show: show ? true : nil)
+        case .rename(let id, let s, let text, let expiresAt):
+            Wire(op: "rename", id: id, expectedSession: s, text: text, expiresAt: milliseconds(expiresAt))
         case .quiet(let id, let s): Wire(op: "quiet", id: id, expectedSession: s)
         case .admit(let id, let s): Wire(op: "admit", id: id, expectedSession: s)
         case .check(let id, let s, let request, let expiresAt):
@@ -564,6 +584,10 @@ public enum AgentBridgeCodec {
                 images: w.images ?? [], box: w.box ?? false, merge: w.merge ?? false)
         case "status": return .status(id: id, expectedSession: s, text: try required(w.text))
         case "focus": return .focus(id: id, expectedSession: s, expiresAt: try date(w.expiresAt), definition: w.definition)
+        case "front":
+            guard w.show != false else { throw CodecError.malformed }
+            return .front(id: id, expectedSession: s, expiresAt: try date(w.expiresAt), show: w.show == true)
+        case "rename": return .rename(id: id, expectedSession: s, text: try required(w.text), expiresAt: try date(w.expiresAt))
         case "quiet": return .quiet(id: id, expectedSession: s)
         case "admit": return .admit(id: id, expectedSession: s)
         case "check": return .check(id: id, expectedSession: s, request: try required(w.request), expiresAt: try date(w.expiresAt))
@@ -661,7 +685,7 @@ public struct AgentCommandQueue: Sendable {
     @discardableResult
     public mutating func hello(session: String, instance: String, connection: String, at now: Date) -> [Refusal] {
         registrations[instance] = Registration(session: session, connection: connection, since: now, lastSeen: now)
-        let superseded: (Entry) -> Bool = { $0.holder == instance && $0.connection.map { $0 != connection } == true }
+        let superseded: (Entry) -> Bool = { $0.holder == instance && ($0.session != session || $0.connection.map { $0 != connection } == true) }
         let issued = inFlight.map(\.entry).filter(superseded) + pending.filter(superseded)
         inFlight.removeAll { superseded($0.entry) }
         pending.removeAll(where: superseded)
@@ -749,6 +773,14 @@ public struct AgentCommandQueue: Sendable {
         pending += everyone.map { Entry(command: command, session: session, instance: $0, queuedAt: now) }
     }
 
+    public mutating func enqueue(_ command: AgentCommand, for session: String, on holder: Holder, at now: Date) -> Bool {
+        guard registrations[holder.instance]?.session == session, isCurrent(instance: holder.instance, connection: holder.connection),
+              isLive(instance: holder.instance, at: now) else { return false }
+        pending.append(Entry(command: command, session: session, instance: holder.instance, queuedAt: now,
+                             holder: holder.instance, connection: holder.connection))
+        return true
+    }
+
     private static func replaces(_ later: AgentCommand, _ earlier: AgentCommand) -> Bool {
         switch (later, earlier) {
         case (.status, .status), (.quiet, .quiet), (.quiet, .admit), (.admit, .quiet), (.admit, .admit): true
@@ -822,6 +854,20 @@ public struct AgentCommandQueue: Sendable {
     private static func isWriting(_ sent: InFlight, in batch: [Holder: Set<String>]) -> Bool {
         guard sent.deadline == nil, let holder = sent.entry.holder, let connection = sent.entry.connection else { return false }
         return batch[Holder(instance: holder, connection: connection)]?.contains(sent.entry.command.id) == true
+    }
+
+    public mutating func accept(_ event: AgentEvent, from holder: Holder, at now: Date) -> Bool {
+        guard let index = inFlight.firstIndex(where: { sent in
+            let entry = sent.entry
+            guard entry.holder == holder.instance, entry.connection == holder.connection, !Self.expired(entry, at: now) else { return false }
+            switch (event, entry.command) {
+            case (.fronted(let request, _), .front(let id, _, _, _)), (.renamed(let request), .rename(let id, _, _, _)):
+                return request == id
+            default: return false
+            }
+        }) else { return false }
+        inFlight.remove(at: index)
+        return true
     }
 
     public mutating func ack(_ id: String, instance: String, connection: String) {
