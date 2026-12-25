@@ -7,14 +7,20 @@ import { sha256, sleep, until } from "./lib/util.ts"
 
 export type Clipboard = { set(kind: "text" | "image", value?: string): void; keep<T>(work: (mark: () => () => boolean) => Promise<T>): Promise<T> }
 export type Context = {
-  instance: Instance; agent: AgentDriver; away: AwayWindow; replyWait: number; clipboard: Clipboard
+  instance: Instance; agent: AgentDriver; away?: AwayWindow; replyWait: number; clipboard?: Clipboard
   holdSeconds?: number; settleSeconds?: number; historyPollMs?: number; unreachableWaitMs?: number
 }
 export type Exercise = {
   id: string
   title: string
+  requires?: "front" | "clipboard"
   applies?: (agent: AgentDriver) => boolean
   run: (context: Context) => Promise<void>
+}
+
+export function unavailable(exercise: Exercise, agent: AgentDriver, offscreen: boolean): string | undefined {
+  if (offscreen && exercise.requires) return `OFFSCREEN: needs the ${exercise.requires === "front" ? "conversation in front" : "clipboard"}`
+  if (exercise.applies && !exercise.applies(agent)) return `does not apply to ${agent.kind}`
 }
 
 class Failed extends Error {}
@@ -48,7 +54,7 @@ async function deliverAndRead(context: Context, body: string, options: { said?: 
   check(result.ok, `the take was not delivered: ${show(result)}`)
   check(result.receiptKind === "sent", `expected a sent receipt: ${show(result)}`)
   check(agent.owns(result.conversation), `delivered to ${result.conversation}, expected ${agent.conversation}`)
-  await agent.idle(context.replyWait)
+  await agent.idle(context.replyWait, since)
   const messages = await agent.messages()
   const fresh = messages.slice(since)
   if (options.asSaid !== false) check(users(fresh, body).length === 1, `the agent recorded ${users(fresh, body).length} user messages "${body}"`)
@@ -61,7 +67,7 @@ async function unnamed(context: Context, body: string, options: { waitReply?: nu
   const since = (await agent.messages()).length
   const result = take(context, body, options)
   check(result.ok && agent.owns(result.conversation), `the take went to ${result.conversation}: ${show(result)}`)
-  await agent.idle(context.replyWait)
+  await agent.idle(context.replyWait, since)
   check(users((await agent.messages()).slice(since), body).length === 1, `the agent has no user message "${body}"`)
   await withoutDoubt(context, body, result)
   return result
@@ -120,6 +126,7 @@ async function takeInFront(context: Context, body: string) {
 
 async function lookAway(context: Context) {
   const { instance, agent, away } = context
+  if (!away) return
   await bringAwayForward(away, () => instance.windows(), (spec) => instance.focus(spec))
   await until("the conversation no longer in front", async () => (!(await agent.window!.look()).focused ? true : undefined), 15, 250)
 }
@@ -223,7 +230,7 @@ export const exercises: Exercise[] = [
   {
     id: "D9",
     title: "A take with no name goes to the conversation in front, and its reply is not read over it",
-    applies: (agent) => agent.window !== undefined,
+    requires: "front", applies: (agent) => agent.window !== undefined,
     async run(context) {
       await bringForward(context)
       await takeInFront(context, "Reply with only the word quince.")
@@ -232,7 +239,7 @@ export const exercises: Exercise[] = [
   {
     id: "D15",
     title: "A page an automated browser opens on the same app never takes over from the conversation in front, and replies behind are still read while it is open",
-    applies: (agent) => agent.window?.openAutomated !== undefined,
+    requires: "front", applies: (agent) => agent.window?.openAutomated !== undefined,
     async run(context) {
       const { agent } = context
       const window = agent.window!
@@ -256,7 +263,7 @@ export const exercises: Exercise[] = [
   {
     id: "D10",
     title: "A draft in the box of the conversation in front is sent with the take or left in place while the take goes alone, and one in a box behind is left exactly as it was while the take behind is kept or sent alone, as the agent's window declares",
-    applies: (agent) => agent.window !== undefined,
+    requires: "front", applies: (agent) => agent.window !== undefined,
     async run(context) {
       const { instance, agent } = context
       const window = agent.window!
@@ -274,7 +281,7 @@ export const exercises: Exercise[] = [
         check(users((await agent.messages()).slice(before), behind).length === 0, `the take behind was reported kept but sent: ${show(named)}`)
       } else {
         check(agent.owns(named.conversation), `the take behind went to ${named.conversation}: ${show(named)}`)
-        await agent.idle(context.replyWait)
+        await agent.idle(context.replyWait, before)
         check(users((await agent.messages()).slice(before), behind).length === 1, `the take behind was not sent alone as "${behind}"`)
         await withoutDoubt(context, behind, named)
       }
@@ -284,7 +291,7 @@ export const exercises: Exercise[] = [
       const since = (await agent.messages()).length
       const result = take(context, body, { waitReply: context.replyWait })
       check(result.ok && agent.owns(result.conversation), `the take went to ${result.conversation}: ${show(result)}`)
-      await agent.idle(context.replyWait)
+      await agent.idle(context.replyWait, since)
       await withoutDoubt(context, body, result)
       const fresh = (await agent.messages()).slice(since)
       if (window.takeInFrontOfDraft === "alone") {
@@ -300,7 +307,7 @@ export const exercises: Exercise[] = [
   {
     id: "N8",
     title: "Open brings the named conversation forward in its app",
-    applies: (agent) => agent.window !== undefined,
+    requires: "front", applies: (agent) => agent.window !== undefined,
     async run(context) {
       const { instance, agent } = context
       await bringForward(context)
@@ -324,7 +331,10 @@ export const exercises: Exercise[] = [
       try {
         if (agent.window) await lookAway(context)
         const since = (await agent.messages()).length
-        const readSince = agent.busyFollowUp ? instance.ledger().length : 0
+        const readSince = agent.busyFollowUp ? await until("earlier reads to settle", () => {
+          const lines = instance.ledger()
+          return lines.length === 0 || lines.at(-1)?.quiet ? lines.length : undefined
+        }, 90) : 0
         const knownHistory = agent.busyFollowUp ? new Set(instance.records().map((entry) => entry.id)) : undefined
         const first = take(context, `tell ${agent.name} ${working}`)
         check(first.ok && agent.owns(first.conversation), `the first take went to ${first.conversation}: ${show(first)}`)
@@ -333,7 +343,7 @@ export const exercises: Exercise[] = [
         const said = `tell ${agent.name} ${later}`
         const result = take(context, said, { waitReply: context.replyWait + 30 })
         check(result.ok && agent.owns(result.conversation), `the take while busy went to ${result.conversation}: ${show(result)}`)
-        await agent.idle(context.replyWait + 30)
+        await agent.idle(context.replyWait + 30, since)
         await withoutDoubt(context, `tell ${agent.name} ${working}`, first)
         await withoutDoubt(context, said, result)
         const fresh = (await agent.messages()).slice(since)
@@ -396,11 +406,13 @@ export const exercises: Exercise[] = [
   },
   {
     id: "I1",
+    requires: "clipboard",
     title: "Copied text said as the clipboard's contents arrives as that text",
     async run(context) {
       const token = `clip${Date.now().toString(36)}`
-      await context.clipboard.keep(async (mark) => {
-        context.clipboard.set("text", token)
+      const clipboard = context.clipboard!
+      await clipboard.keep(async (mark) => {
+        clipboard.set("text", token)
         const unchanged = mark()
         const { fresh } = await deliverAndRead(context, "Reply with only the word ready about insert clipboard contents.", { asSaid: false })
         check(fresh.some((message) => message.role === "user" && message.text.includes(token)), `the agent has no user message with the copied text ${token}`)
@@ -410,10 +422,12 @@ export const exercises: Exercise[] = [
   },
   {
     id: "I2",
+    requires: "clipboard",
     title: "A copied image said as the clipboard's contents reaches the agent as a saved file's path",
     async run(context) {
-      await context.clipboard.keep(async (mark) => {
-        context.clipboard.set("image")
+      const clipboard = context.clipboard!
+      await clipboard.keep(async (mark) => {
+        clipboard.set("image")
         const unchanged = mark()
         const { fresh } = await deliverAndRead(context, "Reply with only the word picture about insert clipboard contents.", { asSaid: false })
         check(fresh.some((message) => message.role === "user" && /\/[^\s]+\.png\b/.test(message.text)), "the agent has no user message with the image's path")
@@ -424,7 +438,7 @@ export const exercises: Exercise[] = [
   {
     id: "N10",
     title: "Open brings the conversation forward even when its app has no window open",
-    applies: (agent) => agent.window?.reopens === true,
+    requires: "front", applies: (agent) => agent.window?.reopens === true,
     async run(context) {
       const { instance, agent } = context
       await bringForward(context)
@@ -475,14 +489,15 @@ export const exercises: Exercise[] = [
   {
     id: "D12",
     title: "A reply to a take sent to the conversation in front is read aloud when another app is in front as it finishes",
-    applies: (agent) => agent.window !== undefined,
+    requires: "front", applies: (agent) => agent.window !== undefined,
     async run(context) {
       await bringForward(context)
       const body = "Use your shell tool to run the command `sleep 8`, then reply with only the word plum."
+      const since = (await context.agent.messages()).length
       const result = take(context, body)
       check(result.ok && context.agent.owns(result.conversation), `the take went to ${result.conversation}: ${show(result)}`)
       await lookAway(context)
-      await context.agent.idle(context.replyWait)
+      await context.agent.idle(context.replyWait, since)
       await withoutDoubt(context, body, result)
       const outcome = await replyOutcome(context, body, result)
       check(outcome.read, `the reply was not read with another app in front: ${outcome.reason}`)
@@ -491,7 +506,7 @@ export const exercises: Exercise[] = [
   {
     id: "D13",
     title: "Checking on the conversation in front and then speaking to it both reach it",
-    applies: (agent) => agent.window !== undefined,
+    requires: "front", applies: (agent) => agent.window !== undefined,
     async run(context) {
       const { instance, agent } = context
       await bringForward(context)
@@ -530,7 +545,7 @@ export const exercises: Exercise[] = [
   {
     id: "N14",
     title: "Go to brings the named conversation forward in its app",
-    applies: (agent) => agent.window !== undefined,
+    requires: "front", applies: (agent) => agent.window !== undefined,
     async run(context) {
       const { instance, agent } = context
       await bringForward(context)
@@ -543,7 +558,7 @@ export const exercises: Exercise[] = [
   {
     id: "N15",
     title: "Renaming the conversation in KeyScribe changes the agent's own title and name used for delivery",
-    applies: (agent) => agent.window !== undefined && agent.title !== undefined,
+    requires: "front", applies: (agent) => agent.window !== undefined && agent.title !== undefined,
     async run(context) {
       const { instance, agent } = context
       await bringForward(context)
@@ -565,7 +580,7 @@ export const exercises: Exercise[] = [
   {
     id: "N16",
     title: "In one window, unnamed takes go to the shown conversation, a named take goes behind, and open switches which one shows",
-    applies: (agent) => agent.window?.second !== undefined,
+    requires: "front", applies: (agent) => agent.window?.second !== undefined,
     async run(context) {
       const { instance, agent } = context
       await bringForward(context)
@@ -580,7 +595,7 @@ export const exercises: Exercise[] = [
         const before = (await other.messages()).length
         const result = take(context, said, { waitReply: context.replyWait })
         check(result.ok && result.receiptKind === "sent" && target.owns(result.conversation), `the take did not go to ${target.name}: ${show(result)}`)
-        await target.idle(context.replyWait)
+        await target.idle(context.replyWait, since)
         check(users((await target.messages()).slice(since), body).length === 1, `${target.name} did not record exactly one "${body}"`)
         check(users((await other.messages()).slice(before), body).length === 0, `${other.name} also recorded "${body}"`)
         await withoutDoubt(context, said, result)

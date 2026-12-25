@@ -592,6 +592,9 @@ def tool_provenance(env, root):
 
 
 def run_plan(plan, root, run_folder, env, profile, required, jobs=2, force=False):
+    if env.get("OFFSCREEN") == "1" and any(check.screen for check in plan):
+        print("OFFSCREEN runs are partial; use make test-agents with OFFSCREEN=1.", flush=True)
+        return 2
     stop = threading.Event()
     previous = {}
     for sig in [signal.SIGTERM, signal.SIGINT]:

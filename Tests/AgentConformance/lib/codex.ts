@@ -6,6 +6,7 @@ import { join } from "node:path"
 import { type AgentDriver, type AppWindow, type Message, command, removeScratch, scratch } from "./driver.ts"
 import { ensureExited, pidsListeningOn, sleep, stopEach, texts, until } from "./util.ts"
 import { codexLoginHome, copyCodexLogin } from "./logins.ts"
+import { runOffscreen } from "./options.ts"
 import { terminalWindow } from "./terminal.ts"
 import { promptText, Tmux } from "./tmux.ts"
 
@@ -128,7 +129,7 @@ export class CodexDriver implements AgentDriver {
   readonly root: string
   readonly tool = command("codex", "CODEX_BIN")
   private readonly tmux: Tmux
-  readonly window: AppWindow
+  readonly window: AppWindow | undefined
   private daemon: Daemon | undefined
   private thread: string | undefined
   readonly name: string
@@ -141,7 +142,7 @@ export class CodexDriver implements AgentDriver {
     this.home = join(root, "codex")
     mkdirSync(this.home)
     this.tmux = new Tmux(`ks-conf-${process.pid}`, command("tmux", "TMUX_BIN"))
-    this.window = terminalWindow(this.tmux, `ks-conf codex ${name} ${process.pid}`, "sent", "alone")
+    this.window = runOffscreen() ? undefined : terminalWindow(this.tmux, `ks-conf codex ${name} ${process.pid}`, "sent", "alone")
   }
 
   get folder() { return this.home }
@@ -281,7 +282,7 @@ export class CodexDriver implements AgentDriver {
     this.daemon?.close()
     const servers = pidsListeningOn(this.socket)
     await stopEach(
-      () => this.window.close(),
+      async () => { await this.window?.close() },
       () => this.tmux.stop(),
       async () => {
         for (const pid of servers) { try { process.kill(pid, "SIGTERM") } catch {} }

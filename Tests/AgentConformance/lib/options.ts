@@ -10,6 +10,8 @@ function parseRepeat(raw: string | undefined): number {
   return value
 }
 
+export const runOffscreen = (env = process.env) => env.OFFSCREEN === "1"
+
 export type RunOptions = {
   agent: string | undefined
   only: string[] | undefined

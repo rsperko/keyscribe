@@ -5,7 +5,7 @@ import { join } from "node:path"
 import { command, type AppWindow, type Message } from "./driver.ts"
 import { fakeCopilotModel } from "./copilot-model.ts"
 import { TerminalAgent, terminalWindow } from "./terminal.ts"
-import { ensureExited, stopEach, until } from "./util.ts"
+import { ensureExited, sleep, stopEach, until } from "./util.ts"
 
 type Event = {
   type: string; id: string; agentId?: string
@@ -16,7 +16,6 @@ export function copilotHistory(jsonl: string) {
   const messages: Message[] = []
   let run: string | undefined
   let final: string | undefined
-  let aborted = false
   for (const line of jsonl.split("\n")) {
     let event: Event
     try { event = JSON.parse(line) } catch { continue }
@@ -26,26 +25,26 @@ export function copilotHistory(jsonl: string) {
       if (data.delivery !== "steering") run = undefined
       run ??= data.messageId ?? id
       final = undefined
-      aborted = false
       messages.push({ role: "user", text: data.content, turn: run })
     } else if (type === "assistant.turn_start") {
       run ??= id
       final = undefined
-      aborted = false
     } else if (type === "assistant.message") {
       run ??= id
       if (data?.content) messages.push({ role: "agent", text: data.content, turn: run })
       final = data?.toolRequests?.length ? undefined : data?.turnId
-    } else if (type === "abort") {
-      aborted = true
-    } else if (type === "assistant.turn_end" && run && (aborted || (final !== undefined && final === data?.turnId))) {
-      messages.push({ role: "ended", text: "", turn: run })
+    } else if (run && (type === "abort" || (type === "assistant.turn_end" && final !== undefined && final === data?.turnId))) {
+      messages.push({ role: "ended", text: "", turn: run, ...(type === "abort" ? { mark: "aborted" } : {}) })
       run = undefined
       final = undefined
-      aborted = false
     }
   }
   return { messages, running: run !== undefined }
+}
+
+export function copilotEnd(history: ReturnType<typeof copilotHistory>, since: number) {
+  const last = history.messages.at(-1)
+  return !history.running && history.messages.length > since && last?.role === "ended" ? last : undefined
 }
 
 const quote = (text: string) => `'${text.replaceAll("'", "'\\''")}'`
@@ -70,7 +69,8 @@ export class CopilotDriver extends TerminalAgent {
     this.shell = shell
   }
 
-  get window(): AppWindow {
+  get window(): AppWindow | undefined {
+    if (this.offscreen) return undefined
     if (!this.copilotWindow) {
       const terminal = terminalWindow(this.tmux, `ks-conf copilot ${this.name} ${process.pid}`, "sent", "alone")
       this.copilotWindow = {
@@ -161,7 +161,7 @@ export class CopilotDriver extends TerminalAgent {
     await this.nameSession(id, name)
     return {
       name, conversation: `copilot:${id}`, owns: (conversation: string | undefined) => conversation === `copilot:${id}`,
-      shown: () => this.shows(id), idle: (seconds: number) => this.waitForEnd(id, seconds),
+      shown: () => this.shows(id), idle: (seconds: number, since?: number) => this.waitForEnd(id, seconds, since),
       messages: async () => this.history(id).messages,
     }
   }
@@ -173,17 +173,19 @@ export class CopilotDriver extends TerminalAgent {
 
   async messages(): Promise<Message[]> { return this.history(this.session).messages }
 
-  private async waitForEnd(session: string | undefined, seconds: number) {
-    await until("the end of Copilot's recorded turn", () => {
-      const { messages, running } = this.history(session)
-      return !running && messages.at(-1)?.role === "ended" ? true : undefined
-    }, seconds)
+  private async waitForEnd(session: string | undefined, seconds: number, since = 0) {
+    await until("the end of Copilot's recorded turn", () => copilotEnd(this.history(session), since), seconds)
   }
 
-  async idle(seconds: number) { await this.waitForEnd(this.session, seconds) }
+  async idle(seconds: number, since?: number) { await this.waitForEnd(this.session, seconds, since) }
 
   async interrupt() {
-    this.tmux.keys("Escape", "Escape")
+    const since = this.history(this.session).messages.length
+    this.tmux.keys("Escape")
+    await sleep(120)
+    this.tmux.keys("Escape")
+    const end = await until("Copilot recording the interrupted turn's end", () => copilotEnd(this.history(this.session), since), 15)
+    if (end.mark !== "aborted") throw new Error("Copilot ended the running turn without recording an abort")
   }
 
   diagnostics() {

@@ -92,6 +92,10 @@ make test-ultimate-page ONLY="first-run|Tab" TARGETS=main FAIL_FAST=1 REPEAT=5
 `run.ts --agent` with no value lists them. To run against another build of the app, such as
 a downstream one, point `KEYSCRIBE_APP` at its executable inside the `.app` bundle.
 
+With `OFFSCREEN=1 make test-agents AGENT=copilot`, the harness opens no windows, moves no focus, and does not
+touch the clipboard. The app under test may still show its reply panel. Exercises that need the conversation in
+front or the clipboard report N/A, as does bb because it must launch its native app. This is not a full verification gate.
+
 ## What a run does
 
 1. Checks that the dev build knows every flag the run uses, and stops if it does not. An older build would ignore
@@ -153,9 +157,10 @@ a closed window), D15 (automated browser pages), R7 (in-turn host note) and C1 (
 apply to this driver with either model.
 
 Copilot's log saves model-round `assistant.turn_end` events, not the SDK's ephemeral `assistant.idle` or
-`session.idle`. The driver counts the end of a round whose last assistant message requested no tools, or an
-aborted round, as the end of the run. That is not a general idle signal: an empty or failed round with no
-matching final message or abort may time out, and a tool-free round can end while a background command is still
+`session.idle`. The driver counts the end of a round whose last assistant message requested no tools, or a
+recorded `abort`, as the end of the run. A take waits for a newer ending than the one already on disk when it
+began. That is not a general idle signal: an empty or failed round with no matching final message or abort may
+time out, and a tool-free round can end while a background command is still
 running. D2 waits for the command's later unprompted answer separately, checks that the joined run answered the
 take, and checks for extra reads both in the request-scoped read ledger and in the standalone replies History
 records for reads without a request.

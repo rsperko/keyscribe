@@ -109,7 +109,7 @@ test-ultimate-live: ## Drive a real headless Ultimate through the connector (ULT
 test-ultimate-page-smoke: ## Load Ultimate's page in headless Chrome and check what the extension's page half reports (ULTIMATE_CLONE=<clone>, ULTIMATE_NODE=<node 26>; no model, no screen)
 	timeout 400 "$${ULTIMATE_NODE:-node}" Tests/UltimateConnector/e2e/page-smoke.ts
 
-test-agents: ## Run the agent conformance exercises against a real agent: make test-agents AGENT=codex|all [ONLY=D1,R1] [FAIL_FAST=1] [REPEAT=N] [KEEP=1]
+test-agents: ## Run the agent conformance exercises against a real agent: make test-agents AGENT=codex|all [ONLY=D1,R1] [FAIL_FAST=1] [REPEAT=N] [KEEP=1] [OFFSCREEN=1]
 	timeout 5400 node Tests/AgentConformance/run.ts --agent '$(AGENT)' $(if $(ONLY),--only '$(ONLY)') $(if $(FAIL_FAST),--fail-fast) $(if $(REPEAT),--repeat '$(REPEAT)') $(if $(KEEP),--keep)
 
 .PHONY: test-ultimate-page
