@@ -361,20 +361,22 @@ connectors) delivers dictated text to another program, so every rule above appli
   expiry, and cancellation immediately before acting. Reconnection holds stale dictation for
   review; it never grants old queued commands permission to run again.
 - **A connector that stops trying stops only until the app launches again.** A plugin whose hello is refused (another
-  protocol, an installation the app does not admit, or any other refusal) goes quiet for that launch, then says hello
+  protocol, or an installation the app does not admit) goes quiet for that launch, then says hello
   once to the next launch the ready file names; only a retire, or settings that name another installation when it reads
-  them, ends it until the agent reloads it. A bridge it cannot reach is retried with growing waits and at once when the ready file names
+  them, ends it until the agent reloads it. A hello answered with any other error is tried again with growing waits, except by Pi's
+  connector, which takes it as a refusal. A bridge it cannot reach is retried with growing waits and at once when the ready file names
   a new launch, never given up for the rest of a launch, and a throw inside the connector's poll or send loop pauses
-  and carries on rather than ending the loop. A bridge that stops removes the socket file only while it is still the
-  one that bridge bound, so an earlier launch quitting after a later one started never cuts the later one off. Each
-  stop shows in the agent's status line with what to run, and the app logs every refused hello with the agent,
+  and carries on rather than ending the loop (Claude Code's loops have no such guard yet). A bridge that stops removes the socket file only while it is still the
+  one that bridge bound, so an earlier launch quitting after a later one started never cuts the later one off. Pi's
+  connector shows each stop in the agent's status line with what to run, bb's and Ultimate's write it to their host's
+  log, and Claude Code's shows nothing; the app logs every refused hello with the agent,
   session and reason. A take to a conversation whose connector is not connected names that agent's reload or resume
   step when its connector is set up, and only then, since a reload does not install a connector.
 - **A conversation's label in the agent's status line clears only on events that end the connection, never because a
   request failed.** A lost poll or event, a cooldown, or a reconnect to the same app leaves the label in place. The
   label goes when the app quiets or retires the connector, when the session ends, or when the connector learns the
   app is gone: its ready file is missing or names no launch, the socket is refused or missing, or the hello is
-  refused. A read or request that fails any other way is uncertain, not gone: the connector retries with its
+  answered with an error. A read or request that fails any other way is uncertain, not gone: the connector retries with its
   backoff and keeps the label. Claude Code reports these failures only in the error's message, as `failed: ENOENT`
   for a missing file or socket and `failed: ECONNREFUSED` for a socket nobody listens on, with no `code` (2.1.334,
   measured 2026-12-02); Node puts the same names in `code`. A stop notice may replace the label. Each hello reports the label the connector still shows (`label`), and the app sends one only when it

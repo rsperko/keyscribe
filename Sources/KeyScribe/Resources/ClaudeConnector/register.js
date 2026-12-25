@@ -288,7 +288,7 @@ async function sender($) {
       await settled
       continue
     }
-    const outcome = result === turnedAway ? 'refused' : result === unreachable ? 'unreachable' : !result.ok ? 'rejected' : deliverable(item) ? 'ok' : 'stale'
+    const outcome = result === turnedAway ? 'refused' : result === unreachable ? 'unreachable' : result.status === 403 || result.status === 426 ? 'refused' : !result.ok ? 'rejected' : deliverable(item) ? 'ok' : 'stale'
     if (outcome === 'ok' && item.answer) item.answer(result.text)
     settle(item, outcome)
     if (outcome !== 'ok' && item.kind !== 'hello' && item.generation === generation) lose($)
@@ -321,7 +321,10 @@ async function tryHello($, target) {
     token = ''
     endCooldown()
   }
-  if (ready.protocol !== config.protocol) leaveAlone($, launch)
+  if (ready.protocol !== config.protocol) {
+    clearOwnedUI($)
+    return false
+  }
   if (launch === refusedLaunch || cooldown) return false
   if (!token) {
     let read = ''
@@ -336,17 +339,17 @@ async function tryHello($, target) {
   return sayHello($, target, launch)
 }
 
-function leaveAlone($, refused) {
-  refusedLaunch = refused
-  clearOwnedUI($)
-}
-
 function heard($, outcome, attemptLaunch) {
   if (outcome === 'ok') {
     failures = 0
     poke()
-  } else if (outcome === 'refused' || outcome === 'rejected') {
-    leaveAlone($, attemptLaunch)
+  } else if (outcome === 'refused') {
+    refusedLaunch = attemptLaunch
+    clearOwnedUI($)
+  } else if (outcome === 'rejected') {
+    token = ''
+    clearOwnedUI($)
+    coolDown($)
   } else if (outcome === 'unreachable') {
     coolDown($)
   } else if (outcome === 'late') {

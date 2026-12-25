@@ -216,7 +216,13 @@ test('a relaunched bridge ends the wait', async ($, on) => {
 for (const [refusal, turnAway] of Object.entries({
   'an app that does not know its installation': (h: any) => h.open('/event')[0].answer(403),
   'an app that finds its protocol wrong': (h: any) => h.open('/event')[0].answer(426),
-  'an app that refuses it for any other reason': (h: any) => h.open('/event')[0].answer(401),
+  'an app it was connected to': async (h: any) => {
+    h.open('/event')[0].answer(200)
+    await h.settle()
+    h.open('/poll')[0].answer(409)
+    await h.settle()
+    h.open('/event')[0].answer(403)
+  },
   'an app whose ready file names another protocol': null,
 })) {
   test(`refused by ${refusal}, it sends nothing more to that launch, even for a new session, and says hello once to each later one`, async ($, on) => {
@@ -224,13 +230,15 @@ for (const [refusal, turnAway] of Object.entries({
     if (!turnAway) h.ready('L1', 1)
     await $.session.start({ surface: 'terminal', isInteractive: true, cwd: '/work' })
     await h.settle()
-    turnAway?.(h)
+    await turnAway?.(h)
     await h.settle()
-    const asked = turnAway ? ['hello'] : []
+    const asked = h.requests.map((r) => r.body.op)
+    const checks = h.readyChecks()
 
     await h.typed($)
     await h.clock.advance(600000)
     await h.settle()
+    expect(h.readyChecks() - checks).toBeLessThanOrEqual(60)
     await cleared($, h, 's2')
     await h.clock.advance(600000)
     await h.settle()
@@ -254,6 +262,30 @@ for (const [refusal, turnAway] of Object.entries({
     h.open('/event')[0].answer(200)
     await h.settle()
     expect(h.open('/poll').map((r) => r.body.session)).toEqual(['s2'])
+  })
+}
+
+for (const status of [400, 401, 500]) {
+  test(`a hello answered ${status} is tried again after a wait, with the token read again`, async ($, on) => {
+    const h = harness(on)
+    await $.session.start({ surface: 'terminal', isInteractive: true, cwd: '/work' })
+    await h.settle()
+    h.open('/event')[0].answer(status)
+    await h.settle()
+    h.files['/tmp/ks-token'] = 'fresh\n'
+    let waited = 0
+    while (h.ops().length < 2 && waited < 60) {
+      await h.clock.advance(1000)
+      await h.settle(briefly)
+      waited += 1
+    }
+    expect(h.ops()).toEqual(['hello', 'hello'])
+    expect(waited).toBeGreaterThanOrEqual(30)
+    expect(waited).toBeLessThanOrEqual(38)
+    expect(h.open('/event')[0].auth).toBe('Bearer fresh')
+    h.open('/event')[0].answer(200)
+    await h.settle()
+    expect(h.open('/poll').length).toBe(1)
   })
 }
 
