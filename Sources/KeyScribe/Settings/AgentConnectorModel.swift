@@ -132,7 +132,6 @@ final class ConnectorSetupModel: ObservableObject, Identifiable {
     @Published private var pendingTool: String?
     private(set) var failedOperation: Operation?
     private let tools: ToolEnvironment
-    private var undoingRemoval = false
     private let retire: (String) -> Void
     private var refreshes = 0
 
@@ -284,7 +283,7 @@ final class ConnectorSetupModel: ObservableObject, Identifiable {
         switch failedOperation {
         case .install: await install()
         case .update: await update()
-        case .remove: await remove(undoing: undoingRemoval)
+        case .remove: await remove()
         case nil: await refresh()
         }
     }
@@ -314,7 +313,6 @@ final class ConnectorSetupModel: ObservableObject, Identifiable {
                 return
             }
         }
-        undoingRemoval = undoing
         let installation = target.installation
         var unsaved: String?
         do {
@@ -326,7 +324,7 @@ final class ConnectorSetupModel: ObservableObject, Identifiable {
             unsaved = error.localizedDescription
         }
         if let installation { retire(installation) }
-        await perform(.remove)
+        await perform(.remove, undoing: undoing)
         guard case .status(.notInstalled) = state else { return }
         do {
             try registry.finishRemoval(agent: agent, folder: folder.path)
@@ -356,13 +354,13 @@ final class ConnectorSetupModel: ObservableObject, Identifiable {
         state = .failed(message)
     }
 
-    private func perform(_ kind: Operation) async {
+    private func perform(_ kind: Operation, undoing: Bool = false) async {
         guard operation == nil, let tool = availableTool() else { return }
         operation = kind.progress
         refreshes += 1
         var failure: String?
         do {
-            try await kind.run(connector, tool: tool, target: target, undoing: undoingRemoval)
+            try await kind.run(connector, tool: tool, target: target, undoing: undoing)
         } catch let error as AgentConnectorError {
             failure = error.message
         } catch {

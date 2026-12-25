@@ -9,21 +9,35 @@ struct CopilotConnectorTests {
         private let lock = NSLock()
         private var settings: String
         private var failure: (arguments: [String], output: String)?
-        private var calls: [[String]] = []
+        private var calls: [Call] = []
+
+        struct Call {
+            let arguments: [String]
+            let logFolderExisted: Bool
+
+            var logPath: String? {
+                guard arguments.count >= 6, arguments[3] == "--log-dir", arguments[5] == "config" else { return nil }
+                return arguments[4]
+            }
+        }
 
         init(experimental: Bool) { settings = experimental ? #"{"experimental":true}"# : "{}" }
 
-        var commands: [[String]] { lock.withLock { calls } }
-        var writes: [[String]] { commands.filter { $0.suffix(3).prefix(2) == ["config", "experimental"] } }
+        var configCalls: [Call] { lock.withLock { calls.filter { $0.arguments.suffix(3).first == "config" } } }
+        var writes: [[String]] {
+            configCalls.filter { $0.arguments.suffix(2).first == "experimental" }
+                .map { Array($0.arguments.prefix(3)) + $0.arguments.suffix(3) }
+        }
         func giveSettings(_ answer: String) { lock.withLock { settings = answer } }
         func fail(_ arguments: [String], with output: String) { lock.withLock { failure = (arguments, output) } }
         func clearFailure() { lock.withLock { failure = nil } }
 
-        func run(_ argv: [String]) -> ToolCLI.Ran {
+        func run(_ argv: [String], includeErrors: Bool) -> ToolCLI.Ran {
             lock.withLock {
-                calls.append(argv)
+                let logFolderExisted = argv.count > 4 && argv[3] == "--log-dir" && FileManager.default.fileExists(atPath: argv[4])
+                calls.append(Call(arguments: argv, logFolderExisted: logFolderExisted))
                 if let failure, argv.suffix(failure.arguments.count).elementsEqual(failure.arguments) {
-                    return ToolCLI.Ran(end: .exited(1), output: Data(failure.output.utf8))
+                    return ToolCLI.Ran(end: .exited(1), output: includeErrors ? Data(failure.output.utf8) : Data())
                 }
                 let output: String
                 switch Array(argv.suffix(3)) {
@@ -52,7 +66,7 @@ struct CopilotConnectorTests {
             self.cli = cli
             let tools = ToolEnvironment(
                 appEnvironment: ["PATH": "/test-bin", "COPILOT_HOME": "/wrong-folder"], shell: "/bin/zsh",
-                execute: { argv, _, _, _, _ in cli.run(argv) }, isExecutable: { $0 == "/test-bin/copilot" })
+                execute: { argv, _, _, _, includeErrors in cli.run(argv, includeErrors: includeErrors) }, isExecutable: { $0 == "/test-bin/copilot" })
             let registry = ConnectorSetupRegistry(directory: root.appendingPathComponent("agents"))
             connector = ExtensionConnector(
                 agent: .copilot, tools: tools, agentsDir: root.appendingPathComponent("agents"), pluginName: "keyscribe-dev", surfaces: .builtIn, home: root)
@@ -87,6 +101,13 @@ struct CopilotConnectorTests {
         #expect(setup.state == .status(.notInstalled))
         #expect(!fixture.connector.hasFiles(in: setup.target))
         #expect(cli.writes == [prefix + ["config", "experimental", "on"]] + (undoing ? [prefix + ["config", "experimental", "off"]] : []))
+        let systemTemp = URL(fileURLWithPath: Foundation.NSTemporaryDirectory(), isDirectory: true)
+        for call in cli.configCalls {
+            let path = try #require(call.logPath)
+            #expect(URL(fileURLWithPath: path).deletingLastPathComponent().path == systemTemp.path)
+            #expect(call.logFolderExisted)
+            #expect(!FileManager.default.fileExists(atPath: path))
+        }
     }
 
     @Test func anExistingSettingIsNotRecordedOrWritten() async {
@@ -117,6 +138,28 @@ struct CopilotConnectorTests {
         #expect(cli.writes.count == 2)
     }
 
+    @Test func failingToUndoStillUninstallsAndTryAgainFinishesTheRegistryRemoval() async {
+        let fixture = Fixture(experimental: false)
+        defer { fixture.clean() }
+        let (setup, cli) = (fixture.setup, fixture.cli)
+        await setup.install()
+        #expect(setup.undoesOnUninstall)
+        cli.fail(["config", "experimental", "off"], with: "Error: settings.json is read-only.")
+        await setup.remove(undoing: true)
+        #expect(setup.failedOperation == .remove)
+        #expect(!fixture.connector.hasFiles(in: setup.target))
+        #expect(!setup.undoesOnUninstall)
+        #expect(setup.failureMessage?.contains("The connector was uninstalled.") == true)
+        #expect(setup.failureMessage?.contains("Error: settings.json is read-only.") == true)
+        #expect(setup.failureMessage?.contains("Run COPILOT_HOME=~/chosen copilot config experimental off to turn them off.") == true)
+        #expect(setup.target.removing)
+        #expect(cli.writes.count == 2)
+        await setup.retry()
+        #expect(setup.state == .status(.notInstalled))
+        #expect(setup.registry.setups?.setup(agent: "copilot", folder: setup.folder.path) == nil)
+        #expect(cli.writes.count == 2)
+    }
+
     @Test func installedStatusUsesCopilotsSettingsWithoutRepairingThem() async {
         let fixture = Fixture(experimental: true)
         defer { fixture.clean() }
@@ -130,7 +173,9 @@ struct CopilotConnectorTests {
         }
         cli.fail(["config", "--list", "--json"], with: "Error: settings.json is not valid JSON. Fix the file, then try again.")
         await setup.refresh()
-        #expect(setup.state == .unconfirmed("copilot config --list --json stopped with exit code 1: Error: settings.json is not valid JSON. Fix the file, then try again."))
+        let reason = "copilot config --list --json stopped with exit code 1: Error: settings.json is not valid JSON. Fix the file, then try again."
+        #expect(setup.state == .unconfirmed(reason))
+        #expect(setup.failureMessage == reason)
         #expect(setup.isInstalled)
         #expect(cli.writes.isEmpty)
     }

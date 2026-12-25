@@ -284,7 +284,8 @@ in the same `Application Support` folder:
   its connector off in omp, KeyScribe runs omp's own `omp config get disabledExtensions` for that folder. KeyScribe runs
   `copilot --version` to check GitHub Copilot CLI and uses `copilot config` to check its settings and, on install or
   when you choose to undo its change, set experimental features. These commands run on your Mac and carry no
-  dictation or conversation text. Copilot asks you to approve the launch; KeyScribe never writes that approval.
+  dictation or conversation text. Settings checks and changes use a temporary log folder so they don’t replace
+  logs from your own Copilot runs. Copilot asks you to approve the launch; KeyScribe never writes that approval.
   Copilot does not share the draft in its prompt box. When you start an
   Agent dictation, KeyScribe asks the terminal in front which tab or pane is selected and reads the same
   process details, so what you say goes to the conversation you are looking at; it never asks for permission to

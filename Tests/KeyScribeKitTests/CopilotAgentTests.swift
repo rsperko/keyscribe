@@ -5,12 +5,15 @@ import Testing
 struct CopilotAgentTests {
     @Test func theVersionComesFromTheCLI() {
         let output = "GitHub Copilot CLI 1.0.129.\nRun 'copilot update' to check for updates.\n"
-        #expect(ToolCheck.judge(.exited(0), output: output) == .working("1.0.129"))
+        guard case .working(let version) = ToolCheck.judge(.exited(0), output: output) else {
+            Issue.record("ToolCheck did not find Copilot’s version.")
+            return
+        }
+        #expect(version == "1.0.129")
         #expect(CopilotCLI.minimumVersion == [1, 0, 129])
-        #expect(CopilotCLI.version(in: output) == [1, 0, 129])
-        #expect(CopilotCLI.version(in: "1.0.129") == [1, 0, 129])
-        #expect(CopilotCLI.version(in: "error: can’t launch 1.0.129") == nil)
+        #expect(CopilotCLI.version(in: version) == [1, 0, 129])
         #expect(CopilotCLI.version(in: "1..129") == nil)
+        #expect(CopilotCLI.version(in: "1.0.129.") == nil)
     }
 
     @Test func settingsDistinguishUnsetAndTurnedOffFromAnUnreadableAnswer() throws {

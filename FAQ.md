@@ -912,9 +912,10 @@ folders stay connected, and your settings, history, conversation names and disco
 Uninstalling**.
 
 If KeyScribe turned on Copilot’s experimental features, **Uninstall and Turn Off Experimental Features** turns
-them back off; plain **Uninstall** leaves the setting as it is. Other Copilot extensions need them too. Copilot keeps any
-approval you saved by connector name, even after uninstalling. Reinstalling it, or putting different files under
-that name, doesn’t ask you again if that approval still applies.
+them back off; plain **Uninstall** leaves the setting as it is. Other Copilot extensions need them too. If the
+setting change fails, KeyScribe still removes the connector and shows the command to turn it off yourself.
+Copilot keeps any approval you saved by connector name, even after uninstalling. Reinstalling it, or putting
+different files under that name, doesn’t ask you again if that approval still applies.
 
 If KeyScribe cannot find the agent's command, or you already deleted KeyScribe, Settings shows the exact
 terminal commands for that folder and the copy of the app you are using. For example, with the released app

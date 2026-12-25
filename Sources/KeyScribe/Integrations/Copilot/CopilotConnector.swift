@@ -29,7 +29,13 @@ extension ExtensionAgent {
         connectorFiles: .init(
             entry: .init("copilot", installedAs: "index.ts"),
             shared: [.init("core"), .init("node-host"), .init("extension", extension: "mjs")]),
-        installSetting: .init(isOn: { try await CopilotSetup.readSettings($0).experimental }, set: CopilotSetup.setExperimental))
+        installSetting: .init(
+            isOn: { try await CopilotSetup.readSettings($0).experimental }, set: CopilotSetup.setExperimental,
+            undoFailure: { reason, query in
+                let folder = ShellWord.path(query.setupFolder.path, home: query.home.path)
+                let command = "\(AgentProcesses.Rule.copilot.setupVariable)=\(folder) copilot config experimental off"
+                return "Couldn’t turn off GitHub Copilot’s experimental features: \(reason)\nRun \(command) to turn them off."
+            }))
 }
 
 private enum CopilotSetup {
@@ -46,7 +52,11 @@ private enum CopilotSetup {
     }
 
     private static func config(_ arguments: [String], in query: ExtensionSetupQuery) async throws -> String {
-        let ran = await query.run(["config"] + arguments)
+        let files = FileManager.default
+        let logs = files.temporaryDirectory.appendingPathComponent("keyscribe-cli-logs-\(UUID().uuidString)", isDirectory: true)
+        try files.createDirectory(at: logs, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+        defer { try? files.removeItem(at: logs) }
+        let ran = await query.run(["--log-dir", logs.path, "config"] + arguments)
         let command = (["copilot", "config"] + arguments).joined(separator: " ")
         switch ran.end {
         case .exited(0): return ran.text

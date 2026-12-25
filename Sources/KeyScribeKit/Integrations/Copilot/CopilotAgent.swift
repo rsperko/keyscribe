@@ -16,14 +16,10 @@ extension AgentProcesses.Rule {
 public enum CopilotCLI {
     public static let minimumVersion = [1, 0, 129]
 
-    public static func version(in output: String) -> [Int]? {
-        let prefix = "GitHub Copilot CLI "
-        let first = output.split(whereSeparator: \.isNewline).first.map { $0.trimmingCharacters(in: .whitespaces) } ?? ""
-        let word = first.hasPrefix(prefix) ? first.dropFirst(prefix.count) : first[...]
-        let number = word.hasSuffix(".") ? word.dropLast() : word
-        let parts = number.split(separator: ".", omittingEmptySubsequences: false)
-        let parsed = parts.compactMap { $0.allSatisfy(\.isNumber) ? Int($0) : nil }
-        return parts.count == 3 && parsed.count == 3 ? parsed : nil
+    public static func version(in version: String) -> [Int]? {
+        let parts = version.split(separator: ".", omittingEmptySubsequences: false)
+        let numbers = parts.compactMap { Int($0) }
+        return parts.count == minimumVersion.count && numbers.count == parts.count ? numbers : nil
     }
 
     public struct Settings: Sendable {

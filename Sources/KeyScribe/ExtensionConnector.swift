@@ -17,6 +17,7 @@ struct ExtensionAgent: Sendable {
     struct InstallSetting: Sendable {
         let isOn: @Sendable (ExtensionSetupQuery) async throws -> Bool
         let set: @Sendable (ExtensionSetupQuery, Bool) async throws -> Void
+        let undoFailure: @Sendable (String, ExtensionSetupQuery) -> String
     }
 
     struct Wording: Sendable {
@@ -369,10 +370,23 @@ final class ExtensionConnector: AgentConnector {
     }
 
     func uninstall(tool: String, target: ConnectorTarget, undoing: Bool) async throws {
+        var undoFailure: String?
         if undoing, let setting = agent.installSetting, let installer = installer(for: target), installer.turnedOnSetting {
-            try await setting.set(query(tool: tool, target: target, installer: installer), false)
+            let setup = query(tool: tool, target: target, installer: installer)
+            do {
+                try await setting.set(setup, false)
+            } catch {
+                undoFailure = setting.undoFailure((error as? AgentConnectorError)?.message ?? error.localizedDescription, setup)
+            }
         }
-        try await uninstall(tool: tool, target: target)
+        do {
+            try await uninstall(tool: tool, target: target)
+        } catch {
+            guard let undoFailure else { throw error }
+            let reason = (error as? AgentConnectorError)?.message ?? error.localizedDescription
+            throw AgentConnectorError(message: "\(reason)\n\(undoFailure)")
+        }
+        if let undoFailure { throw AgentConnectorError(message: "The connector was uninstalled. \(undoFailure)") }
     }
 
     func uninstall(tool: String, target: ConnectorTarget) async throws { try await perform(target) { try $0.uninstall() } }
