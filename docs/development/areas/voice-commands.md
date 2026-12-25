@@ -689,13 +689,13 @@ connectors) delivers dictated text to another program, so every rule above appli
   task. A note the host writes itself is never that sender: the cue looks at the last message a turn took that
   the host did not write, so a dictated turn that bb also fed
   a child thread's outcome is still read as the dictation's answer.
-- **Pi and omp share one connector core, with an adapter per agent.** `Resources/PiConnector/index.ts` holds the core
-  (queue, poll loop, submissions, receipts, read aloud, focus) and each agent's adapter for the signals that differ;
-  the installer writes `installedFor` and gives each agent its own folder under `extensions/` (the plugin name with
-  the agent's id added; only Pi's keeps the bare plugin name it had first), and an adapter stays inert in another
-  agent's host, so a folder both agents load holds
-  both connectors and never runs one in the wrong agent. `installedFor` picks the adapter; the host check
-  only guards it, and it takes the host for omp only on a positive marker of omp's extension API
+- **Pi and omp share one connector core, with an adapter per agent.** In `Resources/ExtensionConnector`,
+  `core.ts` handles the bridge and turn lifecycle through a typed agent port. The Pi-family code owns prompt-box
+  access, keystrokes, and the invisible mark that carries the core's submission ticket. The installer writes each
+  agent's own entry as `index.ts`, with only the shared files it uses, under that agent's folder in `extensions/`
+  (the plugin name with the agent's id added; only Pi's keeps the bare plugin name it had first). An entry stays
+  inert in the other agent, so a folder both agents load can hold both connectors. The host check takes the host
+  for omp only on a positive marker of omp's extension API
   that Pi's has no counterpart for (`arktype` on the API object, as measured on omp 18.22.2 and Pi 1.5.0,
   2026-11-18). Anything else is Pi: omp is never inferred from something missing, and a name both agents' packages
   export never decides it. omp's adapter reads its version from the package omp puts on the API (`pi.pi.VERSION`)

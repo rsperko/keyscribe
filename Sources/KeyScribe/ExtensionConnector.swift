@@ -131,7 +131,7 @@ struct ExtensionConnectorInstaller {
     }
 
     private func installedEntry(_ installation: String) throws -> String {
-        try files.installedEntry(installation: installation, configPath: configURL.path, agent: agent.kind.id, version: version)
+        try files.installedEntry(installation: installation, configPath: configURL.path, version: version)
     }
 
     private var leftovers: [URL] {
@@ -188,6 +188,11 @@ struct ExtensionConnectorFiles: Sendable {
         struct Resource: Sendable {
             let bundleName: String
             let name: String
+
+            init(_ bundleName: String, installedAs: String? = nil) {
+                self.bundleName = bundleName
+                self.name = installedAs ?? bundleName + ".ts"
+            }
         }
 
         let entry: Resource
@@ -220,8 +225,8 @@ struct ExtensionConnectorFiles: Sendable {
         let name: String
     }
 
-    func installedEntry(installation: String, configPath: String, agent: String, version: String) throws -> String {
-        let values = [("configPath", configPath), ("loadedFrom", installation), ("installedFor", agent), ("builtVersion", version)]
+    func installedEntry(installation: String, configPath: String, version: String) throws -> String {
+        let values = [("configPath", configPath), ("loadedFrom", installation), ("builtVersion", version)]
         for (name, _) in values where !entry.text.contains("const \(name): string | null = null") {
             throw MissingPlaceholder(name: name)
         }

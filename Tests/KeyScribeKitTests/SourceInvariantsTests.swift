@@ -9,7 +9,9 @@ struct SourceInvariantsTests {
 
     @Test func theConnectorsNameNoTerminalOrMultiplexer() throws {
         let connectors = [
-            "Sources/KeyScribe/Resources/ClaudeConnector/register.js", "Sources/KeyScribe/Resources/PiConnector/index.ts",
+            "Sources/KeyScribe/Resources/ClaudeConnector/register.js",
+            "Sources/KeyScribe/Resources/ExtensionConnector/core.ts", "Sources/KeyScribe/Resources/ExtensionConnector/pi-family.ts",
+            "Sources/KeyScribe/Resources/ExtensionConnector/pi.ts", "Sources/KeyScribe/Resources/ExtensionConnector/omp.ts",
             "Sources/KeyScribe/Resources/BBPlugin/keyscribe.ts", "Sources/KeyScribe/Resources/BBPlugin/server.ts",
             "Sources/KeyScribe/Resources/BBPlugin/app.tsx",
         ]
@@ -21,6 +23,14 @@ struct SourceInvariantsTests {
                 + "routes; a surface's name in a connector is a fallback no route controls (docs/development/areas/voice-commands.md).")
         #expect(sources.count == connectors.count)
         #expect(rule.violations(in: sources).isEmpty, "\(rule.reason)\n\(rule.violations(in: sources).joined(separator: "\n"))")
+    }
+
+    @Test func theExtensionConnectorCoreDoesNotKnowTheAgentAPI() throws {
+        let file = Self.repoRoot.appendingPathComponent("Sources/KeyScribe/Resources/ExtensionConnector/core.ts")
+        let source = try String(contentsOf: file, encoding: .utf8)
+        for dependency in ["@earendil-works", "pi.", "ctx.", "ExtensionContext"] {
+            #expect(!source.contains(dependency), "Unexpected agent dependency: \(dependency)")
+        }
     }
 
     @Test func aConnectorArmsARepeatingTimerOnlyWhereOneIsAllowedWithItsReason() throws {

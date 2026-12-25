@@ -44,16 +44,16 @@ struct PiCLITests {
 struct PiConnectorInstallerTests {
     static let source = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-        .appendingPathComponent("Sources/KeyScribe/Resources/PiConnector/index.ts")
+        .appendingPathComponent("Sources/KeyScribe/Resources/ExtensionConnector", isDirectory: true)
     static let files = ExtensionAgent.pi.connectorFiles.load() ?? ExtensionConnectorFiles(entry: .init(name: "index.ts", text: ""))
     static let script = files.entry.text
 
-    private func setup(root: URL? = nil, surfaces: ConnectorSurfaces = .builtIn, files: ExtensionConnectorFiles = Self.files) -> (ExtensionConnectorInstaller, URL, URL) {
+    private func setup(root: URL? = nil, surfaces: ConnectorSurfaces = .builtIn, files: ExtensionConnectorFiles = Self.files, agent: ExtensionAgent = .pi) -> (ExtensionConnectorInstaller, URL, URL) {
         let root = root ?? FileManager.default.temporaryDirectory.appendingPathComponent("ks-pi-\(UUID().uuidString)")
         let agents = root.appendingPathComponent("agents")
         let folder = root.appendingPathComponent("pi-setup")
         let installer = ExtensionConnectorInstaller(
-            agent: .pi,
+            agent: agent,
             setupFolder: folder, pluginName: "keyscribe-dev",
             socketPath: agents.appendingPathComponent("bridge.sock").path,
             tokenPath: agents.appendingPathComponent("token").path,
@@ -81,8 +81,14 @@ struct PiConnectorInstallerTests {
     }
 
     @Test func thePackagedConnectorIsTheCheckedInSourceByteForByte() throws {
-        #expect(!Self.script.isEmpty)
-        #expect(Data(Self.script.utf8) == (try Data(contentsOf: Self.source)))
+        for (agent, entry) in [(ExtensionAgent.pi, "pi.ts"), (.omp, "omp.ts")] {
+            let files = try #require(agent.connectorFiles.load())
+            #expect(Data(files.entry.text.utf8) == (try Data(contentsOf: Self.source.appendingPathComponent(entry))))
+            #expect(Set(files.shared.map(\.name)) == ["core.ts", "pi-family.ts"])
+            for file in files.shared {
+                #expect(Data(file.text.utf8) == (try Data(contentsOf: Self.source.appendingPathComponent(file.name))))
+            }
+        }
     }
 
     @Test func installWritesTheExtensionAndItsSettingsIntoTheChosenSetupsExtensionsFolder() throws {
@@ -104,19 +110,38 @@ struct PiConnectorInstallerTests {
         #expect(config["installation"] as? String == "id-1")
         let code = try String(contentsOf: plugin.appendingPathComponent("index.ts"), encoding: .utf8)
         #expect(code.contains("const loadedFrom: string | null = \"id-1\""))
-        #expect(code.contains("const installedFor: string | null = \"pi\""))
         let version = Self.files.version(surfaces: .builtIn)
         #expect(code.contains("const builtVersion: string | null = \"\(version)\""))
         #expect(code.contains("const configPath: string | null = \"\(plugin.appendingPathComponent("keyscribe.json").path)\""))
         let restored = code
             .replacingOccurrences(of: "const loadedFrom: string | null = \"id-1\"", with: "const loadedFrom: string | null = null")
-            .replacingOccurrences(of: "const installedFor: string | null = \"pi\"", with: "const installedFor: string | null = null")
             .replacingOccurrences(of: "const builtVersion: string | null = \"\(version)\"", with: "const builtVersion: string | null = null")
             .replacingOccurrences(of: "const configPath: string | null = \"\(plugin.appendingPathComponent("keyscribe.json").path)\"", with: "const configPath: string | null = null")
         #expect(restored == Self.script)
         #expect(installer.installed(installation: "id-1") == .current)
         #expect(installer.installed(installation: "id-2") == .other(version: Self.files.version(surfaces: .builtIn)))
         #expect(installer.installed(installation: nil) == .other(version: Self.files.version(surfaces: .builtIn)))
+    }
+
+    @Test(arguments: ["pi", "omp"])
+    func updatingATwoFileInstallWritesOnlyTheAgentsEntryAndSharedFiles(id: String) throws {
+        let agent = id == "pi" ? ExtensionAgent.pi : .omp
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("ks-extension-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let files = try #require(agent.connectorFiles.load())
+        let (installer, _, _) = setup(root: root, files: files, agent: agent)
+        let oldVersion = "0.1.0-old"
+        try FileManager.default.createDirectory(at: installer.pluginDir, withIntermediateDirectories: true)
+        try Data("export default function () {}\n".utf8).write(to: installer.entryURL)
+        let config = ExtensionConnectorFiles.configJSON(
+            socketPath: installer.socketPath, tokenPath: installer.tokenPath, readyPath: installer.readyPath,
+            installation: "id-1", plugin: installer.pluginName, version: oldVersion, surfaces: .builtIn)
+        try Data(config.utf8).write(to: installer.configURL)
+        #expect(try Set(FileManager.default.contentsOfDirectory(atPath: installer.pluginDir.path)) == ["index.ts", "keyscribe.json"])
+        #expect(installer.installed(installation: "id-1") == .other(version: oldVersion))
+        try installer.install(installation: "id-1")
+        #expect(installer.installed(installation: "id-1") == .current)
+        #expect(try Set(FileManager.default.contentsOfDirectory(atPath: installer.pluginDir.path)) == ["index.ts", "keyscribe.json", "core.ts", "pi-family.ts"])
     }
 
     @Test func everyFileParticipatesInTheVersionAndMustMatchTheInstalledBytes() throws {
@@ -161,7 +186,7 @@ struct PiConnectorInstallerTests {
         #expect(after.installed(installation: "id-1") == .other(version: after.version))
     }
 
-    @Test(arguments: ["configPath", "loadedFrom", "installedFor", "builtVersion"])
+    @Test(arguments: ["configPath", "loadedFrom", "builtVersion"])
     func everyEntrySubstitutionRequiresItsPlaceholder(name: String) throws {
         let entry = Self.script.replacingOccurrences(of: "const \(name): string | null = null", with: "")
         let files = ExtensionConnectorFiles(entry: .init(name: "index.ts", text: entry))
@@ -249,7 +274,7 @@ struct PiConnectorInstallerTests {
     }
 
     @Test func theExtensionNeverHardcodesAVariantOrPathAndReadsOnlyTheTerminalFactsItsSettingsName() throws {
-        let source = Self.script
+        let source = ([Self.script] + Self.files.shared.map(\.text)).joined(separator: "\n")
         #expect(!source.contains("/Users/"))
         #expect(!source.contains("KeyScribeDev"))
         #expect(source.contains("const configPath: string | null = null"))

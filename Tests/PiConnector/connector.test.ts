@@ -3,7 +3,9 @@ import { test } from "node:test"
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
-import { connector, nodeHost, readAloudToolName, type Host, type Response } from "../../Sources/KeyScribe/Resources/PiConnector/index.ts"
+import { connector } from "../../Sources/KeyScribe/Resources/ExtensionConnector/pi.ts"
+import { nodeHost, readAloudToolName } from "../../Sources/KeyScribe/Resources/ExtensionConnector/pi-family.ts"
+import type { Host, Response } from "../../Sources/KeyScribe/Resources/ExtensionConnector/core.ts"
 
 type Request = {
   path: string

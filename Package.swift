@@ -53,7 +53,9 @@ let package = Package(
             path: "Sources/KeyScribe",
             resources: [
                 .copy("Resources/AgentMarks"),
-                .copy("Resources/ClaudeConnector/register.js"), .copy("Resources/PiConnector/index.ts"),
+                .copy("Resources/ClaudeConnector/register.js"),
+                .copy("Resources/ExtensionConnector/pi.ts"), .copy("Resources/ExtensionConnector/omp.ts"),
+                .copy("Resources/ExtensionConnector/core.ts"), .copy("Resources/ExtensionConnector/pi-family.ts"),
                 .copy("Resources/AgentGuide"), .copy("Resources/BBPlugin"), .copy("Resources/CodexConnector"), .copy("Resources/UltimateConnector"),
             ]
         ),

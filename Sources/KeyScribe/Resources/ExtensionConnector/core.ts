@@ -1,13 +1,3 @@
-import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent"
-import { watch } from "node:fs"
-import { readFile } from "node:fs/promises"
-import { request as httpRequest } from "node:http"
-
-const configPath: string | null = null
-const loadedFrom: string | null = null
-const installedFor: string | null = null
-const builtVersion: string | null = null
-
 export type Response = { status: number; ok: boolean; text: string }
 export type Exchange = { response: Promise<Response>; cancel: () => void }
 export type Host = {
@@ -39,7 +29,7 @@ type FocusDefinition = { id: string; requiresEnv: string[]; argv: string[] }
 type ReadAloud = boolean | "quiet" | null
 type Ready = { launch: string; protocol: number }
 type Pending = {
-  id: string; generation: number; text: string; serial: number; late: boolean; cancel: () => void; prompt: string; steer: boolean
+  id: string; generation: number; text: string; ticket: string; late: boolean; cancel: () => void; prompt: string; steer: boolean
   putBack?: string
 }
 type Submission = {
@@ -59,7 +49,7 @@ type Item = {
   done?: (outcome: Outcome) => void
 }
 type Outcome = "ok" | "late" | "unreachable" | "refused" | "retired" | "rejected" | "stale" | false
-type Command = {
+export type Command = {
   op: string
   id: string
   expectedSession?: string
@@ -94,7 +84,6 @@ const answerLimit = 8 * 1024
 const waitingTitleLimit = 300
 const waitingDetailLimit = 1000
 const waitingSaidLimit = 500
-const markAlphabet = ["\u200b", "\u200c", "\u200d", "\u2060"]
 const nonceBytes = 5
 const backoff = [30000, 60000, 120000, 300000]
 const late = { late: true } as const
@@ -105,39 +94,62 @@ function absent(err: unknown): boolean {
   const e = err as { code?: unknown, message?: unknown } | null
   return /ENOENT|ECONNREFUSED/.test(e && typeof e === "object" ? `${e.code || ""} ${e.message || ""}` : String(err))
 }
-const freshReasons = ["startup", "new", "fork"]
-const features = ["focus", "focusDefinitions", "label", "readiness", "notify", "images", "check", "checkOnReturn", "steer", "merge"]
-const ompFeatures = ["focus", "focusDefinitions", "label", "readiness", "notify", "images", "check", "checkOnReturn", "steer", "merge"]
+type Image = { data: string; mimeType: string }
+export type SubmissionInput = { text: string; ticket: string }
+export type Delivery = SubmissionInput & { images: Image[]; delivery: "idle" | "steer" | "aside" }
+export type ObservedMessage = { ticket: string | null; text: string; changed: boolean }
+export type AssistantReply = { text: string; outcome: "failed" | "tool" | "final" }
 
-const readAloudTool = "tell_me_when_done"
-
-export function readAloudToolName(plugin: string): string {
-  return `${plugin.replace(/[^A-Za-z0-9]+/g, "_")}_${readAloudTool}`
+export type ReadAloudOffer = {
+  command: string
+  label: string
+  description: string
+  promptSnippet: string
+  commandDescription: string
+  tool: () => Promise<string>
+  run: (args: string) => string | Promise<string>
 }
 
-type Adapter = {
+export type AgentPort = {
   agent: string
   version: () => string
-  features: string[]
+  features: readonly string[]
   title: () => string | undefined
-  quiet: (context: ExtensionContext) => boolean
-  idleDelivery?: "followUp"
-  promptDelivery?: "aside"
-  acceptsWhenSent: boolean
-  retitle?: () => void
+  helloFields?: () => Record<string, unknown>
+  sessionId: () => string | null
+  idle: () => boolean
+  quiet: () => boolean
+  send: (input: Delivery) => void | Promise<void>
+  asideWhileWaiting?: boolean
+  box?: {
+    read: () => string
+    write: (text: string) => void
+    joinable: (text: string) => boolean
+    matchesSubmission: (input: SubmissionInput) => boolean
+  }
+  show: (line: string | undefined, key: string) => void
+  offerReadAloud?: (offer: ReadAloudOffer) => void
+  refreshTitle?: () => void
+  commands?: ReadonlyMap<string, (command: Command) => Record<string, unknown> | Promise<Record<string, unknown>>>
+  reopen: { now: string; connect: string; retry: string; afterSettings: string; onError: string }
 }
 
 type Core = {
-  start: (id: string, reason: string, context: ExtensionContext) => void
+  ticketPrefix: string
+  activeSession: () => string | null
+  sentText: (ticket: string) => string | undefined
+  start: (fresh: boolean) => void
   end: () => void
   typed: () => void
-  accepted: (text: string) => void
+  keyPressed: () => void
+  accepted: (message: ObservedMessage) => void
   turnStarted: () => void
   turnFinished: (aborted: boolean) => void
   cleared: () => void
   paused: (on: boolean) => void
-  assistantEnded: (message: unknown) => void
-  userStarted: (message: unknown) => void
+  assistantEnded: (message: AssistantReply) => void
+  userStarted: (message: ObservedMessage) => void
+  otherStarted: () => void
   compacting: (on: boolean) => void
   titled: (text: string) => void
   toolStarted: (id: string, name: string, args: unknown) => void
@@ -146,16 +158,7 @@ type Core = {
   waitEnded: (holds: boolean) => void
 }
 
-function hostedByOmp(pi: ExtensionAPI): boolean {
-  return (pi as unknown as { arktype?: unknown }).arktype !== undefined
-}
-
-function ompVersion(pi: ExtensionAPI): string {
-  const own = (pi as unknown as { pi?: { VERSION?: unknown } }).pi
-  return own && typeof own.VERSION === "string" ? own.VERSION : ""
-}
-
-function core(pi: ExtensionAPI, host: Host, settings: Settings, adapter: Adapter): Core {
+export function core(host: Host, settings: Settings, port: AgentPort): Core {
   const instance = Math.random().toString(36).slice(2, 10)
   let config: Config | null = null
   let token = ""
@@ -187,7 +190,8 @@ function core(pi: ExtensionAPI, host: Host, settings: Settings, adapter: Adapter
   let staleWatch: (() => void) | null = null
   let titleCheck: (() => void) | null = null
   let idleChecks = 0
-  const nonce = instanceNonce()
+  const nonce = globalThis.crypto.getRandomValues(new Uint8Array(nonceBytes))
+  const ticketPrefix = Array.from(nonce, (byte) => byte.toString(16).padStart(2, "0")).join("") + "."
   let serial = 0
   let looping = false
   let shownLabel: string | null = null
@@ -207,9 +211,6 @@ function core(pi: ExtensionAPI, host: Host, settings: Settings, adapter: Adapter
   let setupRefused = false
   let stopNotice: string | null = null
   let quiet = false
-  let ctx: ExtensionContext | null = null
-  let cwd = ""
-  let stopKeys: (() => void) | null = null
   let polling: Exchange | null = null
   let offered = false
   let clears = 0
@@ -222,6 +223,11 @@ function core(pi: ExtensionAPI, host: Host, settings: Settings, adapter: Adapter
 
   function statusKey(): string {
     return (config && config.plugin) || "voice"
+  }
+
+  function show(text: string | null): void {
+    const key = statusKey()
+    port.show(text ? `${key}: ${text}` : undefined, key)
   }
 
   async function loadConfig(): Promise<void> {
@@ -314,7 +320,7 @@ function core(pi: ExtensionAPI, host: Host, settings: Settings, adapter: Adapter
     if (!text && !stopNotice) return
     stopNotice = text
     if (text) shownLabel = null
-    if (ctx) ctx.ui.setStatus(statusKey(), text ? `${statusKey()}: ${text}` : undefined)
+    show(text)
   }
 
   function goDormant(): void {
@@ -499,7 +505,7 @@ function core(pi: ExtensionAPI, host: Host, settings: Settings, adapter: Adapter
       return false
     }
     if (ready.protocol !== config.protocol) {
-      stop(ready.launch, `not connected: this plugin does not match ${appName()}\u2019s version. Run /reload.`)
+      stop(ready.launch, `not connected: this plugin does not match ${appName()}\u2019s version. ${port.reopen.now}`)
       return false
     }
     if (ready.launch !== launch) {
@@ -532,28 +538,30 @@ function core(pi: ExtensionAPI, host: Host, settings: Settings, adapter: Adapter
     } else if (outcome === "unreachable") {
       coolDown()
     } else if (outcome === "rejected") {
-      stop(attemptLaunch, `not connected: ${appName()} refused the connection. Run /reload to try again.`)
+      stop(attemptLaunch, `not connected: ${appName()} refused the connection. ${port.reopen.retry}`)
     } else if (outcome === "late") {
       coolDown()
     }
   }
 
   function idle(): boolean {
-    return currentTurn === null && !!ctx && ctx.isIdle()
+    return currentTurn === null && port.idle()
   }
 
   function sayHello(target: string, attemptLaunch: string): Promise<boolean> {
     if (hello && hello.target === target && hello.generation === generation) return hello.result
     const attempt = { target, generation, connection: Math.random().toString(36).slice(2, 12), result: Promise.resolve(false) }
     const render = () => JSON.stringify(quiet ? {
+      ...port.helloFields?.(),
       op: "hello", protocol: (config as Config).protocol, installation: (config as Config).installation,
-      codeVersion: settings.builtVersion ?? undefined, agent: adapter.agent, agentVersion: adapter.version(),
-      instance, connection: attempt.connection, session: target, pid: host.pid, cwd, features: adapter.features, idle: idle(), gap: freshSession !== target,
+      codeVersion: settings.builtVersion ?? undefined, agent: port.agent, agentVersion: port.version(),
+      instance, connection: attempt.connection, session: target, pid: host.pid, features: port.features, idle: idle(), gap: freshSession !== target,
     } : {
+      ...port.helloFields?.(),
       op: "hello", protocol: (config as Config).protocol, installation: (config as Config).installation,
-      codeVersion: settings.builtVersion ?? undefined, agent: adapter.agent, agentVersion: adapter.version(),
-      instance, connection: attempt.connection, session: target, pid: host.pid, cwd,
-      features: adapter.features, title: adapter.title() || undefined, prompts, waiting: waiting || undefined, label: shownLabel ?? undefined,
+      codeVersion: settings.builtVersion ?? undefined, agent: port.agent, agentVersion: port.version(),
+      instance, connection: attempt.connection, session: target, pid: host.pid,
+      features: port.features, title: port.title() || undefined, prompts, waiting: waiting || undefined, label: shownLabel ?? undefined,
       idle: idle(), gap: freshSession !== target, turn: currentTurn || undefined,
       environment: terminalPlace(),
     })
@@ -583,7 +591,7 @@ function core(pi: ExtensionAPI, host: Host, settings: Settings, adapter: Adapter
   function clearOwnedUI(): void {
     if (shownLabel !== null) {
       shownLabel = null
-      if (ctx) ctx.ui.setStatus(statusKey(), undefined)
+      show(null)
     }
   }
 
@@ -689,8 +697,8 @@ function core(pi: ExtensionAPI, host: Host, settings: Settings, adapter: Adapter
     dropSubmissions()
     drain(() => false)
     cancelPoll()
-    if (refusedAt === undefined) stop(null, `not connected to ${appName()}. Run /reload to connect again.`)
-    else stop(refusedAt, `not connected: ${appName()} no longer has this setup. Reconnect it in ${appName()}\u2019s Agent settings, then run /reload.`, true)
+    if (refusedAt === undefined) stop(null, `not connected to ${appName()}. ${port.reopen.connect}`)
+    else stop(refusedAt, `not connected: ${appName()} no longer has this setup. Reconnect it in ${appName()}\u2019s Agent settings${port.reopen.afterSettings}`, true)
   }
 
   function leave(): void {
@@ -705,15 +713,10 @@ function core(pi: ExtensionAPI, host: Host, settings: Settings, adapter: Adapter
     drain(() => false)
     clearOwnedUI()
     cancelPoll()
-    if (stopKeys) stopKeys()
-    stopKeys = null
-    ctx = null
   }
 
-  function adopt(id: string, reason: string, context: ExtensionContext): void {
+  function adopt(id: string, fresh: boolean): void {
     if (session) leave()
-    ctx = context
-    cwd = context.sessionManager.getCwd()
     session = id
     currentTurn = null
     prompts = 0
@@ -723,10 +726,9 @@ function core(pi: ExtensionAPI, host: Host, settings: Settings, adapter: Adapter
     said = ""
     tools.length = 0
     lastKeyAt = null
-    if (freshReasons.includes(reason)) freshSession = id
-    stopKeys = context.ui.onTerminalInput(() => { lastKeyAt = host.now(); return undefined })
+    if (fresh) freshSession = id
     if (dormant && !retired && !setupRefused) wake()
-    else if (stopNotice) context.ui.setStatus(statusKey(), `${statusKey()}: ${stopNotice}`)
+    else if (stopNotice) show(stopNotice)
     if (config) quietly(greet(id))
     poke()
     const resolve = wakeIdentity
@@ -747,11 +749,11 @@ function core(pi: ExtensionAPI, host: Host, settings: Settings, adapter: Adapter
     return new Promise((resolve) => { host.after(ms, resolve) })
   }
 
-  async function images(paths: string[] | undefined): Promise<Array<{ type: "image"; data: string; mimeType: string }>> {
+  async function images(paths: string[] | undefined): Promise<Image[]> {
     const read = await Promise.all((paths || []).map(async (path) => {
       if (!path.toLowerCase().endsWith(".png")) return null
       try {
-        return { type: "image" as const, data: await host.readBase64(path), mimeType: "image/png" }
+        return { data: await host.readBase64(path), mimeType: "image/png" }
       } catch {
         return null
       }
@@ -759,18 +761,13 @@ function core(pi: ExtensionAPI, host: Host, settings: Settings, adapter: Adapter
     return read.filter((image) => image !== null)
   }
 
-  function runsAsCommand(text: string): boolean {
-    return /^[/!]/.test(text.trimStart())
-  }
-
   function joinable(cmd: Command): boolean {
-    if (!cmd.merge || !ctx || ctx.mode !== "tui" || !ctx.model || compacting) return false
-    return !runsAsCommand(ctx.ui.getEditorText()) && !runsAsCommand(cmd.text || "")
+    return !!cmd.merge && !compacting && !!port.box?.joinable(cmd.text || "")
   }
 
-  function putBack(draft: string): boolean {
-    if (!draft.trim() || !ctx || ctx.ui.getEditorText()) return false
-    ctx.ui.setEditorText(draft)
+  function putBack(draft: string | undefined): boolean {
+    if (!draft?.trim() || !port.box || port.box.read()) return false
+    port.box.write(draft)
     return true
   }
 
@@ -785,7 +782,7 @@ function core(pi: ExtensionAPI, host: Host, settings: Settings, adapter: Adapter
       if (typeof cmd.expectedPrompts === "number" && cmd.expectedPrompts !== prompts) return "typedSince"
       if (pending.some((item) => !item.late)) return "working"
       if (holdsOpen > 0) return "dialog"
-      if (ctx && ctx.ui.getEditorText().trim() && !joinable(cmd)) return "draft"
+      if (port.box?.read().trim() && !joinable(cmd)) return "draft"
       return null
     }
     const attached = await images(cmd.images)
@@ -797,28 +794,26 @@ function core(pi: ExtensionAPI, host: Host, settings: Settings, adapter: Adapter
       const again = hold()
       if (again) return refuse(gen, cmd.id, again)
     }
-    serial += 1
-    const draft = ctx && joinable(cmd) ? ctx.ui.getEditorText() : ""
-    const joined = draft.trim() ? draft + (draft && !/\s$/.test(draft) ? " " : "") + (cmd.text || "") : cmd.text || ""
-    const text = joined + nonce + mark(serial)
-    const item: Pending = { id: cmd.id, generation: gen, text, serial, late: false, cancel: () => {}, prompt: promptDigest(cmd.text || ""), steer: false }
+    const box = port.box
+    const draft = box && joinable(cmd) ? box.read() : undefined
+    const hasDraft = !!draft?.trim()
+    const text = draft?.trim() ? draft + (!/\s$/.test(draft) ? " " : "") + (cmd.text || "") : cmd.text || ""
+    const item: Pending = { id: cmd.id, generation: gen, text, ticket: ticketPrefix + ++serial, late: false, cancel: () => {}, prompt: promptDigest(cmd.text || ""), steer: false }
     while (pending.length >= lateLimit) pending.shift()!.cancel()
     pending.push(item)
-    track(cmd.id, { state: "handed", handedAt: host.now(), withDraft: draft.trim() ? true : undefined })
+    track(cmd.id, { state: "handed", handedAt: host.now(), withDraft: hasDraft ? true : undefined })
     try {
-      const deliverAs = idle() ? adapter.idleDelivery : promptsOpen > 0 && adapter.promptDelivery ? adapter.promptDelivery : "steer"
-      item.steer = deliverAs === "steer" || deliverAs === "aside"
-      if (draft.trim() && ctx) ctx.ui.setEditorText("")
-      const sent: unknown = pi.sendUserMessage(attached.length ? [{ type: "text", text }, ...attached] : text, deliverAs ? { deliverAs } : {})
-      if (sent && typeof (sent as Promise<void>).then === "function") {
-        (sent as Promise<void>).then(() => {
-          if (adapter.acceptsWhenSent && item.steer) accepted(text)
-        }, (err: unknown) => {
+      const delivery = idle() ? "idle" : promptsOpen > 0 && port.asideWhileWaiting ? "aside" : "steer"
+      item.steer = delivery !== "idle"
+      if (hasDraft) box?.write("")
+      const sent = port.send({ text, ticket: item.ticket, images: attached, delivery })
+      if (sent && typeof sent.then === "function") {
+        sent.then(undefined, (err: unknown) => {
           const index = pending.indexOf(item)
           if (index < 0) return
           pending.splice(index, 1)
           item.cancel()
-          if (ctx && ctx.ui.getEditorText() === text) ctx.ui.setEditorText(draft)
+          if (box?.matchesSubmission(item)) box.write(draft ?? "")
           else putBack(draft)
           refuse(gen, cmd.id, String((err && (err as Error).message) || err).slice(0, 500))
         })
@@ -845,7 +840,7 @@ function core(pi: ExtensionAPI, host: Host, settings: Settings, adapter: Adapter
     staleWatch = host.after(staleCheck, () => {
       staleWatch = null
       if (currentTurn === null || !session) return
-      idleChecks = ctx && adapter.quiet(ctx) ? idleChecks + 1 : 0
+      idleChecks = port.quiet() ? idleChecks + 1 : 0
       if (idleChecks >= 2) closeStaleTurn()
       else scheduleStaleCheck()
     })
@@ -894,10 +889,15 @@ function core(pi: ExtensionAPI, host: Host, settings: Settings, adapter: Adapter
     answered = false
   }
 
-  function received(message: unknown): void {
-    const text = messageText(message)
-    const serialIn = markedSerial(text)
-    const taken = serialIn === null ? -1 : steered.findIndex((item) => item.serial === serialIn)
+  function splitAfterAnswer(): boolean {
+    if (currentTurn === null || !answered) return false
+    finishTurn(false)
+    beginTurn()
+    return true
+  }
+
+  function received({ ticket, text, changed }: ObservedMessage): void {
+    const taken = ticket === null ? -1 : steered.findIndex((item) => item.ticket === ticket)
     if (taken >= 0) {
       const [item] = steered.splice(taken, 1)
       lastPrompt = item.prompt
@@ -905,50 +905,36 @@ function core(pi: ExtensionAPI, host: Host, settings: Settings, adapter: Adapter
       if (session) observe({ op: "absorbed", session, turn: currentTurn || "", prompt: item.prompt, request: item.id })
       return
     }
-    const item = take(text, serialIn)
+    const item = take(ticket)
     lastPrompt = item ? item.prompt : promptDigest(text)
-    if (item) settleSeen(item, text, currentTurn || "")
+    if (item) settleSeen(item, changed, currentTurn || "")
     if (session && currentTurn !== null && !opened) observe({ op: "turnStarted", session, turn: currentTurn, prompt: lastPrompt, opening: true })
     opened = true
   }
 
-  function accepted(text: string): void {
-    const item = take(text, markedSerial(text))
+  function accepted({ ticket, changed }: ObservedMessage): void {
+    const item = take(ticket)
     if (!item || !item.steer) return
     steered.push(item)
     while (steered.length > lateLimit) steered.shift()
-    settleSeen(item, text, "")
+    settleSeen(item, changed, "")
   }
 
-  function take(text: string, serialIn: number | null): Pending | null {
-    const index = serialIn === null ? -1 : pending.findIndex((item) => item.serial === serialIn)
+  function take(ticket: string | null): Pending | null {
+    const index = ticket === null ? -1 : pending.findIndex((item) => item.ticket === ticket)
     if (index < 0) {
-      if (serialIn === null) for (const item of pending) track(item.id, { miss: "other" })
+      if (ticket === null) for (const item of pending) track(item.id, { miss: "other" })
       return null
     }
     const [item] = pending.splice(index, 1)
     item.cancel()
-    if (item.putBack !== undefined && ctx && ctx.ui.getEditorText() === item.putBack) ctx.ui.setEditorText("")
+    if (item.putBack !== undefined && port.box?.read() === item.putBack) port.box.write("")
     return item
   }
 
-  function settleSeen(item: Pending, text: string, turn: string): void {
-    track(item.id, { state: "seen", turn, seenAt: host.now(), altered: text !== item.text })
+  function settleSeen(item: Pending, changed: boolean, turn: string): void {
+    track(item.id, { state: "seen", turn, seenAt: host.now(), altered: changed })
     confirm(item.id)
-  }
-
-  function markedSerial(text: string): number | null {
-    const at = text.indexOf(nonce)
-    if (at < 0) return null
-    let value = 0
-    let digits = 0
-    for (const char of text.slice(at + nonce.length)) {
-      const digit = markAlphabet.indexOf(char)
-      if (digit < 0) break
-      value = value * markAlphabet.length + digit
-      digits += 1
-    }
-    return digits ? value : null
   }
 
   function answerCheck(cmd: Command, gen: number): void {
@@ -988,7 +974,7 @@ function core(pi: ExtensionAPI, host: Host, settings: Settings, adapter: Adapter
   }
 
   async function handle(cmd: Command, gen: number): Promise<void> {
-    const live = ctx ? ctx.sessionManager.getSessionId() : null
+    const live = port.sessionId()
     if (!current(cmd.expectedSession, gen) || cmd.expectedSession !== live) return refuse(gen, cmd.id, "sessionChanged")
     if (cmd.op === "submit") return submit(cmd, gen)
     if (cmd.op === "check") return answerCheck(cmd, gen)
@@ -996,10 +982,18 @@ function core(pi: ExtensionAPI, host: Host, settings: Settings, adapter: Adapter
     if (cmd.op === "status") {
       if (quiet) return
       shownLabel = cmd.text || null
-      if (ctx) ctx.ui.setStatus(statusKey(), cmd.text ? `${statusKey()}: ${cmd.text}` : undefined)
+      show(shownLabel)
       return
     }
-    refuse(gen, cmd.id, "unsupported")
+    const operation = port.commands?.get(cmd.op)
+    if (!operation) return refuse(gen, cmd.id, "unsupported")
+    if (quiet) return refuse(gen, cmd.id, "disconnected")
+    if (!(host.now() < (cmd.expiresAt || 0))) return refuse(gen, cmd.id, "expired")
+    try {
+      reply(gen, { ...await operation(cmd), request: cmd.id })
+    } catch {
+      refuse(gen, cmd.id, "failed")
+    }
   }
 
   async function pollLoop(): Promise<void> {
@@ -1009,7 +1003,7 @@ function core(pi: ExtensionAPI, host: Host, settings: Settings, adapter: Adapter
       } catch (err) {
         try {
           lose()
-          notice(`not connected: ${String((err && (err as Error).message) || err).slice(0, 120)}. Retrying; run /reload if this stays.`)
+          notice(`not connected: ${String((err && (err as Error).message) || err).slice(0, 120)}. ${port.reopen.onError}`)
         } catch (ignored) {}
         await sleep(errorPause)
       }
@@ -1065,7 +1059,7 @@ function core(pi: ExtensionAPI, host: Host, settings: Settings, adapter: Adapter
       lose()
       return
     }
-    if (adapter.retitle) adapter.retitle()
+    if (port.refreshTitle) port.refreshTitle()
     for (const cmd of commands) {
       if (!current(target, gen)) break
       if (cmd.op === "retire") {
@@ -1145,36 +1139,36 @@ function core(pi: ExtensionAPI, host: Host, settings: Settings, adapter: Adapter
   }
 
   function offerReadAloud(): void {
-    if (offered || !config || !config.plugin) return
+    if (!port.offerReadAloud || offered || !config || !config.plugin) return
     offered = true
     const app = appName()
     const command = config.plugin
-    pi.registerTool({
-      name: readAloudToolName(command),
+    port.offerReadAloud({
+      command,
       label: `Tell me when done (${app})`,
       description: `The user has ${app}, a voice app on this Mac. Call this only when the user explicitly asks ${app}, or asks to hear it out loud, ` +
         `to report when the current work is done. Call it once, then keep working. When this turn ends, ${app} reports your final reply. ` +
         `If the work is already finished, answer instead of calling it. Not for a plain "let me know".`,
       promptSnippet: `Have ${app} report your final reply when the user asks for it`,
-      parameters: { type: "object", properties: {}, additionalProperties: false } as any,
-      async execute() {
-        return { content: [{ type: "text", text: toolAnswer(await askToReadAloud(true)) }], details: undefined }
-      },
-    })
-    pi.registerCommand(command, {
-      description: `Have ${app} report the reply when this work is done, or cancel that`,
-      handler: async (args, context) => {
+      commandDescription: `Have ${app} report the reply when this work is done, or cancel that`,
+      tool: async () => toolAnswer(await askToReadAloud(true)),
+      run: (args) => {
         const word = String(args || "").trim().toLowerCase()
-        if (word && word !== "cancel") return context.ui.notify(`Use /${command} to get the reply when this work is done, or /${command} cancel.`, "info")
+        if (word && word !== "cancel") return `Use /${command} to get the reply when this work is done, or /${command} cancel.`
         const running = currentTurn !== null
-        context.ui.notify(commandAnswer(word === "cancel", await askToReadAloud(word !== "cancel"), running), "info")
+        return askToReadAloud(word !== "cancel").then((answer) => commandAnswer(word === "cancel", answer, running))
       },
     })
   }
 
   return {
-    start(id, reason, context) {
-      adopt(id, reason, context)
+    ticketPrefix,
+    activeSession: () => session,
+    sentText: (ticket) => pending.find((item) => item.ticket === ticket)?.text,
+    start(fresh) {
+      const id = port.sessionId()
+      if (!id) return
+      adopt(id, fresh)
       if (!looping) {
         looping = true
         quietly(sender())
@@ -1186,10 +1180,10 @@ function core(pi: ExtensionAPI, host: Host, settings: Settings, adapter: Adapter
     },
     typed() {
       if (!session) return
-      if (currentTurn !== null && ctx && adapter.quiet(ctx)) closeStaleTurn()
+      if (currentTurn !== null && port.quiet()) closeStaleTurn()
       prompts += 1
       observe({ op: "typed", session, prompts })
-      const retitle = adapter.retitle
+      const retitle = port.refreshTitle
       if (!retitle) return
       if (titleCheck) titleCheck()
       titleCheck = host.after(retitleDelay, () => {
@@ -1197,9 +1191,12 @@ function core(pi: ExtensionAPI, host: Host, settings: Settings, adapter: Adapter
         if (!dormant && session) retitle()
       })
     },
-    accepted(text) {
+    keyPressed() {
+      lastKeyAt = host.now()
+    },
+    accepted(message) {
       if (!session) return
-      accepted(text)
+      accepted(message)
     },
     turnStarted: beginTurn,
     turnFinished: finishTurn,
@@ -1214,31 +1211,26 @@ function core(pi: ExtensionAPI, host: Host, settings: Settings, adapter: Adapter
       steered.length = 0
       if (session && currentTurn !== null) closeStaleTurn()
     },
-    assistantEnded(message) {
-      if (!session || !message || (message as { role?: string }).role !== "assistant") return
-      const stop = (message as { stopReason?: string }).stopReason
-      lastFailed = stop === "error" || stop === "aborted"
-      lastAnswer = lastFailed ? "" : messageText(message)
+    assistantEnded({ text, outcome }) {
+      if (!session) return
+      lastFailed = outcome === "failed"
+      lastAnswer = lastFailed ? "" : text
       repliedThisRun = true
-      answered = !lastFailed && stop !== "toolUse" && !callsTool(message)
+      answered = outcome === "final"
       if (lastAnswer.trim()) said = lastAnswer.trim().slice(-waitingSaidLimit)
     },
     userStarted(message) {
-      const role = (message as { role?: string } | undefined)?.role
-      if (!session || !message || (role !== "user" && role !== "custom")) return
-      const after = currentTurn !== null && answered
-      if (after) {
-        finishTurn(false)
-        beginTurn()
-      }
-      if (role === "custom") {
-        opened = true
-        if (after) lastFrom = "other"
-        else if (repliedThisRun) lastPrompt = null
-        return
-      }
+      if (!session) return
+      splitAfterAnswer()
       lastFrom = null
       received(message)
+    },
+    otherStarted() {
+      if (!session) return
+      const after = splitAfterAnswer()
+      opened = true
+      if (after) lastFrom = "other"
+      else if (repliedThisRun) lastPrompt = null
     },
     compacting(on) {
       compacting = on
@@ -1273,187 +1265,6 @@ function core(pi: ExtensionAPI, host: Host, settings: Settings, adapter: Adapter
   }
 }
 
-export function connector(pi: ExtensionAPI, host: Host, settings: Settings): void {
-  if (hostedByOmp(pi)) return
-  const c = core(pi, host, settings, {
-    agent: "pi", version: () => "", features, title: () => pi.getSessionName(),
-    quiet: (context) => context.isIdle(), idleDelivery: "followUp", acceptsWhenSent: false,
-  })
-
-  pi.on("session_start", (event, context) => {
-    if (context.mode !== "tui") return
-    c.start(context.sessionManager.getSessionId(), event.reason, context)
-  })
-
-  pi.on("session_shutdown", () => c.end())
-
-  pi.on("input", (event) => {
-    if (event.source === "extension" && event.streamingBehavior === "steer") c.accepted(event.text || "")
-    if (event.source === "interactive") c.typed()
-  })
-
-  pi.on("agent_start", () => c.turnStarted())
-
-  pi.on("agent_settled", (event) => c.turnFinished(!!event.aborted))
-
-  pi.on("message_end", (event) => c.assistantEnded(event.message))
-
-  pi.on("message_start", (event) => c.userStarted(event.message))
-
-  pi.on("session_before_compact", () => c.compacting(true))
-  pi.on("session_compact", () => c.compacting(false))
-  pi.on("session_compact_failed", () => c.compacting(false))
-
-  pi.on("session_info_changed", (event) => c.titled(event.name || ""))
-
-  pi.on("tool_execution_start", (event) => c.toolStarted(event.toolCallId, event.toolName, event.args))
-
-  pi.on("tool_execution_end", (event) => c.toolEnded(event.toolCallId))
-
-  pi.on("ui_prompt_start", (event) => c.waitBegan(event.kind, event.title, true))
-
-  pi.on("ui_prompt_end", () => c.waitEnded(true))
-}
-
-type OmpEvents = (event: string, handler: (event: any, context: any) => unknown) => void
-
-export function ompConnector(pi: ExtensionAPI, host: Host, settings: Settings): void {
-  if (!hostedByOmp(pi)) return
-  const on = pi.on.bind(pi) as unknown as OmpEvents
-  let context: ExtensionContext | null = null
-  let session: string | null = null
-  let paused = false
-  let cleared = false
-  let lastStop: string | undefined
-  let sentTitle = ""
-  const waits = new Map<string, boolean>()
-
-  const title = (): string => {
-    const source = context ? (context.sessionManager as unknown as { titleSource?: string }).titleSource : undefined
-    return source === "user" ? pi.getSessionName() || "" : ""
-  }
-
-  const c = core(pi, host, settings, {
-    agent: "omp", version: () => ompVersion(pi), features: ompFeatures, title: () => title() || undefined,
-    quiet: (ctx) => ctx.isIdle() && !paused, promptDelivery: "aside", acceptsWhenSent: true, retitle: () => retitle(),
-  })
-
-  const retitle = () => {
-    const now = title()
-    if (now === sentTitle) return
-    sentTitle = now
-    c.titled(now)
-  }
-
-  const begin = (id: string, kind: string, heading: string | undefined, holds: boolean, tool?: { id: string; name: string }) => {
-    if (waits.has(id)) return
-    waits.set(id, holds)
-    c.waitBegan(kind, heading, holds, tool)
-  }
-
-  const finish = (id: string) => {
-    const holds = waits.get(id)
-    if (holds !== undefined && waits.delete(id)) c.waitEnded(holds)
-  }
-
-  const adopt = (ctx: ExtensionContext, reason: string) => {
-    if (ctx.mode !== "tui") return
-    waits.clear()
-    paused = false
-    cleared = false
-    lastStop = undefined
-    context = ctx
-    session = ctx.sessionManager.getSessionId()
-    sentTitle = title()
-    c.start(session, reason, ctx)
-  }
-
-  on("session_start", (_event, ctx) => adopt(ctx, "resume"))
-
-  on("session_switch", (event, ctx) => adopt(ctx, event.reason))
-
-  on("session_branch", (_event, ctx) => {
-    if (session !== null && ctx.sessionManager.getSessionId() !== session) adopt(ctx, "fork")
-  })
-
-  on("session_clear", () => {
-    for (const id of [...waits.keys()]) finish(id)
-    paused = false
-    cleared = true
-    lastStop = undefined
-    c.compacting(false)
-    c.cleared()
-  })
-
-  on("session_shutdown", () => {
-    waits.clear()
-    session = null
-    context = null
-    c.end()
-  })
-
-  on("input", (event) => {
-    if (event.source !== "interactive") return
-    c.typed()
-    retitle()
-  })
-
-  on("agent_start", () => {
-    paused = false
-    cleared = false
-    c.paused(false)
-    c.turnStarted()
-    retitle()
-  })
-
-  on("agent_end", (event) => {
-    if (event.willContinue) {
-      paused = true
-      c.paused(true)
-      return
-    }
-    paused = false
-    for (const id of [...waits.keys()]) finish(id)
-    c.compacting(false)
-    if (cleared) {
-      cleared = false
-      return
-    }
-    c.turnFinished(lastStop === "aborted")
-    lastStop = undefined
-    retitle()
-  })
-
-  on("message_end", (event) => {
-    if (event.message && event.message.role === "assistant") lastStop = event.message.stopReason
-    c.assistantEnded(event.message)
-  })
-
-  on("message_start", (event) => c.userStarted(event.message))
-
-  on("session_before_compact", () => c.compacting(true))
-  on("auto_compaction_start", () => c.compacting(true))
-  on("session_compact", () => c.compacting(false))
-  on("auto_compaction_end", () => c.compacting(false))
-
-  on("tool_execution_start", (event) => {
-    c.toolStarted(event.toolCallId, event.toolName, event.args)
-    if (event.toolName === "ask") begin(`tool:${event.toolCallId}`, "select", undefined, false)
-  })
-
-  on("tool_execution_end", (event) => {
-    finish(`tool:${event.toolCallId}`)
-    c.toolEnded(event.toolCallId)
-  })
-
-  on("tool_approval_requested", (event) =>
-    begin(`approval:${event.toolCallId}`, "confirm", event.reason, false, { id: event.toolCallId, name: event.toolName }))
-  on("tool_approval_resolved", (event) => finish(`approval:${event.toolCallId}`))
-
-  on("plan_review_requested", (event) => begin(`plan:${event.reviewId}`, "confirm", event.title, true))
-  on("plan_review_resolved", (event) => finish(`plan:${event.reviewId}`))
-}
-
 type Waiting = { kind?: string; title?: string; tool?: string; detail?: string; said?: string }
 
 function waitingFor(kind: string | undefined, title: string | undefined, tool: { name: string; args: unknown } | undefined, said: string): Waiting {
@@ -1479,24 +1290,6 @@ function argumentText(args: unknown): string {
   }
 }
 
-function instanceNonce(): string {
-  const bytes = new Uint8Array(nonceBytes)
-  globalThis.crypto.getRandomValues(bytes)
-  let digits = ""
-  for (const byte of bytes) {
-    for (let shift = 6; shift >= 0; shift -= 2) digits += markAlphabet[(byte >> shift) & 3]
-  }
-  return digits
-}
-
-function mark(serial: number): string {
-  let digits = ""
-  for (let value = serial; value > 0; value = Math.floor(value / markAlphabet.length)) {
-    digits = markAlphabet[value % markAlphabet.length] + digits
-  }
-  return digits
-}
-
 function boundedAnswer(text: string): string {
   const gap = "\n[…]\n"
   let budget = answerLimit
@@ -1514,76 +1307,4 @@ function promptDigest(text: string): string {
   let hash = 0xcbf29ce484222325n
   for (const byte of new TextEncoder().encode(plain)) hash = ((hash ^ BigInt(byte)) * 0x100000001b3n) & 0xffffffffffffffffn
   return hash.toString(16).padStart(16, "0")
-}
-
-function callsTool(message: unknown): boolean {
-  const content = (message as { content?: unknown }).content
-  return Array.isArray(content) && content.some((part) => part && typeof part === "object" && (part as { type?: string }).type === "toolCall")
-}
-
-function messageText(message: unknown): string {
-  const content = (message as { content?: unknown }).content
-  if (typeof content === "string") return content
-  if (!Array.isArray(content)) return ""
-  return content
-    .filter((part) => part && typeof part === "object" && (part as { type?: string }).type === "text")
-    .map((part) => String((part as { text?: unknown }).text ?? ""))
-    .join("\n")
-}
-
-export function nodeHost(pi: ExtensionAPI): Host {
-  return {
-    pid: process.pid,
-    now: () => Date.now(),
-    env: (name) => process.env[name],
-    read: (path) => readFile(path, "utf8"),
-    readBase64: (path) => readFile(path, "base64"),
-    after: (ms, fn) => {
-      const timer = setTimeout(fn, ms)
-      if (typeof timer.unref === "function") timer.unref()
-      return () => clearTimeout(timer)
-    },
-    exec: async (command, args, timeoutMs) => {
-      const result = await pi.exec(command, args, { timeout: timeoutMs })
-      return { code: result.code }
-    },
-    watch: (folder, changed, broken) => {
-      try {
-        const watcher = watch(folder, { persistent: false }, () => changed())
-        watcher.on("error", () => {
-          watcher.close()
-          broken()
-        })
-        return () => watcher.close()
-      } catch (err) {
-        return null
-      }
-    },
-    post: (socketPath, path, body, token) => {
-      let cancel: () => void = () => {}
-      const response = new Promise<Response>((resolve, reject) => {
-        const req = httpRequest({
-          socketPath, path, method: "POST",
-          headers: { authorization: "Bearer " + token, "content-type": "application/json", "content-length": Buffer.byteLength(body), connection: "close" },
-        }, (res) => {
-          const chunks: Buffer[] = []
-          res.on("data", (chunk: Buffer) => chunks.push(chunk))
-          res.on("end", () => {
-            const status = res.statusCode || 0
-            resolve({ status, ok: status >= 200 && status < 300, text: Buffer.concat(chunks).toString("utf8") })
-          })
-          res.on("error", reject)
-        })
-        req.on("error", reject)
-        cancel = () => req.destroy(new Error("cancelled"))
-        req.end(body)
-      })
-      return { response, cancel: () => cancel() }
-    },
-  }
-}
-
-export default function (pi: ExtensionAPI): void {
-  const start = installedFor === "omp" ? ompConnector : connector
-  start(pi, nodeHost(pi), { configPath, loadedFrom, builtVersion })
 }

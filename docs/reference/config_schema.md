@@ -314,8 +314,8 @@ a hello on any other protocol is refused with `426` and is never registered or s
   reason and **Try Again**, never as ready.
 - **The omp connector is a folder of its own in an omp setup's `extensions/`,** named `<plugin>-omp` (an agent's
   connector folder is the plugin name with the agent's id added, and only Pi's keeps the bare plugin name), with the
-  same `keyscribe.json`. The installed `index.ts` is the Pi connector's, with `installedFor` written as `omp`, so it
-  runs omp's adapter. A folder Pi and omp share (one named by `PI_CODING_AGENT_DIR`) therefore holds both
+  same `keyscribe.json`. Each connector has its own `index.ts` entry and the shared files it needs. A folder Pi
+  and omp share (one named by `PI_CODING_AGENT_DIR`) therefore holds both
   connectors, each installed, updated and removed on its own, and each adapter stays inert when the other agent
   loads it: the connector takes its host for omp only on a positive marker of omp's extension API, and for Pi
   otherwise. omp has no command that reloads an extension, so an open conversation picks up an install, update or

@@ -1,6 +1,8 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { connector, ompConnector, type Host, type Response } from "../../Sources/KeyScribe/Resources/PiConnector/index.ts"
+import { connector } from "../../Sources/KeyScribe/Resources/ExtensionConnector/pi.ts"
+import { ompConnector } from "../../Sources/KeyScribe/Resources/ExtensionConnector/omp.ts"
+import type { Host, Response } from "../../Sources/KeyScribe/Resources/ExtensionConnector/core.ts"
 
 type Request = {
   path: string

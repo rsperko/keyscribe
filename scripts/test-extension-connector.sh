@@ -1,9 +1,8 @@
 #!/usr/bin/env bash
 # Runs one agent's extension connector behavior tests (Tests/<Agent>Connector/*.test.ts, agent pi or omp) with
-# Node's own test runner against the exact index.ts the app packages and installs, under that agent's stubbed
-# extension API. Exits 2 before any test when Node is missing or older than the first version that runs
-# TypeScript directly, so an incompatible Node is never reported as a test failure. Swift builds and tests never
-# need Node.
+# Node's own test runner against the bundled connector modules, under that agent's stubbed extension API.
+# Exits 2 before any test when Node is missing or older than the first version that runs TypeScript directly,
+# so an incompatible Node is never reported as a test failure. Swift builds and tests never need Node.
 set -euo pipefail
 
 case "${1:-}" in
