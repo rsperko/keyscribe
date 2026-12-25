@@ -10,21 +10,18 @@ struct CopilotConnectorTests {
         private var settings: String
         private var failure: (arguments: [String], output: String)?
         private var calls: [[String]] = []
-        private var autoUpdate: [String] = []
 
         init(experimental: Bool) { settings = experimental ? #"{"experimental":true}"# : "{}" }
 
         var commands: [[String]] { lock.withLock { calls } }
         var writes: [[String]] { commands.filter { $0.suffix(3).prefix(2) == ["config", "experimental"] } }
-        var updateValues: [String] { lock.withLock { autoUpdate } }
         func giveSettings(_ answer: String) { lock.withLock { settings = answer } }
         func fail(_ arguments: [String], with output: String) { lock.withLock { failure = (arguments, output) } }
         func clearFailure() { lock.withLock { failure = nil } }
 
-        func run(_ argv: [String], _ environment: [String: String]) -> ToolCLI.Ran {
+        func run(_ argv: [String]) -> ToolCLI.Ran {
             lock.withLock {
                 calls.append(argv)
-                autoUpdate.append(environment["COPILOT_AUTO_UPDATE"] ?? "unset")
                 if let failure, argv.suffix(failure.arguments.count).elementsEqual(failure.arguments) {
                     return ToolCLI.Ran(end: .exited(1), output: Data(failure.output.utf8))
                 }
@@ -41,7 +38,6 @@ struct CopilotConnectorTests {
     }
 
     @MainActor
-
     private struct Fixture {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("ks-copilot-\(UUID().uuidString)")
         let cli: CLI
@@ -55,8 +51,8 @@ struct CopilotConnectorTests {
             let cli = CLI(experimental: experimental)
             self.cli = cli
             let tools = ToolEnvironment(
-                appEnvironment: ["PATH": "/test-bin", "COPILOT_HOME": "/wrong-folder", "COPILOT_AUTO_UPDATE": "true"], shell: "/bin/zsh",
-                execute: { argv, _, environment, _, _ in cli.run(argv, environment) }, isExecutable: { $0 == "/test-bin/copilot" })
+                appEnvironment: ["PATH": "/test-bin", "COPILOT_HOME": "/wrong-folder"], shell: "/bin/zsh",
+                execute: { argv, _, _, _, _ in cli.run(argv) }, isExecutable: { $0 == "/test-bin/copilot" })
             let registry = ConnectorSetupRegistry(directory: root.appendingPathComponent("agents"))
             connector = ExtensionConnector(
                 agent: .copilot, tools: tools, agentsDir: root.appendingPathComponent("agents"), pluginName: "keyscribe-dev", surfaces: .builtIn, home: root)
@@ -78,7 +74,6 @@ struct CopilotConnectorTests {
         let record = try Data(contentsOf: fixture.record)
         #expect(try JSONDecoder().decode([String: Bool].self, from: record) == ["turnedOn": true])
         #expect(cli.writes == [prefix + ["config", "experimental", "on"]])
-        #expect(Set(cli.updateValues) == ["false"])
         await setup.install()
         #expect(cli.writes.count == 1)
         cli.giveSettings(#"{"experimental":false}"#)

@@ -29,7 +29,6 @@ extension ExtensionAgent {
         connectorFiles: .init(
             entry: .init("copilot", installedAs: "index.ts"),
             shared: [.init("core"), .init("node-host"), .init("extension", extension: "mjs")]),
-        commandEnvironment: ["COPILOT_AUTO_UPDATE": "false"],
         installSetting: .init(isOn: { try await CopilotSetup.readSettings($0).experimental }, set: CopilotSetup.setExperimental))
 }
 

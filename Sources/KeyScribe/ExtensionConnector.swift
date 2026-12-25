@@ -12,7 +12,6 @@ struct ExtensionAgent: Sendable {
     let recognizedFiles: [String]
     let wording: Wording
     let connectorFiles: ExtensionConnectorFiles.Layout
-    var commandEnvironment: [String: String] = [:]
     var installSetting: InstallSetting?
 
     struct InstallSetting: Sendable {
@@ -297,7 +296,7 @@ final class ExtensionConnector: AgentConnector {
     ) {
         self.agent = agent
         self.surfaces = surfaces
-        self.version = version ?? { await tools.check(tool: $0, agent: agent.kind.id, overrides: agent.commandEnvironment) }
+        self.version = version ?? { [id = agent.kind.id] in await tools.check(tool: $0, agent: id) }
         self.tools = tools
         self.agentsDir = agentsDir
         self.pluginName = pluginName
@@ -393,10 +392,10 @@ final class ExtensionConnector: AgentConnector {
         let unset = agent.rule.profileVariables.flatMap { ["-u", $0] }
         let variable = agent.rule.setupVariable
         let setup = unset + (target.isDefault ? ["-u", variable] : ["\(variable)=\(target.folder.path)"])
-        let (tools, kind, environment) = (tools, kind.id, agent.commandEnvironment)
+        let (tools, kind) = (tools, kind.id)
         return ExtensionSetupQuery(
             setupFolder: target.folder, pluginDir: installer.pluginDir, home: home,
-            run: { arguments in await tools.run(["/usr/bin/env"] + setup + [tool] + arguments, tool: tool, agent: kind, overrides: environment) })
+            run: { arguments in await tools.run(["/usr/bin/env"] + setup + [tool] + arguments, tool: tool, agent: kind) })
     }
 
     private func installer(for target: ConnectorTarget) -> ExtensionConnectorInstaller? {
