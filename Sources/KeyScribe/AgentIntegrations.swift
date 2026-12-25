@@ -20,7 +20,7 @@ public struct AgentIntegrations: Sendable {
     var agents: [AgentIntegration]
 
     public init(surfaces: AgentSurfaces, placeSources: [PlaceSource]) {
-        self.init(surfaces: surfaces, placeSources: placeSources, agents: [.claude, .pi, .omp])
+        self.init(surfaces: surfaces, placeSources: placeSources, agents: [.claude, .pi, .omp, .copilot])
     }
 
     init(surfaces: AgentSurfaces, placeSources: [PlaceSource], agents: [AgentIntegration]) {

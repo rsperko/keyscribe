@@ -549,6 +549,15 @@ own configuration is needed. A conversation that is already open picks the conne
 omp conversation and reopen it with `omp --resume`, which keeps the conversation); its row says so until it connects. The Pi connector needs Pi 1.4.0 or later, and the omp
 connector omp 18.22.2 or later, the oldest omp it has been checked against.
 
+For **GitHub Copilot**, use GitHub Copilot CLI 1.0.129 or later. Installing turns on Copilot’s experimental
+features if they’re off. Quit open conversations and reopen them with `copilot --resume`. Copilot asks whether
+to launch the connector: **No** leaves the conversation **Not connected**; **any repository or folder** approves
+it once for all folders. KeyScribe never approves it for you. Copilot’s extension support is experimental, so
+an update can break the connector. Copilot inside an editor is not reached.
+
+Copilot can keep several conversations in one terminal window. Use `/new` in Copilot to start another. Say a
+conversation’s name to reach it even if it isn’t the one showing.
+
 If a conversation is not listed, choose **Check Again** below that list. KeyScribe recognizes an agent by the
 program or script it runs, so a wrapper script, a Nix-style wrapped binary, or another JavaScript runtime is
 found too; an agent that hides what it runs can still connect once its folder has the connector.
@@ -629,7 +638,8 @@ KeyScribe could press Return, the joined message stays in the box for you to sen
 front of you never gets text you left in its box sent along. In Claude Code, Pi and omp, KeyScribe says its prompt
 box already has text and sends nothing. In Ultimate, bb and Codex, whose box KeyScribe cannot see from behind, it
 sends what you said on its own and leaves your text where it was. In OpenCode, it does that even when the conversation
-is in front. Nothing is joined when your message or the typed text starts with `/` or `!`.
+is in front. GitHub Copilot CLI also sends only what you say, without reading or changing the draft in its box.
+Nothing is joined when your message or the typed text starts with `/` or `!`.
 
 ### Can “open” select a conversation in kitty or WezTerm?
 
@@ -835,9 +845,12 @@ was. A conversation you disconnected can be renamed too, but only the name
 you say changes; the panel says so. **Use Default Name** in the same sheet goes back
 to the name KeyScribe would choose on its own; the name you gave it still reaches it.
 
+Renaming a connected GitHub Copilot CLI conversation in KeyScribe also sets its name in Copilot. A name you set
+with Copilot’s `/rename` is used in KeyScribe when there’s no KeyScribe name overriding it.
+
 If it runs in herdr, a conversation is called by the name herdr shows on its pane, else the name you gave
 the agent in herdr (`herdr agent rename`, or the name you started it with). Otherwise a conversation you
-named in the agent itself (`/rename` in Claude Code and omp, `/name` in Pi) is called by that name; otherwise by
+named in the agent itself (`/rename` in Claude Code, omp and Copilot, `/name` in Pi) is called by that name; otherwise by
 its herdr tab, else its workspace, else its project folder. The other names you gave it still work: if
 herdr shows “marvin” on an agent you named “cos”, both “ask marvin …” and “ask cos …” reach it. The
 Rename sheet lists them. The same goes for names you give in tmux (a renamed window, a named session, if
@@ -894,13 +907,18 @@ conversation connects until it can, and Settings says so.
 Expand the agent under **Connections**, open the **⋯** menu beside that folder, and choose **Uninstall Connector…**. Conversations using it disconnect at once, and
 new ones do not connect; an instruction a conversation already received may still finish. Each open
 conversation unloads the connector the next time you run `/reload` (Pi) or `/reload-plugins` (Claude Code)
-in it, or restart it (in omp, quit it and reopen it with `omp --resume`). Other folders stay connected, and your settings, history, conversation names and
-disconnections are kept. The folder itself and its conversations are never deleted. If the uninstall cannot finish, the folder's row says what went wrong and offers **Finish
+in it, or quit and reopen it (use `omp --resume` in omp or `copilot --resume` in GitHub Copilot CLI). Other
+folders stay connected, and your settings, history, conversation names and disconnections are kept. The folder itself and its conversations are never deleted. If the uninstall cannot finish, the folder's row says what went wrong and offers **Finish
 Uninstalling**.
 
+If KeyScribe turned on Copilot’s experimental features, **Uninstall and Turn Off Experimental Features** turns
+them back off; plain **Uninstall** leaves the setting as it is. Other Copilot extensions need them too. Copilot keeps any
+approval you saved by connector name, even after uninstalling. Reinstalling it, or putting different files under
+that name, doesn’t ask you again if that approval still applies.
+
 If KeyScribe cannot find the agent's command, or you already deleted KeyScribe, Settings shows the exact
-terminal commands for that folder and the copy of the app you are using. For the released app and the
-default folders they are:
+terminal commands for that folder and the copy of the app you are using. For example, with the released app
+and the default configuration folders:
 
 ```sh
 claude plugin uninstall keyscribe@keyscribe-local --scope user
@@ -933,6 +951,10 @@ after best-effort redaction, to say what it asks: the prompt's kind and title, t
 about (such as the command to approve, or a question and its options), and for Pi and omp the agent's last words before it
 asked. For Pi and omp, which tool call a prompt is about is a best guess; bb names it exactly. Codex and OpenCode can
 report what an approval is for or the question's text; OpenCode can also include what the agent said before it asked.
+For GitHub Copilot CLI, KeyScribe reads replies to dictation and tells you when Copilot asks for approval or an
+answer. It never answers a prompt for you. Copilot doesn’t have a KeyScribe command for reading a reply to a
+message you typed.
+
 Without a service you hear "Waiting for approval." or "Waiting for an answer." when the prompt's kind says which,
 and "Waiting for you." otherwise. For summaries, also choose one of your saved AI services. When a conversation
 you spoke to finishes, KeyScribe says the conversation's

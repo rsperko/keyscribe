@@ -51,13 +51,15 @@ LLM calls** to a service you configured, and all off unless you turn them on:
   dictation was, if the mode is now, or if that dictation was never sent for a rewrite, so turning redaction
   off later never sends that dictation unredacted.
 - **Read Agent Replies Aloud**. Notices that a conversation is waiting for you or
-  lost its connector are fixed sentences and send nothing, with one exception: when a Pi or omp conversation or a bb thread you
+  lost its connector are fixed sentences and send nothing, with one exception: when a conversation you
   dictated to opens a prompt, or you check on one and its prompt has no short
   question to read as it is (whoever started that turn, you typing included), the prompt's kind and title, the tool call it seems to be about (its name and up
-  to a thousand characters of arguments, such as the command it asks you to approve), and for Pi and omp the agent's last
-  words before it asked are sent to the service you chose, after best-effort redaction, to say in a sentence
-  what it asks. For Pi and omp, which tool call a prompt belongs to is a best guess, so another tool's arguments can be
+  to a thousand characters of arguments, such as the command it asks you to approve), and the agent’s last words before it asked
+  can go to the service you chose, after best-effort redaction, to say in a sentence what it asks. What can be
+  sent depends on what the agent reports. For Pi and omp, which tool call a prompt belongs to is a best guess, so another tool's arguments can be
   sent; for a bb thread it is the request bb itself is waiting on, along with a question's options or a plan's text.
+  GitHub Copilot CLI can report the question or what an approval is for, the tool call it names, and the
+  agent’s last words before it asked.
   A Codex conversation's prompt is handled the same way: what can be sent is the tool and command an approval is
   for, or the question's text. For OpenCode it can include what an approval is for or the question's text, and the
   agent's last words if available. This includes an OpenCode prompt a subagent already had open when you dictated.
@@ -264,9 +266,10 @@ in the same `Application Support` folder:
   feature or next changes the file. When it is first created by
   this version, it is filled from History's Agent entries of the last few days, if you keep History. A conversation's name, whether you chose it or it came
   from its folder, a terminal tab or pane label, or the title in the host app, may also be remembered there, along with the name it had just before, and
-  appears in Settings, in History lines about that conversation, and in KeyScribe's logs on this Mac. The Pi and omp
-  connectors' files live in the extensions folder of each folder you connected, because that is where the agent loads
-  them from; they hold the same connection settings and nothing else. To find the conversations on your Mac and the
+  appears in Settings, in History lines about that conversation, and in KeyScribe's logs on this Mac. The Pi, omp
+  and GitHub Copilot CLI connectors' files live in the extensions folder of each folder you connected, because that is where the agent loads
+  them from; they hold the connection settings. Copilot’s connector folder also records if KeyScribe turned on
+  experimental features. To find the conversations on your Mac and the
   folders their agents use, KeyScribe looks at your own running agent processes: their working folder, start time,
   terminal, and a short list of environment variables (the agent's folder variable, the variables that pick an
   omp profile, which only tell KeyScribe the folder is a profile's, and the terminal and multiplexer variables its
@@ -275,10 +278,14 @@ in the same `Application Support` folder:
   who it is (its agent, session id, process and folder), never its title, prompts or replies. These are kept whether or not History
   is on, until you delete them. No message text is stored there. To show each conversation's title,
   KeyScribe reads the end of that conversation's own Claude Code transcript on your Mac; it keeps only
-  the title, in memory, and never logs or stores the transcript. Pi's and omp's titles come from the connector,
+  the title, in memory, and never logs or stores the transcript. Pi, omp and Copilot titles come from the connector,
   which reads nothing on disk but its own settings. To decide when to hand over what you said, the Pi and omp
   connectors note the time of the last key pressed in that session, never which key. To tell whether you turned
-  its connector off in omp, KeyScribe runs omp's own `omp config get disabledExtensions` for that folder. When you start an
+  its connector off in omp, KeyScribe runs omp's own `omp config get disabledExtensions` for that folder. KeyScribe runs
+  `copilot --version` to check GitHub Copilot CLI and uses `copilot config` to check its settings and, on install or
+  when you choose to undo its change, set experimental features. These commands run on your Mac and carry no
+  dictation or conversation text. Copilot asks you to approve the launch; KeyScribe never writes that approval.
+  Copilot does not share the draft in its prompt box. When you start an
   Agent dictation, KeyScribe asks the terminal in front which tab or pane is selected and reads the same
   process details, so what you say goes to the conversation you are looking at; it never asks for permission to
   do so, and the answer stays on your Mac. When nothing is sent because of it, History records why (for example, the
@@ -413,8 +420,8 @@ files removes that history; removing the application support folder resets KeySc
 When you say “insert clipboard contents” in an agent message and the clipboard holds an image or a PDF,
 KeyScribe saves it to a file in your Mac's temporary folder so the agent can open it. Once the file is a day
 old, KeyScribe deletes it within the hour while it is running, or the next time it starts. The message names
-that file; Pi and omp also receive the image with the message. Like anything you send an agent, the agent may pass
-it to its own AI service. History and Paste last dictation keep the message as sent, so they keep the
+that file; Pi, omp and GitHub Copilot CLI also receive the image with the message. Like anything you send
+an agent, the agent may pass it to its own AI service. History and Paste last dictation keep the message as sent, so they keep the
 file's path, not the image.
 
 While you dictate, the recording is written to a temporary file and deleted once it is transcribed. If

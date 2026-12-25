@@ -224,12 +224,13 @@ enum SourceInvariants {
             own: SourceInvariants.integrationTool
         ),
         SourceRule(
-            pattern: #""(PI_CODING_AGENT_DIR|CLAUDE_CONFIG_DIR|CODEX_HOME)""#,
+            pattern: #""(PI_CODING_AGENT_DIR|CLAUDE_CONFIG_DIR|CODEX_HOME|COPILOT_HOME)""#,
             allowed: [
                 "Sources/KeyScribe/Integrations/Claude/ClaudeConnector.swift": 1,
                 "Sources/KeyScribeKit/Integrations/Codex/CodexInstall.swift": 1,
                 "Sources/KeyScribeKit/Integrations/Pi/PiAgent.swift": 1,
                 "Sources/KeyScribeKit/Integrations/Omp/OmpAgent.swift": 1,
+                "Sources/KeyScribeKit/Integrations/Copilot/CopilotAgent.swift": 1,
                 "Sources/KeyScribeKit/Integrations/Claude/ClaudeRegistry.swift": 1,
             ],
             reason: "An agent's setup folder comes from the conversation's own process, an enrolled setup, or a folder the "
@@ -313,6 +314,12 @@ enum SourceInvariants {
                 + "(docs/development/areas/voice-commands.md). The composition root lists the agents.",
             own: SourceInvariants.integrationTool
         ),
+        SourceRule(
+            pattern: #"(?i)copilot"#,
+            allowed: ["Sources/KeyScribe/AgentIntegrations.swift": 1],
+            reason: "GitHub Copilot behavior belongs to its adapter; the composition root only registers it.",
+            own: SourceInvariants.integrationTool
+        ),
         SourceInvariants.controlStateOnlyPublishes,
         SourceRule(
             pattern: #"\bUsageSink\b"#,
@@ -377,6 +384,7 @@ enum SourceInvariants {
                 "Sources/KeyScribe/HUD/HUDPreview.swift": 1,
                 "Sources/KeyScribeKit/Integrations/Claude/ClaudeRegistry.swift": 1,
                 "Sources/KeyScribeKit/Integrations/Omp/OmpAgent.swift": 1,
+                "Sources/KeyScribeKit/Integrations/Copilot/CopilotAgent.swift": 1,
                 "Sources/KeyScribeKit/Integrations/Pi/PiAgent.swift": 1,
             ],
             reason: "Agent kinds are fixed values an integration declares once, so a usage event can report one as built in "

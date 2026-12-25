@@ -50,6 +50,16 @@ public enum ToolSearch {
         ]
     }
 
+    public static func nodeInstallFolders(
+        home: URL = FileManager.default.homeDirectoryForCurrentUser,
+        listing: (URL) -> [String] = { (try? FileManager.default.contentsOfDirectory(atPath: $0.path)) ?? [] }
+    ) -> [String] {
+        let nodeVersions = home.appendingPathComponent(".nvm/versions/node", isDirectory: true)
+        let nvm = listing(nodeVersions).sorted { $0.compare($1, options: .numeric) == .orderedDescending }
+            .map { nodeVersions.appendingPathComponent($0).appendingPathComponent("bin").path }
+        return nvm + [".bun/bin", ".npm-global/bin"].map { home.appendingPathComponent($0).path }
+    }
+
     public static func places(
         program: String, chosen: String?, sessions: [String], shellPath: [String]?, appPath: [String], home: String, extra: [String]
     ) -> [Place] {

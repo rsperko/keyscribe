@@ -8,10 +8,17 @@ struct ExtensionAgent: Sendable {
     let extraFolders: @Sendable (_ home: URL) -> [String]
     let minimumVersion: [Int]
     let version: @Sendable (_ output: String) -> [Int]?
-    let turnedOff: @Sendable (TurnedOffQuery) async -> TurnedOff
+    let turnedOff: @Sendable (ExtensionSetupQuery) async -> TurnedOff
     let recognizedFiles: [String]
     let wording: Wording
     let connectorFiles: ExtensionConnectorFiles.Layout
+    var commandEnvironment: [String: String] = [:]
+    var installSetting: InstallSetting?
+
+    struct InstallSetting: Sendable {
+        let isOn: @Sendable (ExtensionSetupQuery) async throws -> Bool
+        let set: @Sendable (ExtensionSetupQuery, Bool) async throws -> Void
+    }
 
     struct Wording: Sendable {
         var disabledAdvice: String
@@ -19,6 +26,9 @@ struct ExtensionAgent: Sendable {
         var minimumReason: String?
         var alsoSearched: [String] = []
         var foldersHelp: String?
+        var installNote: String?
+        var undoOnUninstallLabel = ""
+        var undoOnUninstallNote = ""
     }
 
     var toolProgram: String { rule.command }
@@ -84,6 +94,9 @@ extension AgentConnectorCopy {
             toolTooOldAdvice: { found in
                 "\(name) \(found) is older than \(ExtensionAgent.describe(agent.minimumVersion)), the oldest version the connector supports\(wording.minimumReason.map { ": \($0)" } ?? ""). \(wording.updateStep), then come back here."
             },
+            installNote: wording.installNote,
+            undoOnUninstallLabel: wording.undoOnUninstallLabel,
+            undoOnUninstallNote: wording.undoOnUninstallNote,
             foldersHelp: wording.foldersHelp)
     }
 }
@@ -94,7 +107,7 @@ enum TurnedOff: Equatable, Sendable {
     case unknown(String)
 }
 
-struct TurnedOffQuery: Sendable {
+struct ExtensionSetupQuery: Sendable {
     let setupFolder: URL
     let pluginDir: URL
     let home: URL
@@ -152,6 +165,17 @@ struct ExtensionConnectorInstaller {
         try Data(entry.utf8).write(to: entryURL, options: .atomic)
     }
 
+    private var settingsRecord: URL { pluginDir.appendingPathComponent("settings-changed.json") }
+
+    var turnedOnSetting: Bool {
+        (try? Data(contentsOf: settingsRecord)).flatMap { try? JSONDecoder().decode([String: Bool].self, from: $0) }?["turnedOn"] == true
+    }
+
+    func recordTurnedOnSetting() throws {
+        try FileManager.default.createDirectory(at: pluginDir, withIntermediateDirectories: true)
+        try JSONEncoder().encode(["turnedOn": true]).write(to: settingsRecord, options: .atomic)
+    }
+
     func uninstall() throws {
         guard FileManager.default.fileExists(atPath: pluginDir.path) else { return }
         try FileManager.default.removeItem(at: pluginDir)
@@ -187,11 +211,13 @@ struct ExtensionConnectorFiles: Sendable {
     struct Layout: Sendable {
         struct Resource: Sendable {
             let bundleName: String
+            let bundleExtension: String
             let name: String
 
-            init(_ bundleName: String, installedAs: String? = nil) {
+            init(_ bundleName: String, extension bundleExtension: String = "ts", installedAs: String? = nil) {
                 self.bundleName = bundleName
-                self.name = installedAs ?? bundleName + ".ts"
+                self.bundleExtension = bundleExtension
+                self.name = installedAs ?? bundleName + "." + bundleExtension
             }
         }
 
@@ -199,11 +225,11 @@ struct ExtensionConnectorFiles: Sendable {
         var shared: [Resource] = []
         var retired: [String] = []
 
-        func load(_ read: (String) -> String? = ExtensionConnectorFiles.bundled) -> ExtensionConnectorFiles? {
-            guard let entryText = read(entry.bundleName) else { return nil }
+        func load(_ read: (String, String) -> String? = ExtensionConnectorFiles.bundled) -> ExtensionConnectorFiles? {
+            guard let entryText = read(entry.bundleName, entry.bundleExtension) else { return nil }
             var sharedFiles: [File] = []
             for file in shared {
-                guard let text = read(file.bundleName) else { return nil }
+                guard let text = read(file.bundleName, file.bundleExtension) else { return nil }
                 sharedFiles.append(File(name: file.name, text: text))
             }
             return ExtensionConnectorFiles(entry: File(name: entry.name, text: entryText), shared: sharedFiles, retired: retired)
@@ -214,7 +240,7 @@ struct ExtensionConnectorFiles: Sendable {
     var shared: [File] = []
     var retired: [String] = []
 
-    static func bundled(_ name: String) -> String? { ConnectorResources.text(named: name, extension: "ts") }
+    static func bundled(_ name: String, _ fileExtension: String) -> String? { ConnectorResources.text(named: name, extension: fileExtension) }
 
     func version(surfaces: ConnectorSurfaces) -> String {
         let fields = ([entry] + shared).sorted { $0.name < $1.name }.flatMap { [$0.name, $0.text] } + [surfaces.fingerprint]
@@ -266,12 +292,12 @@ final class ExtensionConnector: AgentConnector {
         agent: ExtensionAgent,
         version: (@Sendable (String) async -> ToolCheck)? = nil,
         tools: ToolEnvironment = .shared,
-        agentsDir: URL, pluginName: String, surfaces: ConnectorSurfaces, load: (String) -> String? = ExtensionConnectorFiles.bundled,
+        agentsDir: URL, pluginName: String, surfaces: ConnectorSurfaces, load: (String, String) -> String? = ExtensionConnectorFiles.bundled,
         home: URL = FileManager.default.homeDirectoryForCurrentUser
     ) {
         self.agent = agent
         self.surfaces = surfaces
-        self.version = version ?? { [id = agent.kind.id] in await tools.check(tool: $0, agent: id) }
+        self.version = version ?? { await tools.check(tool: $0, agent: agent.kind.id, overrides: agent.commandEnvironment) }
         self.tools = tools
         self.agentsDir = agentsDir
         self.pluginName = pluginName
@@ -334,20 +360,43 @@ final class ExtensionConnector: AgentConnector {
 
     func install(tool: String, target: ConnectorTarget) async throws {
         guard let installation = target.installation else { throw AgentConnectorError(message: copy.noReason) }
+        guard let installer = installer(for: target) else { throw AgentConnectorError(message: copy.unavailable) }
+        if let setting = agent.installSetting {
+            let setup = query(tool: tool, target: target, installer: installer)
+            if try await !setting.isOn(setup) {
+                try await setting.set(setup, true)
+                try await perform(target) { try $0.recordTurnedOnSetting() }
+            }
+        }
         try await perform(target) { try $0.install(installation: installation) }
     }
 
-    func update(tool: String, target: ConnectorTarget) async throws { try await install(tool: tool, target: target) }
+    func update(tool: String, target: ConnectorTarget) async throws {
+        guard let installation = target.installation else { throw AgentConnectorError(message: copy.noReason) }
+        try await perform(target) { try $0.install(installation: installation) }
+    }
+
+    func undoesOnUninstall(in target: ConnectorTarget) -> Bool {
+        agent.installSetting != nil && installer(for: target)?.turnedOnSetting == true
+    }
+
+    func uninstall(tool: String, target: ConnectorTarget, undoing: Bool) async throws {
+        if undoing, let setting = agent.installSetting, let installer = installer(for: target), installer.turnedOnSetting {
+            try await setting.set(query(tool: tool, target: target, installer: installer), false)
+        }
+        try await uninstall(tool: tool, target: target)
+    }
+
     func uninstall(tool: String, target: ConnectorTarget) async throws { try await perform(target) { try $0.uninstall() } }
 
-    private func query(tool: String, target: ConnectorTarget, installer: ExtensionConnectorInstaller) -> TurnedOffQuery {
+    private func query(tool: String, target: ConnectorTarget, installer: ExtensionConnectorInstaller) -> ExtensionSetupQuery {
         let unset = agent.rule.profileVariables.flatMap { ["-u", $0] }
         let variable = agent.rule.setupVariable
         let setup = unset + (target.isDefault ? ["-u", variable] : ["\(variable)=\(target.folder.path)"])
-        let (tools, kind) = (tools, kind.id)
-        return TurnedOffQuery(
+        let (tools, kind, environment) = (tools, kind.id, agent.commandEnvironment)
+        return ExtensionSetupQuery(
             setupFolder: target.folder, pluginDir: installer.pluginDir, home: home,
-            run: { arguments in await tools.run(["/usr/bin/env"] + setup + [tool] + arguments, tool: tool, agent: kind) })
+            run: { arguments in await tools.run(["/usr/bin/env"] + setup + [tool] + arguments, tool: tool, agent: kind, overrides: environment) })
     }
 
     private func installer(for target: ConnectorTarget) -> ExtensionConnectorInstaller? {
