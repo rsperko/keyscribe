@@ -292,9 +292,9 @@ a hello on any other protocol is refused with `426` and is never registered or s
   `retire` to that installation's connectors waiting for commands without waiting for an answer, and
   withdraws their outstanding commands; connectors of other setups and other agents keep working. Only once
   the agent no longer lists the connector is the entry dropped; an entry still `removing` means an uninstall
-  did not finish, and finishing it never readmits the old id. A connector told to retire, one whose hello is
-  refused with `403`, or one whose settings now name a different installation, stops for good until the
-  agent loads it fresh. The install writes the id into the connector's code as well: Claude Code's
+  did not finish, and finishing it never readmits the old id. A connector told to retire, or
+  one whose settings now name a different installation, stops for good until the agent loads it fresh; one whose
+  hello is refused with `403` says hello once more to each later `launch`. The install writes the id into the connector's code as well: Claude Code's
   `/reload-plugins` loads only code that changed, so code identical to a retired copy would leave that copy
   in place.
 - **Claude Code commands run against the chosen setup.** Each setup gets its own local marketplace under

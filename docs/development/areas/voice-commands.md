@@ -1076,8 +1076,8 @@ connectors) delivers dictated text to another program, so every rule above appli
   when the connection drops is ignored when it answers and said again once the connection is back. A connection lost within moments of becoming usable is tried
   again after about a second, once; the quick retry, and the backoff's first step, come back only after a connection
   has stayed up or the app starts anew, so an app that keeps refusing is never retried in a tight loop and its retries climb the backoff. The
-  Ultimate connector follows all of this. bb's plugin follows it except for the quick retry of a lost connection: a poll
-  it loses waits for the backoff's first step. A new app launch, or a connector starting fresh after its extension is
+  Ultimate connector follows all of this. bb's plugin follows it except in how it returns from a lost poll: it
+  always waits the backoff's first step, with no quick retry before it and no climb after it. A new app launch, or a connector starting fresh after its extension is
   rewritten, says hello again for every live conversation.
 - **A bridge answer arrives whole or not at all.** The bridge's sockets are non-blocking and a Unix socket's send
   buffer is small (8 KB here), so an answer larger than that is finished as the reader drains it, on the bridge's
@@ -1495,7 +1495,7 @@ connectors) delivers dictated text to another program, so every rule above appli
   disabled, failed, or running), read only while bb is connected; a bb that does not answer reads as unknown. The
   plugin registers its teardown with bb (`bb.onDispose`), so a reload, disable or removal stops its connection and
   timers, and it logs connecting, waiting and stopping to bb's plugin log. Without its settings it marks itself as
-  needing configuration rather than retrying; refused by the app (403 or 426) it stops. While the app is not running
+  needing configuration rather than retrying; refused by the app (403 or 426) it sends nothing more until the app next starts. While the app is not running
   it watches the app's bridge folder and connects as soon as the app is ready, with a capped backoff besides. It
   honours Disconnect at the source: a quiet hello or a `quiet` command stops its reports for that thread until
   `admit`. While its host is turned off the bridge answers it as it answers a disconnected conversation, and every

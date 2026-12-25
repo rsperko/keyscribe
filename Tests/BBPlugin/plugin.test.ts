@@ -503,6 +503,17 @@ test("a long reply cut inside an emoji still crosses as text the app can read", 
   }
 })
 
+test("a prompt's title cut inside an emoji still crosses as text the app can read, as it opens and in the next hello", async () => {
+  const h = await connected()
+  h.interactions.i1 = "pending"
+  const interaction = { id: "i1", status: "pending", payload: { kind: "approval", subject: { kind: "command", command: "ls" }, reason: "a".repeat(299) + "\u{1F600}" } }
+  await h.emit("interaction.pending", { thread: { id: "thr_a" }, interaction })
+  h.open("poll")[0].answer(409)
+  await h.settle()
+  const titles = [h.sent("waiting")[0], h.sent("hello").findLast((b) => b.session === session("thr_a"))].map((b) => b.waiting.title)
+  assert.deepEqual(titles, ["a".repeat(299) + "\uFFFD", "a".repeat(299) + "\uFFFD"])
+})
+
 test("every command a poll brings is acknowledged by the thread it was for, and the poll goes on", async () => {
   const h = await connected()
   const poll = h.open("poll")[0]
@@ -770,6 +781,10 @@ test("refused by the app it says why in bb's log, sends nothing more to that lau
       if (watched) await h.appStarted()
       else await h.advance(60_000)
       assert.equal(h.open("hello").length, 4)
+      for (const r of h.open("hello")) r.answer(500)
+      await h.settle()
+      await h.advance(10_000)
+      assert.equal(h.open("hello").length, 4, "the new launch starts its backoff over")
       await h.answerHellos()
       assert.equal(h.open("poll")[0].body.members.length, 4)
     }

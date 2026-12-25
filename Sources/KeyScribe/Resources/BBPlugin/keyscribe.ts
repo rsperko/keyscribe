@@ -85,7 +85,7 @@ function boundedAnswer(text: string): string {
   while (JSON.stringify(cut).length > answerLimit) {
     budget = Math.floor(budget * 0.75)
     const head = Math.floor(budget / 3)
-    cut = (text.slice(0, head) + gap + text.slice(text.length - Math.max(0, budget - head - gap.length))).toWellFormed()
+    cut = text.slice(0, head) + gap + text.slice(text.length - Math.max(0, budget - head - gap.length))
   }
   return cut
 }
@@ -477,7 +477,7 @@ export function keyscribe(bb: Bb, host: Host, configPaths: string[]): {
 
   function send(path: string, body: object, deadline: number): Promise<Response | string> {
     if (!config || stopped) return Promise.resolve("stopped")
-    const exchange = host.post(config.socketPath, path, JSON.stringify(body), token)
+    const exchange = host.post(config.socketPath, path, JSON.stringify(body, (_key, value) => (typeof value === "string" ? value.toWellFormed() : value)), token)
     let late = false
     const clear = host.after(deadline, () => { late = true; exchange.cancel() })
     return exchange.response.then(
@@ -598,6 +598,7 @@ export function keyscribe(bb: Bb, host: Host, configPaths: string[]): {
       if (ready.launch !== launch) {
         if (launch !== null) forgetNames()
         for (const m of members.values()) m.helloed = false
+        failures = 0
       }
       launch = ready.launch
       if (!listed) {

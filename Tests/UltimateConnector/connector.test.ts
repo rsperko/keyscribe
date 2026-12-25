@@ -1306,6 +1306,14 @@ test("refused by the app it says why, sends nothing more to that launch, and say
   }
 })
 
+test("a question's title cut inside an emoji still crosses as text the app can read", async () => {
+  const h = harness()
+  await h.connect()
+  h.connector.waiting(new Map([[61, waitingFor("", [{ text: "a".repeat(299) + "\u{1F600}" }])]]))
+  await h.waitForEvent("waiting")
+  assert.equal(h.events("waiting")[0].waiting.title, "a".repeat(299) + "\uFFFD")
+})
+
 test("a draft is joined with a single space", () => {
   assert.equal(joined("first", "second"), "first second")
   assert.equal(joined("first\n", "second"), "first\nsecond")
