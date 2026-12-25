@@ -365,7 +365,7 @@ a hello on any other protocol is refused with `426` and is never registered or s
   and removes it when it quits, the feature is turned off, or the bridge fails to start. While the file
   is missing the connector makes no connection attempt: one that can watch the folder (Pi, omp, bb, Ultimate) waits
   for the folder to change and connects as soon as the file appears; Claude Code's plugin runtime offers no file watch,
-  so its connector rereads the file on its backoff. A launch whose socket refuses the connection is not tried again until `launch` changes. A
+  so its connector rereads the file on its backoff, and it does not try a launch whose socket refuses the connection, or is missing, again until `launch` changes. A
   bridge that stops answering is greeted once at once, then after growing waits (about 30, 60, 120,
   then 300 seconds, with jitter) while it stays unresponsive; a new `launch` ends the wait. A hello
   refused with `403` or `426`, or a `protocol` the connector does not speak, makes the connector go quiet until the
