@@ -369,6 +369,26 @@ test("a note Ultimate itself adds to a dictated turn never replaces the dictatio
   }
 })
 
+test("a long reply crosses the bridge bounded to its opening and its ending, as text the app can read", async () => {
+  for (const text of ["a".repeat(5000) + "b".repeat(5000) + "c".repeat(5000), "a" + "\u{1F600}".repeat(8000) + "c", "\u{1F600}".repeat(8000)]) {
+    const h = harness()
+    await h.connect()
+    h.state.conversations[1].busy = true
+    h.connector.changed()
+    await h.waitForEvent("turnStarted")
+    h.connector.replied(61, text, "stop")
+    h.state.conversations[1].busy = false
+    h.connector.changed()
+    await h.waitForEvent("turnComplete")
+    const { answer } = h.events("turnComplete")[0]
+    assert.ok(answer.length <= 8 * 1024)
+    assert.equal(answer[0], text[0])
+    assert.equal(answer.at(-1), text.at(-1))
+    assert.ok(answer.includes("[…]"))
+    assert.doesNotMatch(JSON.stringify(answer), /\\ud[89a-f]/)
+  }
+})
+
 test("a turn Ultimate started with its own note reads as someone else's, and one an automation started as scheduled", async () => {
   for (const [kind, from] of [["subagents.report", "other"], ["automations.fired", "schedule"], ["board.delivered", "agent"]]) {
     const h = harness()

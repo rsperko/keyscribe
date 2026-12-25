@@ -131,6 +131,18 @@ const waitingDetailLimit = 1000
 const maxImages = 8
 const userInput = "pi.user"
 
+function boundedAnswer(text: string): string {
+  const gap = "\n[…]\n"
+  let budget = answerLimit
+  let cut = text
+  while (JSON.stringify(cut).length > answerLimit) {
+    budget = Math.floor(budget * 0.75)
+    const head = Math.floor(budget / 3)
+    cut = (text.slice(0, head) + gap + text.slice(text.length - Math.max(0, budget - head - gap.length))).toWellFormed()
+  }
+  return cut
+}
+
 export function senderOf(kind: string): string | null | undefined {
   if (kind === userInput) return undefined
   if (kind.startsWith("board.")) return "agent"
@@ -914,7 +926,7 @@ export function keyscribe(ultimate: Ultimate, host: Host, loadConfig: () => Prom
     m.turn = null
     if (!turn) return
     const reason = m.failed === "aborted" ? "aborted" : m.failed === "error" ? "error" : "complete"
-    const answer = reason === "complete" ? m.answer.slice(0, answerLimit) : ""
+    const answer = reason === "complete" ? boundedAnswer(m.answer) : ""
     m.answer = ""
     m.answered = false
     m.failed = null

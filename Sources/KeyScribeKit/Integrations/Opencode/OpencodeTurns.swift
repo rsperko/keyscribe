@@ -148,7 +148,7 @@ public struct OpencodeTurns: Sendable {
             return ended + [.event(.turnStarted(session: key(session), turn: id))]
         case .textEnded:
             guard !child, let session else { return [] }
-            if let text = OpencodeJSON.text(body["text"]) { answer[session] = String(text.prefix(Self.answerLimit)) }
+            if let text = OpencodeJSON.text(body["text"]) { answer[session] = Self.bounded(text) }
             return []
         case .executionSucceeded:
             guard let session else { return [] }
@@ -234,6 +234,13 @@ public struct OpencodeTurns: Sendable {
             title = clean(first["description"], limit: titleLimit) ?? clean(first["title"], limit: titleLimit) ?? title
         }
         return (session, Request(id: id, prompt: AgentPrompt(kind: "select", title: title)))
+    }
+
+    private static func bounded(_ text: String) -> String {
+        guard text.count > answerLimit else { return text }
+        let gap = "\n[\u{2026}]\n"
+        let head = answerLimit / 3
+        return text.prefix(head) + gap + text.suffix(answerLimit - head - gap.count)
     }
 
     private static func clean(_ value: Any?, limit: Int) -> String? {

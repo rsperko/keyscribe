@@ -75,6 +75,18 @@ const joinedLimit = 32
 const waitingTitleLimit = 300
 const waitingDetailLimit = 1000
 
+function boundedAnswer(text: string): string {
+  const gap = "\n[…]\n"
+  let budget = answerLimit
+  let cut = text
+  while (JSON.stringify(cut).length > answerLimit) {
+    budget = Math.floor(budget * 0.75)
+    const head = Math.floor(budget / 3)
+    cut = (text.slice(0, head) + gap + text.slice(text.length - Math.max(0, budget - head - gap.length))).toWellFormed()
+  }
+  return cut
+}
+
 function clean(value: unknown, limit: number): string | undefined {
   if (typeof value !== "string") return undefined
   const trimmed = value.trim()
@@ -1048,7 +1060,7 @@ export function keyscribe(bb: Bb, host: Host, configPaths: string[]): {
     report(thread.id, async () => {
       const input = m.input?.turn === turn ? m.input : null
       if (input) m.input = null
-      const body = { op: "turnComplete", session: sessionOf(thread.id), reason, answer: spokenMentions(answer, (thread) => names.get(thread) ?? null).slice(0, answerLimit), from: input?.from, prompt: input?.prompt }
+      const body = { op: "turnComplete", session: sessionOf(thread.id), reason, answer: boundedAnswer(spokenMentions(answer, (thread) => names.get(thread) ?? null)), from: input?.from, prompt: input?.prompt }
       const accepted = await record
       return accepted === null ? body : { ...body, accepted: accepted.map(({ said, at, host }) => ({ digest: digestFor(thread.id, said), at, ...(host ? { host } : {}) })) }
     })

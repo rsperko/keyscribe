@@ -483,9 +483,24 @@ test("a failed turn ends as an error and a long reply is cut to the bridge's bou
   assert.deepEqual(h.sent("turnComplete").map((b) => [b.reason, b.answer]), [["error", ""]])
   await h.emit("thread.active", { thread: { id: "thr_a", status: "active" } })
   await h.answerEvents()
-  await h.emit("thread.idle", { thread: { id: "thr_a", status: "idle" }, lastAssistantText: "x".repeat(20000) })
+  await h.emit("thread.idle", { thread: { id: "thr_a", status: "idle" }, lastAssistantText: "a".repeat(5000) + "b".repeat(5000) + "c".repeat(5000) })
   await h.answerEvents()
-  assert.equal(h.sent("turnComplete")[1].answer.length, 8192)
+  const answer = h.sent("turnComplete")[1].answer
+  assert.ok(answer.length <= 8192)
+  assert.ok(answer.startsWith("a".repeat(100)))
+  assert.ok(answer.endsWith("c".repeat(100)))
+  assert.ok(answer.includes("[…]"))
+})
+
+test("a long reply cut inside an emoji still crosses as text the app can read", async () => {
+  for (const lead of ["", "a"]) {
+    const h = await connected()
+    await h.emit("thread.active", { thread: { id: "thr_a", status: "active" } })
+    await h.answerEvents()
+    await h.emit("thread.idle", { thread: { id: "thr_a", status: "idle" }, lastAssistantText: lead + "\u{1F600}".repeat(8000) + lead })
+    await h.answerEvents()
+    assert.doesNotMatch(JSON.stringify(h.sent("turnComplete")[0].answer), /\\ud[89a-f]/)
+  }
 })
 
 test("every command a poll brings is acknowledged by the thread it was for, and the poll goes on", async () => {
