@@ -67,16 +67,17 @@ test("a scratch OpenCode whose service takes longer than an ordinary call to giv
   const chosen = process.env.OPENCODE_BIN
   const timeout = AbortSignal.timeout.bind(AbortSignal)
   context.mock.method(AbortSignal, "timeout", (ms: number) => timeout(ms / 20), { times: 1 })
-  process.env.OPENCODE_BIN = join(folder, "opencode")
-  writeFileSync(process.env.OPENCODE_BIN, slowOpenCode, { mode: 0o755 })
-  const driver = new OpencodeDriver("kestrel")
+  let driver: OpencodeDriver | undefined
   try {
+    process.env.OPENCODE_BIN = join(folder, "opencode")
+    writeFileSync(process.env.OPENCODE_BIN, slowOpenCode, { mode: 0o755 })
+    driver = new OpencodeDriver("kestrel")
     await driver.setUp()
     await driver.start()
     assert.equal(driver.conversation, "opencode:ses_scratch")
     assert.equal(readFileSync(join(driver.environment.XDG_STATE_HOME, "opencode", "temporary-folder"), "utf8"), join(driver.root, "tmp"))
   } finally {
-    await driver.stop(false)
+    await driver?.stop(false)
     if (chosen === undefined) delete process.env.OPENCODE_BIN
     else process.env.OPENCODE_BIN = chosen
     rmSync(folder, { recursive: true, force: true })

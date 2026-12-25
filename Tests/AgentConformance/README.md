@@ -137,11 +137,11 @@ and the driver stops it as well as the TUI. KeyScribe installs nothing in OpenCo
 host on before discovery, and the reinstall exercise does not apply. OpenCode auto-approves tool
 permissions only in runs that include the exercises that use the shell tool. A custom OpenAI-compatible
 provider in OpenCode 2 uses `package: "@opencode/ai/providers/openai-compatible"` and `settings.baseURL`.
-OpenCode unpacks its native libraries into the temporary folder on its first start, and macOS checks each one
-before it loads, which froze its service for 10 s in a temporary folder of 450,000 leftovers (measured
-2026-12-25). So the scratch OpenCode has a temporary folder of its own, and setup gives its service 90 s for the first
-answer. The free model stops after a few messages a day, too few for a whole run; a run on local oMLX writes its
-provider to a private file first (this model answers without thinking, which `body` turns off):
+OpenCode unpacks its native libraries into the temporary folder, and macOS checks each one before it first loads,
+which froze its service for 10 s in a temporary folder holding about 450,000 entries (measured 2026-12-25). So the
+scratch OpenCode has a temporary folder of its own, and its service gets 90 s for its first answer after each start.
+The free model stops after a few messages a day, too few for a whole run; a run on local oMLX writes its provider to
+a private file first (`body` turns this model's thinking off):
 
 ```sh
 (umask 077; jq '{providers: {omlx: {name: "oMLX", package: "@opencode/ai/providers/openai-compatible",

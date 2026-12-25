@@ -18,6 +18,8 @@ type Page<T> = { data: T[]; cursor?: { next?: string } }
 type Session = { id: string; location: { directory: string } }
 type Service = { pid: number; url: string; password: string }
 
+const firstAnswerSeconds = 90
+
 export function openCodeMessages(newestFirst: OpenCodeEntry[]): Message[] {
   const messages: Message[] = []
   let turn: string | undefined
@@ -124,9 +126,9 @@ export class OpencodeDriver implements AgentDriver {
     this.tmux.start(this.project, `exec env ${environment} ${quote(this.tool)}${this.auto ? " --auto" : ""} --prompt ${quote(first)}`)
     this.thread = await until("the scratch OpenCode session", async () => {
       if (!this.service()) return undefined
-      const sessions = await this.api<Page<Session>>("/api/session?parentID=null&archived=false&limit=50", "GET", undefined, 90)
+      const sessions = await this.api<Page<Session>>("/api/session?parentID=null&archived=false&limit=50", "GET", undefined, firstAnswerSeconds)
       return sessions.data.find((session) => session.location.directory === this.project)?.id
-    }, 90, 500)
+    }, firstAnswerSeconds, 500)
     const outcome = await this.waitForIdle(180)
     if (outcome !== "succeeded") throw new Error(`OpenCode's setup prompt ended as ${outcome}; check the scratch model and TUI screen`)
     await this.api(`/api/session/${this.thread}`, "PATCH", { title: this.name })
@@ -184,7 +186,7 @@ export class OpencodeDriver implements AgentDriver {
     },
     start: async () => {
       this.cli(["service", "start"])
-      await this.api("/api/session/active")
+      await this.api("/api/session/active", "GET", undefined, firstAnswerSeconds)
     },
   }
 
