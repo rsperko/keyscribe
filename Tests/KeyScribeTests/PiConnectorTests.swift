@@ -168,24 +168,6 @@ struct PiConnectorInstallerTests {
         #expect(changedEntry.version(surfaces: .builtIn) != installer.version)
     }
 
-    @Test func updatingRemovesRetiredShippedFilesButKeepsTheUsersFile() throws {
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent("ks-extension-\(UUID().uuidString)")
-        defer { try? FileManager.default.removeItem(at: root) }
-        let retired = ExtensionConnectorFiles.File(name: "old.ts", text: "export {}")
-        let before = setup(root: root, files: .init(entry: Self.files.entry, shared: [retired])).0
-        let after = setup(root: root, files: .init(entry: Self.files.entry, shared: [.init(name: "new.ts", text: "export {}")], retired: [retired.name])).0
-        try before.install(installation: "id-1")
-        let user = after.pluginDir.appendingPathComponent("mine.ts")
-        let original = Data("user's file".utf8)
-        try original.write(to: user)
-        try after.install(installation: "id-1")
-        #expect(after.installed(installation: "id-1") == .current)
-        #expect(try Set(FileManager.default.contentsOfDirectory(atPath: after.pluginDir.path)) == ["index.ts", "keyscribe.json", "new.ts", "mine.ts"])
-        #expect(try Data(contentsOf: user) == original)
-        try Data(retired.text.utf8).write(to: after.pluginDir.appendingPathComponent(retired.name))
-        #expect(after.installed(installation: "id-1") == .other(version: after.version))
-    }
-
     @Test(arguments: ["configPath", "loadedFrom", "builtVersion"])
     func everyEntrySubstitutionRequiresItsPlaceholder(name: String) throws {
         let entry = Self.script.replacingOccurrences(of: "const \(name): string | null = null", with: "")

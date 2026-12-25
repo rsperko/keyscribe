@@ -42,7 +42,7 @@ test("an agent without a prompt box, keystrokes or read-aloud submits by ticket,
   assert.ok(sent.ticket)
   assert.equal(app.events()[1].op, "ack")
   c.turnStarted()
-  c.userStarted({ ticket: sent.ticket, text: "hi there", changed: false })
+  c.userStarted({ ticket: sent.ticket, text: "hi there" })
   c.assistantEnded({ text: "hello back", outcome: "final" })
   c.turnFinished(false)
   await app.settle()

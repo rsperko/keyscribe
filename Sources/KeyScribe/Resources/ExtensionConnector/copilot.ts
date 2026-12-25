@@ -94,7 +94,7 @@ export async function copilotConnector(session: JoinedSession, host: Host, setti
     let titleRead = 0
     let runOpen = false
     let lastNotice: string | undefined
-    const waits = new Map<string, string>()
+    const waits = new Set<string>()
     const idle = () => !runOpen
     const commands = new Map<string, (cmd: Command) => Promise<Record<string, unknown>>>([
       ["front", async ({ show }) => {
@@ -125,7 +125,7 @@ export async function copilotConnector(session: JoinedSession, host: Host, setti
           prompt: text, clientTurnId: ticket, mode: delivery === "idle" ? undefined : "immediate",
           attachments: images.length ? images.map(image => ({ type: "blob", ...image })) : undefined,
         })
-        if (delivery !== "idle") c.accepted({ ticket, text, changed: false })
+        if (delivery !== "idle") c.accepted({ ticket, text })
       },
       show(line) {
         if (ended || !line || line === lastNotice) return
@@ -154,15 +154,15 @@ export async function copilotConnector(session: JoinedSession, host: Host, setti
     function closeRun(aborted: boolean) {
       if (!runOpen) return
       runOpen = false
-      for (const _ of waits) c.waitEnded(false)
       waits.clear()
+      c.waitsEnded()
       c.turnFinished(aborted)
     }
 
-    function beginWait(event: string, requestId: string, kind: string, heading: string | undefined, toolCallId?: string) {
+    function beginWait(requestId: string, kind: string, heading: string | undefined, holds: boolean, toolCallId?: string) {
       if (waits.has(requestId)) return
-      waits.set(requestId, event)
-      c.waitBegan(kind, heading, false, toolCallId ? { id: toolCallId } : null)
+      waits.add(requestId)
+      c.waitBegan(kind, heading, holds, toolCallId ? { id: toolCallId } : null)
     }
 
     observe = event => {
@@ -178,8 +178,7 @@ export async function copilotConnector(session: JoinedSession, host: Host, setti
             c.otherStarted()
             break
           }
-          const sent = ticket === null ? undefined : c.sentText(ticket)
-          c.userStarted({ ticket, text: content, changed: sent !== undefined && sent !== content })
+          c.userStarted({ ticket, text: content })
           break
         }
         case "assistant.turn_start":
@@ -198,13 +197,13 @@ export async function copilotConnector(session: JoinedSession, host: Host, setti
         case "session.title_changed": void retitle(); break
         case "tool.execution_start": c.toolStarted(event.data.toolCallId, event.data.toolName, event.data.arguments); break
         case "tool.execution_complete": c.toolEnded(event.data.toolCallId); break
-        case "elicitation.requested": beginWait("elicitation", event.data.requestId, "select", event.data.message, event.data.toolCallId); break
-        case "user_input.requested": beginWait("user_input", event.data.requestId, "select", event.data.question, event.data.toolCallId); break
-        case "exit_plan_mode.requested": beginWait("exit_plan_mode", event.data.requestId, "confirm", event.data.summary); break
+        case "elicitation.requested": beginWait(event.data.requestId, "select", event.data.message, false, event.data.toolCallId); break
+        case "user_input.requested": beginWait(event.data.requestId, "select", event.data.question, false, event.data.toolCallId); break
+        case "exit_plan_mode.requested": beginWait(event.data.requestId, "confirm", event.data.summary, true); break
         case "permission.requested": {
           const data = event.data
           if (!data.resolvedByHook && data.agentMode !== "autopilot") {
-            beginWait("permission", data.requestId, "confirm", data.permissionRequest.intention, data.permissionRequest.toolCallId ?? data.toolCallId)
+            beginWait(data.requestId, "confirm", data.permissionRequest.intention, false, data.permissionRequest.toolCallId ?? data.toolCallId)
           }
           break
         }
@@ -212,7 +211,7 @@ export async function copilotConnector(session: JoinedSession, host: Host, setti
         case "user_input.completed":
         case "exit_plan_mode.completed":
         case "permission.completed":
-          if (waits.get(event.data.requestId) === event.type.split(".")[0] && waits.delete(event.data.requestId)) c.waitEnded(false)
+          if (waits.delete(event.data.requestId)) c.waitEnded(event.type === "exit_plan_mode.completed")
           break
       }
     }

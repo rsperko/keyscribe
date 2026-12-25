@@ -146,20 +146,12 @@ struct ExtensionConnectorInstaller {
         try files.installedEntry(installation: installation, configPath: configURL.path, version: version)
     }
 
-    private var leftovers: [URL] {
-        files.retired.map { pluginDir.appendingPathComponent($0) }.filter { url in
-            let type = (try? FileManager.default.attributesOfItem(atPath: url.path))?[.type] as? FileAttributeType
-            return type == .typeRegular || type == .typeSymbolicLink
-        }
-    }
-
     func install(installation: String) throws {
         let entry = try installedEntry(installation)
         try FileManager.default.createDirectory(at: pluginDir, withIntermediateDirectories: true)
         for file in files.shared {
             try Data(file.text.utf8).write(to: pluginDir.appendingPathComponent(file.name), options: .atomic)
         }
-        for url in leftovers { try FileManager.default.removeItem(at: url) }
         try Data(config(installation: installation).utf8).write(to: configURL, options: .atomic)
         try Data(entry.utf8).write(to: entryURL, options: .atomic)
     }
@@ -194,7 +186,6 @@ struct ExtensionConnectorInstaller {
         let version = config?["version"] as? String ?? ""
         guard let installation, version == self.version, data == Data(self.config(installation: installation).utf8),
               let entry = try? installedEntry(installation), (try? Data(contentsOf: entryURL)) == Data(entry.utf8),
-              leftovers.isEmpty,
               files.shared.allSatisfy({ (try? Data(contentsOf: pluginDir.appendingPathComponent($0.name))) == Data($0.text.utf8) })
         else { return .other(version: version) }
         return .current
@@ -222,7 +213,6 @@ struct ExtensionConnectorFiles: Sendable {
 
         let entry: Resource
         var shared: [Resource] = []
-        var retired: [String] = []
 
         func load(_ read: (String, String) -> String? = ExtensionConnectorFiles.bundled) -> ExtensionConnectorFiles? {
             guard let entryText = read(entry.bundleName, entry.bundleExtension) else { return nil }
@@ -231,13 +221,12 @@ struct ExtensionConnectorFiles: Sendable {
                 guard let text = read(file.bundleName, file.bundleExtension) else { return nil }
                 sharedFiles.append(File(name: file.name, text: text))
             }
-            return ExtensionConnectorFiles(entry: File(name: entry.name, text: entryText), shared: sharedFiles, retired: retired)
+            return ExtensionConnectorFiles(entry: File(name: entry.name, text: entryText), shared: sharedFiles)
         }
     }
 
     let entry: File
     var shared: [File] = []
-    var retired: [String] = []
 
     static func bundled(_ name: String, _ fileExtension: String) -> String? { ConnectorResources.text(named: name, extension: fileExtension) }
 

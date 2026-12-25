@@ -43,7 +43,7 @@ export function piFamily(pi: ExtensionAPI, host: Host, settings: Settings, famil
       ] : marked
       const sent = pi.sendUserMessage(content, deliverAs ? { deliverAs } : {}) as void | Promise<void>
       if (family.queuedWhenSent && delivery !== "idle" && sent && typeof sent.then === "function") {
-        void sent.then(() => c.accepted({ ticket, text: marked, changed: false }), () => {})
+        void sent.then(() => c.accepted({ ticket, text }), () => {})
       }
       return sent
     },
@@ -74,7 +74,7 @@ export function piFamily(pi: ExtensionAPI, host: Host, settings: Settings, famil
 
   function observe(text: string): ObservedMessage {
     const at = text.indexOf(prefix)
-    if (at < 0) return { text, ticket: null, changed: false }
+    if (at < 0) return { text, ticket: null }
     let value = 0
     let digits = 0
     for (const char of text.slice(at + prefix.length)) {
@@ -83,10 +83,9 @@ export function piFamily(pi: ExtensionAPI, host: Host, settings: Settings, famil
       value = value * markAlphabet.length + digit
       digits += 1
     }
-    if (!digits) return { text, ticket: null, changed: false }
+    if (!digits) return { text, ticket: null }
     const ticket = c.ticketPrefix + value
-    const expected = c.sentText(ticket)
-    return { text, ticket, changed: expected !== undefined && text !== expected + mark(ticket) }
+    return { text: text.slice(0, at) + text.slice(at + prefix.length + digits), ticket }
   }
 
   function end(): void {
