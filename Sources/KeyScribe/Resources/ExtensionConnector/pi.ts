@@ -1,6 +1,7 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent"
 import type { Host, Settings } from "./core.ts"
-import { hostedByOmp, nodeHost, piFamily } from "./pi-family.ts"
+import { nodeHost } from "./node-host.ts"
+import { hostedByOmp, piFamily } from "./pi-family.ts"
 
 const configPath: string | null = null
 const loadedFrom: string | null = null
@@ -49,5 +50,5 @@ export function connector(pi: ExtensionAPI, host: Host, settings: Settings): voi
 }
 
 export default function (pi: ExtensionAPI): void {
-  connector(pi, nodeHost(pi), { configPath, loadedFrom, builtVersion })
+  connector(pi, nodeHost((command, args, timeout) => pi.exec(command, args, { timeout })), { configPath, loadedFrom, builtVersion })
 }

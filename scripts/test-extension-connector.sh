@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Runs one agent's extension connector behavior tests (Tests/<Agent>Connector/*.test.ts, agent pi or omp) with
+# Runs one agent's extension connector behavior tests (Tests/<Agent>Connector/*.test.ts) with
 # Node's own test runner against the bundled connector modules, under that agent's stubbed extension API.
 # Exits 2 before any test when Node is missing or older than the first version that runs TypeScript directly,
 # so an incompatible Node is never reported as a test failure. Swift builds and tests never need Node.
@@ -8,7 +8,8 @@ set -euo pipefail
 case "${1:-}" in
   pi) SUITE="Tests/PiConnector" ;;
   omp) SUITE="Tests/OmpConnector" ;;
-  *) echo "usage: $0 pi|omp" >&2; exit 64 ;;
+  copilot) SUITE="Tests/CopilotConnector" ;;
+  *) echo "usage: $0 pi|omp|copilot" >&2; exit 64 ;;
 esac
 NAME="test-$1-connector"
 

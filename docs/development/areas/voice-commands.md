@@ -690,7 +690,7 @@ connectors) delivers dictated text to another program, so every rule above appli
   task. A note the host writes itself is never that sender: the cue looks at the last message a turn took that
   the host did not write, so a dictated turn that bb also fed
   a child thread's outcome is still read as the dictation's answer.
-- **Pi and omp share one connector core, with an adapter per agent.** In `Resources/ExtensionConnector`,
+- **Pi, omp and GitHub Copilot share one connector core, with an adapter per agent.** In `Resources/ExtensionConnector`,
   `core.ts` handles the bridge and turn lifecycle through a typed agent port. The Pi-family code owns prompt-box
   access, keystrokes, and the invisible mark that carries the core's submission ticket. The installer writes each
   agent's own entry as `index.ts`, with only the shared files it uses, under that agent's folder in `extensions/`
@@ -700,11 +700,12 @@ connectors) delivers dictated text to another program, so every rule above appli
   that Pi's has no counterpart for (`arktype` on the API object, as measured on omp 18.22.2 and Pi 1.5.0,
   2026-11-18). Anything else is Pi: omp is never inferred from something missing, and a name both agents' packages
   export never decides it. omp's adapter reads its version from the package omp puts on the API (`pi.pi.VERSION`)
-  and reports an empty one when that is missing. A fix in the core is a fix for both: run both suites
-  (`make test-pi-connector`, `make test-omp-connector`). omp's floor (`OmpCLI.minimumVersion`) is the oldest omp the connector has run
-  against, and the copy says so when it reports omp too old. Older packages expose the same events and API members
-  back to omp 18.20.1, the first with `session_clear` (packages compared, not run, 2026-11-21); lower the floor only
-  after `make test-omp-connector` and the live omp run pass against that version. omp's adapter rests on behavior observed on omp 18.22.2
+  and reports an empty one when that is missing. When changing the core, run every connector suite that uses it;
+  the suite commands are registered in `scripts/connector_checks.tsv`. omp's floor (`OmpCLI.minimumVersion`) is
+  the oldest omp the connector has run against, and the copy says so when it reports omp too old. Older packages
+  expose the same events and API members back to omp 18.20.1, the first with `session_clear` (packages compared, not
+  run, 2026-11-21); lower the floor only after its connector suite and the live omp run pass against that version.
+  omp's adapter rests on behavior observed on omp 18.22.2
   (2026-11-18), not on its docs: an idle conversation is never sent a follow-up (omp holds it until some later
   run); a steer is confirmed when its send resolves, which is when omp queues it (omp gives an extension's message no
   `input` event; an idle send resolves only when its run ends); while a tool approval or the `ask` tool is open, a

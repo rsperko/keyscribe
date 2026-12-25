@@ -4,7 +4,8 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import { connector } from "../../Sources/KeyScribe/Resources/ExtensionConnector/pi.ts"
-import { nodeHost, readAloudToolName } from "../../Sources/KeyScribe/Resources/ExtensionConnector/pi-family.ts"
+import { nodeHost } from "../../Sources/KeyScribe/Resources/ExtensionConnector/node-host.ts"
+import { readAloudToolName } from "../../Sources/KeyScribe/Resources/ExtensionConnector/pi-family.ts"
 import { connectionContract } from "../AgentConformance/lib/connection-contract.ts"
 import { fakeApp } from "../AgentConformance/lib/fake-app.ts"
 
@@ -1739,7 +1740,7 @@ test("the real host still reports the app's ready file after the watched folder 
   mkdirSync(folder)
   let changes = 0
   let broken = false
-  const unwatch = nodeHost({} as any).watch!(folder, () => { changes += 1 }, () => { broken = true })
+  const unwatch = nodeHost(async () => ({ code: 0 })).watch!(folder, () => { changes += 1 }, () => { broken = true })
   try {
     assert.ok(unwatch)
     rmSync(folder, { recursive: true })

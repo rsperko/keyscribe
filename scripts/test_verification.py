@@ -209,7 +209,7 @@ class VerificationTests(unittest.TestCase):
     def test_the_full_plan_requires_every_connector_and_live_agent(self):
         plan = verification_plan(self.root, os.environ.copy(), "full")
         ids = {c.id for c in plan}
-        self.assertTrue({"swift", "tools", "claude-connector", "pi-connector", "omp-connector", "bb-plugin", "codex-connector", "ultimate-connector"} <= ids)
+        self.assertTrue({"swift", "tools", "claude-connector", "pi-connector", "omp-connector", "copilot-connector", "bb-plugin", "codex-connector", "ultimate-connector"} <= ids)
         self.assertTrue({f"live-{agent}" for agent in ["claude", "pi", "omp", "bb", "codex", "opencode", "ultimate"]} <= ids)
         self.assertTrue({"build", "ultimate-live", "ultimate-page", "ultimate-page-smoke"} <= ids)
         for check in plan:

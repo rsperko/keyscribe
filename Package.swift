@@ -56,6 +56,8 @@ let package = Package(
                 .copy("Resources/ClaudeConnector/register.js"),
                 .copy("Resources/ExtensionConnector/pi.ts"), .copy("Resources/ExtensionConnector/omp.ts"),
                 .copy("Resources/ExtensionConnector/core.ts"), .copy("Resources/ExtensionConnector/pi-family.ts"),
+                .copy("Resources/ExtensionConnector/node-host.ts"), .copy("Resources/ExtensionConnector/copilot.ts"),
+                .copy("Resources/ExtensionConnector/extension.mjs"),
                 .copy("Resources/AgentGuide"), .copy("Resources/BBPlugin"), .copy("Resources/CodexConnector"), .copy("Resources/UltimateConnector"),
             ]
         ),

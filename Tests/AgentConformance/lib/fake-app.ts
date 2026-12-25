@@ -170,7 +170,7 @@ export function fakeApp(options: Options = {}) {
   const readyChecks = () => fileReads.filter((p) => p === config.readyPath).length
   ready("L1")
   return {
-    host, config, settingsPath, token, requests, watching, execs, env, files, unreadable, images, timers,
+    host, config, settingsPath, token, requests, watching, execs, env, files, fileReads, unreadable, images, timers,
     set onWatch(fn: (() => void) | null) { onWatch = fn },
     set autoEvents(value: boolean) { autoEvents = value },
     get timersMade() { return timerId },
