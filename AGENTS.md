@@ -149,7 +149,8 @@ are the ones that must never break; the guide explains why and what else applies
   - Every config file carries `schema_version`; a migration is an idempotent transform run on every read.
   - Keep `MigrationRunner` and the `migrations:` hook even with no in-tree steps — downstream uses them.
 - **Voice commands and agents** → `docs/development/areas/voice-commands.md` (resolution,
-  execution, choices, previews, their settings, and the agent bridge).
+  execution, choices, previews, their settings, and the agent bridge). For integration work, see
+  [Adding an agent](docs/development/areas/adding-an-agent.md).
   - Check `stillWanted` immediately before every side effect, not once at the start.
   - Missing, unreadable, timed out, and uncertain stay distinct states; none of them means empty or success.
   - An unresolved target or recipient asks; it never falls through to the current or first one. A tie

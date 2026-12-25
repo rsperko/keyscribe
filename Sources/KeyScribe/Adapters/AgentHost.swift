@@ -307,7 +307,7 @@ final class HostDiscovery: AgentDiscovery {
         switch event {
         case .hello(let hello):
             prompt(hello.session, open: hello.waiting != nil)
-            if hello.reportsTurn, hello.features.contains("readiness") {
+            if hello.reportsTurn, hello.features.contains(AgentBridgeFeature.readiness.rawValue) {
                 reportsTurns.insert(hello.session)
                 observed[hello.session] = (hello.knownIdle ? .idle : .working, now(), false)
             } else {

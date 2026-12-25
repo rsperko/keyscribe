@@ -1144,10 +1144,10 @@ connectors) delivers dictated text to another program, so every rule above appli
   a later Claude Code loads the cached copy instead, a keys-only change needs its own Claude version.
 - **One agent, one adapter.** Everything particular to an agent (how its sessions are found, how its
   connector is installed and checked, its names, its reload command, its copy) lives in that agent's own
-  `Integrations/<Agent>/` folder, behind `AgentDiscovery` and `AgentConnector`, with the facts shared code needs
-  carried by `AgentKind` and `AgentSession`. Shared code never branches on an agent's name; a new agent is a
-  new adapter and an `AgentIntegration` in the one list Settings and the runtime both build from
-  (`AgentIntegrations.agents`). `SourceInvariantsTests` pins the boundary.
+  `Integrations/<Agent>/` folder, behind `AgentDiscovery` and `AgentConnector` for an agent, or `AgentHost`
+  for a host. Shared code never branches on an agent's name. Register the adapter in `AgentIntegrations.agents`
+  for an agent or `AgentIntegrations.hosts` for a host; both feed Settings and the runtime. See
+  [Adding an agent](adding-an-agent.md). `SourceInvariantsTests` pins the boundary.
 - **A host owns conversations that have no process of their own.** An app that runs agent conversations
   itself is an `AgentHost`: its conversations are listed with a host location (`AgentHostLocation`: host,
   instance, native id) and no pid. The conversation id comes from the location alone, so the same thread id on two

@@ -5,19 +5,8 @@ import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import { connector } from "../../Sources/KeyScribe/Resources/ExtensionConnector/pi.ts"
 import { nodeHost, readAloudToolName } from "../../Sources/KeyScribe/Resources/ExtensionConnector/pi-family.ts"
-import type { Host, Response } from "../../Sources/KeyScribe/Resources/ExtensionConnector/core.ts"
-
-type Request = {
-  path: string
-  body: any
-  auth: string
-  socketPath: string
-  settled: boolean
-  cancelled: boolean
-  answer: (status: number, text?: string) => void
-  refuse: () => void
-  fail: (why: string) => void
-}
+import { connectionContract } from "../AgentConformance/lib/connection-contract.ts"
+import { fakeApp } from "../AgentConformance/lib/fake-app.ts"
 
 type Options = {
   configPath?: string | null; loadedFrom?: string | null; builtVersion?: string | null; mode?: string; now?: number; api?: Record<string, unknown>
@@ -26,112 +15,22 @@ type Options = {
 
 function harness(options: Options = {}) {
   const handlers = new Map<string, Array<(event: any, ctx: any) => unknown>>()
-  const requests: Request[] = []
-  const watching: Array<{ folder: string; fn: () => void; broken: () => void; closed: boolean }> = []
-  let onWatch: (() => void) | null = null
   const sends: Array<{ text: string; options: any }> = []
   const statuses: Array<string | undefined> = []
-  const execs: string[][] = []
-  const env: Record<string, string | undefined> = {}
-  const config = {
-    protocol: 2, socketPath: "/tmp/ks.sock", tokenPath: "/tmp/ks-token", readyPath: "/tmp/ks-ready.json", installation: "I1",
-    plugin: "keyscribe-dev", environmentKeys: ["CMUX_SURFACE_ID", "MUX_PANE", "ZELLIJ_PANE_ID"],
+  const app = fakeApp({ now: options.now, watches: options.watches, config: {
+    environmentKeys: ["CMUX_SURFACE_ID", "MUX_PANE", "ZELLIJ_PANE_ID"],
     focusDefinitions: [
       { id: "cmux", requiresEnv: ["CMUX_SURFACE_ID"], argv: ["/usr/bin/env", "cmux", "focus-panel", "--panel", "{CMUX_SURFACE_ID}"] },
       { id: "mux", requiresEnv: ["MUX_PANE"], argv: ["/opt/mux/bin/mux", "focus", "--pane={MUX_PANE}", "{MUX_PANE}"] },
       { id: "stray", requiresEnv: ["MUX_PANE"], argv: ["/opt/mux/bin/mux", "{ZELLIJ_PANE_ID}"] },
       { id: "relative", requiresEnv: ["MUX_PANE"], argv: ["mux", "{MUX_PANE}"] },
     ],
-  }
-  const unreadable: Record<string, string | undefined> = {}
-  const files: Record<string, string | undefined> = {
-    "/plugin/keyscribe.json": JSON.stringify(config),
-    "/tmp/ks-token": "secret\n",
-    "/tmp/ks-ready.json": JSON.stringify({ launch: "L1", protocol: 2 }),
-  }
-  const fileReads: string[] = []
-  const images: Record<string, string> = {}
-  const timers: Array<{ at: number; fn: () => void; id: number }> = []
-  let timerId = 0
-  let now = options.now ?? 1_000_000
+  } })
   const live = { session: "s1", name: undefined as string | undefined, idle: true, editor: "", cwd: "/work", mode: options.mode ?? "tui", model: { id: "m" } as { id: string } | undefined }
   let keyHandler: ((data: string) => unknown) | null = null
-  let execCode = 0
   let sendFails = false
   let sendRejects: string | null = null
   let sendDispatchesInput = false
-  let autoEvents = false
-
-  const host: Host = {
-    pid: 4242,
-    now: () => now,
-    env: (name) => env[name],
-    read: async (path) => {
-      fileReads.push(path)
-      if (unreadable[path]) throw new Error(unreadable[path])
-      const text = files[path]
-      if (text === undefined) throw new Error("ENOENT")
-      return text
-    },
-    readBase64: async (path) => {
-      fileReads.push(path)
-      const data = images[path]
-      if (data === undefined) throw new Error("ENOENT")
-      return data
-    },
-    after: (ms, fn) => {
-      const id = ++timerId
-      timers.push({ at: now + ms, fn, id })
-      return () => {
-        const index = timers.findIndex((t) => t.id === id)
-        if (index >= 0) timers.splice(index, 1)
-      }
-    },
-    exec: async (command, args) => {
-      execs.push([command, ...args])
-      return { code: execCode }
-    },
-    ...(options.watches ? {
-      watch: (folder: string, fn: () => void, broken: () => void) => {
-        const watch = { folder, fn, broken, closed: false }
-        watching.push(watch)
-        onWatch?.()
-        return () => { watch.closed = true }
-      },
-    } : {}),
-    post: (socketPath, path, body, token) => {
-      let resolve: (r: Response) => void = () => {}
-      let reject: (e: Error) => void = () => {}
-      const response = new Promise<Response>((res, rej) => { resolve = res; reject = rej })
-      const request: Request = {
-        path, body: JSON.parse(body), auth: token, socketPath, settled: false, cancelled: false,
-        answer: (status, text = "{}") => {
-          request.settled = true
-          resolve({ status, ok: status >= 200 && status < 300, text })
-        },
-        refuse: () => {
-          request.settled = true
-          reject(new Error("connect ECONNREFUSED"))
-        },
-        fail: (why) => {
-          request.settled = true
-          reject(new Error(why))
-        },
-      }
-      requests.push(request)
-      if (autoEvents && path === "/event") queueMicrotask(() => { if (!request.settled) request.answer(200) })
-      return {
-        response,
-        cancel: () => {
-          if (request.settled) return
-          request.settled = true
-          request.cancelled = true
-          reject(new Error("cancelled"))
-        },
-      }
-    },
-  }
-
   const ctx = {
     get mode() { return live.mode },
     hasUI: true,
@@ -174,31 +73,12 @@ function harness(options: Options = {}) {
     ...options.api,
   }
 
-  connector(pi as any, host, { configPath: options.configPath === undefined ? "/plugin/keyscribe.json" : options.configPath, loadedFrom: options.loadedFrom ?? null, builtVersion: options.builtVersion ?? null })
+  connector(pi as any, app.host, { configPath: options.configPath === undefined ? app.settingsPath : options.configPath, loadedFrom: options.loadedFrom ?? null, builtVersion: options.builtVersion ?? null })
 
   const emit = (event: string, payload: any = {}) => {
     for (const handler of handlers.get(event) ?? []) handler({ type: event, ...payload }, ctx)
   }
-  const settle = async () => {
-    for (let i = 0; i < 10; i++) await new Promise((resolve) => setImmediate(resolve))
-  }
-  const advance = async (ms: number) => {
-    const end = now + ms
-    for (;;) {
-      await settle()
-      const due = timers.filter((t) => t.at <= end).sort((a, b) => a.at - b.at || a.id - b.id)[0]
-      if (!due) break
-      timers.splice(timers.indexOf(due), 1)
-      now = Math.max(now, due.at)
-      due.fn()
-    }
-    now = end
-    await settle()
-  }
-  const open = (path?: string) => requests.filter((r) => !r.settled && (!path || r.path === path))
-  const events = () => requests.filter((r) => r.path === "/event").map((r) => r.body)
-  const ops = () => events().map((b) => b.op)
-  const replies = () => events().filter((b) => ["ack", "submitted", "refused", "focused"].includes(b.op))
+  const { settle, events } = app
 
   async function start(reason = "startup") {
     emit("session_start", { reason })
@@ -207,26 +87,7 @@ function harness(options: Options = {}) {
 
   async function connect(reason = "startup") {
     await start(reason)
-    const hello = open("/event")[0]
-    assert.ok(hello, "no hello was sent")
-    assert.equal(hello.body.op, "hello")
-    hello.answer(200)
-    autoEvents = true
-    await settle()
-    assert.equal(open("/poll").length, 1)
-    return hello.body
-  }
-
-  async function deliver(commands: any[]) {
-    open("/poll")[0].answer(200, JSON.stringify(commands))
-    await settle()
-  }
-
-  async function answerEvents() {
-    for (let i = 0; i < 100 && open("/event").length; i++) {
-      open("/event")[0].answer(200)
-      await settle()
-    }
+    return app.acceptHello()
   }
 
   const typed = async (text = "typed by me") => {
@@ -251,29 +112,44 @@ function harness(options: Options = {}) {
     keyHandler("x")
     await settle()
   }
-  const ready = (launch?: string, protocol = 2) => {
-    files["/tmp/ks-ready.json"] = launch === undefined ? undefined : JSON.stringify({ launch, protocol })
-  }
-  const readyChecks = () => fileReads.filter((p) => p === "/tmp/ks-ready.json").length
-  const submit = (id = "r1", text = "run the tests", extra: Record<string, unknown> = {}) => ({ op: "submit", id, expectedSession: live.session, text, expiresAt: now + 8_000, ...extra })
+  const submit = (id = "r1", text = "run the tests", extra: Record<string, unknown> = {}) => ({ op: "submit", id, expectedSession: live.session, text, expiresAt: app.now + 8_000, ...extra })
 
   const runCommand = (name: string, args: string) => commands.get(name).handler(args, commandCtx)
   const turn = (n: number) => `${events().find((b) => b.op === "hello").instance}.${n}`
 
   return {
-    requests, sends, statuses, execs, env, files, unreadable, images, live, timers, config, tools, commands, notes, runCommand, watching,
-    set onWatch(fn: (() => void) | null) { onWatch = fn },
-    set autoEvents(value: boolean) { autoEvents = value },
-    get now() { return now },
-    set now(value: number) { now = value },
+    ...app, sends, statuses, live, tools, commands, notes, runCommand,
+    set autoEvents(value: boolean) { app.autoEvents = value },
+    get now() { return app.now },
+    set now(value: number) { app.now = value },
+    set execCode(code: number) { app.execCode = code },
+    set onWatch(fn: (() => void) | null) { app.onWatch = fn },
     get keyHandler() { return keyHandler },
-    set execCode(code: number) { execCode = code },
     set sendFails(value: boolean) { sendFails = value },
     set sendRejects(value: string | null) { sendRejects = value },
     set sendDispatchesInput(value: boolean) { sendDispatchesInput = value },
-    turn, emit, settle, advance, open, events, ops, replies, start, connect, deliver, answerEvents, typed, accepted, finished, key, ready, readyChecks, submit,
+    turn, emit, start, connect, typed, accepted, finished, key, submit,
   }
 }
+
+connectionContract("Pi", () => {
+  const h = harness()
+  return {
+    session: h.live.session, token: h.token, installation: h.config.installation, requests: h.requests,
+    start: h.start, stop: () => { h.emit("session_shutdown") }, advance: h.advance, now: () => h.now,
+    relaunch: async launch => { h.ready(launch); await h.advance(10_000) },
+    deliver: h.deliver, deliveries: () => h.sends.length,
+    holdSubmission: async () => { await h.key(); return () => h.advance(6_000) },
+    acceptDictation: h.accepted,
+    beginTurn: async () => { h.live.idle = false; h.emit("agent_start"); await h.settle() },
+    openPrompt: async title => { h.emit("ui_prompt_start", { kind: "select", title }); await h.settle() },
+    finishTurn: async text => {
+      h.emit("message_end", { message: { role: "assistant", stopReason: "stop", content: [{ type: "text", text }] } })
+      h.emit("ui_prompt_end")
+      await h.finished()
+    },
+  }
+})
 
 test("outside the terminal UI the connector does nothing", async () => {
   const h = harness({ mode: "rpc" })
@@ -1328,14 +1204,6 @@ test("a hello sent while a dialog is open carries what it waits for", async () =
   assert.equal(hellos.length, 2)
   assert.equal(hellos[0].waiting, undefined)
   assert.deepEqual(hellos[1].waiting, { kind: "input", title: "Which database?" })
-})
-
-test("a command for another session is refused without acting", async () => {
-  const h = harness()
-  await h.connect()
-  await h.deliver([{ op: "submit", id: "r1", expectedSession: "other", text: "x" }])
-  assert.deepEqual(h.replies().map((b) => b.reason).filter(Boolean), ["sessionChanged"])
-  assert.equal(h.sends.length, 0)
 })
 
 test("a key pressed just before dictation arrives holds it until the keyboard has been quiet for three seconds", async () => {

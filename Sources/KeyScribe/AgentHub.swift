@@ -828,7 +828,7 @@ final class AgentHub {
         } else if newConversationShown[slot] == nil {
             let held = pluginHeld(mine.map(\.id))
             newConversationShown[slot] = mine.first {
-                held.contains($0.id) && pluginFeatures(of: $0.id).contains("start") && !exclusions.excludes($0.id)
+                held.contains($0.id) && pluginFeatures(of: $0.id).contains(AgentBridgeFeature.start.rawValue) && !exclusions.excludes($0.id)
             }?.id
         }
     }
@@ -868,7 +868,7 @@ final class AgentHub {
             return (directory.conversations + disconnected).contains { $0.id == thread } ? nil : .notListed(copy.name)
         }
         if focus.allowsNewConversation, let page = newConversationShown[slot], held.contains(page) {
-            return pluginFeatures(of: page).contains("start") ? nil : .cannotStart(copy.name)
+            return pluginFeatures(of: page).contains(AgentBridgeFeature.start.rawValue) ? nil : .cannotStart(copy.name)
         }
         if let view = focus.pageUnfocused { return .pageUnfocused(copy.name, view) }
         return focus.pageSilent ? .pageSilent(copy.name) : .nothingShown(copy.name)
@@ -984,7 +984,7 @@ final class AgentHub {
     private func startCarrier(_ source: HostDiscovery, instance: String?) -> String? {
         guard source.isEnabled, let carrier = shown(in: newConversationShown, host: source.kind.id, instance: instance),
               pluginHolds(carrier),
-              pluginFeatures(of: carrier).contains("start"), !exclusions.excludes(carrier)
+              pluginFeatures(of: carrier).contains(AgentBridgeFeature.start.rawValue), !exclusions.excludes(carrier)
         else { return nil }
         return carrier
     }
@@ -1153,7 +1153,7 @@ final class AgentHub {
     func focusInPlace(_ session: String, definition: String, within timeout: Duration = focusTimeout) async -> TerminalSelection {
         guard liveSession(session), holder(of: session) != nil else { return .notFound }
         let features = features(of: session)
-        guard features.contains("focus"), features.contains("focusDefinitions") else {
+        guard features.contains(AgentBridgeFeature.focus.rawValue), features.contains(AgentBridgeFeature.focusDefinitions.rawValue) else {
             return directory.conversations.first(where: { $0.id == session }).map(runsOlderConnector) == true ? .outdated : .unsupported
         }
         let id = makeId()
@@ -2210,7 +2210,7 @@ final class AgentHub {
             ?? directory.conversations
         for conversation in conversations where conversation.connectorLive {
             let holder = holder(of: conversation.id)
-            guard let holder, connectors[holder]?.features.contains("label") == true else { continue }
+            guard let holder, connectors[holder]?.features.contains(AgentBridgeFeature.label.rawValue) == true else { continue }
             let reload = runsOlderConnector(conversation, holder: holder) ? kind(of: conversation.id).map(Self.updateStep) : nil
             let label = Self.footerLabel(conversation.handle, reload: reload)
             guard labels[conversation.id] != label else { continue }
@@ -2289,13 +2289,13 @@ final class AgentHub {
                 }
             }
             remember(asked: text, for: request, in: id)
-            let follows = conversation.connectorLive && features(of: id).contains("promptDigest") || source.host.reportsTurns(at: location)
+            let follows = conversation.connectorLive && features(of: id).contains(AgentBridgeFeature.promptDigest.rawValue) || source.host.reportsTurns(at: location)
             if follows {
                 delivering[request] = id
                 hostFollows[id, default: []].append(HostFollow(prompt: AgentPromptDigest.of(text), request: request, expires: nil, sentAt: now()))
                 if hostFollows[id, default: []].count > Self.hostFollowLimit { hostFollows[id]?.removeFirst() }
             }
-            let joins = pluginHolds(id) && pluginFeatures(of: id).contains("merge")
+            let joins = pluginHolds(id) && pluginFeatures(of: id).contains(AgentBridgeFeature.merge.rawValue)
             let draft = showsDraft(id)
             Log.agents.info(
                 "sending to \(handle, privacy: .private) through \(source.kind.displayName, privacy: .public): \(draft ? "text in its box, in front \(inFront)" : "its box empty", privacy: .public), images \(images.count), \(self.pluginState(id), privacy: .public)")
@@ -2923,7 +2923,7 @@ final class AgentHub {
         return true
     }
 
-    private func reportsAccepted(_ session: String) -> Bool { features(of: session).contains("accepted") }
+    private func reportsAccepted(_ session: String) -> Bool { features(of: session).contains(AgentBridgeFeature.accepted.rawValue) }
 
     private func attendHosted(_ turn: String, of session: String, prompt: String?) {
         let at = now()
@@ -3402,7 +3402,7 @@ final class AgentHub {
         }
         let conversation = requests[request]?.message.conversation
         let authorized = requests[request].map { holds($0.message) } ?? false
-        if let conversation, authorized, turn.isEmpty, features(of: conversation).contains("steer"), !takenIn.contains(request), let entry = requests[request] {
+        if let conversation, authorized, turn.isEmpty, features(of: conversation).contains(AgentBridgeFeature.steer.rawValue), !takenIn.contains(request), let entry = requests[request] {
             steered.append(Steered(wire: entry.wire, request: request, handle: entry.handle, conversation: conversation))
             if steered.count > Self.steeredLimit, let oldest = steered.first { forgetSteered { $0.wire == oldest.wire } }
             followSteer(of: conversation, for: request, text: entry.message.text)
@@ -3414,7 +3414,7 @@ final class AgentHub {
         let handle = requests[request]?.handle ?? ""
         settle(request, report.withDraft ? .sentWithDraft(handle) : .sent(handle))
         guard let conversation, handingOff[conversation] == request else { return }
-        if features(of: conversation).contains("steer") {
+        if features(of: conversation).contains(AgentBridgeFeature.steer.rawValue) {
             handingOff[conversation] = nil
             releaseHeld()
         } else {
@@ -3462,7 +3462,7 @@ final class AgentHub {
             return
         }
         let conversation = entry.message.conversation
-        guard askingConnector, features(of: conversation).contains("check") else {
+        guard askingConnector, features(of: conversation).contains(AgentBridgeFeature.check.rawValue) else {
             return lost ? inDoubt(request, follows: true) : keepWaiting(request, follows: true)
         }
         let check = "check-\(request)-\(entry.attempt)"
@@ -3478,7 +3478,7 @@ final class AgentHub {
 
     private func askHolder(_ request: String, at instance: String, lost: Bool) -> Bool {
         guard let entry = requests[request],
-              entry.keepsRecords.contains(instance) || connectors[instance]?.features.contains("checkOnReturn") == true else { return false }
+              entry.keepsRecords.contains(instance) || connectors[instance]?.features.contains(AgentBridgeFeature.checkOnReturn.rawValue) == true else { return false }
         let conversation = entry.message.conversation
         let check = "check-\(request)-\(entry.attempt)-\(instance)"
         requests[request]?.check = Check(id: check, lost: lost, vouches: true)
@@ -3603,7 +3603,7 @@ final class AgentHub {
            source.host.queuesInHub {
             return true
         }
-        return features(of: id).contains("steer") && busyAndFree(id)
+        return features(of: id).contains(AgentBridgeFeature.steer.rawValue) && busyAndFree(id)
     }
 
     private func busyAndFree(_ id: String) -> Bool {
@@ -3615,9 +3615,9 @@ final class AgentHub {
         return conversation.state == .working || (conversation.state == .idle && running[id] != nil)
     }
 
-    func checksPromptBox(_ id: String) -> Bool { features(of: id).contains("box") }
+    func checksPromptBox(_ id: String) -> Bool { features(of: id).contains(AgentBridgeFeature.box.rawValue) }
 
-    func joinsDrafts(_ id: String) -> Bool { features(of: id).contains("merge") }
+    func joinsDrafts(_ id: String) -> Bool { features(of: id).contains(AgentBridgeFeature.merge.rawValue) }
 
     func showsDraft(_ id: String) -> Bool {
         guard let conversation = directory.conversations.first(where: { $0.id == id }), let (source, _) = host(of: conversation) else { return false }
@@ -3674,7 +3674,7 @@ final class AgentHub {
     private func pluginState(_ session: String) -> String {
         guard hasHostPlugin(session) else { return "no plugin has said hello for it" }
         guard pluginHolds(session) else { return "its plugin is not connected" }
-        return pluginFeatures(of: session).contains("merge") ? "its plugin holds it and joins drafts" : "its plugin holds it but does not join drafts"
+        return pluginFeatures(of: session).contains(AgentBridgeFeature.merge.rawValue) ? "its plugin holds it and joins drafts" : "its plugin holds it but does not join drafts"
     }
 
     private func send(_ command: AgentCommand, to session: String, via holder: String? = nil) {
@@ -3753,7 +3753,7 @@ final class AgentHub {
         attempts += 1
         let attempt = attempts
         var entry = Request(message: message, handle: handle, attempt: attempt, retry: retries.removeValue(forKey: message.id) ?? 0, box: box)
-        entry.keepsRecords = Set((sessionInstances[message.conversation] ?? []).filter { connectors[$0]?.features.contains("checkOnReturn") == true })
+        entry.keepsRecords = Set((sessionInstances[message.conversation] ?? []).filter { connectors[$0]?.features.contains(AgentBridgeFeature.checkOnReturn.rawValue) == true })
         requests[message.id] = entry
         remember(asked: message.text, for: message.id, in: message.conversation)
         startTrace(message.id, in: message.conversation)
@@ -4002,11 +4002,11 @@ final class AgentHub {
         if let conversation = directory.conversations.first(where: { $0.id == session }), let (source, _) = deliveringHost(of: conversation) {
             return source.host.takesImages
         }
-        return features(of: session).contains("images")
+        return features(of: session).contains(AgentBridgeFeature.images.rawValue)
     }
 
     static func filled(handle: String, features: Set<String>?) -> AgentReceipt {
-        features?.contains("fill") == true ? .kept(handle, reason: .inPromptBox(.afterStop)) : .notSent(handle, reason: .stopped)
+        features?.contains(AgentBridgeFeature.fill.rawValue) == true ? .kept(handle, reason: .inPromptBox(.afterStop)) : .notSent(handle, reason: .stopped)
     }
 
     private static func notSent(_ reason: String) -> AgentReceipt.NotSentReason {

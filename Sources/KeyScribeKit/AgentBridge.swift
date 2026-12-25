@@ -76,6 +76,10 @@ public struct AgentPrompt: Equatable, Sendable, Codable {
     }
 }
 
+public enum AgentBridgeFeature: String, Sendable {
+    case accepted, box, check, checkOnReturn, fill, focus, focusDefinitions, images, label, merge, notify, promptDigest, readiness, start, steer
+}
+
 public enum AgentEvent: Equatable, Sendable {
     public struct Hello: Equatable, Sendable {
         public var protocolVersion: Int
@@ -284,9 +288,9 @@ extension AgentEvent.Hello {
 }
 
 extension AgentEvent.Hello {
-    public var knownIdle: Bool { features.contains("readiness") && idle == true }
-    public var reportsTurn: Bool { features.contains("notify") }
-    public var resumesAfterGap: Bool { !features.contains("readiness") || gap != false }
+    public var knownIdle: Bool { features.contains(AgentBridgeFeature.readiness.rawValue) && idle == true }
+    public var reportsTurn: Bool { features.contains(AgentBridgeFeature.notify.rawValue) }
+    public var resumesAfterGap: Bool { !features.contains(AgentBridgeFeature.readiness.rawValue) || gap != false }
 }
 
 public struct AgentAcceptedMessage: Equatable, Sendable {

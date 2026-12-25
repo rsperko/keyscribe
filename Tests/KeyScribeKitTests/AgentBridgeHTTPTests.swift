@@ -34,6 +34,18 @@ struct AgentBridgeHTTPTests {
         #expect(String(decoding: AgentBridgeHTTP.response(status: 401, body: Data()), as: UTF8.self).hasPrefix("HTTP/1.1 401 Unauthorized\r\n"))
     }
 
+    @Test func unknownFeaturesAreAcceptedWithoutChangingKnownCapabilities() throws {
+        let payload = #"{"op":"hello","protocol":3,"agent":"test","instance":"i1","session":"s1","pid":7,"idle":true,"gap":false,"features":["future-feature","readiness"]}"#
+        guard case .hello(let hello) = try AgentBridgeCodec.decodeEvent(bytes(payload)) else {
+            Issue.record("Expected a hello")
+            return
+        }
+        #expect(hello.features == ["future-feature", "readiness"])
+        #expect(hello.knownIdle)
+        #expect(!hello.reportsTurn)
+        #expect(!hello.resumesAfterGap)
+    }
+
     @Test func theTokenMustMatchExactly() {
         let request = AgentBridgeHTTP.Request(method: "POST", path: "/poll", headers: ["authorization": "Bearer abc"], body: Data())
         #expect(request.isAuthorized(token: "abc"))
