@@ -70,7 +70,8 @@ for live conformance, the test instance's recent History, discovery report, driv
 Ultimate failures also record window and visible-editor facts. Bundles copy no login files and are never
 uploaded. A generic failed run keeps the app instance's diagnostic folder; retaining the agent's scratch
 setup and copied login still requires `KEEP=1`. A failed native Ultimate run keeps its scratch setup as before.
-A folder kept on purpose carries a marker file, so `make check-diff` reports only folders a run failed to clean up.
+A folder kept on purpose carries a marker file. Starting another run removes kept folders whose marker is older
+than 7 days. `make check-diff` reports only folders a run failed to clean up.
 
 `REPEAT=N` runs each exercise again against the same conversation, so an exercise counts only the messages its
 own round added.

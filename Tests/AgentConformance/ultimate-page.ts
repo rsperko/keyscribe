@@ -9,6 +9,7 @@ import { UltimateDriver, pageChange } from "./lib/ultimate.ts"
 import { awayWindow, terminalHost } from "./lib/terminal.ts"
 import { run, sha256, shutDown, sleep, stopEach, until } from "./lib/util.ts"
 import { failureBundle } from "./lib/artifacts.ts"
+import { removeExpiredScratch } from "./lib/scratch.ts"
 import { homeChanges, snapshotHome } from "./lib/home-audit.ts"
 import { inputUnseen, voiceOverBlocks, voiceOverOn } from "./lib/preflight.ts"
 import { clipboard } from "./lib/clipboard.ts"
@@ -18,6 +19,7 @@ const repository = resolve(dirname(fileURLToPath(import.meta.url)), "../..")
 const clone = process.env.ULTIMATE_CLONE
 assert.ok(clone, "set ULTIMATE_CLONE to an installed Ultimate checkout")
 const { chromium } = createRequire(join(resolve(clone), "package.json"))("playwright-core")
+removeExpiredScratch()
 const homeBefore = snapshotHome()
 const host = terminalHost()
 host.check()
