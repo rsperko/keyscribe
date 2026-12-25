@@ -543,6 +543,7 @@ export const exercises: Exercise[] = [
   {
     id: "L2",
     title: "Installing the connector again while a conversation is open keeps that conversation reachable once the app is back",
+    applies: (agent) => !agent.hostOnly,
     async run(context) {
       const { instance, agent } = context
       await instance.quit()
@@ -577,14 +578,26 @@ export const exercises: Exercise[] = [
 
 export const removal: Exercise = {
   id: "L1",
-  title: "Uninstalling the connector removes it and leaves the agent's other configuration",
+  title: "Uninstalling the connector or switching off the host leaves the agent's own configuration",
   async run(context) {
     const { instance, agent } = context
-    await instance.quit()
-    const removed = instance.connector("uninstall", agent.kind, agent.folder, agent.tool)
-    check(removed.status === 0, `uninstall failed: ${removed.why}`)
-    const status = instance.connector("status", agent.kind, agent.folder, agent.tool)
-    check(/notInstalled/.test(status.stdout), `after uninstall: ${status.stdout}`)
+    if (agent.hostOnly) {
+      instance.setHostEnabled(agent.kind, false)
+      await until("the disabled host's conversation to stop being reachable", () => {
+        const result = instance.take(`check on ${agent.name}`)
+        return !result.ok && result.conversation === undefined ? true : undefined
+      }, context.settleSeconds ?? 15, 250)
+      await instance.quit()
+      await instance.launch()
+      const result = instance.take(`check on ${agent.name}`)
+      check(!result.ok && result.conversation === undefined, `the disabled host's conversation was still reachable: ${show(result)}`)
+    } else {
+      await instance.quit()
+      const removed = instance.connector("uninstall", agent.kind, agent.folder, agent.tool)
+      check(removed.status === 0, `uninstall failed: ${removed.why}`)
+      const status = instance.connector("status", agent.kind, agent.folder, agent.tool)
+      check(/notInstalled/.test(status.stdout), `after uninstall: ${status.stdout}`)
+    }
     const leftovers = agent.untouched?.() ?? []
     check(leftovers.length === 0, leftovers.join("; "))
   },

@@ -60,7 +60,7 @@ struct AgentIntegrationRow: View {
                 } content: {
                     SettingRow(
                         title: "Reach conversations in \(host.displayName)",
-                        help: "Sends what you say to \(host.displayName)\u{2019}s conversations through its own command. \(Branding.appName) runs nothing of \(host.displayName)\u{2019}s until this is on.",
+                        help: "Sends what you say to \(host.displayName)\u{2019}s conversations through \(host.displayName) itself. \(Branding.appName) doesn\u{2019}t contact \(host.displayName) until this is on.",
                         isOn: Binding(get: { agents.isTurnedOn(host) }, set: { agents.setTurnedOn(host, $0) }),
                         accessibilityID: AccessibilityID.Mode.Agents.host(host.id))
                 }

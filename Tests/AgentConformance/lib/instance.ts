@@ -30,9 +30,11 @@ export class Instance {
   private process: ChildProcess | undefined
 
   readonly binary: string
+  private readonly environment: Record<string, string> | undefined
 
-  constructor(binary: string) {
+  constructor(binary: string, environment?: Record<string, string>) {
     this.binary = binary
+    this.environment = environment
     this.folder = realpathSync(mkdtempSync(`/tmp/${scratchPrefixes.instance}`))
   }
 
@@ -48,7 +50,24 @@ export class Instance {
   get bridge() { return join(this.folder, "agents", "bridge.sock") }
 
   cli(args: string[], timeout = 180) {
-    return run(this.binary, ["--config-dir", this.folder, ...args], { timeout })
+    return run(this.binary, ["--config-dir", this.folder, ...args], { timeout, env: this.env() })
+  }
+
+  private env() {
+    return this.environment && { ...process.env, ...this.environment }
+  }
+
+  setHostEnabled(kind: string, enabled: boolean) {
+    const path = join(this.folder, "settings.toml")
+    const text = readFileSync(path, "utf8")
+    const hosts = `hosts = ${JSON.stringify(enabled ? [kind] : [])}`
+    const section = /^\[agents\]\s*?$(?:\n(?!\[)[^\n]*)*/m
+    const changed = section.test(text)
+      ? text.replace(section, (table) => /^hosts\s*=/m.test(table)
+        ? table.replace(/^hosts\s*=.*$/m, hosts)
+        : `[agents]\n${hosts}${table.slice("[agents]".length)}`)
+      : `${text.trimEnd()}\n\n[agents]\n${hosts}\n`
+    writeFileSync(path, changed)
   }
 
   async prepare() {
@@ -101,7 +120,7 @@ export class Instance {
   private spawn() {
     const log = openSync(join(this.folder, "app.log"), "a")
     try {
-      this.process = spawn(this.binary, ["--config-dir", this.folder, "--no-input"], { stdio: ["ignore", log, log], detached: true })
+      this.process = spawn(this.binary, ["--config-dir", this.folder, "--no-input"], { stdio: ["ignore", log, log], detached: true, env: this.env() })
     } finally { closeSync(log) }
   }
 

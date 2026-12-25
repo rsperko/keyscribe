@@ -378,6 +378,7 @@ final class AgentHub {
         let off = Set(hosts.filter { !$0.isEnabled }.map(\.kind.id))
         guard off != silencedHosts else { return }
         silencedHosts = off
+        for source in hosts where off.contains(source.kind.id) { source.turnedOff() }
         forgetVisible(of: off)
         transport.silence(agents: off)
     }
@@ -1440,7 +1441,10 @@ final class AgentHub {
         rereadingTitles: Bool, wantingHosts: Bool = false, agents: Set<String>? = nil, reusingProcesses: Bool = false
     ) -> Task<Void, Never>? {
         guard !stopped else { return nil }
-        if wantingHosts { hosts.forEach { $0.want() } }
+        if wantingHosts {
+            silenceHostsTurnedOff()
+            hosts.forEach { $0.want() }
+        }
         let reusing = reusingProcesses && !wantingHosts
         pendingScan = pendingScan.map {
             ($0.rereading || rereadingTitles, Self.joined($0.agents, agents), $0.reusingProcesses && reusing)

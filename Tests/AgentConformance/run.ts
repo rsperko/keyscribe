@@ -8,6 +8,7 @@ import { ClaudeDriver } from "./lib/claude.ts"
 import { CodexDriver } from "./lib/codex.ts"
 import type { AgentDriver } from "./lib/driver.ts"
 import { Instance } from "./lib/instance.ts"
+import { OpencodeDriver } from "./lib/opencode.ts"
 import { OmpDriver, PiDriver } from "./lib/pi.ts"
 import { UltimateDriver } from "./lib/ultimate.ts"
 import { failureBundle } from "./lib/artifacts.ts"
@@ -18,11 +19,12 @@ import { inputUnseen, voiceOverBlocks, voiceOverOn } from "./lib/preflight.ts"
 import { awayWindow, terminalHost } from "./lib/terminal.ts"
 import { shutDown, stopEach, until } from "./lib/util.ts"
 
-const drivers: Record<string, (name: string) => AgentDriver> = {
+const drivers: Record<string, (name: string, only: string[] | undefined) => AgentDriver> = {
   claude: (name) => new ClaudeDriver(name),
   pi: (name) => new PiDriver(name),
   omp: (name) => new OmpDriver(name),
   codex: (name) => new CodexDriver(name),
+  opencode: (name, only) => new OpencodeDriver(name, !only || only.some((id) => id === "D2" || id === "D14")),
   bb: (name) => new BBDriver(name),
   ultimate: (name) => new UltimateDriver(name),
 }
@@ -63,8 +65,8 @@ try {
   process.exit(1)
 }
 const binary = Instance.locate()
-const instance = new Instance(binary)
-const agent = drivers[agentKind]("kestrel")
+const agent = drivers[agentKind]("kestrel", only)
+const instance = new Instance(binary, agent.environment)
 const context: Context = {
   instance, agent, away, replyWait,
   clipboard: { set: (kind, value) => clipboard(kind, ...(value === undefined ? [] : [value])), keep: withClipboard },
@@ -118,8 +120,13 @@ try {
   if (probe.observesInput === undefined) throw new Error(`the test instance could not answer whether it sees input: ${probe.problem ?? JSON.stringify(probe)}`)
   await instance.quit()
   await agent.setUp()
-  const installed = instance.connector("install", agent.kind, agent.folder, agent.tool)
-  console.log(`install: ${installed.stdout.trim() || installed.stderr.trim()}`)
+  if (agent.hostOnly) {
+    instance.setHostEnabled(agent.kind, true)
+    console.log(`enabled: ${agent.kind}`)
+  } else {
+    const installed = instance.connector("install", agent.kind, agent.folder, agent.tool)
+    console.log(`install: ${installed.stdout.trim() || installed.stderr.trim()}`)
+  }
   await instance.launch()
   await agent.start()
   console.log(`conversation: ${agent.conversation} named ${agent.name}`)

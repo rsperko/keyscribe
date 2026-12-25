@@ -283,6 +283,12 @@ enum SourceInvariants {
             exempt: { $0.contains("/Integrations/") }
         ),
         SourceRule(
+            pattern: #"(?i)opencode"#,
+            allowed: ["Sources/KeyScribe/AgentIntegrations.swift": 1],
+            reason: "OpenCode lives in its own Integrations/Opencode/ folder. The composition root lists the hosts.",
+            own: SourceInvariants.integrationTool
+        ),
+        SourceRule(
             pattern: #"\bwriteResponse\(|AgentBridgeHTTP\.response\("#,
             allowed: [
                 "Sources/KeyScribe/Adapters/AgentBridgeServer.swift": 5,
@@ -366,6 +372,7 @@ enum SourceInvariants {
             allowed: [
                 "Sources/KeyScribe/Integrations/BB/BBHost.swift": 1,
                 "Sources/KeyScribe/Integrations/Codex/CodexHost.swift": 1,
+                "Sources/KeyScribe/Integrations/Opencode/OpencodeHost.swift": 1,
                 "Sources/KeyScribe/Integrations/Ultimate/UltimateHost.swift": 1,
                 "Sources/KeyScribe/HUD/HUDPreview.swift": 1,
                 "Sources/KeyScribeKit/Integrations/Claude/ClaudeRegistry.swift": 1,

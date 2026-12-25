@@ -628,7 +628,8 @@ your typed text went with it. In Claude Code, if the box changed or the conversa
 KeyScribe could press Return, the joined message stays in the box for you to send. A conversation that is not in
 front of you never gets text you left in its box sent along. In Claude Code, Pi and omp, KeyScribe says its prompt
 box already has text and sends nothing. In Ultimate, bb and Codex, whose box KeyScribe cannot see from behind, it
-sends what you said on its own and leaves your text where it was. Nothing is joined when your message or the typed text starts with `/` or `!`.
+sends what you said on its own and leaves your text where it was. In OpenCode, it does that even when the conversation
+is in front. Nothing is joined when your message or the typed text starts with `/` or `!`.
 
 ### Can “open” select a conversation in kitty or WezTerm?
 
@@ -799,6 +800,27 @@ reply aloud, or use **Read this reply aloud when done** in Ultimate's command pa
 extension's folder; Ultimate, its projects and its settings stay as they were. Ultimate's own voice input, read-aloud
 and narrator are separate from KeyScribe and can speak too; turn them off in Ultimate if you hear replies twice.
 
+### Can I talk to agents running in OpenCode?
+
+Yes, with OpenCode 2 or later. In **Settings ▸ Modes ▸ Agent ▸ Connections**, expand **OpenCode** and turn on
+**Reach conversations in OpenCode**. This installs nothing and doesn't change your OpenCode settings. Start
+OpenCode in a terminal as usual; a copy in standalone mode or connected to a separate server isn't listed.
+
+KeyScribe lists conversations shown in OpenCode terminals, conversations working or waiting on you, and ones you
+recently dictated to. To use a title OpenCode made for you, say the full title after “tell”, “ask” or “open”. If you
+set the title while connected, you can use it as the conversation's name. Renaming in KeyScribe also sets the title
+in OpenCode.
+
+Dictation starts work in an idle conversation or joins the turn already running. If you paste an image into the
+message, it goes with it. While a conversation waits for approval or an answer, OpenCode holds the message and
+adds it to the turn when you respond. KeyScribe never answers for you.
+
+With **Read Agent Replies Aloud** on, KeyScribe can read the reply to what you dictated and tell you when the
+conversation needs an approval or answer. It doesn't read replies to messages you typed in OpenCode. Dictation
+without a name goes to the conversation shown in the front terminal, and “open” can bring a terminal showing a
+named conversation forward. For either, **Terminal ▸ Window title** must be on in OpenCode. KeyScribe can't tell
+which conversation is shown if it shares its title with another one, or find one in a background tab.
+
 ### How do I rename a conversation?
 
 In the Agent mode, switch to the conversation, then say **“rename this conversation to”** and the new
@@ -909,8 +931,11 @@ its tool approvals, plan reviews and the questions its model asks, but not a dia
 that a prompt is open and what kind it is, and with an AI service chosen, what is known about it is sent to that service,
 after best-effort redaction, to say what it asks: the prompt's kind and title, the tool call it seems to be
 about (such as the command to approve, or a question and its options), and for Pi and omp the agent's last words before it
-asked. For Pi and omp, which tool call a prompt is about is a best guess; bb names it exactly. Codex reports the same way,
-with the tool and command an approval is for, or the question's text. Without a service you hear "Waiting for approval." or "Waiting for an answer." when the prompt's kind says which, and "Waiting for you." otherwise. For summaries, also choose one of your saved AI services. When a conversation you spoke to finishes, KeyScribe says the conversation's
+asked. For Pi and omp, which tool call a prompt is about is a best guess; bb names it exactly. Codex and OpenCode can
+report what an approval is for or the question's text; OpenCode can also include what the agent said before it asked.
+Without a service you hear "Waiting for approval." or "Waiting for an answer." when the prompt's kind says which,
+and "Waiting for you." otherwise. For summaries, also choose one of your saved AI services. When a conversation
+you spoke to finishes, KeyScribe says the conversation's
 name and a short summary of the agent's final reply: a longer reply goes to that service, after its
 best-effort redaction, to be summarized; a reply of a few words is read as it is without any service. When the reply
 came right after what you dictated and you have since moved on (a couple of minutes have passed, you dictated to
@@ -992,8 +1017,9 @@ shows "Reply will be reported." (or "Next reply will be reported.") on that conv
 In Claude Code the command runs while the agent works, and what it says is shown to you, not to the agent. In a bb
 thread, choose **Read this thread’s reply aloud** (or **Don’t read this thread’s reply aloud**) from the **+** menu
 beside the message box or from bb's command palette, where you can also give it a shortcut; it works the same way and
-shows its answer above the message box. Codex has no such command; ask in your own words, naming KeyScribe. A reply
-you asked for is never dropped in favor of a later reply from the same conversation.
+shows its answer above the message box. Codex has no such command; ask in your own words, naming KeyScribe.
+OpenCode can only read replies to dictation. A reply you asked for is never dropped in favor of a later reply from
+the same conversation.
 
 A request is kept in memory only: quitting KeyScribe, turning **Read Agent Replies Aloud** off or disconnecting the
 conversation drops it, and so does reloading the agent's plugins or extensions, for example after updating the

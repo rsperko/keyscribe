@@ -1723,6 +1723,60 @@ connectors) delivers dictated text to another program, so every rule above appli
   when a word of it starts with the thread id, so a session file name or path that contains the id,
   as an editor or browser shows it, is never that thread, while Codex in any terminal still is. Check `CodexHost` for Stop
   before documenting it for Codex.
+- **OpenCode is a host reached through its shared background service** (`OpencodeHost`, `OpencodeHTTP`, the
+  Kit's `Integrations/Opencode/`). OpenCode 2 runs one service per user that every `opencode` terminal window is a
+  client of; the first window starts it, it outlives the last one, and it registers its address, pid and password
+  in `service.json` in OpenCode's state folder (`XDG_STATE_HOME`, else `~/.local/state`). The app reads its own
+  environment, so a state folder moved with `XDG_STATE_HOME` only in the user's shell is not found. KeyScribe trusts that file
+  only for an address on this Mac and only while the process it names is `opencode serve --service` that started
+  no later than the file was written (`OpencodeHost.registered`), since a crashed service leaves the file behind
+  and nothing restarts it (measured with 2.3.2 on 2026-11-19: a clean stop deletes the file; a restart keeps the
+  port and password). It never starts or stops the service, never runs `opencode api`, which can start one, and
+  installs nothing into OpenCode. A `--standalone` or `--server` window has a server of its own and is not reached.
+  With no trusted service file, an installed `opencode` whose `--version` is older than
+  `OpencodeInstall.firstSupportedMajor` reads as too old (`OpencodeHost.tooOld`), not as not running; that is the one
+  command the host runs, and it does not start the service.
+  Its local requests use HTTP Basic auth as `opencode` with the file's password and do not follow redirects.
+  `OpencodeHost.callTimeout` limits silence on calls other than the event stream, not their total duration.
+- **OpenCode lists what a window shows, or what works, waits or was just dictated to.** OpenCode keeps every session
+  it ever had and has nothing like Codex's loaded list, so the scan reads the newest root, unarchived sessions and
+  keeps only those an `opencode` pane title shows, those `/api/session/active` names, those with a pending
+  permission or form, and those KeyScribe sent to within `OpencodeHost.recentDelivery`. A subagent session (one with
+  a `parentID`) is never listed. A pane title is `OC | <title>`, cut to 40 characters and `…`, and `OpenCode` on the
+  home page (`OpencodePaneTitle`); a title shared by sessions in the service's list names neither, even if only one
+  appears in KeyScribe. The TUI setting that turns
+  the window title off (`terminal.title` in `cli.json`) leaves the terminal showing the last title it set, so while
+  it is off no pane title is read (`OpencodeInstall.showsWindowTitle`). OpenCode generates most titles, and a
+  `session.renamed` event carries a `location` only when OpenCode generated the title (2.3.2, 2026-11-19), so a
+  title is a name only once the stream saw the user set it; every other title reaches its session only after a
+  verb (`shownInstead`). A rename writes the title with `PATCH /api/session/{id}`.
+- **OpenCode delivery is one prompt call that steers** (`OpencodeHost.deliver`). It posts the text with
+  `delivery: "steer"`, any image as a `file://` URI the service reads, and a message id KeyScribe chose
+  (`OpencodeMessages.messageId`), which OpenCode keeps as the message's id; the answer naming that id reads as
+  accepted, and `confirm` looks that message up, or finds it still in the session's inbox. OpenCode puts a steer
+  that arrives while a permission or question is open in the session's inbox and adds it to the same turn once the
+  user answers (measured with 2.3.2), so the hub holds nothing for an open prompt: the host answers
+  `queued` for the recipient's own prompt and `accepted` otherwise. A child asking in the background does not hold
+  a message to the parent. A prompt from the API is stored exactly as a typed one.
+- **OpenCode turns, replies and prompts come from its event stream** (`OpencodeTurns`). An allowed scan opens
+  `GET /api/event`; `watch` only registers a callback. Turning the host off closes the stream and drops its memory.
+  A stream that closes early waits until an ordinary scan after `HostDiscovery.fallbackInterval` from opening. The
+  stream task filters out deltas and tool output before handing events to the host. An execution's start begins a
+  turn and ends any different turn that was still being followed for the same session. A delivery into an
+  already-running turn whose start was missed names it by the delivery event instead. Its last `session.text.ended` is the reply, and `succeeded`, `interrupted` or `failed` ends only a known turn.
+  When the turn takes in KeyScribe's message, the host names that turn for the request (`AgentHostChange.delivered`). It remembers
+  the message before posting, since the stream can report it before the call answers. A timed-out send may be
+  confirmed by looking up its id, but the lookup alone doesn't name its turn. Other user messages report `typed`.
+  Each turn start, end and opened or closed prompt also reports the conversation's state without a new list.
+  `permission.asked` and `form.created` open a prompt (a question's first form field carries the text) and their
+  replies close it. A streamed prompt includes the turn's last text if seen; one read from the pending lists does
+  not. On connect, the host reads active sessions' parents, permissions and forms. A child's prompts appear under
+  the root conversation and stay there through the parent's own turns, until answered or that child ends. The
+  child's turn, text and inbox events do not belong to the parent.
+  After a gap, the host checks the active list and the newest idle timestamp, not reply text. A newer idle marker,
+  an inactive session or an unreadable answer ends the follow as disconnected, without a reply. A turn still running
+  keeps its ID but forgets pre-gap text. The buffered events then apply in order; an end without a known turn does
+  not complete a reply.
 - **A host's command line runs through `HostCLI.run`.** It starts only an absolute program, in its own
   process group, with content on standard input rather than in the arguments. Standard output (the only
   output parsed) and standard error are kept apart, each capped, and cut output is marked. A deadline or a

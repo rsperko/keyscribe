@@ -210,7 +210,7 @@ class VerificationTests(unittest.TestCase):
         plan = verification_plan(self.root, os.environ.copy(), "full")
         ids = {c.id for c in plan}
         self.assertTrue({"swift", "tools", "claude-connector", "pi-connector", "omp-connector", "bb-plugin", "codex-connector", "ultimate-connector"} <= ids)
-        self.assertTrue({f"live-{agent}" for agent in ["claude", "pi", "omp", "bb", "codex", "ultimate"]} <= ids)
+        self.assertTrue({f"live-{agent}" for agent in ["claude", "pi", "omp", "bb", "codex", "opencode", "ultimate"]} <= ids)
         self.assertTrue({"build", "ultimate-live", "ultimate-page", "ultimate-page-smoke"} <= ids)
         for check in plan:
             if check.id.startswith("live-") or check.id in {"ultimate-live", "ultimate-page", "ultimate-page-smoke"}:

@@ -43,7 +43,7 @@ struct TerminalTitleReader: Sendable {
     }
 
     static let outputOnly: Command = { argv in
-        let ran = ToolCLI.execute(argv, timeout: 3, includeErrors: false)
+        let ran = ToolCLI.execute(argv, timeout: 3, environment: SystemTerminalFacts.commandEnvironment, includeErrors: false)
         if case .exited(let status) = ran.end { return (status, ran.text) }
         return (-1, "")
     }

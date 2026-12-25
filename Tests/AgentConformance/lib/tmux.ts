@@ -22,6 +22,10 @@ export class Tmux {
     return this.tmux(["capture-pane", "-p", "-t", "agent"]).stdout
   }
 
+  paneTitle(): string {
+    return this.tmux(["display-message", "-p", "-t", "agent", "#{pane_title}"]).stdout.trim()
+  }
+
   cursorLine(): string {
     const row = this.tmux(["display-message", "-p", "-t", "agent", "#{cursor_y}"]).stdout.trim()
     if (!/^\d+$/.test(row)) return ""

@@ -109,6 +109,7 @@ LIVE_PREREQUISITES = {
     "claude": {"login": "claude", "commands": (("claude", "CLAUDE_BIN"),)},
     "omp": {"commands": (("omp", "OMP_BIN"),), "paths": (("omp login folder", "OMP_LOGIN_HOME", "~/.omp/agent", ""),)},
     "codex": {"login": "codex", "commands": (("codex", "CODEX_BIN"),)},
+    "opencode": {"commands": (("opencode", "OPENCODE_BIN"),)},
 }
 
 
@@ -125,7 +126,7 @@ def verification_plan(root, env, profile):
                           needs=tuple(check.id for check in plan)))
         for agent, reqs in LIVE_PREREQUISITES.items():
             plan.append(Check(f"live-{agent}", (ultimate_node if agent == "ultimate" else node, "Tests/AgentConformance/run.ts", "--agent", agent),
-                              timeout=1200, silence=240, lane="screen", needs=("build",), screen=True, cache=False, **reqs))
+                              timeout=1080 if agent == "opencode" else 1200, silence=240, lane="screen", needs=("build",), screen=True, cache=False, **reqs))
         plan.extend([
             Check("ultimate-live", (ultimate_node, "Tests/UltimateConnector/e2e/live.ts"),
                   timeout=600, silence=180, lane="screen", needs=("build",), cache=False,

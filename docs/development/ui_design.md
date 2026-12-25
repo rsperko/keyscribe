@@ -486,7 +486,7 @@ deliberate name for one conversation beats a place that can hold several. The sa
 other places a conversation can run in, closest first: a tmux window the user renamed and a tmux session
 the user named (only while tmux shows its status line, and a window name only while tmux does not let
 programs rename windows), a Zellij tab the user renamed (a Zellij pane title follows the program's own
-title, so it is not a name), a bb thread's title as bb shows it, a Codex conversation's title, an Ultimate
+title, so it is not a name), a bb thread's title as bb shows it, a Codex conversation's title, a user-set OpenCode title, an Ultimate
 standing agent's handle or a title the user gave an Ultimate conversation (never one Ultimate generated; an untitled
 Ultimate branch is called `ultimate` and the number Ultimate shows, `ultimate 61` for #61, which stays one of its
 other names once it has a title, and a number after `ultimate` that names no listed conversation holds; its current sidebar title
@@ -918,7 +918,10 @@ have no button. Any other bb page that shows no thread, such as its settings, ha
 conversation is in front when the terminal pane of the `codex` process whose title holds its thread id is in front,
 as for other agents, or, in a terminal whose pane titles cannot be read, when the focused window's title holds the
 start of exactly one listed Codex thread id; the `thread-id` item the plugin's install adds to Codex's terminal title
-puts it there. Being in front also means its reply is not read aloud while you look
+puts it there. An OpenCode conversation is in front when the terminal pane of an `opencode` process whose title is
+`OC | ` and that conversation's title is in front, or, in a terminal whose pane titles cannot be read, when the focused
+window's title is; never while OpenCode's window title setting is off, for a tab that isn't the one shown, or for a title
+two conversations from the service's list share, even if only one appears in the app. Being in front also means its reply is not read aloud while you look
 at it, as for a terminal. Unknown, no terminal in front, a different app or window, or a
 front view that could belong to another session leaves the take with nothing focused. Recording still
 starts, since the take may name a conversation or be a command that needs none. The read runs beside the
@@ -2688,8 +2691,10 @@ plugin clears it when it is answered or the turn ends, and the
 thread then reads as working; a clear
 that was lost never outlives the turn. A Codex
 conversation's prompt comes from the plugin's hooks: a permission request as a confirm naming its tool and command,
-and the plan-mode question tool as a select titled with its first question; no last words are sent. A Pi prompt, and a
-bb thread's, shows in the session list as a dialog. Each is spoken once when the state begins; a notice whose state ends (the
+and the plan-mode question tool as a select titled with its first question; no last words are sent. An OpenCode
+prompt comes from its service: an approval names what it is for, a question uses its text, and the agent's last
+words are included if the app saw them. OpenCode can announce a subagent's prompt that was already open when you
+dictated, because the conversation is still waiting on you. A waiting prompt shows in the conversation list as a dialog. Each is spoken once when the state begins; a notice whose state ends (the
 approval was given, the connector or the conversation came back, the turn finished) before it is audible is withdrawn rather than
 played late, even while the voice is still preparing it, and a finished turn's summary replaces it. A new
 notice supersedes an earlier turn's summary still being made for that conversation. A
@@ -2807,7 +2812,7 @@ install adds the `thread-id` item to the home's terminal title. Its row reads
 `/hooks`, and the action is **Check Again**, never Repair, since only the user can grant that trust and reinstalling
 does not; startup upkeep leaves such a row alone. It reads broken, with the reason, while the title
 item the install added is missing (**Update** puts it back; nothing else does), or while `config.toml` cannot be
-read; Codex's app server not running reads as that, never as no conversations. The host is on exactly while any of
+read; Codex's app server not running reads as that, never as no conversations. A host with a connector is on exactly while any of
 its setups is enrolled; its id in `agents.hosts` is ignored. **Install…** shows the connector consent sheet in its host form (**Connect {host}?**, what the host
 integration does, that it installs the plugin and keeps it up to date, and that uninstalling stops all of it);
 **Connect {host}** turns the host on and installs, and Cancel leaves it off. While the host is off, a caption under
@@ -2817,9 +2822,11 @@ leaves the host on and reads **Not installed** with **Reinstall**, which install
 Uninstall stays offered for any enrolled setup. A plugin the host reports as
 installed but failing reads **Not working**, with the host's reason as an `IssueText` and a **Repair** action that
 installs the current files again; Uninstall stays offered. A host without its own connector has one `SettingRow`
-switch inside its expanded row instead, **Reach conversations in {host}**, off by default. Its caption says what the user says is sent to the host's conversations
-through the host's own command, and that {appName} runs nothing of the host's until the switch is on. Turning it off removes the host's conversations from the list on
-the next scan. While the host is on, a reason the host's list is missing (the tool isn't installed or isn't
+switch inside its expanded row instead, **Reach conversations in {host}**, off by default. Its caption is “Sends what
+you say to {host}’s conversations through {host} itself. {appName} doesn’t contact {host} until this is on.” Turning
+it off closes its event stream immediately and removes its conversations on the next scan. OpenCode has nothing to install;
+its row says if OpenCode isn't installed, is too old, isn't running, or didn't answer. The header may still say
+“No conversations open.” While the host is on, a reason the host's list is missing (the tool isn't installed or isn't
 open, no app is known to use one of bb's data folders — “Open the copy of bb that uses ~/.bb-work to reach its threads. If it’s
 already open, {appName} can’t tell that it uses this folder.” — or its list couldn't be read) stays visible below its header as an advisory `IssueText` that says what to do next,
 whether or not other conversations are listed. A host with several copies names the copy each problem belongs to, and a closed
