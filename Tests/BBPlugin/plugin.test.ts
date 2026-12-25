@@ -1,9 +1,10 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
+import { connectionContract } from "../AgentConformance/lib/connection-contract.ts"
 import { focusConnectionContract } from "../AgentConformance/lib/focus-contract.ts"
 import { ComposerAnswers, acceptedInEndedTurn, optional, commandAnswer, composeInto, keyscribe, promptDigest, readAloudReply, rowLabel, spokenMentions, shownThread, waitingFor, type Bb, type Composed, type Host } from "../../Sources/KeyScribe/Resources/BBPlugin/keyscribe.ts"
 
-type Request = { path: string; body: any; auth: string; answer: (status: number, text?: string) => void; fail: (message: string) => void; settled: boolean; cancelled: boolean }
+type Request = { at: number; path: string; body: any; auth: string; answer: (status: number, text?: string) => void; fail: (message: string) => void; settled: boolean; cancelled: boolean }
 
 function harness(options: { threads?: { id: string; status: string }[]; history?: Record<string, string[]>; inputs?: Record<string, string[] | null>; ready?: boolean } = {}) {
   const at = 5_000
@@ -73,7 +74,7 @@ function harness(options: { threads?: { id: string; status: string }[]; history?
       let reject: (error: Error) => void = () => {}
       const response = new Promise<{ status: number; ok: boolean; text: string }>((r, j) => { resolve = r; reject = j })
       const request: Request = {
-        path, body: JSON.parse(body), auth: token, settled: false, cancelled: false,
+        at: now, path, body: JSON.parse(body), auth: token, settled: false, cancelled: false,
         fail: (message) => {
           if (request.settled) return
           request.settled = true
@@ -130,7 +131,7 @@ function harness(options: { threads?: { id: string; status: string }[]; history?
   }
   return {
     bb, host, files, requests, open, sent, emit, settle, advance, answerHellos, answerEvents, timers, logs, configuration, watchers, appStarted,
-    interactions, checked, labelChanges: () => labelChanges,
+    get now() { return now }, interactions, checked, labelChanges: () => labelChanges,
     composes, composing, asks,
   }
 }
@@ -159,6 +160,43 @@ focusConnectionContract("bb", async () => {
     stop: plugin.stop,
   }
 })
+
+connectionContract("bb", () => {
+  const h = harness()
+  const compose = h.bb.compose
+  let release: (() => void) | undefined
+  let holding = false
+  h.bb.compose = async (...args) => {
+    if (holding) await new Promise<void>(resolve => { release = resolve })
+    return compose(...args)
+  }
+  const plugin = keyscribe(h.bb, h.host, ["/p/keyscribe.json"])
+  const thread = { id: "thr_a" }
+  return {
+    session: session(thread.id), token: "secret", installation: "I9", requests: h.requests,
+    start: async () => { plugin.window({ window: "w1", focused: true, thread: thread.id }); await h.settle() },
+    stop: plugin.stop, now: () => h.now, advance: h.advance,
+    relaunch: async launch => {
+      h.files["/s/ready.json"] = JSON.stringify({ launch, protocol: 3 })
+      await h.appStarted()
+    },
+    deliver: async commands => { h.open("poll")[0].answer(200, JSON.stringify(commands)); await h.settle() },
+    deliveries: () => h.composes.length,
+    holdSubmission: async () => {
+      holding = true
+      return async () => { assert.ok(release, "the host did not receive a submission"); release(); await h.settle() }
+    },
+    acceptDictation: async () => { await h.settle() },
+    beginTurn: () => h.emit("thread.active", { thread: { ...thread, status: "active" } }),
+    openPrompt: async title => {
+      h.interactions.i1 = "pending"
+      await h.emit("interaction.pending", { thread, interaction: {
+        id: "i1", status: "pending", payload: { kind: "approval", subject: { kind: "command", command: "choose" }, reason: title },
+      } })
+    },
+    finishTurn: reply => h.emit("thread.idle", { thread: { ...thread, status: "idle" }, lastAssistantText: reply }),
+  }
+}, ["deadline", "lostEvent", "duplicate", "wrongSession", "receipt"])
 
 test("says hello for every thread under its conversation key with what it knows, then one poll serves them all", async () => {
   const h = harness()

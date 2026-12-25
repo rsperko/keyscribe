@@ -49,12 +49,15 @@ export type ConnectionFixture = {
   beginTurn: () => Promise<void>
   openPrompt: (title: string) => Promise<void>
   finishTurn: (reply: string) => Promise<void>
-  holdSubmission: () => Promise<void>
+  holdSubmission: () => Promise<() => Promise<void>>
 }
 
 const hellos = (f: ConnectionFixture) => f.requests.filter(r => r.path === "/event" && r.body.op === "hello" && r.body.session === f.session)
 const polls = (f: ConnectionFixture) => f.requests.filter(r => r.path === "/poll" && !r.settled)
 const events = (f: ConnectionFixture, op: string) => f.requests.filter(r => r.path === "/event" && r.body.op === op)
+const failHellos = (f: ConnectionFixture) => {
+  for (const r of f.requests.filter(r => r.path === "/event" && r.body.op === "hello" && !r.settled)) r.fail("connect ECONNREFUSED")
+}
 const submit = (f: ConnectionFixture, expectedSession = f.session): Command => ({
   op: "submit", id: "dictation", expectedSession, expiresAt: f.now() + 8_000, text: "run the tests", merge: true,
 })
@@ -106,9 +109,9 @@ const cases = {
     const [first] = hellos(f)
     const second = await retry(f, first)
     assert.equal(first.cancelled, true)
-    second.fail("connect ECONNREFUSED")
+    failHellos(f)
     const third = await retry(f, second)
-    third.fail("connect ECONNREFUSED")
+    failHellos(f)
     const fourth = await retry(f, third)
     assert.ok(fourth.at - third.at > third.at - second.at, "the retry wait did not grow")
     await answerEvents(f)
@@ -118,10 +121,10 @@ const cases = {
     await f.start()
     let [hello] = hellos(f)
     for (let i = 0; i < 2; i++) {
-      hello.fail("connect ECONNREFUSED")
+      failHellos(f)
       hello = await retry(f, hello)
     }
-    hello.fail("connect ECONNREFUSED")
+    failHellos(f)
     await f.advance(0)
     await f.relaunch("L2")
     assert.equal(hellos(f).length, 4)
@@ -132,7 +135,8 @@ const cases = {
     await f.start()
     for (const status of [403, 426]) {
       const count = hellos(f).length
-      hellos(f).at(-1)!.answer(status)
+      for (const r of f.requests.filter(r => r.body.op === "hello" && !r.settled)) r.answer(status)
+      await f.advance(0)
       await f.advance(120_000)
       assert.equal(hellos(f).length, count, `hello retried after HTTP ${status}`)
       assert.equal(polls(f).length, 0)
@@ -167,7 +171,7 @@ const cases = {
   }],
   lostEvent: ["a lost event reconnects without acting on a pending old command", async f => {
     await connect(f)
-    await f.holdSubmission()
+    const release = await f.holdSubmission()
     await f.deliver([submit(f)])
     await answerEvents(f)
     await f.beginTurn()
@@ -181,7 +185,7 @@ const cases = {
     const [hello] = hellos(f)
     if (hellos(f).length === 1) await retry(f, hello)
     await answerEvents(f)
-    await f.advance(6_000)
+    await release()
     assert.equal(polls(f).length, 1)
     assert.notEqual(polls(f)[0], oldPoll)
     assert.equal(f.deliveries(), 0)
@@ -207,6 +211,7 @@ const cases = {
     await answerEvents(f)
     assert.equal(events(f, "turnComplete").length, count)
     assert.equal(events(f, "turnStarted").length, 0)
+    assert.equal(events(f, "waiting").length, 0)
     await f.deliver([{ op: "admit", id: "admit", expectedSession: f.session }])
     await answerEvents(f)
     assert.equal(hellos(f).length, 2)

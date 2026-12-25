@@ -1,6 +1,7 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 import { setImmediate as settle } from "node:timers/promises"
+import { connectionContract } from "../AgentConformance/lib/connection-contract.ts"
 import { focusConnectionContract } from "../AgentConformance/lib/focus-contract.ts"
 import {
   automatedBrowser, joined, keyscribe, namedByUser, promptDigest, readAloudReply, readAloudToolName, readDeadline, readLongest, readWithin,
@@ -8,7 +9,7 @@ import {
   type Host, type Image, type Summary, type Ultimate,
 } from "../../Sources/KeyScribe/Resources/UltimateConnector/keyscribe.ts"
 
-type Request = { path: string; body: any; answer: (status: number, text?: string) => void; fail: (message: string) => void; settled: boolean }
+type Request = { at: number; auth: string; cancelled: boolean; path: string; body: any; answer: (status: number, text?: string) => void; fail: (message: string) => void; settled: boolean }
 const home = "/u/.ultimate/projects/app-1234"
 const session = (id: number) => `${id}@${home}`
 
@@ -24,6 +25,7 @@ async function waitFor(outcome: string, observed: () => unknown) {
 function harness(options: {
   conversations?: Summary[]; ready?: boolean; holdShown?: boolean; watches?: boolean; acks?: boolean; holdReadyRead?: boolean
   eventStatus?: (op: string) => number
+  manualEvents?: boolean
   submit?: (id: number, text: string, images: Image[], requestId: string, stillWanted: () => boolean) => Promise<number | null>
 } = {}) {
   const requests: Request[] = []
@@ -88,12 +90,12 @@ function harness(options: {
         if (index >= 0) timers.splice(index, 1)
       }
     },
-    post: (_socket, path, body) => {
+    post: (_socket, path, body, auth) => {
       let resolve: (r: { status: number; ok: boolean; text: string }) => void = () => {}
       let reject: (error: Error) => void = () => {}
       const response = new Promise<{ status: number; ok: boolean; text: string }>((r, j) => { resolve = r; reject = j })
       const request: Request = {
-        path, body: JSON.parse(body), settled: false,
+        at: now, auth, path, body: JSON.parse(body), settled: false, cancelled: false,
         fail: (message) => {
           if (request.settled) return
           request.settled = true
@@ -106,10 +108,10 @@ function harness(options: {
         },
       }
       requests.push(request)
-      if (path === "/event" && request.body.op !== "hello" && request.body.op !== "notify" && !(options.holdShown && request.body.op === "shown")) {
+      if (!options.manualEvents && path === "/event" && request.body.op !== "hello" && request.body.op !== "notify" && !(options.holdShown && request.body.op === "shown")) {
         request.answer(options.eventStatus?.(request.body.op) ?? 200, "{}")
       }
-      return { response, cancel: () => request.fail("cancelled") }
+      return { response, cancel: () => { if (!request.settled) request.cancelled = true; request.fail("cancelled") } }
     },
     random: () => "rnd",
     log: (message) => { logs.push(message) },
@@ -172,6 +174,55 @@ focusConnectionContract("Ultimate", async () => {
     stop: h.connector.stop,
   }
 })
+
+connectionContract("Ultimate", () => {
+  const id = 61
+  const sent: { text: string; request: string; submission: number }[] = []
+  let serial = 0
+  let release: (() => void) | undefined
+  let holding = false
+  const h = harness({ watches: true, manualEvents: true, submit: async (_id, text, _images, request, stillWanted) => {
+    if (holding) await new Promise<void>(resolve => { release = resolve })
+    if (!stillWanted()) return null
+    const submission = ++serial
+    sent.push({ text, request, submission })
+    return submission
+  } })
+  const changeBusy = async (busy: boolean) => {
+    h.state.conversations.find(c => c.id === id)!.busy = busy
+    h.connector.changed()
+    await settle()
+  }
+  return {
+    session: session(id), token: "secret", installation: "I1", requests: h.requests,
+    start: async () => { await settle() }, stop: h.connector.stop, now: () => h.now, advance: h.advance,
+    relaunch: async launch => {
+      h.files["/s/ready.json"] = JSON.stringify({ launch, protocol: 3 })
+      h.watching[0]?.fn()
+      await settle()
+    },
+    deliver: async commands => { h.poll()!.answer(200, JSON.stringify(commands)); await settle() },
+    deliveries: () => sent.length,
+    holdSubmission: async () => {
+      holding = true
+      return async () => { assert.ok(release, "the host did not receive a submission"); release(); await settle() }
+    },
+    acceptDictation: async () => {
+      const { text, request, submission } = sent.at(-1)!
+      const entry = 100 + submission
+      h.connector.placed(submission, entry, request)
+      h.connector.input(id, entry, "pi.user", text)
+      await changeBusy(true)
+    },
+    beginTurn: () => changeBusy(true),
+    openPrompt: async title => { h.connector.waiting(new Map([[id, waitingFor("", [{ text: title }])]])); await settle() },
+    finishTurn: async reply => {
+      h.connector.waiting(new Map())
+      h.connector.replied(id, reply, "stop")
+      await changeBusy(false)
+    },
+  }
+}, ["deadline", "lostEvent", "duplicate", "wrongSession", "receipt"])
 
 test("each conversation Ultimate lists says hello under its project home, with only a name the user gave", async () => {
   const h = harness()
