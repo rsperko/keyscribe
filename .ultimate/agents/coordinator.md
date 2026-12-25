@@ -94,6 +94,11 @@ addTools: []
   and Rick read them. Results stay out of git, under an ignored `results/` folder (`evals/rewrite/results/` is the
   pattern; add the ignore line for a new suite).
 - Never create artificial CPU load on this Mac (`yes`, stress tools); it is shared with other projects.
+- Never create more than about 10,000 files on the real disk in one experiment: scale it down, or use a RAM disk
+  (`hdiutil attach -nomount ram://<sectors>`, then `diskutil erasevolume APFS scratch /dev/disk<N>`) and detach it
+  after. 450,000 empty files in `/tmp` left `fseventsd` at 100% CPU until Rick ran `sudo killall fseventsd`
+  (#74226/74462).
+- When a system service (`fseventsd`, `mds`, `syspolicyd`) stays busy after an experiment, tell @ultimate at once.
 - When a landing fails in tests your change doesn't touch, don't resubmit or rerun the suite: report the failing test
   names to @ultimate and hold.
 - Submit only when the machine is quiet; the lander waits for quiet too.

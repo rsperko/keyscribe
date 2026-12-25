@@ -40,6 +40,14 @@ Never add code comments; `make check-diff` rejects them.
   Results stay out of git, under an ignored `results/` folder (`evals/rewrite/results/` is the pattern; add the
   ignore line for a new suite).
 
+## Experiments on Rick's Mac
+
+- Never create more than about 10,000 files on the real disk in one experiment: scale it down, or use a RAM disk
+  (`hdiutil attach -nomount ram://<sectors>`, then `diskutil erasevolume APFS scratch /dev/disk<N>`) and detach it
+  after. 450,000 empty files in `/tmp` left `fseventsd` at 100% CPU until Rick ran `sudo killall fseventsd`
+  (#74226/74462).
+- When a system service (`fseventsd`, `mds`, `syspolicyd`) stays busy after an experiment, stop and report it at once.
+
 ## Tests on a locked screen
 
 - Never wait for Rick's screen to unlock. Since `cd670dc`, `make test` on a locked screen skips the HUD
