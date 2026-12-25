@@ -312,7 +312,7 @@ export const exercises: Exercise[] = [
   },
   {
     id: "D2",
-    title: "A take while the agent works reaches the running turn, or waits for it as the agent declares, is followed, and the reply read is its last answer",
+    title: "A take while the agent works reaches the running turn, or waits for it as the agent declares, is followed, and only its answer to the take is read",
     async run(context) {
       const { instance, agent } = context
       const gate = mkdtempSync(join(agent.project, ".ks-busy-"))
@@ -324,15 +324,18 @@ export const exercises: Exercise[] = [
       try {
         if (agent.window) await lookAway(context)
         const since = (await agent.messages()).length
+        const readSince = agent.busyFollowUp ? instance.ledger().length : 0
+        const knownHistory = agent.busyFollowUp ? new Set(instance.records().map((entry) => entry.id)) : undefined
         const first = take(context, `tell ${agent.name} ${working}`)
         check(first.ok && agent.owns(first.conversation), `the first take went to ${first.conversation}: ${show(first)}`)
         await until("the agent running the first take's command", async () => (existsSync(started) ? true : undefined), 90, 250)
         spawn("/bin/sh", ["-c", `sleep ${context.holdSeconds ?? 15}; touch '${release}'`], { detached: true, stdio: "ignore" }).unref()
-        const result = take(context, `tell ${agent.name} ${later}`, { waitReply: context.replyWait + 30 })
+        const said = `tell ${agent.name} ${later}`
+        const result = take(context, said, { waitReply: context.replyWait + 30 })
         check(result.ok && agent.owns(result.conversation), `the take while busy went to ${result.conversation}: ${show(result)}`)
         await agent.idle(context.replyWait + 30)
         await withoutDoubt(context, `tell ${agent.name} ${working}`, first)
-        await withoutDoubt(context, `tell ${agent.name} ${later}`, result)
+        await withoutDoubt(context, said, result)
         const fresh = (await agent.messages()).slice(since)
         check(users(fresh, working).length === 1 && users(fresh, later).length === 1, "the agent did not record each take once")
         const asked = fresh.indexOf(users(fresh, working)[0])
@@ -344,6 +347,27 @@ export const exercises: Exercise[] = [
           check(steered > ended, "the take while busy reached the agent before the running turn ended, though the agent declares it waits")
         } else {
           check(steered < ended, "the take while busy reached the agent only after the running turn had ended")
+        }
+        if (agent.busyFollowUp) {
+          const joined = fresh[steered].turn
+          check(joined && fresh[ended].turn === joined && fresh[asked].turn === joined, "the take did not join the recorded running turn")
+          const answer = fresh.slice(steered, ended).findLast((message) => message.role === "agent" && message.turn === joined)
+          check(answer && /cherry/i.test(answer.text), `the agent did not follow the take while busy: its answer was ${JSON.stringify(answer?.text)}`)
+          check(result.reply?.kind === "answer" && result.reply.sha256 === sha256(answer!.text), `the reply read is not the answer from the joined run: ${show(result)}`)
+          await until("the agent's own follow-up to the background command to finish without a new user message", async () => {
+            const after = (await agent.messages()).slice(since + ended + 1)
+            check(!after.some((message) => message.role === "user"), "the follow-up was prompted by another user message")
+            const last = after.at(-1)
+            return last?.role === "ended" && last.turn !== undefined && last.turn !== joined
+              && after.some((message) => message.role === "agent" && message.turn === last.turn) ? true : undefined
+          }, context.replyWait + 30)
+          const outcome = await replyOutcome(context, said, result)
+          check(outcome.read, `the answer to the busy take was not read: ${outcome.reason}`)
+          const reads = instance.ledger().slice(readSince).filter((line) => line.read)
+          check(reads.length === 1 && reads[0].request === result.request, "the read ledger does not show just the answer to the busy take")
+          const standalone = instance.records().some((entry) => !knownHistory!.has(entry.id) && entry.heard === "" && entry.result === "" && entry.spoken_reply)
+          check(!standalone, "History recorded a standalone read of the follow-up")
+          return
         }
         const last = fresh.filter((message) => message.role === "agent").at(-1)
         check(last && /cherry/i.test(last.text), `the agent did not follow the take while busy: its last answer was ${JSON.stringify(last?.text)}`)
@@ -514,6 +538,67 @@ export const exercises: Exercise[] = [
       const result = instance.take(`go to ${agent.name}`)
       check(result.ok && agent.owns(result.conversation), `go to did not reach the conversation: ${show(result)}`)
       await until("the conversation in front of its app", async () => ((await agent.window!.look()).focused ? true : undefined), 15, 500)
+    },
+  },
+  {
+    id: "N15",
+    title: "Renaming the conversation in KeyScribe changes the agent's own title and name used for delivery",
+    applies: (agent) => agent.window !== undefined && agent.title !== undefined,
+    async run(context) {
+      const { instance, agent } = context
+      await bringForward(context)
+      const rename = async (name: string) => {
+        const result = instance.take(`rename this conversation to ${name}`)
+        check(result.ok && agent.owns(result.conversation), `the rename did not reach the conversation: ${show(result)}`)
+        await until(`the agent's own title to become ${name}`, () => agent.title!() === name ? true : undefined, 15)
+      }
+      check(agent.title!() === agent.name, "the agent's conversation does not have its setup name")
+      const renamed = "merlin"
+      try {
+        await rename(renamed)
+        await deliverAndRead(context, "Reply with only the word ash.", { said: `tell ${renamed} Reply with only the word ash.` })
+      } finally {
+        await rename(agent.name)
+      }
+    },
+  },
+  {
+    id: "N16",
+    title: "In one window, unnamed takes go to the shown conversation, a named take goes behind, and open switches which one shows",
+    applies: (agent) => agent.window?.second !== undefined,
+    async run(context) {
+      const { instance, agent } = context
+      await bringForward(context)
+      const second = await agent.window!.second!()
+      check(!agent.owns(second.conversation), "the second conversation has the first conversation's id")
+      await until(`the app to know the second conversation as ${second.name}`, () => {
+        const status = instance.take(`check on ${second.name}`)
+        return status.ok && second.owns(status.conversation) ? true : undefined
+      }, 30)
+      const send = async (said: string, body: string, target: typeof agent | typeof second, other: typeof agent | typeof second) => {
+        const since = (await target.messages()).length
+        const before = (await other.messages()).length
+        const result = take(context, said, { waitReply: context.replyWait })
+        check(result.ok && result.receiptKind === "sent" && target.owns(result.conversation), `the take did not go to ${target.name}: ${show(result)}`)
+        await target.idle(context.replyWait)
+        check(users((await target.messages()).slice(since), body).length === 1, `${target.name} did not record exactly one "${body}"`)
+        check(users((await other.messages()).slice(before), body).length === 0, `${other.name} also recorded "${body}"`)
+        await withoutDoubt(context, said, result)
+      }
+      check(second.shown() && !(await agent.window!.look()).thread, "the second conversation is not the one showing")
+      const front = "Reply with only the word acorn."
+      await send(front, front, second, agent)
+      const behind = "Reply with only the word alder."
+      await send(`tell ${agent.name} ${behind}`, behind, agent, second)
+      check(second.shown() && !(await agent.window!.look()).thread, "the named take switched away from the second conversation")
+      const opened = instance.take(`open ${agent.name}`)
+      check(opened.ok, `open did not succeed: ${show(opened)}`)
+      await until(`the first conversation ${agent.name} focused and showing again`, async () => {
+        const view = await agent.window!.look()
+        return view.thread && view.focused && !second.shown() ? true : undefined
+      }, 15)
+      const restored = "Reply with only the word spruce."
+      await send(restored, restored, agent, second)
     },
   },
   {

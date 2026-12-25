@@ -123,6 +123,7 @@ agent in a scratch project folder called `kestrel`, which is the name the exerci
 | Pi | `auth.json` and `models.json` copied from `~/.pi/agent` (or `PI_LOGIN_HOME`), plus your default model | `PI_MODEL`, `PI_BIN` |
 | omp | `config.yml`, `models.yml` and a backup of `agent.db` from `~/.omp/agent` (or `OMP_LOGIN_HOME`) | `OMP_BIN`, `SQLITE_BIN` |
 | Codex | `auth.json` copied from `~/.codex` (or `CODEX_AUTH_HOME`), and the provider its `config.toml` chooses (`model_provider` and that provider's table, read with Python 3.11 or later, `PYTHON_BIN`), so a provider with its own auth command works without `auth.json`. KeyScribe reaches Codex only through its shared app server, so a Codex that starts none fails setup saying so | `CODEX_MODEL`, `CODEX_BIN` |
+| GitHub Copilot CLI | Your Copilot sign-in from macOS Keychain; the driver copies no login files. No sign-in for the scripted model | `COPILOT_MODEL` (default `claude-haiku-5.5`), `COPILOT_BIN`, `COPILOT_FAKE_MODEL=1` |
 | OpenCode | No login for the default free model, which has a daily limit; `OPENCODE_CONFIG_FILE` can supply the `providers` from an OpenCode 2 `opencode.json` | `OPENCODE_MODEL` (default `opencode/big-pickle`), `OPENCODE_BIN` |
 | bb | a second copy of `bb.app` (`BB_APP`), cloned into the scratch folder so it runs from a location of its own as a separate copy of bb does, and started on a scratch data folder, its own ports and its own Electron profile (bb runs one copy per profile, so without one it quits at once beside yours). The driver marks bb's first-run setup guide done, as for a scratch Ultimate home, since the guide covers the window. The run stops it with SIGKILL, never a quit, and keeps killing every process whose arguments or environment name its scratch folder until none is left, because a packaged bb installs a downloaded update into its app when it quits, and that app is yours; its threads run on Codex with a copy of your Codex login (`CODEX_AUTH_HOME`) in a scratch `CODEX_HOME`, and its Pi folder is scratch too, so nothing the scratch copy runs is recorded in your own Codex or omp history | `BB_MODEL` (default `gpt-6-luna`), `BB_APP` |
 | Ultimate | your Pi login, which Ultimate shares | `ULTIMATE_MODEL`, `ULTIMATE_BIN` |
@@ -131,6 +132,33 @@ A terminal agent runs in a private tmux server (`TMUX_BIN` names tmux), started 
 driver answers the screens a fresh setup shows (trust this folder, review hooks, an update notice) the way a person
 would. A screen it does not know fails setup with that screen in the failure bundle. If the agent drops the first
 Return while it loads, the driver presses Return again while the words are still in its prompt.
+
+Copilot uses scratch home and cache folders with auto-update off. The driver trusts only its scratch project and
+chooses the extension launch prompt's always-allow-in-any-folder option in that scratch home, so subsequent
+conversations in the same CLI process load the connector. It pre-allows the shell tool only when the run includes
+a shell exercise (D2, D12 or D14). The home audit excludes Copilot's `config.json`, which a normal Copilot run can
+rewrite, but still checks its settings, permission and MCP config, hooks and extensions.
+
+```sh
+COPILOT_FAKE_MODEL=1 make test-agents AGENT=copilot
+COPILOT_MODEL=claude-haiku-5.5 make test-agents AGENT=copilot
+COPILOT_FAKE_MODEL=1 make test-agents AGENT=copilot ONLY=D2,D14,N15,N16 FAIL_FAST=1
+```
+
+The scripted model lives on a random loopback port, runs Copilot offline, and needs no account or credits. It can
+run every applicable exercise, including the shell and interrupt cases; it does not verify that a real model follows
+the requests or can understand a picture. I2 checks delivery of the image path, not recognition of the image. The
+real model run checks the actual Copilot service and spends credits. N6/N7 (app-specific addresses), N10 (reopening
+a closed window), D15 (automated browser pages), R7 (in-turn host note) and C1 (independent server restart) do not
+apply to this driver with either model.
+
+Copilot's log saves model-round `assistant.turn_end` events, not the SDK's ephemeral `assistant.idle` or
+`session.idle`. The driver counts the end of a round whose last assistant message requested no tools, or an
+aborted round, as the end of the run. That is not a general idle signal: an empty or failed round with no
+matching final message or abort may time out, and a tool-free round can end while a background command is still
+running. D2 waits for the command's later unprompted answer separately, checks that the joined run answered the
+take, and checks for extra reads both in the request-scoped read ledger and in the standalone replies History
+records for reads without a request.
 
 OpenCode and the test instance share scratch XDG folders. Its background service uses a private port,
 and the driver stops it as well as the TUI. KeyScribe installs nothing in OpenCode; the run switches the
@@ -167,10 +195,13 @@ window its app can open again on its own (`reopens`, bb) runs the exercise for o
 also declares what its agent does with a take named to it while it is behind and its box holds a draft
 (`takeBehindDraft`): keeps it, saying so, or sends it alone; and what it does with a take while it is in front and
 its box holds a draft (`takeInFrontOfDraft`): sends the two joined, or sends the take alone and leaves the draft
-(Codex and OpenCode, whose boxes KeyScribe cannot add to). D10 fails when the agent does the other. A driver
+(Codex, OpenCode and Copilot, whose boxes KeyScribe cannot add to). D10 fails when the agent does the other. A driver
 declares what its agent does with a take sent while it works (`busyTake`): it joins the running turn (the default),
 or it waits for that turn to end and the app says it is queued (Claude Code, which offers a plugin no way to add the
-user's own words to a running turn). D2 checks the declared one, and that the agent's last answer follows the take. A window
+user's own words to a running turn). D2 checks the declared one, and that the agent's last answer follows the
+take, unless it declares a separate unprompted answer after the busy take (`busyFollowUp`, Copilot). A window that holds multiple conversations offers
+`second`; N16 checks routing to the one showing, by name to the one behind, and after switching with Open. N15
+checks an in-app rename against the agent's own saved title when the driver exposes it. A window
 that can open a second page of its app in a browser driven by automation offers `openAutomated`, once for each signal
 the connector reads (`automatedKinds`): Ultimate's is a headless Chrome on a scratch profile showing another
 conversation in a tab detached from Ultimate's shared view, so opening it never changes what the page on screen shows
@@ -188,7 +219,7 @@ finished) offers `noteFromHost`, which R7 uses. One whose app can be
 made unreachable offers `server` to stop and start it (bb: its server is killed, then the scratch copy is started
 again on the same folder and ports; OpenCode: its scratch service restarts while the TUI stays open, and the driver holds its port in between, since an open TUI starts a stopped service again within seconds; Ultimate: its
 server is stopped and started again on the same port and project). One whose running turn the user can stop offers
-`interrupt` (Escape in a terminal agent, twice in OpenCode). bb's scratch threads run on a small model at a low
+`interrupt` (Escape in a terminal agent, twice in OpenCode and Copilot). bb's scratch threads run on a small model at a low
 reasoning level, since every exercise asks for one short reply.
 
 Exercises that copy something set the clipboard through the context (`clipboard.set`) inside `clipboard.keep`, which

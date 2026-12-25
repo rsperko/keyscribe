@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url"
 import { exercises, removal, type Context, type Exercise } from "./exercises.ts"
 import { BBDriver } from "./lib/bb.ts"
 import { ClaudeDriver } from "./lib/claude.ts"
+import { CopilotDriver } from "./lib/copilot.ts"
 import { CodexDriver } from "./lib/codex.ts"
 import type { AgentDriver } from "./lib/driver.ts"
 import { Instance } from "./lib/instance.ts"
@@ -24,6 +25,7 @@ const drivers: Record<string, (name: string, only: string[] | undefined) => Agen
   pi: (name) => new PiDriver(name),
   omp: (name) => new OmpDriver(name),
   codex: (name) => new CodexDriver(name),
+  copilot: (name, only) => new CopilotDriver(name, !only || only.some((id) => id === "D2" || id === "D12" || id === "D14")),
   opencode: (name, only) => new OpencodeDriver(name, !only || only.some((id) => id === "D2" || id === "D14")),
   bb: (name) => new BBDriver(name),
   ultimate: (name) => new UltimateDriver(name),

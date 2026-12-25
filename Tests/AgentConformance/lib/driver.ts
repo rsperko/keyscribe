@@ -22,6 +22,7 @@ export interface AppWindow {
   look(): Promise<Shown>
   fill(text: string): Promise<void>
   close(): Promise<void>
+  second?(): Promise<ConversationView>
   openAutomated?(kind: AutomatedKind): Promise<() => Promise<void>>
 }
 
@@ -38,6 +39,11 @@ export async function bringAwayForward(away: AwayWindow, windows: () => ListedWi
   focus(await until("the run's own window to look away to", () => windows().find((w) => away.owns(w))?.spec, 15, 250))
 }
 
+export type ConversationView = Pick<AgentDriver, "name" | "owns" | "idle" | "messages"> & {
+  conversation: string
+  shown(): boolean
+}
+
 export interface AgentDriver {
   readonly kind: string
   readonly name: string
@@ -48,6 +54,8 @@ export interface AgentDriver {
   readonly hostOnly?: true
   readonly environment?: Record<string, string>
   readonly addresses?: { said: string; absent: string }
+  readonly busyFollowUp?: true
+  title?(): string | undefined
   readonly busyTake?: "joins" | "waits"
   readonly window?: AppWindow
   owns(conversation: string | undefined): boolean

@@ -15,9 +15,14 @@ function fakeContext(options: {
   turns?: boolean; cue?: string; sentWhileDown?: boolean; endsBeforeSteering?: string; comments?: boolean; doubted?: boolean
   readTwice?: boolean; clipboardChanged?: boolean; historyLags?: boolean; hint?: string; unlisted?: boolean; keepsBehind?: boolean; declaresBehind?: "kept" | "sent"
   automatedTakesFront?: boolean; automatedHoldsBehind?: boolean; automatedStealsFocus?: boolean
+  busyFollowUp?: boolean; readsFollowUp?: "requested" | "standalone"
   waits?: boolean; waitsButJoins?: boolean; ignoresBusy?: boolean; sendsAloneInFront?: boolean; awayUnlisted?: boolean; declaresFront?: "joined" | "alone"
 } = {}): Context & { silence: () => void; automatedOpen: () => number; automatedKinds: string[] } {
   const messages: Message[] = []
+  let secondMessages: Message[] = []
+  let active = "fake:1"
+  let title = "kestrel"
+  const secondName = "osprey"
   const records: any[] = []
   let turns = 0
   let answering = true
@@ -62,50 +67,59 @@ function fakeContext(options: {
       lagging: options.historyLags ? 3 : 0 })
     return id
   }
-  const answer = (said: string, rawBody: string, chosen: string): TakeResult => {
+  const answer = (said: string, rawBody: string, chosen: string, conversation = "fake:1"): TakeResult => {
+    const log = conversation === "fake:1" ? messages : secondMessages
     const body = rawBody.replace("insert clipboard contents", clip)
-    if (down) return options.sentWhileDown ? { id: "t", ok: true, receiptKind: "sent", conversation: "fake:1" } : { id: "t", ok: false }
+    if (down) return options.sentWhileDown ? { id: "t", ok: true, receiptKind: "sent", conversation } : { id: "t", ok: false }
     const stoppable = body.match(/touch (\S+); sleep/)
     if (stoppable) {
       sandboxed(stoppable[1])
       busyTurn = `turn${++turns}`
-      messages.push({ role: "user", text: body, turn: busyTurn })
-      return { id: "t", ok: true, receiptKind: "sent", conversation: "fake:1", history: remember(said, chosen) }
+      log.push({ role: "user", text: body, turn: busyTurn })
+      return { id: "t", ok: true, receiptKind: "sent", conversation, history: remember(said, chosen) }
     }
     const gated = body.match(/touch (\S+); .*-f (\S+) \]/)
     if (gated) {
       sandboxed(gated[1])
       busyTurn = options.turns === false ? undefined : `turn${++turns}`
-      messages.push({ role: "user", text: body, turn: busyTurn })
-      if (options.comments) messages.push({ role: "agent", text: "I'll run that command now.", turn: busyTurn })
+      log.push({ role: "user", text: body, turn: busyTurn })
+      if (options.comments) log.push({ role: "agent", text: "I'll run that command now.", turn: busyTurn })
       if (options.endsBeforeSteering !== undefined) {
-        if (options.endsBeforeSteering) messages.push({ role: "agent", text: options.endsBeforeSteering, turn: busyTurn })
-        messages.push({ role: "ended", text: "", turn: busyTurn })
+        if (options.endsBeforeSteering) log.push({ role: "agent", text: options.endsBeforeSteering, turn: busyTurn })
+        log.push({ role: "ended", text: "", turn: busyTurn })
         busyTurn = undefined
       }
-      return { id: "t", ok: true, receiptKind: "sent", conversation: "fake:1", history: remember(said, chosen) }
+      return { id: "t", ok: true, receiptKind: "sent", conversation, history: remember(said, chosen) }
     }
     const waiting = options.waits && busyTurn !== undefined
     if (waiting && !options.waitsButJoins) {
-      messages.push({ role: "ended", text: "", turn: busyTurn })
+      log.push({ role: "ended", text: "", turn: busyTurn })
       busyTurn = undefined
     }
     const turn = busyTurn ?? (options.turns === false ? undefined : `turn${++turns}`)
     busyTurn = undefined
-    messages.push({ role: "user", text: body, turn })
-    if (noting) messages.push({ role: "user", text: "[app] a helper finished", turn, mark: "system" })
+    log.push({ role: "user", text: body, turn })
+    if (noting) log.push({ role: "user", text: "[app] a helper finished", turn, mark: "system" })
     noting = false
     const word = options.ignoresBusy || !/cherry/.test(body) ? "ok" : "cherry"
-    if (answering) messages.push({ role: "agent", text: word, turn }, { role: "ended", text: "", turn })
+    if (answering) log.push({ role: "agent", text: word, turn }, { role: "ended", text: "", turn })
+    if (options.busyFollowUp && /cherry/.test(body)) {
+      const follow = `turn${++turns}`
+      log.push({ role: "agent", text: "The command finished.", turn: follow }, { role: "ended", text: "", turn: follow })
+      if (options.readsFollowUp === "requested") ledger.push({ request: "unexpected", read: true })
+      if (options.readsFollowUp === "standalone") records.push({ id: `entry${++entries}`, heard: "", result: "", spoken_reply: { text: "The command finished." } })
+    }
     const request = `request${++turns}`
     const history = remember(said, chosen, request)
-    return { id: "t", ok: true, receiptKind: waiting ? "queued" : "sent", conversation: "fake:1", request, history,
+    return { id: "t", ok: true, receiptKind: waiting ? "queued" : "sent", conversation, request, history,
       reply: { kind: "answer", length: word.length, sha256: sha256(word) } }
   }
   let away = false
   const focused: string[] = []
   const agent = {
     kind: "fake", name: "kestrel", busyTake: options.waits ? "waits" : "joins", folder: "/fake", project, tool: undefined, conversation: "fake:1",
+    busyFollowUp: options.busyFollowUp || undefined,
+    title: () => title,
     addresses: { said: "fake 1", absent: "fake 9001" },
     owns: (conversation: string | undefined) => conversation === "fake:1",
     idle: async () => {},
@@ -117,7 +131,16 @@ function fakeContext(options: {
       takeBehindDraft: options.declaresBehind ?? (options.keepsBehind ? "kept" : "sent"),
       takeInFrontOfDraft: options.declaresFront ?? (options.sendsAloneInFront ? "alone" : "joined"),
       show: async () => { shown = true },
-      look: async () => ({ thread: shown, focused: shown && front, draft }),
+      look: async () => ({ thread: shown && active === "fake:1", focused: shown && front && active === "fake:1", draft }),
+      second: async () => {
+        active = "fake:2"
+        draft = ""
+        secondMessages = []
+        return {
+          name: secondName, conversation: "fake:2", owns: (id: string) => id === "fake:2", idle: async () => {},
+          messages: async () => [...secondMessages], shown: () => active === "fake:2",
+        }
+      },
       fill: async (text: string) => { draft += text },
       close: async () => { shown = false; front = false },
       openAutomated: async (kind: string) => {
@@ -155,19 +178,25 @@ function fakeContext(options: {
       ? { status: 1, stdout: "connector: the KeyScribe using it is running. Quit it first", stderr: "" }
       : { status: 0, stdout: "", stderr: "" }),
     take(said: string): TakeResult {
-      if (said === "check on kestrel") return { id: "t", ok: true, conversation: "fake:1" }
+      if (said === `check on ${title}`) return { id: "t", ok: true, conversation: "fake:1" }
+      if (said === `check on ${secondName}`) return { id: "t", ok: true, conversation: "fake:2" }
+      if (said.startsWith("rename this conversation to ")) {
+        title = said.slice("rename this conversation to ".length)
+        return { id: "t", ok: true, conversation: active }
+      }
       if (said === "check on this conversation") return front ? { id: "t", ok: true, conversation: "fake:1" } : { id: "t", ok: false }
       if (said === "go to kestrel") {
         shown = true
         front = true
         return { id: "t", ok: true, conversation: "fake:1" }
       }
-      if (said === "open kestrel") {
+      if (said === `open ${title}`) {
+        active = "fake:1"
         shown = true
         front = true
         return { id: "t", ok: true }
       }
-      const address = ["please tell kestrel", "tell kestrel", "tell fake 1", "ask kestrel", "kestrel"].find(name => said.startsWith(`${name} `) || said.startsWith(`${name}, `))
+      const address = [`please tell ${title}`, `tell ${title}`, "tell fake 1", `ask ${title}`, title].find(name => said.startsWith(`${name} `) || said.startsWith(`${name}, `))
       if (address && draft && !front && options.keepsBehind) {
         return { id: "t", ok: false, receiptKind: "kept", conversation: "fake:1", history: remember(said, "Its name"),
           hud: "advisory(message: \"Not sent to kestrel: its prompt box already has text. Send or clear that text there, then say this again\")" }
@@ -178,7 +207,7 @@ function fakeContext(options: {
       const joins = draft && !options.sendsAloneInFront
       const body = joins ? `${draft} ${said}` : said
       if (joins) draft = options.hint ?? ""
-      return answer(said, body, "The conversation in front")
+      return answer(said, body, "The conversation in front", active)
     },
   } as unknown as Instance
   const clipboard = {
@@ -390,4 +419,11 @@ test("L1 switches a live host off and requires the name to stay unreachable afte
     else await removal.run(context)
     assert.deepEqual(steps, ["disable host", "check name", "check name", "quit", "launch", "check name", ...(reachable ? [] : ["audit agent config"])])
   }
+})
+
+test("D2 checks the joined answer and rejects a read for the unsolicited background follow-up", async () => {
+  const busy = exercises.find((exercise) => exercise.id === "D2")!
+  await assert.doesNotReject(busy.run(fakeContext({ busyFollowUp: true })))
+  await assert.rejects(busy.run(fakeContext({ busyFollowUp: true, readsFollowUp: "requested" })), /does not show just the answer to the busy take/)
+  await assert.rejects(busy.run(fakeContext({ busyFollowUp: true, readsFollowUp: "standalone" })), /History recorded a standalone read/)
 })

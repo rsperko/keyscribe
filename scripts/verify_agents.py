@@ -110,6 +110,7 @@ LIVE_PREREQUISITES = {
     "omp": {"commands": (("omp", "OMP_BIN"),), "paths": (("omp login folder", "OMP_LOGIN_HOME", "~/.omp/agent", ""),)},
     "codex": {"login": "codex", "commands": (("codex", "CODEX_BIN"),)},
     "opencode": {"commands": (("opencode", "OPENCODE_BIN"),)},
+    "copilot": {"commands": (("copilot", "COPILOT_BIN"),)},
 }
 
 

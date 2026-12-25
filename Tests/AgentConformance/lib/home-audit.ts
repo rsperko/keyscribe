@@ -6,6 +6,11 @@ import { basename, join } from "node:path"
 export const watchedInHome = [
   ".codex/config.toml",
   ".codex/hooks.json",
+  ".copilot/settings.json",
+  ".copilot/mcp-config.json",
+  ".copilot/permissions-config.json",
+  ".copilot/hooks",
+  ".copilot/extensions",
   ".config/opencode/opencode.json",
   ".config/opencode/opencode.jsonc",
   ".claude/settings.json",

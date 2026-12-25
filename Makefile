@@ -49,7 +49,7 @@ check: test-cheatsheet test check-min-xcode ## Before calling a change done: the
 
 .PHONY: verify-agents verify-agents-unit verify-agents-preflight test-verification check-diff
 verify-agents: ## Complete agent gate: unit and connector suites, isolated app build, every live agent and Ultimate's native matrix (moves focus; uses models)
-	timeout --kill-after=45s 11400 python3 -B scripts/verify_agents.py $(if $(CHECKS),--only '$(CHECKS)') $(if $(FORCE),--force) $(if $(JOBS),--jobs '$(JOBS)')
+	timeout --kill-after=45s 12600 python3 -B scripts/verify_agents.py $(if $(CHECKS),--only '$(CHECKS)') $(if $(FORCE),--force) $(if $(JOBS),--jobs '$(JOBS)')
 
 verify-agents-unit: ## Run all unit and connector suites with bounded jobs and failure bundles, without live agents
 	timeout --kill-after=45s 1200 python3 -B scripts/verify_agents.py --profile unit $(if $(CHECKS),--only '$(CHECKS)') $(if $(FORCE),--force) $(if $(JOBS),--jobs '$(JOBS)')
