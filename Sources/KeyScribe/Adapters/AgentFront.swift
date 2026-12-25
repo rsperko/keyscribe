@@ -28,7 +28,7 @@ struct FrontSession: Equatable, Sendable {
 }
 
 enum FrontAnswer: Equatable, Sendable {
-    case shown(FrontSession)
+    case shown(FrontSession, pane: FrontPane? = nil)
     case several(ids: [String], app: FrontApp, pane: FrontPane)
     case nothing
     case unread
@@ -43,7 +43,7 @@ enum FrontAnswer: Equatable, Sendable {
     }
 
     var session: FrontSession? {
-        if case .shown(let session) = self { session } else { nil }
+        if case .shown(let session, _) = self { session } else { nil }
     }
 }
 
@@ -152,7 +152,7 @@ struct AgentFront: AgentFronting, Sendable {
         case .success(let confirmed):
             switch confirmed.value.count {
             case 0: return .nothing
-            case 1: return .shown(FrontSession(id: confirmed.value[0], app: confirmed.app))
+            case 1: return .shown(FrontSession(id: confirmed.value[0], app: confirmed.app), pane: confirmed.pane)
             default: return .several(ids: confirmed.value, app: confirmed.app, pane: confirmed.pane)
             }
         case .failure(.unreadable(_)), .failure(.processesUnreadable):
