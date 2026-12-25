@@ -8,6 +8,7 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+[ -n "${KEYSCRIBE_OWN_TEMP_HELD:-}" ] || KEYSCRIBE_OWN_TEMP_HELD=1 exec "$ROOT/scripts/own-temp.py" "$ROOT/scripts/test-ultimate-connector.sh" "$@"
 
 CLONE="${ULTIMATE_CLONE:-}"
 if [ -n "$CLONE" ]; then

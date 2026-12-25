@@ -58,7 +58,7 @@ verify-agents-preflight: ## Check tools, logins, Metal toolchain and env for age
 	timeout 60 python3 -B scripts/verify_agents.py --preflight $(if $(CHECKS),--only '$(CHECKS)')
 
 test-verification: ## Check verification scheduling, cache invalidation, deadlines and failure receipts
-	timeout 60 python3 -B scripts/test_verification.py
+	timeout 60 ./scripts/own-temp.py python3 -B scripts/test_verification.py
 
 check-diff: ## Check uncommitted diff for stray code comments, AI attributions and leaked scratch folders
 	timeout 30 python3 -B scripts/check_diff.py --check-scratch
@@ -70,8 +70,8 @@ test-kit-asan: ## Run the KeyScribeKit tests under AddressSanitizer, in their ow
 	./scripts/name-failed-tests.sh $(BUILD_LOCK) swift test -j $(KEYSCRIBE_JOBS) --package-path "$$(./scripts/kit-package.sh)" --scratch-path .build/kit-asan --sanitize=address $(BUILD_SYSTEM) $(if $(FILTER),--filter '$(FILTER)')
 
 test-release-tools: ## Check the release version math, the update feed, and preflight's sleep handling
-	python3 -B scripts/test_release_tools.py
-	python3 -B scripts/test_sleep_note.py
+	./scripts/own-temp.py python3 -B scripts/test_release_tools.py
+	./scripts/own-temp.py python3 -B scripts/test_sleep_note.py
 
 test-connector: ## Run the Claude Code connector's behavior tests (needs the claude CLI; never needed to build)
 	./scripts/test-claude-connector.sh
