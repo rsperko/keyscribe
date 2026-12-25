@@ -376,8 +376,10 @@ connectors) delivers dictated text to another program, so every rule above appli
 - **A conversation's label in the agent's status line clears only on events that end the connection, never because a
   request failed.** A lost poll or event, a cooldown, or a reconnect to the same app leaves the label in place. The
   label goes when the app quiets or retires the connector, when the session ends, or when the connector learns the
-  app is gone: its ready file is missing or names no launch, the socket is refused or missing, or the hello is
-  refused (for Pi and Claude Code, answered with any error). A read or request that fails any other way is uncertain, not gone: the connector retries with its
+  app is gone: its ready file is missing or names no launch, the socket is refused or missing (bb keeps its labels then,
+  until the ready file goes or names another launch), or the hello is
+  refused (for Pi and Claude Code, answered with any error). Ultimate shows no label while it is disconnected for any
+  reason. A read or request that fails any other way is uncertain, not gone: the connector retries with its
   backoff and keeps the label. Claude Code reports these failures only in the error's message, as `failed: ENOENT`
   for a missing file or socket and `failed: ECONNREFUSED` for a socket nobody listens on, with no `code` (2.1.334,
   measured 2026-12-02); Node puts the same names in `code`. A stop notice may replace the label. Each hello reports the label the connector still shows (`label`), and the app sends one only when it
