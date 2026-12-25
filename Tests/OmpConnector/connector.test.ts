@@ -2,88 +2,22 @@ import assert from "node:assert/strict"
 import { test } from "node:test"
 import { connector } from "../../Sources/KeyScribe/Resources/ExtensionConnector/pi.ts"
 import { ompConnector } from "../../Sources/KeyScribe/Resources/ExtensionConnector/omp.ts"
-import type { Host, Response } from "../../Sources/KeyScribe/Resources/ExtensionConnector/core.ts"
-
-type Request = {
-  path: string
-  body: any
-  settled: boolean
-  answer: (status: number, text?: string) => void
-}
+import { connectionContract } from "../AgentConformance/lib/connection-contract.ts"
+import { fakeApp } from "../AgentConformance/lib/fake-app.ts"
 
 type Options = { mode?: string; host?: "omp" | "pi" | "piWithItsPackage" | "ompWithoutItsPackage"; load?: "omp" | "pi" }
 
 function harness(options: Options = {}) {
   const handlers = new Map<string, Array<(event: any, ctx: any) => unknown>>()
-  const requests: Request[] = []
+  const app = fakeApp()
   const sends: Array<{ text: string; content: any; options: any; settle: () => void; drop: (error: Error) => void }> = []
-  const images: Record<string, string> = {}
   const statuses: Array<string | undefined> = []
-  const files: Record<string, string | undefined> = {
-    "/plugin/keyscribe.json": JSON.stringify({
-      protocol: 2, socketPath: "/tmp/ks.sock", tokenPath: "/tmp/ks-token", readyPath: "/tmp/ks-ready.json", installation: "I1",
-      plugin: "keyscribe-dev", environmentKeys: [], focusDefinitions: [],
-    }),
-    "/tmp/ks-token": "secret\n",
-    "/tmp/ks-ready.json": JSON.stringify({ launch: "L1", protocol: 2 }),
-  }
-  const timers: Array<{ at: number; fn: () => void; id: number }> = []
-  let timerId = 0
-  let now = 1_000_000
   const live = {
     session: "s1", name: undefined as string | undefined, titleSource: undefined as string | undefined, idle: true, editor: "",
     cwd: "/work", mode: options.mode ?? "tui", model: { id: "m" } as { id: string } | undefined,
   }
   let keyHandler: ((data: string) => unknown) | null = null
-  let autoEvents = false
   let busySendsQueue = true
-
-  const host: Host = {
-    pid: 4242,
-    now: () => now,
-    env: () => undefined,
-    read: async (path) => {
-      const text = files[path]
-      if (text === undefined) throw new Error("ENOENT")
-      return text
-    },
-    readBase64: async (path) => {
-      const data = images[path]
-      if (data === undefined) throw new Error("ENOENT")
-      return data
-    },
-    after: (ms, fn) => {
-      const id = ++timerId
-      timers.push({ at: now + ms, fn, id })
-      return () => {
-        const index = timers.findIndex((t) => t.id === id)
-        if (index >= 0) timers.splice(index, 1)
-      }
-    },
-    exec: async () => ({ code: 0 }),
-    post: (socketPath, path, body) => {
-      let resolve: (r: Response) => void = () => {}
-      let reject: (e: Error) => void = () => {}
-      const response = new Promise<Response>((res, rej) => { resolve = res; reject = rej })
-      const request: Request = {
-        path, body: JSON.parse(body), settled: false,
-        answer: (status, text = "{}") => {
-          request.settled = true
-          resolve({ status, ok: status >= 200 && status < 300, text })
-        },
-      }
-      requests.push(request)
-      if (autoEvents && path === "/event") queueMicrotask(() => { if (!request.settled) request.answer(200) })
-      return {
-        response,
-        cancel: () => {
-          if (request.settled) return
-          request.settled = true
-          reject(new Error("cancelled"))
-        },
-      }
-    },
-  }
 
   const ctx = {
     get mode() { return live.mode },
@@ -135,32 +69,13 @@ function harness(options: Options = {}) {
   if (shape === "omp") pi.pi = { VERSION: "18.22.2", getAgentDir: () => "/Users/a/.omp/agent" }
   if (shape === "piWithItsPackage") pi.pi = { VERSION: "1.5.0", getAgentDir: () => "/Users/a/.pi/agent" }
 
-  const settings = { configPath: "/plugin/keyscribe.json", loadedFrom: null }
-  if ((options.load ?? "omp") === "omp") ompConnector(pi, host, settings)
-  else connector(pi, host, settings)
+  const settings = { configPath: app.settingsPath, loadedFrom: null }
+  if ((options.load ?? "omp") === "omp") ompConnector(pi, app.host, settings)
+  else connector(pi, app.host, settings)
 
   const emit = (event: string, payload: any = {}) =>
     (handlers.get(event) ?? []).map((handler) => handler({ type: event, ...payload }, ctx))
-  const settle = async () => {
-    for (let i = 0; i < 10; i++) await new Promise((resolve) => setImmediate(resolve))
-  }
-  const advance = async (ms: number) => {
-    const end = now + ms
-    for (;;) {
-      await settle()
-      const due = timers.filter((t) => t.at <= end).sort((a, b) => a.at - b.at || a.id - b.id)[0]
-      if (!due) break
-      timers.splice(timers.indexOf(due), 1)
-      now = Math.max(now, due.at)
-      due.fn()
-    }
-    now = end
-    await settle()
-  }
-  const open = (path?: string) => requests.filter((r) => !r.settled && (!path || r.path === path))
-  const events = () => requests.filter((r) => r.path === "/event").map((r) => r.body)
-  const ops = () => events().map((b) => b.op)
-  const replies = () => events().filter((b) => ["ack", "submitted", "refused", "focused"].includes(b.op))
+  const { settle, events } = app
 
   async function start() {
     emit("session_start")
@@ -169,19 +84,7 @@ function harness(options: Options = {}) {
 
   async function connect() {
     await start()
-    const hello = open("/event")[0]
-    assert.ok(hello, "no hello was sent")
-    assert.equal(hello.body.op, "hello")
-    hello.answer(200)
-    autoEvents = true
-    await settle()
-    assert.equal(open("/poll").length, 1)
-    return hello.body
-  }
-
-  async function deliver(commands: any[]) {
-    open("/poll")[0].answer(200, JSON.stringify(commands))
-    await settle()
+    return app.acceptHello()
   }
 
   const user = (text: string) => ({ message: { role: "user", content: [{ type: "text", text }] } })
@@ -218,20 +121,37 @@ function harness(options: Options = {}) {
     keyHandler("x")
     await settle()
   }
-  const submit = (id = "r1", text = "run the tests", extra: Record<string, unknown> = {}) => ({ op: "submit", id, expectedSession: live.session, text, expiresAt: now + 8_000, ...extra })
+  const submit = (id = "r1", text = "run the tests", extra: Record<string, unknown> = {}) => ({ op: "submit", id, expectedSession: live.session, text, expiresAt: app.now + 8_000, ...extra })
   const turn = (n: number) => `${events().find((b) => b.op === "hello").instance}.${n}`
   const runCommand = (name: string, args: string) => commands.get(name).handler(args, commandCtx)
 
   return {
-    requests, sends, statuses, files, images, live, tools, commands, notes, runCommand,
+    ...app, sends, statuses, live, tools, commands, notes, runCommand,
+    set autoEvents(value: boolean) { app.autoEvents = value },
+    get now() { return app.now },
+    get timersMade() { return app.timersMade },
     set busySendsQueue(value: boolean) { busySendsQueue = value },
-    set autoEvents(value: boolean) { autoEvents = value },
-    get timersMade() { return timerId },
-    get now() { return now },
-    turn, emit, settle, advance, open, events, ops, replies, start, connect, deliver, typed, runStarts, taken, runEnds, pauses, key,
+    turn, emit, start, connect, typed, runStarts, taken, runEnds, pauses, key,
     submit, user, assistant,
   }
 }
+
+connectionContract("omp", () => {
+  const h = harness()
+  return {
+    session: h.live.session, token: h.token, installation: h.config.installation, requests: h.requests,
+    start: h.start, stop: () => { h.emit("session_shutdown") }, advance: h.advance, now: () => h.now,
+    relaunch: async launch => { h.ready(launch); await h.advance(10_000) },
+    deliver: h.deliver, deliveries: () => h.sends.length, holdSubmission: h.key,
+    acceptDictation: h.taken,
+    beginTurn: h.runStarts,
+    openPrompt: async title => { h.emit("plan_review_requested", { reviewId: "review", title }); await h.settle() },
+    finishTurn: async text => {
+      h.emit("message_end", h.assistant(text))
+      await h.runEnds()
+    },
+  }
+})
 
 test("outside the terminal UI the connector does nothing", async () => {
   for (const mode of ["rpc", "print", "json", "acp"]) {
