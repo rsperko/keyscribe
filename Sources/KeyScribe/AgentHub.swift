@@ -583,22 +583,25 @@ final class AgentHub {
             }
         }
         guard let pid = conversation.pid else { return .none }
+        let offeredFront = offersFront(id)
         let pane = await focus?.focus(
             session: id, pid: pid, environment: environments[id] ?? [:], stillWanted: stillWanted, asking: asking) ?? .none
-        guard pane == .exact, sharesProcess(of: conversation) else { return pane }
-        return await askFront(id, show: true, stillWanted: stillWanted) == id ? .exact : .conversationNotShown
+        guard stillWanted(), !Task.isCancelled else { return .none }
+        guard pane == .exact, offeredFront || offersFront(id) else { return pane }
+        let shown = await askFront(id, show: true, stillWanted: stillWanted)
+        guard stillWanted(), !Task.isCancelled else { return .none }
+        return shown == id ? .exact : .conversationNotShown
     }
 
-    private func sharesProcess(of conversation: AgentConversation) -> Bool {
-        guard let pid = conversation.pid else { return false }
-        return (directory.conversations + disconnected).contains { $0.pid == pid && $0.id != conversation.id }
+    private func offersFront(_ id: String) -> Bool {
+        features(of: id).contains(AgentBridgeFeature.front.rawValue)
     }
 
     func opensConversation(_ id: String) async -> Bool {
         guard let conversation = directory.conversations.first(where: { $0.id == id }) else { return false }
         if let (source, _) = host(of: conversation), source.host.opensConversations { return true }
         guard let pid = conversation.pid, let focus else { return false }
-        if sharesProcess(of: conversation), !canAsk(id, for: .front) { return false }
+        if offersFront(id), !canAsk(id, for: .front) { return false }
         return await focus.selects(pid: pid, environment: environments[id] ?? [:])
     }
 
@@ -629,17 +632,27 @@ final class AgentHub {
     ) async -> FrontAnswer {
         let candidates = frontCandidates
         let answer = await reader.answer(among: candidates, asking: asking)
-        guard case .several(let ids, let app, _) = answer, let first = ids.first else { return answer }
-        let refusal = FrontAnswer.refused(
-            "\(agentName(of: first)) didn\u{2019}t confirm which conversation this pane shows, so \(Branding.appName) can\u{2019}t tell which one is in front.")
+        let ids: [String]
+        let app: FrontApp
+        switch answer {
+        case .shown(let session, _): (ids, app) = ([session.id], session.app)
+        case .several(let sessions, let terminal, _): (ids, app) = (sessions, terminal)
+        default: return answer
+        }
         let tied = Set(ids)
-        let matches = candidates.filter { tied.contains($0.id) }.sorted { $0.id < $1.id }
-        guard matches.count == tied.count, Set(matches.map(\.pid)).count == 1,
-              let reporter = ids.first(where: { canAsk($0, for: .front) }),
-              let shown = await askFront(reporter), tied.contains(shown), !Task.isCancelled,
+        func matching(_ candidates: [AgentFrontCandidate]) -> [AgentFrontCandidate] {
+            candidates.filter { tied.contains($0.id) }.sorted { $0.id < $1.id }
+        }
+        let matches = matching(candidates)
+        guard Set(matches.map(\.pid)).count == 1, let reporter = ids.first(where: { canAsk($0, for: .front) }) else {
+            return answer.session == nil ? .nothing : answer
+        }
+        guard let shown = await askFront(reporter), tied.contains(shown), !Task.isCancelled,
               await reader.answer(among: frontCandidates, asking: { _ in }) == answer, !Task.isCancelled,
-              frontCandidates.filter({ tied.contains($0.id) }).sorted(by: { $0.id < $1.id }) == matches
-        else { return refusal }
+              matching(frontCandidates) == matches else {
+            return .refused(
+                "\(agentName(of: reporter)) didn\u{2019}t confirm which conversation this pane shows, so \(Branding.appName) can\u{2019}t tell which one is in front.")
+        }
         return .shown(FrontSession(id: shown, app: app))
     }
 

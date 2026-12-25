@@ -3218,13 +3218,13 @@ struct AgentHubTests {
     }
 
     private func sharedProcessHub(
-        firstFeatures: [String], focus: AgentTerminalFocusing? = nil
+        firstFeatures: [String], focus: AgentTerminalFocusing? = nil, count: Int = 2
     ) async -> (AgentHub, FakeTransport, [String]) {
         let kind = AgentKind(id: "shared", displayName: "Shared Agent", connectorName: "Shared Connector")
         let discovery = ExtensionDiscovery(kind: kind, processStart: { _ in .gone }, isRunning: { _ in true }, processes: { _ in .init() })
         let transport = FakeTransport()
         let hub = AgentHub(transport: transport, discovery: [discovery], focus: focus)
-        let ids = ["shared:one", "shared:two"]
+        let ids = Array(["shared:one", "shared:two"].prefix(count))
         for (index, id) in ids.enumerated() {
             transport.live.insert(id)
             hub.handle(.hello(transport.register(.init(protocolVersion: 3, agent: kind.id, agentVersion: "", instance: "i\(index)", session: id,
@@ -3236,27 +3236,46 @@ struct AgentHubTests {
         return (hub, transport, ids)
     }
 
-    enum SharedOpen: CaseIterable, Sendable { case shown, notShown, cancelled, unsupported }
+    enum SharedOpen: CaseIterable, Sendable {
+        case shown, notShown, cancelledBeforeShow, cancelledDuringShow, taskCancelledDuringShow, unsupported, unreachable
+    }
 
-    @Test(arguments: SharedOpen.allCases)
-    func openingASharedProcessIsExactOnlyWhenItShowsTheRequestedConversation(_ outcome: SharedOpen) async {
+    @Test(arguments: [1, 2], SharedOpen.allCases)
+    func openingAConversationWithFrontIsExactOnlyWhenItIsShown(count: Int, outcome: SharedOpen) async {
         let focus = FakeFocus()
         focus.selecting = true
-        let (hub, transport, ids) = await sharedProcessHub(firstFeatures: outcome == .unsupported ? [] : ["front"], focus: focus)
+        let (hub, transport, ids) = await sharedProcessHub(firstFeatures: outcome == .unsupported ? [] : ["front"], focus: focus, count: count)
         let id = ids[0]
-        #expect(await hub.opensConversation(id) == (outcome != .unsupported))
-        let task = Task { await hub.open(id, stillWanted: { outcome != .cancelled || focus.focused.isEmpty }) }
-        if outcome == .shown || outcome == .notShown {
-            await waitFor { transport.sent.contains { if case .front = $0.0 { true } else { false } } }
-            guard let command = transport.sent.last(where: { if case .front = $0.0 { true } else { false } })?.0,
-                  case .front(let request, let session, _, true) = command else { Issue.record("no show command"); return }
+        if outcome == .unreachable { transport.live.remove(id) }
+        #expect(await hub.opensConversation(id) == (outcome != .unreachable))
+        var wanted = true
+        let task = Task { await hub.open(id, stillWanted: { wanted && (outcome != .cancelledBeforeShow || focus.focused.isEmpty) }) }
+        let asks = [.shown, .notShown, .cancelledDuringShow, .taskCancelledDuringShow].contains(outcome)
+        func commands() -> [(String, String)] {
+            transport.sent.compactMap { command, _ in
+                if case .front(let request, let session, _, true) = command { (request, session) } else { nil }
+            }
+        }
+        if asks {
+            await waitFor { !commands().isEmpty }
+            guard let (request, session) = commands().last else { Issue.record("no show command"); return }
             #expect(session == id)
-            hub.handle(.fronted(request: request, session: outcome == .shown ? id : ids[1]))
+            if outcome == .cancelledDuringShow { wanted = false }
+            if outcome == .taskCancelledDuringShow {
+                task.cancel()
+            } else {
+                let other = ids.dropFirst().first ?? "shared:unlisted"
+                hub.handle(.fronted(request: request, session: outcome == .notShown ? other : id))
+            }
         }
-        #expect(await task.value == (outcome == .shown ? .exact : .conversationNotShown))
-        if outcome == .cancelled || outcome == .unsupported {
-            #expect(!transport.sent.contains { if case .front = $0.0 { true } else { false } })
+        let expected: AgentFocusResult = switch outcome {
+        case .shown, .unsupported: .exact
+        case .notShown, .unreachable: .conversationNotShown
+        case .cancelledBeforeShow, .cancelledDuringShow, .taskCancelledDuringShow: .none
         }
+        #expect(await task.value == expected)
+        #expect(commands().count == (asks ? 1 : 0))
+        if outcome == .taskCancelledDuringShow { #expect(transport.withdrawn == commands().map(\.0)) }
     }
 
     enum SharedRename: CaseIterable, Sendable { case accepted, refused, disconnected, unsupported, lost, lostToUnsupported }

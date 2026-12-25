@@ -36,7 +36,8 @@ user's own take, unchanged, for the conversation the user chose.
   its own process. A hello can replace an earlier listing from that connector process, not from other connectors
   in the same agent process. Both processes must still run for the listing to remain.
 - `front` (`id`, `expectedSession`, `expiresAt`) asks a connector that announced `front` which conversation its
-  agent is showing. The read cannot change focus. `show: true` also asks the agent to show `expectedSession` first;
+  agent is showing, even when the pane has only one listed match. The read cannot change focus. `show: true`
+  also asks the agent to show `expectedSession` first;
   only a user's Open action sends it, after selecting the pane. `fronted` answers with `request` and an optional
   native `session` (absent when not known). The bridge namespaces it; the answer can resolve the existing take's
   destination or report how far Open got, but does not itself move focus or cache what the pane shows.

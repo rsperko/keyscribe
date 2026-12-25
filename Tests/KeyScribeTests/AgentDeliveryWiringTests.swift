@@ -154,7 +154,7 @@ struct AgentDeliveryWiringTests {
         func focusProblem() async -> String? { pane }
         func answer(among agents: [AgentFrontCandidate], asking: @escaping @MainActor @Sendable (String) -> Void) async -> FrontAnswer {
             if let elsewhere { return .refused(elsewhere) }
-            return await shown(among: agents, asking: asking).map(FrontAnswer.shown) ?? .nothing
+            return await shown(among: agents, asking: asking).map { .shown($0) } ?? .nothing
         }
         func refusal() async -> String? { elsewhere }
         init(_ id: String? = nil, window: String? = "cg:3") {
@@ -1974,9 +1974,10 @@ struct AgentDeliveryWiringTests {
         }
         func answer(among agents: [AgentFrontCandidate], asking: @escaping @MainActor @Sendable (String) -> Void) async -> FrontAnswer {
             let present = ids.filter { id in agents.contains { $0.id == id } }
-            if present.count == 1 { return .shown(FrontSession(id: present[0], app: app)) }
+            let pane = FrontPane(app: app.bundle, tty: tty, multiplexers: [])
+            if present.count == 1 { return .shown(FrontSession(id: present[0], app: app), pane: pane) }
             if present.isEmpty { return .nothing }
-            return .several(ids: present, app: app, pane: FrontPane(app: app.bundle, tty: tty, multiplexers: []))
+            return .several(ids: present, app: app, pane: pane)
         }
     }
 
@@ -1987,24 +1988,27 @@ struct AgentDeliveryWiringTests {
         await sharedPaneTake(count: count, reply: reply)
     }
 
-    enum SharedFrontEdge: CaseIterable, Sendable { case disconnected, differentProcess, changedPane, unsupported }
+    enum SharedFrontEdge: Sendable { case disconnected, differentProcess, differentProcessUnsupported, changedPane, unsupported }
 
-    @Test(arguments: SharedFrontEdge.allCases)
-    func anUnnamedAgentTakeDoesNotSendWhenTheSharedPaneCannotBeResolvedOrItsConversationIsDisconnected(edge: SharedFrontEdge) async {
-        await sharedPaneTake(count: 2, reply: .another, edge: edge)
+    @Test(arguments: [(1, SharedFrontEdge.changedPane), (2, .changedPane), (2, .disconnected),
+                      (2, .differentProcess), (2, .differentProcessUnsupported), (2, .unsupported)])
+    func anUnnamedAgentTakeDoesNotSendWhenTheSharedPaneCannotBeResolvedOrItsConversationIsDisconnected(scenario: (Int, SharedFrontEdge)) async {
+        let (count, edge) = scenario
+        await sharedPaneTake(count: count, reply: edge == .changedPane ? .own : .another, edge: edge)
     }
 
     private func sharedPaneTake(count: Int, reply: SharedFrontReply, edge: SharedFrontEdge? = nil) async {
         let kind = AgentKind(id: "shared", displayName: "Shared Agent", connectorName: "Shared Connector")
         let discovery = ExtensionDiscovery(kind: kind, processStart: { _ in .gone }, isRunning: { _ in true }, processes: { _ in .init() })
         let ids = (1...count).map { "shared:s\($0)" }
-        let tied = edge == .differentProcess ? [ids[0], "claude:s2"] : ids
-        let pane = SharedPane(tied)
+        let differentProcess = edge == .differentProcess || edge == .differentProcessUnsupported
+        let offersFront = edge != .unsupported && edge != .differentProcessUnsupported
+        let pane = SharedPane(differentProcess ? [ids[0], "claude:s2"] : ids)
         let rig = await rig("Run the tests.", front: FrontWindow(Self.terminal), glance: pane, frontGrace: .seconds(30), discoveries: [discovery])
         defer { rig.cleanUp() }
         for (index, id) in ids.enumerated() {
             rig.hub.handle(.hello(.init(protocolVersion: 3, agent: kind.id, agentVersion: "", instance: "i\(index)", session: id, pid: 70,
-                                       connectorPid: 71 + index, features: edge == .unsupported ? ["readiness"] : ["readiness", "front"], idle: true)))
+                                       connectorPid: 71 + index, features: offersFront ? ["readiness", "front"] : ["readiness"], idle: true)))
         }
         await rig.hub.rescan()
         #expect(rig.hub.frontCandidates.filter { $0.pid == 70 }.map(\.id).sorted() == ids)
@@ -2018,7 +2022,7 @@ struct AgentDeliveryWiringTests {
             if edge == .changedPane { pane.tty = "/dev/ttys02" }
             switch reply {
             case .own: rig.hub.handle(.fronted(request: wire, session: ids[0]))
-            case .another: rig.hub.handle(.fronted(request: wire, session: ids[1]))
+            case .another: rig.hub.handle(.fronted(request: wire, session: "shared:s2"))
             case .untied: rig.hub.handle(.fronted(request: wire, session: "shared:other"))
             case .none: rig.hub.handle(.fronted(request: wire))
             case .refused: rig.hub.handle(.refused(request: wire, reason: "unavailable"))
@@ -2026,19 +2030,22 @@ struct AgentDeliveryWiringTests {
             }
         }
         defer { rig.transport.onFront = nil }
+        let asked = offersFront && !differentProcess
+        if !asked { #expect(await rig.hub.terminalAnswerInFrontWithoutAsking() == .nothing) }
         await take(rig, readingTheFront: true)
         if reply == .late, let request { rig.hub.handle(.fronted(request: request, session: ids[0])) }
-        let asked = count > 1 && edge != .differentProcess && edge != .unsupported
         let queries = rig.sent.compactMap { command, _ in
             if case .front(_, let expected, _, false) = command { expected } else { nil }
         }
         #expect(queries == (asked ? [ids[0]] : []))
-        let target = if count == 1 || reply == .own && edge == nil { ids[0] }
-            else if reply == .another && edge == nil { ids[1] }
+        let target = if reply == .own && edge == nil { ids[0] }
+            else if count > 1 && reply == .another && edge == nil { ids[1] }
             else { nil as String? }
         let delivered = rig.sent.compactMap { command, id in if case .submit = command { id } else { nil } }
         #expect(delivered == (target.map { [$0] } ?? []))
-        if target == nil {
+        if !asked {
+            #expect(saidNothingFocused(rig))
+        } else if target == nil {
             let name = kind.displayName
             let expected = edge == .disconnected ? "The conversation in front is disconnected."
                 : "\(name) didn’t confirm which conversation this pane shows, so \(Branding.appName) can’t tell which one is in front."

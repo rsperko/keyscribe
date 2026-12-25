@@ -1159,14 +1159,16 @@ connectors) delivers dictated text to another program, so every rule above appli
   for a host. Shared code never branches on an agent's name. Register the adapter in `AgentIntegrations.agents`
   for an agent or `AgentIntegrations.hosts` for a host; both feed Settings and the runtime. See
   [Adding an agent](adding-an-agent.md). `SourceInvariantsTests` pins the boundary.
-- **A terminal pane can show one of several conversations in the same agent process.** Each connector
-  announces its own process if separate; a conversation is listed while both processes run. When all matches
-  for the front pane share one agent process, a connected connector that offers `front` can name the one shown,
-  even if the one shown is disconnected. The app confirms the pane is still in front and accepts only a timely
-  answer naming one of the matches. No answer is kept, and an unnamed take with an unconfirmed pane sends nothing.
-  Open selects the pane first and confirms the conversation separately; if that fails it reports only that the window
-  came forward. Rename saves the app's name first. Only the latest waiting name is offered, and only to a connector
-  that is connected and offers `rename` when asked. A refused or lost rename is not retried.
+- **A terminal pane can show a conversation that has not connected.** Each connector announces its own process
+  if separate; a conversation is listed while both processes run. When all matches for the front pane share one
+  agent process, a connected connector that offers `front` is asked which conversation is shown, even when only
+  one is listed. The app confirms that the pane is still in front and accepts only a timely answer naming a
+  match; a disconnected match can still be in front. If the connector cannot confirm a match, an unnamed take
+  sends nothing. Without a connector offering `front`, a lone match still counts and a tie does not. Open selects
+  the pane first and, when the connector offers `front`, confirms the requested conversation separately. If
+  that fails it reports only that the window came forward; if cancelled it claims no result. Rename saves the
+  app's name first. Only the latest waiting name is offered, and only to a connector that is connected and
+  offers `rename` when asked. A refused or lost rename is not retried.
 - **A host owns conversations that have no process of their own.** An app that runs agent conversations
   itself is an `AgentHost`: its conversations are listed with a host location (`AgentHostLocation`: host,
   instance, native id) and no pid. The conversation id comes from the location alone, so the same thread id on two

@@ -282,7 +282,8 @@ struct AgentFrontTests {
         #expect(await front(Front(Self.ghosttyApp), reply: .neverAsked).answer(among: agents) == .neverAsked(bundle: Self.ghosttyApp.bundle, name: Self.ghosttyApp.name))
         #expect(await front(Front(Self.ghosttyApp), reply: .value("/dev/ttys009")).answer(among: agents) == .nothing)
         #expect(await front(Front(Self.safari)).answer(among: agents) == .nothing)
-        #expect(await front(Front(Self.ghosttyApp)).answer(among: agents) == .shown(FrontSession(id: "a", app: Self.ghosttyApp)))
+        #expect(await front(Front(Self.ghosttyApp)).answer(among: agents) == .shown(
+            FrontSession(id: "a", app: Self.ghosttyApp), pane: FrontPane(app: Self.ghostty, tty: "/dev/ttys004", multiplexers: [])))
     }
 
     @Test func aFrontAppWithoutATerminalRouteIsUnknown() async {
