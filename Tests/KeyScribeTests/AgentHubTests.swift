@@ -3332,6 +3332,7 @@ struct AgentHubTests {
     final class FakeFocus: AgentTerminalFocusing, @unchecked Sendable {
         var focused: [(String, Int)] = []
         var environments: [[String: String]] = []
+        var onFocus: (@MainActor @Sendable () -> Void)?
         var result = AgentFocusResult.exact
         var selecting = false
         var checked: [(Int, [String: String])] = []
@@ -3347,6 +3348,7 @@ struct AgentHubTests {
             focused.append((session, pid))
             wanted.append(await stillWanted())
             environments.append(environment)
+            await onFocus?()
             return result
         }
     }
@@ -3366,6 +3368,34 @@ struct AgentHubTests {
         #expect(focus.checked.last?.1 == ["TMUX": "/t,1,0"])
         #expect(!(await hub.opensConversation("claude:s9")))
         #expect(focus.focused.isEmpty)
+    }
+
+    @Test func openingAsksTheConnectorThatSaysHelloDuringFocus() async {
+        let focus = FakeFocus()
+        let registry = Registry()
+        registry.set("s1", pid: 42)
+        let id = "claude:s1"
+        let transport = FakeTransport()
+        let hub = AgentHub(transport: transport, scan: { registry.entries }, focus: focus, scanDeadline: waitForLimit * 10)
+        await hub.rescan()
+        focus.onFocus = { [weak hub] in
+            guard let hub else { return }
+            transport.live.insert(id)
+            hub.handle(.hello(transport.register(.init(protocolVersion: 3, agent: "claude", agentVersion: "", instance: "i1", session: id,
+                                                       pid: 42, features: ["front"], connection: "c1"))))
+        }
+        var result: AgentFocusResult?
+        let opening = Task { result = await hub.open(id) }
+        defer { opening.cancel() }
+        await waitFor { !transport.sent.isEmpty || result != nil }
+        guard case .front(let request, let session, _, true)? = transport.sent.first?.0 else {
+            Issue.record("The connector that arrived during focus was not asked to show the conversation.")
+            return
+        }
+        #expect(session == id)
+        hub.handle(.fronted(request: request, session: id))
+        await opening.value
+        #expect(result == .exact)
     }
 
     @Test func openingUsesTheTerminalEnvironmentTheConversationsConnectorReported() async {

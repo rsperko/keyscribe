@@ -2977,11 +2977,11 @@ features, extensions, or this connector turned off, Settings shows **Turned off 
 using `copilot config experimental on` or `/extensions` as appropriate. If the settings cannot be checked, the
 folder is unconfirmed and offers **Try Again**. Reopen open conversations with `copilot --resume` after an
 install, update or removal. If the app turned on experimental features, uninstall also offers **Uninstall and
-Turn Off Experimental Features**, noting that other extensions need them; plain **Uninstall** leaves the setting as it is.
-If turning the setting off fails, the connector is still removed. The row says so, explains the failed change,
-and gives the command to do it yourself. **Try Again** finishes removing the setup registration, not changing
-the setting again. Uninstall never removes approval that Copilot saved. Renaming a connected Copilot
-conversation also sets its name in Copilot. The connector never reads or joins a draft in Copilot’s prompt box.
+Turn Off Experimental Features**, which tries the setting change once and removes the connector regardless
+of the answer. Plain **Uninstall** leaves the setting as it is. The confirmation notes that other extensions
+need the setting and gives commands to check or turn it off. Uninstall never removes approval that Copilot
+saved. Renaming a connected Copilot conversation also sets its name in Copilot. The connector never reads or
+joins a draft in Copilot’s prompt box.
 
 **Conversation rows and their connection.** Besides the conversations whose connectors connected, the list
 shows agent processes found without one, described honestly ("Pi in atlas", Not connected) with no Rename

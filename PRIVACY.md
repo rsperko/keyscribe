@@ -282,9 +282,10 @@ in the same `Application Support` folder:
   which reads nothing on disk but its own settings. To decide when to hand over what you said, the Pi and omp
   connectors note the time of the last key pressed in that session, never which key. To tell whether you turned
   its connector off in omp, KeyScribe runs omp's own `omp config get disabledExtensions` for that folder. KeyScribe runs
-  `copilot --version` to check GitHub Copilot CLI and uses `copilot config` to check its settings and, on install or
-  when you choose to undo its change, set experimental features. These commands run on your Mac and carry no
-  dictation or conversation text. Settings checks and changes use a temporary log folder so they don’t replace
+  `copilot --version` to check GitHub Copilot CLI and uses `copilot config` to read or change its experimental
+  setting. **Uninstall and Turn Off Experimental Features** tries once to turn the setting off. You can check it
+  yourself with `copilot config --list --json`. These commands run on your Mac and carry no dictation or
+  conversation text. KeyScribe uses a temporary log folder for settings commands so they don’t replace
   logs from your own Copilot runs. Copilot asks you to approve the launch; KeyScribe never writes that approval.
   Copilot does not share the draft in its prompt box. When you start an
   Agent dictation, KeyScribe asks the terminal in front which tab or pane is selected and reads the same

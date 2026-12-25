@@ -336,8 +336,8 @@ a hello on any other protocol is refused with `426` and is never registered or s
   for a current connector is unconfirmed. Install uses `copilot config experimental on` only if needed and
   keeps `settings-changed.json` (`{"turnedOn":true}`) in the connector folder only when it made that change.
   Updating leaves the setting and record alone. Uninstall removes the record with the folder; an explicit
-  undo first runs `copilot config experimental off` if the record says the app turned it on. A failed command
-  does not prevent removal; Settings gives the reason and how to turn the setting off manually. Every
+  undo attempts `copilot config experimental off` once if the record says the app turned it on, then removes
+  the files regardless of the answer. The user can check `experimental` with `copilot config --list --json`. Every
   `copilot config` run uses `--log-dir` with a temporary folder, leaving the profile’s logs alone. Copilot’s
   launch approvals are separate and never written or removed by KeyScribe.
 - **The Codex plugin is installed into a Codex home with Codex's own commands.** A setup is a Codex home

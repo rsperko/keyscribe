@@ -138,26 +138,32 @@ struct CopilotConnectorTests {
         #expect(cli.writes.count == 2)
     }
 
-    @Test func failingToUndoStillUninstallsAndTryAgainFinishesTheRegistryRemoval() async {
+    @Test(arguments: [false, true], [false, true])
+    func undoIsAttemptedOnceAndOnlyAFileRemovalFailureKeepsUninstallUnfinished(settingFails: Bool, removalFails: Bool) async throws {
         let fixture = Fixture(experimental: false)
         defer { fixture.clean() }
         let (setup, cli) = (fixture.setup, fixture.cli)
         await setup.install()
         #expect(setup.undoesOnUninstall)
-        cli.fail(["config", "experimental", "off"], with: "Error: settings.json is read-only.")
+        if settingFails { cli.fail(["config", "experimental", "off"], with: "Error: settings.json is read-only.") }
+        let files = FileManager.default
+        if removalFails { try files.setAttributes([.immutable: true], ofItemAtPath: fixture.plugin.path) }
+        defer { if removalFails { try? files.setAttributes([.immutable: false], ofItemAtPath: fixture.plugin.path) } }
         await setup.remove(undoing: true)
-        #expect(setup.failedOperation == .remove)
-        #expect(!fixture.connector.hasFiles(in: setup.target))
-        #expect(!setup.undoesOnUninstall)
-        #expect(setup.failureMessage?.contains("The connector was uninstalled.") == true)
-        #expect(setup.failureMessage?.contains("Error: settings.json is read-only.") == true)
-        #expect(setup.failureMessage?.contains("Run COPILOT_HOME=~/chosen copilot config experimental off to turn them off.") == true)
-        #expect(setup.target.removing)
-        #expect(cli.writes.count == 2)
-        await setup.retry()
+        #expect(cli.writes.map { $0.last } == ["on", "off"])
+        if removalFails {
+            #expect(setup.statusText == "Uninstall not finished")
+            #expect(fixture.connector.hasFiles(in: setup.target))
+            let message = try #require(setup.failureMessage)
+            #expect(!message.contains("settings.json is read-only"))
+            try files.setAttributes([.immutable: false], ofItemAtPath: fixture.plugin.path)
+            await setup.remove()
+        }
         #expect(setup.state == .status(.notInstalled))
+        #expect(setup.failedOperation == nil)
+        #expect(!fixture.connector.hasFiles(in: setup.target))
         #expect(setup.registry.setups?.setup(agent: "copilot", folder: setup.folder.path) == nil)
-        #expect(cli.writes.count == 2)
+        #expect(cli.writes.map { $0.last } == ["on", "off"])
     }
 
     @Test func installedStatusUsesCopilotsSettingsWithoutRepairingThem() async {
