@@ -262,7 +262,7 @@ export abstract class TerminalAgent implements AgentDriver {
     await settled(() => this.messages(), seconds)
   }
 
-  private async answerScreens() {
+  protected async answerScreens() {
     const end = Date.now() + 90_000
     let previous = ""
     while (Date.now() < end) {

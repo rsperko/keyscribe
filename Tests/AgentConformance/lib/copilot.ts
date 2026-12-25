@@ -2,6 +2,7 @@ import { fork, type ChildProcess } from "node:child_process"
 import { once } from "node:events"
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
+import { isDeepStrictEqual } from "node:util"
 import { command, type AppWindow, type Message } from "./driver.ts"
 import { fakeCopilotModel } from "./copilot-model.ts"
 import { TerminalAgent, terminalWindow } from "./terminal.ts"
@@ -47,6 +48,8 @@ export function copilotEnd(history: ReturnType<typeof copilotHistory>, since: nu
   return !history.running && history.messages.length > since && last?.role === "ended" ? last : undefined
 }
 
+const userSettings = { theme: "dark" }
+
 const quote = (text: string) => `'${text.replaceAll("'", "'\\''")}'`
 
 export class CopilotDriver extends TerminalAgent {
@@ -56,7 +59,6 @@ export class CopilotDriver extends TerminalAgent {
   readonly environment = { COPILOT_HOME: this.folder, COPILOT_CACHE_HOME: join(this.root, "cache"), COPILOT_AUTO_UPDATE: "false" }
   readonly busyFollowUp = true
   protected ready = /(?:\/help\s+show help|\?\s+help|\/\s+commands)/i
-  protected screens = [{ when: /Launch extension "user:[^"]+"\?[\s\S]*\b5[.)]?\s+Yes, and always allow[^\n]*in any repository or folder/, keys: ["5"] }]
   private modelProcess: ChildProcess | undefined
   private providerURL: string | undefined
   private secondCount = 0
@@ -90,6 +92,7 @@ export class CopilotDriver extends TerminalAgent {
     mkdirSync(this.folder)
     mkdirSync(this.environment.COPILOT_CACHE_HOME)
     writeFileSync(join(this.folder, "config.json"), JSON.stringify({ trustedFolders: [this.project] }))
+    writeFileSync(join(this.folder, "settings.json"), JSON.stringify(userSettings))
     if (process.env.COPILOT_FAKE_MODEL !== "1") return
     const child = fork(new URL("./copilot-model.ts", import.meta.url), [this.project], { stdio: ["ignore", "ignore", "ignore", "ipc"] })
     this.modelProcess = child
@@ -139,7 +142,47 @@ export class CopilotDriver extends TerminalAgent {
     return name !== undefined && pane.startsWith(`${name} - `) && pane.endsWith("GitHub Copilot")
   }
 
+  untouched() {
+    try {
+      const { experimental, ...settings } = JSON.parse(readFileSync(join(this.folder, "settings.json"), "utf8"))
+      return isDeepStrictEqual(settings, userSettings) ? [] : ["Copilot's settings.json changed outside experimental"]
+    } catch {
+      return ["Copilot's settings.json is missing or unreadable"]
+    }
+  }
+
+  private extensionName() {
+    const folder = join(this.folder, "extensions")
+    const names = existsSync(folder) ? readdirSync(folder).filter((name) => existsSync(join(folder, name, "extension.mjs"))) : []
+    if (names.length !== 1) throw new Error("Expected exactly one installed Copilot connector in the scratch home")
+    return `user:${names[0]}`
+  }
+
+  private requireNoApproval(name: string) {
+    const path = join(this.folder, "permissions-config.json")
+    if (!existsSync(path)) return
+    const approvals = JSON.stringify(JSON.parse(readFileSync(path, "utf8")))
+    if (approvals.includes(`"extensionName":${JSON.stringify(name)}`)) {
+      throw new Error(`Copilot already has a saved approval for ${name} before the driver approved it`)
+    }
+  }
+
+  protected async answerScreens() {
+    const name = this.extensionName()
+    await until(`Copilot's first launch approval prompt for ${name}`, () => {
+      const screen = this.tmux.screen()
+      return screen.includes(`Launch extension "${name}"?`)
+        && /\b5[.)]?\s+Yes, and always allow[^\n]*in any repository or folder/.test(screen) ? true : undefined
+    }, 90)
+    this.requireNoApproval(name)
+    this.tmux.keys("5")
+    await super.answerScreens()
+  }
+
   async start() {
+    const changed = this.untouched()
+    if (changed.length) throw new Error(changed.join("; "))
+    this.requireNoApproval(this.extensionName())
     await super.start()
     await this.nameSession(this.session!, this.name)
   }
