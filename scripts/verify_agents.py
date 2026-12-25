@@ -59,6 +59,10 @@ ENV_ALLOWLIST = frozenset({
 })
 
 
+LOCK_WAITING = b"Waiting for the whole test run lock"
+LOCK_ACQUIRED = b"got the KeyScribe build lock"
+
+
 HARNESS_FILTERS = frozenset({"ONLY", "TARGETS", "REPEAT", "FAIL_FAST", "AGENT"})
 
 
@@ -120,7 +124,7 @@ def verification_plan(root, env, profile):
     ultimate_node = env.get("ULTIMATE_NODE") or node
     connector_checks = [Check(item["id"], item["argv"], timeout=item["timeout"]) for item in load_connector_checks(root)]
     tools = [check for check in connector_checks if check.id == "tools"]
-    plan = [*tools, Check("swift", (make, "test"), lane="swift"), *(check for check in connector_checks if check.id != "tools")]
+    plan = [*tools, Check("swift", (make, "test"), timeout=1200, lane="swift"), *(check for check in connector_checks if check.id != "tools")]
     if profile == "full":
         app = root / ".verification/artifacts/KeyScribeDev.app"
         plan.append(Check("build", ("./make-app.sh",), timeout=720, silence=180, lane="swift", artifact=app,
@@ -459,6 +463,9 @@ def execute(check, root, run_folder, env, force=False, stop=None, provenance=Non
         slave = None
         os.set_blocking(master, False)
         last_output = last_progress = time.monotonic()
+        deadline = last_output + check.timeout
+        waiting = False
+        partial = b""
         parent_ended = None
         selector = selectors.DefaultSelector()
         selector.register(master, selectors.EVENT_READ)
@@ -467,16 +474,17 @@ def execute(check, root, run_folder, env, force=False, stop=None, provenance=Non
                 now = time.monotonic()
                 if stop and stop.is_set():
                     raise RuntimeError("verification interrupted")
-                if now - start >= check.timeout:
+                if not waiting and now >= deadline:
                     raise RuntimeError("check deadline exceeded")
                 if now - last_output >= check.silence:
                     raise RuntimeError("no output before silence deadline")
                 if screen and screen_until and now >= screen_until:
-                    minutes = max(1, math.ceil((check.timeout - (now - start)) / 60))
+                    minutes = max(1, math.ceil((deadline - now) / 60))
                     subprocess.run([screen, "on", f"verifying {check.id}", str(minutes)], check=True, timeout=15)
                     screen_until = time.monotonic() + minutes * 60
                 if now - last_progress >= 30:
-                    print(f"RUN    {check.id} {now - start:.0f}s; last output {now - last_output:.0f}s ago", flush=True)
+                    note = ", waiting for another build" if waiting else ""
+                    print(f"RUN    {check.id} {now - start:.0f}s{note}; last output {now - last_output:.0f}s ago", flush=True)
                     last_progress = now
                 readable = selector.select(0.05)
                 ended = False
@@ -489,6 +497,14 @@ def execute(check, root, run_folder, env, force=False, stop=None, provenance=Non
                         output.write(block)
                         output.flush()
                         last_output = time.monotonic()
+                        if check.lane == "swift":
+                            *lines, partial = (partial + block).split(b"\n")
+                            for line in lines:
+                                if line.startswith(LOCK_WAITING):
+                                    waiting = True
+                                elif waiting and line.startswith(LOCK_ACQUIRED):
+                                    waiting = False
+                                    deadline = last_output + check.timeout
                     else:
                         ended = True
                 code = process.poll()

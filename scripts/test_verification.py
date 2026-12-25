@@ -1,4 +1,5 @@
 import contextlib
+import fcntl
 import io
 import json
 import os
@@ -190,6 +191,26 @@ class VerificationTests(unittest.TestCase):
         check.timeout = 0.2
         result = self.run_check(check)
         self.assertEqual(result["problem"], "check deadline exceeded")
+
+    def test_a_build_gets_its_whole_deadline_once_it_holds_the_shared_lock(self):
+        scripts = self.root / "scripts"
+        scripts.mkdir()
+        shutil.copy2(Path(__file__).with_name("build-lock.py"), scripts)
+        check = self.command("import runpy, time\n"
+                             "lock = runpy.run_path('scripts/build-lock.py')\n"
+                             "lock['acquire'](lock['lock_path'](), 60)\n"
+                             "time.sleep(.5)\n"
+                             "print('built')\n"
+                             "time.sleep(30)", lane="swift")
+        check.timeout, check.silence = 4, 20
+        with (self.root / ".git/keyscribe-build.lock").open("w") as held:
+            fcntl.flock(held, fcntl.LOCK_EX)
+            release = threading.Timer(5, fcntl.flock, (held, fcntl.LOCK_UN))
+            release.start()
+            result = self.run_check(check)
+            release.join()
+        self.assertEqual(result["problem"], "check deadline exceeded")
+        self.assertIn("built", Path(result["log"]).read_text())
 
     def test_a_changed_source_cannot_publish_a_passing_receipt(self):
         result = self.run_check(self.command("from pathlib import Path; Path('source.txt').write_text('changed')"))
@@ -478,17 +499,20 @@ class VerificationTests(unittest.TestCase):
         self.assertTrue(lines[0].startswith("on verifying screen-ok"))
         self.assertEqual(lines[-1], "off")
 
-    def test_connector_checks_table_matches_plan_and_makefile_timeout_covers_full_gate(self):
+    def test_connector_checks_table_matches_plan_and_makefile_timeouts_cover_the_lock_waits_and_serial_checks(self):
         repo_root = Path(__file__).resolve().parent.parent
         table_ids = [row["id"] for row in load_connector_checks(repo_root)]
         plan = verification_plan(repo_root, os.environ.copy(), "full")
         plan_ids = {check.id for check in plan}
         self.assertTrue(set(table_ids) <= plan_ids)
-        serial_budget = sum(c.timeout for c in plan if c.lane == "screen") + next(c.timeout for c in plan if c.id == "build")
         makefile = (repo_root / "Makefile").read_text()
-        match = re.search(r"verify-agents:.*\n\ttimeout[^\n]*\s+(\d+)\s+python3", makefile)
-        self.assertIsNotNone(match)
-        self.assertGreaterEqual(int(match.group(1)), serial_budget)
+        lock_wait = 1800
+        for target, profile in (("verify-agents", "full"), ("verify-agents-unit", "unit")):
+            serial = [c for c in verification_plan(repo_root, os.environ.copy(), profile) if c.lane]
+            serial_budget = sum(c.timeout + (lock_wait if c.lane == "swift" else 0) for c in serial)
+            match = re.search(rf"^{target}:.*\n\ttimeout[^\n]*\s+(\d+)\s+python3", makefile, re.M)
+            self.assertIsNotNone(match)
+            self.assertGreaterEqual(int(match.group(1)), serial_budget, target)
 
     def test_check_diff_handles_untracked_files_multiline_strings_multiplication_and_scratch_prefixes(self):
         diff = "\n".join([

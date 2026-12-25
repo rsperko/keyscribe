@@ -54,7 +54,8 @@ extension is compared by where its link points, and `.git` and `node_modules` fo
 The runner limits concurrent jobs (`JOBS=2` by default), serializes SwiftPM/build work and screen use,
 and reports progress without another process polling its logs. It refuses a second verification run in
 the same checkout or a Swift build already active there. A silence deadline captures process diagnostics
-and stops that job; an absolute deadline bounds work even while it keeps printing. Only processes in the
+and stops that job; an absolute deadline bounds work even while it keeps printing. A Swift job's deadline
+starts once it holds the build lock, so waiting for another worktree's build does not count. Only processes in the
 job's own process group are signalled. Live harnesses handle termination by cleaning up their own instances.
 
 Every run writes `.verification/runs/<run>/receipt.json`. It records the selected and required checks,
