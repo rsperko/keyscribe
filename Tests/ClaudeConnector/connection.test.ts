@@ -85,6 +85,19 @@ test('a long answer crosses the bridge bounded to its opening and its ending', a
   expect(done.answer.includes('[…]')).toBe(true)
 })
 
+test('a long answer cut inside an emoji still crosses as text the app can read', async ($, on) => {
+  const h = harness(on)
+  await h.connect($)
+  for (const [index, lead] of ['', 'a'].entries()) {
+    await $.turn.start({ text: 'typed by me', turnId: 't' + index })
+    await $.turn.complete({ turnId: 't' + index, answer: lead + '\u{1F600}'.repeat(8000) + lead, durationMs: 5, isAborted: false, usage: null, reason: 'answer' })
+    await h.answerEvents()
+  }
+  const answers = h.events().filter((b: any) => b.op === 'turnComplete').map((b: any) => b.answer)
+  expect(answers.length).toBe(2)
+  for (const answer of answers) expect(answer.isWellFormed()).toBe(true)
+})
+
 test('what happens before hello is dropped, never replayed, and hello reports the prompt count', async ($, on) => {
   const h = harness(on)
   await $.session.start({ surface: 'terminal', isInteractive: true, cwd: '/work' })

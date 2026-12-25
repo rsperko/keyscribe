@@ -247,8 +247,12 @@ function enqueue($, item) {
   wake(resolve)
 }
 
+function wire(body) {
+  return JSON.stringify(body, (_key, value) => (typeof value === 'string' ? value.toWellFormed() : value))
+}
+
 function bound(event) {
-  return JSON.stringify({ ...event, instance, connection })
+  return wire({ ...event, instance, connection })
 }
 
 function observe($, event) {
@@ -354,7 +358,7 @@ function heard($, outcome, attemptLaunch) {
 function sayHello($, target, attemptLaunch) {
   if (hello && hello.target === target && hello.generation === generation) return hello.result
   const attempt = { target, generation, connection: Math.random().toString(36).slice(2, 12) }
-  const render = () => JSON.stringify(quiet ? {
+  const render = () => wire(quiet ? {
     op: 'hello', protocol: config.protocol, installation: config.installation, codeVersion: builtVersion ?? undefined, agent: 'claude', agentVersion: '',
     instance, connection: attempt.connection, session: target, pid: 0,
     features, idle: turnKnown && currentTurn === null, gap: freshSession !== target,
