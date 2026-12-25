@@ -3259,10 +3259,10 @@ struct AgentHubTests {
         }
     }
 
-    enum SharedRename: CaseIterable, Sendable { case accepted, refused, disconnected, unsupported, lost }
+    enum SharedRename: CaseIterable, Sendable { case accepted, refused, disconnected, unsupported, lost, lostToUnsupported }
 
     @Test(arguments: SharedRename.allCases)
-    func aSharedProcessRenameCoalescesAndNeverReplaysOnAReplacementConnector(_ outcome: SharedRename) async throws {
+    func aSharedProcessRenameCoalescesAndNeverRetriesALostName(_ outcome: SharedRename) async throws {
         let (hub, transport, ids) = await sharedProcessHub(firstFeatures: outcome == .unsupported ? [] : ["rename"])
         let id = ids[0]
         func commands(_ session: String) -> [(request: String, name: String)] {
@@ -3278,20 +3278,23 @@ struct AgentHubTests {
         try hub.rename(id, to: "Middle name")
         try hub.rename(id, to: "Final name")
         if asks, let first = commands(id).first {
-            if outcome == .lost {
+            if outcome == .lost || outcome == .lostToUnsupported {
+                let features = outcome == .lost ? ["readiness", "rename"] : ["readiness"]
                 hub.handle(.hello(transport.register(.init(protocolVersion: 3, agent: "shared", agentVersion: "", instance: "i0", session: id,
-                                                          pid: 10, connectorPid: 11, features: ["readiness", "rename"], idle: true, gap: true,
+                                                          pid: 10, connectorPid: 11, features: features, idle: true, gap: true,
                                                           connection: "c2"))))
                 hub.handle(.undelivered(request: first.request, reason: "connectionGap", handedOff: true))
             } else {
                 hub.handle(.renamed(request: first.request))
+            }
+            if outcome != .lostToUnsupported {
                 await waitFor { commands(id).count == 2 }
                 if let last = commands(id).last {
-                    if outcome == .accepted {
+                    if outcome == .refused {
+                        hub.handle(.refused(request: last.request, reason: "not supported here"))
+                    } else {
                         hub.handle(.title(session: id, text: last.name))
                         hub.handle(.renamed(request: last.request))
-                    } else {
-                        hub.handle(.refused(request: last.request, reason: "not supported here"))
                     }
                 }
             }
@@ -3299,7 +3302,7 @@ struct AgentHubTests {
         try hub.rename(ids[1], to: "Other name")
         await waitFor { commands(ids[1]).count == 1 }
         if let other = commands(ids[1]).first { hub.handle(.renamed(request: other.request)) }
-        let expected = if outcome == .lost { ["first name"] }
+        let expected = if outcome == .lostToUnsupported { ["first name"] }
             else if asks { ["first name", "final name"] }
             else { [] as [String] }
         #expect(commands(id).map(\.name) == expected)

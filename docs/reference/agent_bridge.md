@@ -44,7 +44,7 @@ user's own take, unchanged, for the conversation the user chose.
   conversation's own title. The text is the name the user just chose, not text supplied by the connector. It
   cannot send a prompt. `renamed` (`request`) confirms the command; it does not change KeyScribe's saved name.
 - Both can answer `refused` instead. The connector checks the current connection, session and expiry before
-  acting. The app does not retry a lost command on another connection.
+  acting. A late answer is ignored, and the app does not retry after the wait ends.
 
 ## What a message can never do
 

@@ -1152,10 +1152,10 @@ connectors) delivers dictated text to another program, so every rule above appli
   announces its own process if separate; a conversation is listed while both processes run. When all matches
   for the front pane share one agent process, a connected connector that offers `front` can name the one shown,
   even if the one shown is disconnected. The app confirms the pane is still in front and accepts only a timely
-  answer naming one of the matches. No answer is kept and an unconfirmed front sends nothing. Open selects the
-  pane first and confirms the conversation separately; if that fails it reports only that the window came forward.
-  Rename saves the app's name first and asks a connected connector that offers `rename` to set the agent's title.
-  Only the latest waiting name goes out, and a refused or lost rename keeps the app's name without retrying it.
+  answer naming one of the matches. No answer is kept, and an unnamed take with an unconfirmed pane sends nothing.
+  Open selects the pane first and confirms the conversation separately; if that fails it reports only that the window
+  came forward. Rename saves the app's name first. Only the latest waiting name is offered, and only to a connector
+  that is connected and offers `rename` when asked. A refused or lost rename is not retried.
 - **A host owns conversations that have no process of their own.** An app that runs agent conversations
   itself is an `AgentHost`: its conversations are listed with a host location (`AgentHostLocation`: host,
   instance, native id) and no pid. The conversation id comes from the location alone, so the same thread id on two

@@ -80,7 +80,7 @@ public struct AgentPrompt: Equatable, Sendable, Codable {
 }
 
 public enum AgentBridgeFeature: String, Sendable {
-    case accepted, box, check, checkOnReturn, fill, focus, focusDefinitions, images, label, merge, notify, promptDigest, readiness, start, steer
+    case accepted, box, check, checkOnReturn, fill, focus, focusDefinitions, front, images, label, merge, notify, promptDigest, readiness, rename, start, steer
 }
 
 public enum AgentEvent: Equatable, Sendable {
@@ -685,7 +685,7 @@ public struct AgentCommandQueue: Sendable {
     @discardableResult
     public mutating func hello(session: String, instance: String, connection: String, at now: Date) -> [Refusal] {
         registrations[instance] = Registration(session: session, connection: connection, since: now, lastSeen: now)
-        let superseded: (Entry) -> Bool = { $0.holder == instance && ($0.session != session || $0.connection.map { $0 != connection } == true) }
+        let superseded: (Entry) -> Bool = { $0.holder == instance && $0.connection.map { $0 != connection } == true }
         let issued = inFlight.map(\.entry).filter(superseded) + pending.filter(superseded)
         inFlight.removeAll { superseded($0.entry) }
         pending.removeAll(where: superseded)
@@ -773,14 +773,6 @@ public struct AgentCommandQueue: Sendable {
         pending += everyone.map { Entry(command: command, session: session, instance: $0, queuedAt: now) }
     }
 
-    public mutating func enqueue(_ command: AgentCommand, for session: String, on holder: Holder, at now: Date) -> Bool {
-        guard registrations[holder.instance]?.session == session, isCurrent(instance: holder.instance, connection: holder.connection),
-              isLive(instance: holder.instance, at: now) else { return false }
-        pending.append(Entry(command: command, session: session, instance: holder.instance, queuedAt: now,
-                             holder: holder.instance, connection: holder.connection))
-        return true
-    }
-
     private static func replaces(_ later: AgentCommand, _ earlier: AgentCommand) -> Bool {
         switch (later, earlier) {
         case (.status, .status), (.quiet, .quiet), (.quiet, .admit), (.admit, .quiet), (.admit, .admit): true
@@ -854,20 +846,6 @@ public struct AgentCommandQueue: Sendable {
     private static func isWriting(_ sent: InFlight, in batch: [Holder: Set<String>]) -> Bool {
         guard sent.deadline == nil, let holder = sent.entry.holder, let connection = sent.entry.connection else { return false }
         return batch[Holder(instance: holder, connection: connection)]?.contains(sent.entry.command.id) == true
-    }
-
-    public mutating func accept(_ event: AgentEvent, from holder: Holder, at now: Date) -> Bool {
-        guard let index = inFlight.firstIndex(where: { sent in
-            let entry = sent.entry
-            guard entry.holder == holder.instance, entry.connection == holder.connection, !Self.expired(entry, at: now) else { return false }
-            switch (event, entry.command) {
-            case (.fronted(let request, _), .front(let id, _, _, _)), (.renamed(let request), .rename(let id, _, _, _)):
-                return request == id
-            default: return false
-            }
-        }) else { return false }
-        inFlight.remove(at: index)
-        return true
     }
 
     public mutating func ack(_ id: String, instance: String, connection: String) {

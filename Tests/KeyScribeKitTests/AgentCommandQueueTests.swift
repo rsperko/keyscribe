@@ -10,37 +10,6 @@ struct AgentCommandQueueTests {
     private static let i1 = AgentCommandQueue.Holder(instance: "i1", connection: "i1")
     private static let c1 = AgentCommandQueue.Holder(instance: "i1", connection: "c1")
 
-    @Test(arguments: [false, true])
-    func aSharedProcessCommandOnlyAcceptsItsCurrentConnectorsTimelyAnswerAndIsNeverReplayed(rename: Bool) {
-        var queue = AgentCommandQueue()
-        let command: AgentCommand = rename ? .rename(id: "r", expectedSession: "s1", text: "New name", expiresAt: at(2))
-            : .front(id: "r", expectedSession: "s1", expiresAt: at(2))
-        let event: AgentEvent = rename ? .renamed(request: "r") : .fronted(request: "r", session: "s2")
-        let other = AgentCommandQueue.Holder(instance: "i2", connection: "c1")
-        queue.hello(session: "s1", instance: Self.c1.instance, connection: Self.c1.connection, at: t0)
-        queue.hello(session: "s2", instance: other.instance, connection: other.connection, at: t0)
-        let queued = queue.enqueue(command, for: "s1", on: Self.c1, at: t0)
-        #expect(queued)
-        let unsolicited = queue.accept(event, from: Self.c1, at: t0)
-        #expect(!unsolicited)
-        #expect(queue.poll(session: "s1", instance: Self.c1.instance, connection: Self.c1.connection, at: at(1)) == [command])
-        let otherAnswer = queue.accept(event, from: other, at: at(1))
-        #expect(!otherAnswer)
-        var late = queue
-        let lateAnswer = late.accept(event, from: Self.c1, at: at(2))
-        #expect(!lateAnswer)
-        let answer = queue.accept(event, from: Self.c1, at: at(1))
-        #expect(answer)
-        let repeated = queue.accept(event, from: Self.c1, at: at(1))
-        #expect(!repeated)
-        let next = queue.enqueue(command, for: "s1", on: Self.c1, at: at(1))
-        #expect(next)
-        #expect(queue.hello(session: "s1", instance: Self.c1.instance, connection: "c2", at: at(1)).map(\.command) == [command])
-        let onOldConnection = queue.enqueue(command, for: "s1", on: Self.c1, at: at(1))
-        #expect(!onOldConnection)
-        #expect(queue.poll(session: "s1", instance: Self.c1.instance, connection: "c2", at: at(1)) == [])
-    }
-
     @Test func aCommandWhoseReplyIsStillBeingWrittenIsNeverRequeuedAndItsAckClockStartsWhenTheWriteEnds() {
         var queue = AgentCommandQueue()
         queue.hello(session: "s1", instance: "i1", connection: "i1", at: t0)

@@ -4,7 +4,6 @@ import KeyScribeKit
 
 protocol AgentTransport: AnyObject {
     func enqueue(_ command: AgentCommand, for session: String, instance: String?, waitsForInstance: Bool)
-    func enqueue(_ command: AgentCommand, for session: String, on holder: AgentCommandQueue.Holder)
     func isLive(session: String) -> Bool
     func isLive(instance: String) -> Bool
     func liveness(sessions: Set<String>, instances: Set<String>) -> AgentLiveness
@@ -22,10 +21,6 @@ struct AgentLiveness: Equatable {
 extension AgentBridgeServer: AgentTransport {}
 
 extension AgentTransport {
-    func enqueue(_ command: AgentCommand, for session: String, on holder: AgentCommandQueue.Holder) {
-        enqueue(command, for: session, instance: holder.instance)
-    }
-
     func enqueue(_ command: AgentCommand, for session: String, instance: String? = nil) {
         enqueue(command, for: session, instance: instance, waitsForInstance: false)
     }
@@ -244,7 +239,6 @@ final class AgentHub {
         let isHost: Bool
         let features: Set<String>
         let codeVersion: String?
-        let connection: String
     }
     private var connectors: [String: Connector] = [:]
     private var sessionInstances: [String: [String]] = [:]
@@ -604,23 +598,18 @@ final class AgentHub {
         guard let conversation = directory.conversations.first(where: { $0.id == id }) else { return false }
         if let (source, _) = host(of: conversation), source.host.opensConversations { return true }
         guard let pid = conversation.pid, let focus else { return false }
-        if sharesProcess(of: conversation), connector(for: id, with: "front") == nil { return false }
+        if sharesProcess(of: conversation), !canAsk(id, for: .front) { return false }
         return await focus.selects(pid: pid, environment: environments[id] ?? [:])
     }
 
     func sessionInFront(asking: @escaping @MainActor @Sendable (String) -> Void = { _ in }) async -> FrontSession? {
         let answer = if let front { await answerInFront(front, asking: asking) } else { FrontAnswer.nothing }
-        if case .refused = answer { return nil }
         if let shown = answer.session { return shown }
         return await hostInFront()
     }
 
     func sessionInFrontWithoutAsking() async -> FrontSession? {
-        if let glance, !frontCandidates.isEmpty {
-            let answer = await answerInFront(glance)
-            if case .refused = answer { return nil }
-            if let shown = answer.session { return shown }
-        }
+        if let shown = await terminalSessionInFrontWithoutAsking() { return shown }
         return await hostInFront()
     }
 
@@ -646,7 +635,7 @@ final class AgentHub {
         let tied = Set(ids)
         let matches = candidates.filter { tied.contains($0.id) }.sorted { $0.id < $1.id }
         guard matches.count == tied.count, Set(matches.map(\.pid)).count == 1,
-              let reporter = ids.first(where: { connector(for: $0, with: "front") != nil }),
+              let reporter = ids.first(where: { canAsk($0, for: .front) }),
               let shown = await askFront(reporter), tied.contains(shown), !Task.isCancelled,
               await reader.answer(among: frontCandidates, asking: { _ in }) == answer, !Task.isCancelled,
               frontCandidates.filter({ tied.contains($0.id) }).sorted(by: { $0.id < $1.id }) == matches
@@ -1208,10 +1197,10 @@ final class AgentHub {
         }
     }
 
-    private func connector(for session: String, with feature: String) -> AgentCommandQueue.Holder? {
+    private func canAsk(_ session: String, for feature: AgentBridgeFeature) -> Bool {
         guard !exclusions.excludes(session), liveSession(session), let instance = holder(of: session), liveInstance(instance),
-              let connector = connectors[instance], !connector.isHost, connector.features.contains(feature) else { return nil }
-        return AgentCommandQueue.Holder(instance: instance, connection: connector.connection)
+              let connector = connectors[instance], !connector.isHost else { return false }
+        return connector.features.contains(feature.rawValue)
     }
 
     private static let conversationCommandTimeout: Duration = .milliseconds(750)
@@ -1219,8 +1208,7 @@ final class AgentHub {
     private func askFront(
         _ session: String, show: Bool = false, stillWanted: @escaping @MainActor () -> Bool = { true }
     ) async -> String? {
-        guard let holder = connector(for: session, with: "front") else { return nil }
-        let event = await conversationCommand(in: session, on: holder, stillWanted: stillWanted) { id, expiresAt in
+        let event = await conversationCommand(in: session, for: .front, stillWanted: stillWanted) { id, expiresAt in
             .front(id: id, expectedSession: session, expiresAt: expiresAt, show: show)
         } answeredBy: { event in
             if case .fronted = event { true } else { false }
@@ -1230,7 +1218,7 @@ final class AgentHub {
     }
 
     private func conversationCommand(
-        in session: String, on holder: AgentCommandQueue.Holder, stillWanted: @MainActor () -> Bool = { true },
+        in session: String, for feature: AgentBridgeFeature, stillWanted: @MainActor () -> Bool = { true },
         make: (String, Date) -> AgentCommand, answeredBy: @escaping (AgentEvent) -> Bool
     ) async -> AgentEvent? {
         let id = makeId()
@@ -1239,11 +1227,11 @@ final class AgentHub {
         return await pending.wait(
             for: id, in: session, timeout: timeout, timedOut: nil, cancelled: .ends(nil), disconnected: .ends(nil),
             send: {
-                guard stillWanted(), !Task.isCancelled else {
+                guard canAsk(session, for: feature), stillWanted(), !Task.isCancelled else {
                     _ = pending.handle(.undelivered(request: id, reason: "cancelled", handedOff: false))
                     return
                 }
-                transport.enqueue(command, for: session, on: holder)
+                send(command, to: session)
             }
         ) { event in
             switch event {
@@ -1267,7 +1255,7 @@ final class AgentHub {
 
     private enum RenameTarget {
         case host(HostDiscovery, AgentHostLocation)
-        case connector(AgentCommandQueue.Holder)
+        case connector
     }
     private var queuedRenames: [String: (name: String, target: RenameTarget)] = [:]
     private var renaming: Set<String> = []
@@ -1287,8 +1275,8 @@ final class AgentHub {
         let target: RenameTarget
         if let (source, location) = host(of: conversation) {
             target = .host(source, location)
-        } else if conversation.host == nil, let holder = connector(for: id, with: "rename") {
-            target = .connector(holder)
+        } else if conversation.host == nil, canAsk(id, for: .rename) {
+            target = .connector
         } else {
             queuedRenames[id] = nil
             return
@@ -1303,9 +1291,8 @@ final class AgentHub {
                     guard renamed, self.queuedRenames[id] == nil else { continue }
                     source.expect()
                     await self.rescan(rereadingTitles: false, agents: [source.kind.id])
-                case .connector(let holder):
-                    guard self.connector(for: id, with: "rename") == holder else { continue }
-                    _ = await self.conversationCommand(in: id, on: holder) { request, expiresAt in
+                case .connector:
+                    _ = await self.conversationCommand(in: id, for: .rename) { request, expiresAt in
                         .rename(id: request, expectedSession: id, text: rename.name, expiresAt: expiresAt)
                     } answeredBy: { event in
                         if case .renamed = event { true } else { false }
@@ -2561,15 +2548,7 @@ final class AgentHub {
         }
     }
 
-    private func discardRenameOnGap(_ hello: AgentEvent.Hello) {
-        guard case .connector(let holder) = queuedRenames[hello.session]?.target else { return }
-        if hello.resumesAfterGap || hello.instance != holder.instance || (hello.connection ?? "") != holder.connection {
-            queuedRenames[hello.session] = nil
-        }
-    }
-
     func prepare(for hello: AgentEvent.Hello) {
-        discardRenameOnGap(hello)
         guard !exclusions.excludes(hello.session) else { return }
         if hello.resumesAfterGap { outbox.noteConnectionGap(conversation: hello.session) }
         running[hello.session] = hello.knownIdle ? nil : now()
@@ -3739,14 +3718,12 @@ final class AgentHub {
     }
 
     private func register(_ hello: AgentEvent.Hello) {
-        discardRenameOnGap(hello)
         let isHost = hosts.contains { $0.kind.id == hello.agent }
         if let earlier = connectors[hello.instance]?.session, earlier != hello.session {
             sessionInstances[earlier]?.removeAll { $0 == hello.instance }
         }
         connectors[hello.instance] = Connector(
-            session: hello.session, isHost: isHost, features: Set(hello.features), codeVersion: isHost ? nil : hello.codeVersion,
-            connection: hello.connection ?? "")
+            session: hello.session, isHost: isHost, features: Set(hello.features), codeVersion: isHost ? nil : hello.codeVersion)
         let replaced = (sessionInstances[hello.session] ?? []).filter { $0 != hello.instance && connectors[$0]?.isHost == isHost }
         for instance in replaced { connectors[instance] = nil }
         sessionInstances[hello.session, default: []].removeAll { $0 == hello.instance || replaced.contains($0) }
