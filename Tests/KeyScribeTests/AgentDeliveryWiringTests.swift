@@ -2047,7 +2047,9 @@ struct AgentDeliveryWiringTests {
             #expect(saidNothingFocused(rig))
         } else if target == nil {
             let name = kind.displayName
+            let unlisted = reply == .untied || count == 1 && reply == .another
             let expected = edge == .disconnected ? "The conversation in front is disconnected."
+                : unlisted && edge == nil ? "The \(name) conversation in front isn’t connected to \(Branding.appName)."
                 : "\(name) didn’t confirm which conversation this pane shows, so \(Branding.appName) can’t tell which one is in front."
             #expect(rig.hud.states.contains {
                 if case .error(let shown, _, _, _) = $0 { shown.contains(expected) && shown.contains(AgentOutput.nothingSent) } else { false }

@@ -646,11 +646,16 @@ final class AgentHub {
         guard Set(matches.map(\.pid)).count == 1, let reporter = ids.first(where: { canAsk($0, for: .front) }) else {
             return answer.session == nil ? .nothing : answer
         }
-        guard let shown = await askFront(reporter), tied.contains(shown), !Task.isCancelled,
+        let name = agentName(of: reporter)
+        let shown = await askFront(reporter)
+        guard let shown, !Task.isCancelled,
               await reader.answer(among: frontCandidates, asking: { _ in }) == answer, !Task.isCancelled,
               matching(frontCandidates) == matches else {
             return .refused(
-                "\(agentName(of: reporter)) didn\u{2019}t confirm which conversation this pane shows, so \(Branding.appName) can\u{2019}t tell which one is in front.")
+                "\(name) didn\u{2019}t confirm which conversation this pane shows, so \(Branding.appName) can\u{2019}t tell which one is in front.")
+        }
+        guard tied.contains(shown) else {
+            return .refused("The \(name) conversation in front isn\u{2019}t connected to \(Branding.appName).")
         }
         return .shown(FrontSession(id: shown, app: app))
     }
