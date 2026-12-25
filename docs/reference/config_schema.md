@@ -293,8 +293,8 @@ a hello on any other protocol is refused with `426` and is never registered or s
   withdraws their outstanding commands; connectors of other setups and other agents keep working. Only once
   the agent no longer lists the connector is the entry dropped; an entry still `removing` means an uninstall
   did not finish, and finishing it never readmits the old id. A connector told to retire, or
-  one whose settings now name a different installation, stops for good until the agent loads it fresh; one whose
-  hello is refused with `403` says hello once more to each later `launch`, except Claude Code's, which stops for good.
+  one that reads settings naming a different installation, stops for good until the agent loads it fresh; one whose
+  hello is refused with `403` says hello once more to each later `launch`, always under the id it was loaded with.
   The install writes the id into the connector's code as well: Claude Code's
   `/reload-plugins` loads only code that changed, so code identical to a retired copy would leave that copy
   in place.
@@ -369,7 +369,7 @@ a hello on any other protocol is refused with `426` and is never registered or s
   bridge that stops answering is greeted once at once, then after growing waits (about 30, 60, 120,
   then 300 seconds, with jitter) while it stays unresponsive; a new `launch` ends the wait. A hello
   refused with `403` or `426`, or a `protocol` the connector does not speak, makes the connector go quiet until the
-  next `launch`; Claude Code's stops for good after a `403`, and otherwise until the next session. Missing connector
+  next `launch`. Missing connector
   settings make a connector go quiet until the next session or a plugin reload. It clears only a status line or button it showed
   itself.
 - **Hello** names the agent, the connector instance, the session id, the agent's process id, the connector

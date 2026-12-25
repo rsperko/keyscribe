@@ -216,24 +216,49 @@ test('a relaunched bridge ends the wait', async ($, on) => {
   expect(h.ops()).toEqual(['hello', 'hello'])
 })
 
-test('a rejected hello goes quiet until a new session', async ($, on) => {
-  const h = harness(on)
-  await $.session.start({ surface: 'terminal', isInteractive: true, cwd: '/work' })
-  await h.settle()
-  h.open('/event')[0].answer(401)
-  await h.settle()
-  const checks = h.readyChecks()
-  await h.typed($)
-  await h.clock.advance(600000)
-  await h.settle()
-  expect(h.requests.filter((r) => r.path === '/poll').length).toBe(0)
-  expect(h.ops()).toEqual(['hello'])
-  expect(h.readyChecks()).toBe(checks)
+for (const [refusal, turnAway] of Object.entries({
+  'an app that does not know its installation': (h: any) => h.open('/event')[0].answer(403),
+  'an app that finds its protocol wrong': (h: any) => h.open('/event')[0].answer(426),
+  'an app that refuses it for any other reason': (h: any) => h.open('/event')[0].answer(401),
+  'an app whose ready file names another protocol': null,
+})) {
+  test(`refused by ${refusal}, it sends nothing more to that launch, even for a new session, and says hello once to each later one`, async ($, on) => {
+    const h = harness(on)
+    if (!turnAway) h.ready('L1', 1)
+    await $.session.start({ surface: 'terminal', isInteractive: true, cwd: '/work' })
+    await h.settle()
+    turnAway?.(h)
+    await h.settle()
+    const asked = turnAway ? ['hello'] : []
 
-  await cleared($, h, 's2')
-  await h.settle()
-  expect(h.events().slice(-1)[0]).toMatchObject({ op: 'hello', session: 's2' })
-})
+    await h.typed($)
+    await h.clock.advance(600000)
+    await h.settle()
+    await cleared($, h, 's2')
+    await h.clock.advance(600000)
+    await h.settle()
+    expect(h.requests.map((r) => r.body.op)).toEqual(asked)
+
+    h.ready('L2')
+    await h.clock.advance(10000)
+    await h.settle()
+    h.open('/event')[0].answer(403)
+    await h.settle()
+    await h.clock.advance(600000)
+    await h.settle()
+    expect(h.requests.map((r) => r.body.op)).toEqual([...asked, 'hello'])
+
+    h.files['/tmp/ks-token'] = 'fresh\n'
+    h.ready('L3')
+    await h.clock.advance(10000)
+    await h.settle()
+    expect(h.requests.map((r) => r.body.op)).toEqual([...asked, 'hello', 'hello'])
+    expect(h.open('/event')[0]).toMatchObject({ auth: 'Bearer fresh', body: { session: 's2', installation: 'I1', prompts: 1 } })
+    h.open('/event')[0].answer(200)
+    await h.settle()
+    expect(h.open('/poll').map((r) => r.body.session)).toEqual(['s2'])
+  })
+}
 
 test('a rejection meant for a replaced session never silences the new one', ($, on) => staleHelloFailure($, on, 'reject'))
 
@@ -259,17 +284,6 @@ test('a token read for a replaced session never replaces the new session token',
   h.open('/poll')[0].answer(200, '[]')
   await h.settle()
   expect(h.requests.map((r) => r.auth)).toEqual(['Bearer fresh', 'Bearer fresh', 'Bearer fresh'])
-})
-
-test('a bridge on another protocol is left alone', async ($, on) => {
-  const h = harness(on)
-  h.ready('L1', 1)
-  await $.session.start({ surface: 'terminal', isInteractive: true, cwd: '/work' })
-  await h.settle()
-  await h.clock.advance(600000)
-  await h.settle()
-  expect(h.requests.length).toBe(0)
-  expect(h.readyChecks()).toBe(1)
 })
 
 test('a connector without its settings stays dormant', async ($, on) => {

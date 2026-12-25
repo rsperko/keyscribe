@@ -362,9 +362,8 @@ connectors) delivers dictated text to another program, so every rule above appli
   review; it never grants old queued commands permission to run again.
 - **A connector that stops trying stops only until the app launches again.** A plugin whose hello is refused (another
   protocol, an installation the app does not admit, or any other refusal) goes quiet for that launch, then says hello
-  once to the next launch the ready file names; only a retire, or an installation replaced under it, ends it until
-  the agent reloads it. Claude Code's connector does not follow this yet: its hello answered `403`, it stops for good, and
-  answered with another refusal it waits for its next session. A bridge it cannot reach is retried with growing waits and at once when the ready file names
+  once to the next launch the ready file names; only a retire, or settings that name another installation when it reads
+  them, ends it until the agent reloads it. A bridge it cannot reach is retried with growing waits and at once when the ready file names
   a new launch, never given up for the rest of a launch, and a throw inside the connector's poll or send loop pauses
   and carries on rather than ending the loop. A bridge that stops removes the socket file only while it is still the
   one that bridge bound, so an earlier launch quitting after a later one started never cuts the later one off. Each

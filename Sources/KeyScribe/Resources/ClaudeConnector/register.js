@@ -288,7 +288,7 @@ async function sender($) {
       await settled
       continue
     }
-    const outcome = result === turnedAway ? 'refused' : result === unreachable ? 'unreachable' : result.status === 403 ? 'retired' : !result.ok ? 'rejected' : deliverable(item) ? 'ok' : 'stale'
+    const outcome = result === turnedAway ? 'refused' : result === unreachable ? 'unreachable' : !result.ok ? 'rejected' : deliverable(item) ? 'ok' : 'stale'
     if (outcome === 'ok' && item.answer) item.answer(result.text)
     settle(item, outcome)
     if (outcome !== 'ok' && item.kind !== 'hello' && item.generation === generation) lose($)
@@ -315,16 +315,13 @@ async function tryHello($, target) {
     clearOwnedUI($)
     return false
   }
-  if (ready.protocol !== config.protocol) {
-    goDormant($)
-    return false
-  }
   if (ready.launch !== launch) {
     launch = ready.launch
     failures = 0
     token = ''
     endCooldown()
   }
+  if (ready.protocol !== config.protocol) leaveAlone($, launch)
   if (launch === refusedLaunch || cooldown) return false
   if (!token) {
     let read = ''
@@ -339,17 +336,19 @@ async function tryHello($, target) {
   return sayHello($, target, launch)
 }
 
+function leaveAlone($, refused) {
+  refusedLaunch = refused
+  clearOwnedUI($)
+}
+
 function heard($, outcome, attemptLaunch) {
   if (outcome === 'ok') {
     failures = 0
     poke()
-  } else if (outcome === 'refused') {
-    refusedLaunch = attemptLaunch
-    clearOwnedUI($)
+  } else if (outcome === 'refused' || outcome === 'rejected') {
+    leaveAlone($, attemptLaunch)
   } else if (outcome === 'unreachable') {
     coolDown($)
-  } else if (outcome === 'rejected') {
-    goDormant($)
   } else if (outcome === 'late') {
     coolDown($)
   }
@@ -375,7 +374,6 @@ function sayHello($, target, attemptLaunch) {
       answer: (text) => { goQuiet($, quietIn(text)) },
       done: (outcome) => {
         if (hello === attempt) hello = null
-        if (outcome === 'retired') retire($)
         if (outcome === 'ok') {
           helloSession = target
           connection = attempt.connection
