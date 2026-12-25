@@ -58,7 +58,7 @@ verify-agents-preflight: ## Check tools, logins, Metal toolchain and env for age
 	timeout 60 python3 -B scripts/verify_agents.py --preflight $(if $(CHECKS),--only '$(CHECKS)')
 
 test-verification: ## Check verification scheduling, cache invalidation, deadlines and failure receipts
-	timeout 60 python3 -B scripts/test_verification.py
+	timeout 60 ./scripts/own-temp.py python3 -B scripts/test_verification.py
 
 check-diff: ## Check uncommitted diff for stray code comments, AI attributions and leaked scratch folders
 	timeout 30 python3 -B scripts/check_diff.py --check-scratch
@@ -70,8 +70,8 @@ test-kit-asan: ## Run the KeyScribeKit tests under AddressSanitizer, in their ow
 	./scripts/name-failed-tests.sh $(BUILD_LOCK) swift test -j $(KEYSCRIBE_JOBS) --package-path "$$(./scripts/kit-package.sh)" --scratch-path .build/kit-asan --sanitize=address $(BUILD_SYSTEM) $(if $(FILTER),--filter '$(FILTER)')
 
 test-release-tools: ## Check the release version math, the update feed, and preflight's sleep handling
-	python3 -B scripts/test_release_tools.py
-	python3 -B scripts/test_sleep_note.py
+	./scripts/own-temp.py python3 -B scripts/test_release_tools.py
+	./scripts/own-temp.py python3 -B scripts/test_sleep_note.py
 
 test-connector: ## Run the Claude Code connector's behavior tests (needs the claude CLI; never needed to build)
 	./scripts/test-claude-connector.sh
@@ -171,14 +171,14 @@ verify: ## Interactive manual-verification checklist (mic, cloud rewrite, paste)
 	./scripts/verify-live.sh
 
 icon: ## Regenerate Resources/AppIcon.icns from scripts/render_app_icon.swift
-	@tmp=$$(mktemp -d); set=$$tmp/AppIcon.iconset; mkdir -p $$set; \
+	@set -e; tmp=$$(mktemp -d); trap 'rm -rf "$$tmp"' EXIT; set=$$tmp/AppIcon.iconset; mkdir -p $$set; \
 		swift scripts/render_app_icon.swift $$tmp/icon.png; \
 		for s in 16 32 128 256 512; do d=$$((s * 2)); \
 			sips -z $$s $$s $$tmp/icon.png --out $$set/icon_$${s}x$${s}.png    >/dev/null; \
 			sips -z $$d $$d $$tmp/icon.png --out $$set/icon_$${s}x$${s}@2x.png >/dev/null; \
 		done; \
 		iconutil -c icns $$set -o Resources/AppIcon.icns; \
-		rm -rf $$tmp; echo "wrote Resources/AppIcon.icns"
+		echo "wrote Resources/AppIcon.icns"
 
 clean: ## Remove build artifacts (.build, the generated Xcode project, the .app bundles, the release DMG)
 	rm -rf .build App/KeyScribe.xcodeproj KeyScribe.app KeyScribeDev.app KeyScribe-*.dmg

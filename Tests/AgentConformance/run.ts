@@ -14,6 +14,7 @@ import { UltimateDriver } from "./lib/ultimate.ts"
 import { failureBundle } from "./lib/artifacts.ts"
 import { clipboard, withClipboard } from "./lib/clipboard.ts"
 import { parseRunOptions } from "./lib/options.ts"
+import { removeExpiredScratch } from "./lib/scratch.ts"
 import { homeChanges, snapshotHome } from "./lib/home-audit.ts"
 import { inputUnseen, voiceOverBlocks, voiceOverOn } from "./lib/preflight.ts"
 import { awayWindow, terminalHost } from "./lib/terminal.ts"
@@ -45,6 +46,7 @@ if (agentKind === "all") {
   console.log(`\n${outcomes.join("\n")}`)
   process.exit(outcomes.some((line) => line.endsWith("FAILED")) ? 1 : 0)
 }
+removeExpiredScratch()
 const { only, failFast, repeat, keep, replyWait } = options
 
 function auditHome(): ReturnType<typeof snapshotHome> | string {

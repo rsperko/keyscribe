@@ -8,6 +8,7 @@ set -euo pipefail
 exec </dev/null
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+[ -n "${KEYSCRIBE_OWN_TEMP_HELD:-}" ] || KEYSCRIBE_OWN_TEMP_HELD=1 exec "$ROOT/scripts/own-temp.py" "$ROOT/scripts/test-claude-connector.sh" "$@"
 MIN_VERSION="2.1.316"
 CLAUDE="${CLAUDE:-$(command -v claude || true)}"
 

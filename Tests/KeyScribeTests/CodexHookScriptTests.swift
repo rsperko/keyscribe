@@ -12,7 +12,7 @@ struct CodexHookScriptTests {
         private let listener: Int32
 
         init() throws {
-            root = URL(fileURLWithPath: "/tmp/ksh-\(UUID().uuidString.prefix(8))", isDirectory: true)
+            root = FileManager.default.temporaryDirectory.appendingPathComponent("ksh-\(UUID().uuidString.prefix(8))", isDirectory: true)
             temporary = root.appendingPathComponent("tmp", isDirectory: true)
             try FileManager.default.createDirectory(at: temporary, withIntermediateDirectories: true)
             try Data("secret".utf8).write(to: root.appendingPathComponent("token"))

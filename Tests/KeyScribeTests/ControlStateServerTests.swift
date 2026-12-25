@@ -45,7 +45,7 @@ struct ControlStateServerTests {
     }
 
     private func directory(named name: String? = nil) -> URL {
-        URL(fileURLWithPath: "/tmp/\(name ?? "ks-ctl-\(UUID().uuidString.prefix(8))")", isDirectory: true)
+        FileManager.default.temporaryDirectory.appendingPathComponent(name ?? "ks-ctl-\(UUID().uuidString.prefix(8))", isDirectory: true)
     }
 
     private func remove(_ dir: URL) { try? FileManager.default.removeItem(at: dir) }
@@ -416,9 +416,9 @@ struct ControlStateServerTests {
 
     @Test func theLongestPathASocketTakesIsServed() async throws {
         let limit = MemoryLayout.size(ofValue: sockaddr_un().sun_path) - 1
-        let base = "/tmp/ks-ctl-\(UUID().uuidString.prefix(8))-"
-        let padding = limit - base.count - "/\(ControlStateServer.socketName)".count
-        let dir = directory(named: String(base.dropFirst("/tmp/".count)) + String(repeating: "x", count: padding))
+        let name = "ks-ctl-\(UUID().uuidString.prefix(8))-"
+        let padding = limit - socketPath(directory(named: name)).utf8.count
+        let dir = directory(named: name + String(repeating: "x", count: padding))
         #expect(socketPath(dir).utf8.count == limit)
         let (server, _) = try makeServer(in: dir)
         defer { server.stop(); remove(dir) }
