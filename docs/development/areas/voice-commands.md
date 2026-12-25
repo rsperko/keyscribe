@@ -363,7 +363,8 @@ connectors) delivers dictated text to another program, so every rule above appli
 - **A connector that stops trying stops only until the app launches again.** A plugin whose hello is refused (another
   protocol, an installation the app does not admit, or any other refusal) goes quiet for that launch, then says hello
   once to the next launch the ready file names; only a retire, or an installation replaced under it, ends it until
-  the agent reloads it. A bridge it cannot reach is retried with growing waits and at once when the ready file names
+  the agent reloads it. Claude Code's connector does not follow this yet: its hello answered `403`, it stops for good, and
+  answered with another refusal it waits for its next session. A bridge it cannot reach is retried with growing waits and at once when the ready file names
   a new launch, never given up for the rest of a launch, and a throw inside the connector's poll or send loop pauses
   and carries on rather than ending the loop. A bridge that stops removes the socket file only while it is still the
   one that bridge bound, so an earlier launch quitting after a later one started never cuts the later one off. Each
@@ -1076,8 +1077,9 @@ connectors) delivers dictated text to another program, so every rule above appli
   when the connection drops is ignored when it answers and said again once the connection is back. A connection lost within moments of becoming usable is tried
   again after about a second, once; the quick retry, and the backoff's first step, come back only after a connection
   has stayed up or the app starts anew, so an app that keeps refusing is never retried in a tight loop and its retries climb the backoff. The
-  Ultimate connector follows this; a new app launch, or a connector starting fresh after its extension is rewritten,
-  says hello again for every live conversation.
+  Ultimate connector follows all of this. bb's plugin follows it except in how it returns from a lost poll: it
+  has no quick retry, and each reconnection starts the backoff over unless every hello said in it failed. A new app launch, or a connector starting fresh after its extension is
+  rewritten, says hello again for every live conversation.
 - **A bridge answer arrives whole or not at all.** The bridge's sockets are non-blocking and a Unix socket's send
   buffer is small (8 KB here), so an answer larger than that is finished as the reader drains it, on the bridge's
   queue without blocking other clients, and closed unfinished after a deadline; the client
@@ -1494,7 +1496,7 @@ connectors) delivers dictated text to another program, so every rule above appli
   disabled, failed, or running), read only while bb is connected; a bb that does not answer reads as unknown. The
   plugin registers its teardown with bb (`bb.onDispose`), so a reload, disable or removal stops its connection and
   timers, and it logs connecting, waiting and stopping to bb's plugin log. Without its settings it marks itself as
-  needing configuration rather than retrying; refused by the app (403 or 426) it stops. While the app is not running
+  needing configuration rather than retrying; refused by the app (403 or 426) it sends nothing more until the app next starts. While the app is not running
   it watches the app's bridge folder and connects as soon as the app is ready, with a capped backoff besides. It
   honours Disconnect at the source: a quiet hello or a `quiet` command stops its reports for that thread until
   `admit`. While its host is turned off the bridge answers it as it answers a disconnected conversation, and every
@@ -1555,7 +1557,7 @@ connectors) delivers dictated text to another program, so every rule above appli
   the turn running, so the hub keeps a reply it already promised. The hello is said again at the end of the thread's
   queue of reports, never in place of it, so a reply queued behind the failed report is still sent and is never
   overtaken by a hello saying the thread is idle. A hello the app does not take for now (no answer, or an error
-  other than a refusal) leaves the thread marked to say hello again once the connection is back. It asks bb
+  other than a refusal) leaves the thread marked to say hello again on its own retry clock. It asks bb
   whether the request is still pending only while one is open, every few seconds for the first minute and then
   less often, and a failed read keeps waiting rather than clearing; anything but pending, or the turn ending, sends
   the clear, before that turn's `turnComplete`. The hosted row reads as a dialog while the prompt is open,
