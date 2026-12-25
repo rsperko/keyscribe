@@ -367,8 +367,8 @@ a hello on any other protocol is refused with `426` and is never registered or s
   so its connector rereads the file on its backoff. A launch whose socket refuses the connection is not tried again until `launch` changes. A
   bridge that stops answering is greeted once at once, then after growing waits (about 30, 60, 120,
   then 300 seconds, with jitter) while it stays unresponsive; a new `launch` ends the wait. A rejected
-  hello, a `protocol` the connector does not speak, or missing connector settings make the connector go
-  quiet until the next session or a plugin reload. It clears only a status line or button it showed
+  hello, or a `protocol` the connector does not speak, makes the connector go quiet until the next `launch`; missing
+  connector settings make it go quiet until the next session or a plugin reload. It clears only a status line or button it showed
   itself.
 - **Hello** names the agent, the connector instance, the session id, the agent's process id, the connector
   `codeVersion` (the version written into its code at install, so it names the code running even after an update

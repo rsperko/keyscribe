@@ -305,6 +305,7 @@ export function keyscribe(ultimate: Ultimate, host: Host, loadConfig: () => Prom
   let config: Config | null = null
   let token = ""
   let launch: string | null = null
+  let refusedLaunch: string | null = null
   let connected = false
   let connecting = false
   let stopped = false
@@ -393,7 +394,7 @@ export function keyscribe(ultimate: Ultimate, host: Host, loadConfig: () => Prom
     if (!unwatch) watchBroken = true
   }
 
-  function fail(why: string) {
+  function fail(why: string, next = "trying again later") {
     const lasted = connected && upSince !== undefined && host.now() - upSince >= freshFor
     if (lasted) {
       quickSpent = false
@@ -401,7 +402,7 @@ export function keyscribe(ultimate: Ultimate, host: Host, loadConfig: () => Prom
     }
     const quick = connected && !lasted && !quickSpent
     if (quick) quickSpent = true
-    if (connected) host.log(`lost the connection to the app (${why}); trying again later`)
+    if (connected) host.log(`lost the connection to the app (${why}); ${next}`)
     connected = false
     acked = []
     polling?.cancel()
@@ -409,6 +410,11 @@ export function keyscribe(ultimate: Ultimate, host: Host, loadConfig: () => Prom
     forgetGreetings()
     relabel()
     schedule(quick)
+  }
+
+  function turnedAway(status: number) {
+    refusedLaunch = launch
+    fail(`it refused this extension with ${status}`, "trying again when the app next starts. If it stays refused, install the extension again from the app's settings")
   }
 
   function forgetGreetings() {
@@ -467,15 +473,19 @@ export function keyscribe(ultimate: Ultimate, host: Host, loadConfig: () => Prom
         ready = null
       }
       if (stopped) return
-      if (!ready || typeof ready.launch !== "string") {
-        if (failures === 0) host.log("the app is not running; waiting for it")
+      const running = ready && typeof ready.launch === "string"
+      if (running && ready.launch !== refusedLaunch && ready.protocol !== config.protocol) {
+        refusedLaunch = ready.launch
+        host.log("the app speaks another protocol; trying again when it next starts. If this stays, update the extension from the app's settings")
+      }
+      if (!running || ready.launch === refusedLaunch) {
+        if (!running && failures === 0) host.log("the app is not running; waiting for it")
         if (unwatch) {
           failures += 1
           return
         }
         return schedule()
       }
-      if (ready.protocol !== config.protocol) return stop("the app speaks another protocol; update the extension from the app's settings")
       token = (await host.read(config.tokenPath)).trim()
       if (ready.launch !== launch) {
         for (const m of members.values()) m.helloed = false
@@ -525,7 +535,7 @@ export function keyscribe(ultimate: Ultimate, host: Host, loadConfig: () => Prom
     await Promise.all(Array.from({ length: Math.min(greetingLimit, due.length) }, worker))
     if (!connected || stopped || epoch !== run) return
     const refused = results.find((r) => typeof r === "number")
-    if (refused !== undefined) return stop(`the app refused this extension (${refused}); install it again from the app's settings`)
+    if (refused !== undefined) return turnedAway(refused)
     const failed = results.find((r): r is { failed: string; first: boolean } => typeof r === "object")
     const all = [...members.values()]
     if (failed && !all.some((m) => m.helloed || m.greeting)) return fail(failed.failed)

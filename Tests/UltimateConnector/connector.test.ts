@@ -1267,6 +1267,45 @@ test("the app retiring the extension stops it", async () => {
   assert.equal(h.requests.length, before)
 })
 
+test("refused by the app it says why, sends nothing more to that launch, and says hello to the next one", async () => {
+  for (const watches of [true, false]) {
+    for (const refusal of [403, 426, "protocol"]) {
+      const h = harness({ watches, ready: refusal !== "protocol" })
+      const appStarted = async () => {
+        if (watches) h.watching[0].fn()
+        else await h.advance(60_000)
+        await settle()
+      }
+      if (refusal === "protocol") {
+        await waitFor("the missing app log", () => h.logs.some((log) => log.includes("not running")))
+        h.files["/s/ready.json"] = JSON.stringify({ launch: "L1", protocol: 4 })
+        await appStarted()
+      } else {
+        await h.waitForEvent("hello", 2)
+        for (const r of h.requests.filter((r) => r.body.op === "hello")) r.answer(refusal as number)
+      }
+      await waitFor("the refusal log", () => h.logs.some((log) => log.includes(String(refusal))))
+      const refused = h.requests.length
+      const logged = h.logs.length
+      await appStarted()
+      await h.advance(3_600_000)
+      h.state.conversations = roster([53, 61, 80])
+      h.connector.changed()
+      await settle()
+      assert.equal(h.requests.length, refused, "the launch that refused is left alone")
+      assert.equal(h.logs.length, logged)
+      assert.equal(h.connector.stopped, false)
+
+      h.files["/s/ready.json"] = JSON.stringify({ launch: "L2", protocol: 3 })
+      await appStarted()
+      await waitFor("hellos on the next launch", () => h.requests.length >= refused + 3)
+      await h.connect()
+      await waitFor("the poll on the next launch", () => h.poll())
+      assert.deepEqual(polled(h), [session(53), session(61), session(80)])
+    }
+  }
+})
+
 test("a draft is joined with a single space", () => {
   assert.equal(joined("first", "second"), "first second")
   assert.equal(joined("first\n", "second"), "first\nsecond")

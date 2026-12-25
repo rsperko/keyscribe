@@ -748,16 +748,106 @@ test("a thread it had not listed says hello as soon as bb reports it working", a
   assert.equal(hello[0].body.idle, false)
 })
 
-test("refused by the app it stops and says why in bb's log", async () => {
-  const h = harness()
-  keyscribe(h.bb, h.host, ["/p/keyscribe.json"])
+test("refused by the app it says why in bb's log, sends nothing more to that launch, and says hello to the next one", async () => {
+  for (const status of [403, 426]) {
+    for (const watched of [true, false]) {
+      const h = harness()
+      keyscribe(h.bb, h.host, ["/p/keyscribe.json"])
+      await h.settle()
+      for (const r of h.open("hello")) r.answer(status)
+      await h.settle()
+      assert.ok(h.logs.some((line) => line.includes(String(status))))
+      const refused = h.requests.length
+      await h.appStarted()
+      await h.advance(3_600_000)
+      await h.emit("thread.created", { thread: { id: "thr_c", status: "active" } })
+      assert.equal(h.requests.length, refused, "the launch that refused is left alone")
+      assert.equal(h.timers.length, 1)
+
+      delete h.files["/s/ready.json"]
+      await h.appStarted()
+      h.files["/s/ready.json"] = JSON.stringify({ launch: "L2", protocol: 3 })
+      if (watched) await h.appStarted()
+      else await h.advance(60_000)
+      assert.equal(h.open("hello").length, 4)
+      await h.answerHellos()
+      assert.equal(h.open("poll")[0].body.members.length, 4)
+    }
+  }
+})
+
+test("a refusal clears the names bb shows, as a connection that ended does", async () => {
+  const h = await connected()
+  await named(h)
+  const [poll] = h.open("poll")
+  poll.answer(409)
   await h.settle()
   for (const r of h.open("hello")) r.answer(403)
   await h.settle()
-  assert.equal(h.open("poll").length, 0)
-  assert.ok(h.logs.some((line) => line.includes("403")))
-  await h.advance(3_600_000)
-  assert.equal(h.open("hello").length, 0)
+  assert.deepEqual(h.plugin.labels(["thr_b"]), { thr_b: null })
+})
+
+test("a refusal still on its way from the launch before never silences the new one", async () => {
+  const h = await connected()
+  await h.emit("thread.created", { thread: { id: "thr_c", status: "idle" } })
+  const [stale] = h.open("hello")
+  h.open("poll")[0].fail("connect ECONNREFUSED")
+  await h.settle()
+  h.files["/s/ready.json"] = JSON.stringify({ launch: "L2", protocol: 3 })
+  await h.appStarted()
+  stale.answer(403)
+  await h.settle()
+  assert.equal(h.open("hello").length, 4)
+  await h.answerHellos()
+  assert.equal(h.open("poll")[0].body.members.length, 4)
+})
+
+test("one thread's failed hello keeps the others connected on the same poll, and is retried on its own", async () => {
+  const h = harness()
+  keyscribe(h.bb, h.host, ["/p/keyscribe.json"])
+  await h.settle()
+  const failing = () => h.open("hello").filter((r) => r.body.session === session("thr_a"))
+  for (const r of h.open("hello")) r.answer(r.body.session === session("thr_a") ? 500 : 200, "{}")
+  await h.settle()
+  await h.answerEvents()
+  assert.deepEqual(h.logs.filter((line) => line.startsWith("lost")), [])
+  assert.ok(h.logs.some((line) => line.includes("hello answered 500")))
+  const [live] = h.open("poll")
+  assert.equal(live.body.members.length, 2)
+  for (const wait of [1_000, 10_000, 30_000, 60_000, 60_000]) {
+    await h.advance(wait - 1)
+    assert.equal(failing().length, 0, `no hello before ${wait} ms`)
+    await h.advance(1)
+    assert.equal(failing().length, 1, `one hello at ${wait} ms`)
+    failing()[0].answer(500)
+    await h.settle()
+    assert.equal(h.open("poll")[0], live, "a failed retry leaves the live poll alone")
+  }
+  await h.advance(60_000)
+  failing()[0].answer(200, "{}")
+  await h.settle()
+  assert.equal(h.open("poll")[0].body.members.length, 3)
+  assert.equal(h.sent("hello").filter((b) => b.session !== session("thr_a")).length, 2)
+})
+
+test("a new thread's failed hello keeps the threads already connected, whichever hello ends first", async () => {
+  for (const newcomerFirst of [true, false]) {
+    const h = harness()
+    keyscribe(h.bb, h.host, ["/p/keyscribe.json"])
+    await h.settle()
+    const early = h.open("hello")
+    await h.emit("thread.created", { thread: { id: "thr_c", status: "idle" } })
+    const newcomer = h.open("hello").find((r) => r.body.session === session("thr_c"))!
+    const fail = async () => { newcomer.fail("connect EAGAIN"); await h.settle() }
+    if (newcomerFirst) await fail()
+    for (const r of early) r.answer(200, "{}")
+    await h.settle()
+    if (!newcomerFirst) await fail()
+    assert.deepEqual(h.logs.filter((line) => line.startsWith("lost")), [])
+    assert.equal(h.open("poll")[0].body.members.length, 3)
+    await h.advance(1_000)
+    assert.deepEqual(h.open("hello").map((r) => r.body.session), [session("thr_c")])
+  }
 })
 
 test("the app starting wakes it at once instead of at its next retry", async () => {

@@ -38,6 +38,8 @@ type Member = {
   status: string
   helloed: boolean
   greeting: boolean
+  helloFailures?: number
+  retryAt?: number
   quiet: boolean
   turn: string | null
   next: Next | undefined
@@ -62,6 +64,7 @@ const answerLimit = 8192
 const eventDeadline = 2000
 const pollDeadline = 310000
 const backoff = [10000, 30000, 60000]
+const quickRetry = 1000
 const greetingLimit = 8
 const windowSilence = 15000
 const windowSweep = 5000
@@ -424,12 +427,15 @@ export function keyscribe(bb: Bb, host: Host, configPaths: string[]): {
   let config: Config | null = null
   let token = ""
   let launch: string | null = null
+  let refusedLaunch: string | null = null
   let connected = false
   let connecting = false
   let listed = false
   let stopped = false
   let failures = 0
   let retry: (() => void) | null = null
+  let epoch = 0
+  let regreet: (() => void) | null = null
   let pollAcks = false
   let acked: Array<{ request: string; instance: string }> = []
   let unwatch: (() => void) | null = null
@@ -502,13 +508,32 @@ export function keyscribe(bb: Bb, host: Host, configPaths: string[]): {
     host.labelled()
   }
 
-  function fail(why: string) {
-    if (connected) host.log(`lost the connection to the app (${why}); trying again later`)
+  function fail(why: string, next = "trying again later") {
+    if (connected) host.log(`lost the connection to the app (${why}); ${next}`)
     connected = false
     acked = []
     polling?.cancel()
     polling = null
+    forgetGreetings()
     schedule()
+  }
+
+  function turnedAway(status: number) {
+    refusedLaunch = launch
+    forgetNames()
+    fail(`it refused this plugin with ${status}`, "trying again when the app next starts. If it stays refused, install the plugin again from the app's settings")
+  }
+
+  function forgetGreetings() {
+    epoch += 1
+    regreet?.()
+    regreet = null
+    for (const m of members.values()) {
+      if (m.greeting) m.resay = true
+      m.greeting = false
+      m.helloFailures = undefined
+      m.retryAt = undefined
+    }
   }
 
   function stop(reason?: string) {
@@ -523,6 +548,7 @@ export function keyscribe(bb: Bb, host: Host, configPaths: string[]): {
     polling = null
     retry?.()
     retry = null
+    forgetGreetings()
     unwatch?.()
     unwatch = null
     for (const m of members.values()) m.waiting?.stop()
@@ -567,6 +593,7 @@ export function keyscribe(bb: Bb, host: Host, configPaths: string[]): {
         if (failures === 0) host.log("the app is not running; waiting for it")
         return schedule()
       }
+      if (ready.launch === refusedLaunch) return schedule()
       token = (await host.read(config.tokenPath)).trim()
       if (ready.launch !== launch) {
         if (launch !== null) forgetNames()
@@ -589,29 +616,57 @@ export function keyscribe(bb: Bb, host: Host, configPaths: string[]): {
     await greetAll()
   }
 
+  const owes = (m: Member) => (!m.helloed || m.resay) && !m.greeting
+
   async function greetAll() {
-    const waiting = [...members.keys()].filter((thread) => {
-      const m = members.get(thread)!
-      return (!m.helloed || m.resay) && !m.greeting
-    })
-    const results: Array<"ok" | "gone" | number | { failed: string }> = []
+    const run = epoch
+    const due = (m: Member | undefined): m is Member => !!m && owes(m) && (m.retryAt === undefined || m.retryAt <= host.now())
+    const waiting = [...members.keys()].filter((thread) => due(members.get(thread)))
+    const results: Array<"ok" | "gone" | number | { failed: string; first: boolean }> = []
     let next = 0
     const worker = async () => {
-      while (next < waiting.length && !stopped) results.push(await greet(waiting[next++]))
+      while (next < waiting.length && !stopped && epoch === run) {
+        const thread = waiting[next++]
+        if (due(members.get(thread))) results.push(await greet(thread, run))
+      }
     }
     await Promise.all(Array.from({ length: Math.min(greetingLimit, waiting.length) }, worker))
-    if (!connected || stopped) return
+    if (!connected || stopped || epoch !== run) return
     const refused = results.find((r) => typeof r === "number")
-    if (refused !== undefined) return stop(`the app refused this plugin (${refused}); install it again from the app's settings`)
-    const failed = results.find((r): r is { failed: string } => typeof r === "object")
-    if (failed) return fail(failed.failed)
-    failures = 0
-    told = undefined
-    tell()
-    repoll()
+    if (refused !== undefined) return turnedAway(refused)
+    const missed = results.filter((r) => typeof r === "object")
+    if (missed.length && ![...members.values()].some((m) => m.helloed || m.greeting)) return fail(missed[0].failed)
+    const first = missed.find((r) => r.first)
+    if (first) host.log(`a thread could not say hello (${first.failed}); trying it again`)
+    const reached = !missed.length || results.includes("ok")
+    if (reached) {
+      failures = 0
+      told = undefined
+      tell()
+    }
+    if (reached || !polling) repoll()
+    greetLater()
   }
 
-  async function greet(thread: string): Promise<"ok" | "gone" | number | { failed: string }> {
+  function greetLater() {
+    regreet?.()
+    regreet = null
+    const waiting = [...members.values()].filter((m) => owes(m) && m.retryAt !== undefined).map((m) => m.retryAt!)
+    if (!waiting.length) return
+    regreet = host.after(Math.max(0, Math.min(...waiting) - host.now()), () => {
+      regreet = null
+      void greetAll()
+    })
+  }
+
+  function retryLater(m: Member): boolean {
+    const tries = (m.helloFailures ?? 0) + 1
+    m.helloFailures = tries
+    m.retryAt = host.now() + (tries === 1 ? quickRetry : backoff[Math.min(tries - 2, backoff.length - 1)])
+    return tries === 1
+  }
+
+  async function greet(thread: string, run: number): Promise<"ok" | "gone" | number | { failed: string; first: boolean }> {
     const m = members.get(thread)
     if (!m || !config) return "gone"
     m.greeting = true
@@ -623,22 +678,20 @@ export function keyscribe(bb: Bb, host: Host, configPaths: string[]): {
       ...(m.waiting ? { waiting: m.waiting.prompt } : {}),
       ...(m.turn ? { turn: m.turn } : {}),
     }, eventDeadline)
+    if (epoch !== run) return "gone"
     m.greeting = false
     if (members.get(thread) !== m) return "gone"
-    if (typeof answer === "string") {
+    const failed = (why: string) => {
       m.resay = true
-      return { failed: answer ? `hello failed: ${answer}` : "hello got no answer" }
+      return { failed: why, first: retryLater(m) }
     }
+    if (typeof answer === "string") return failed(answer ? `hello failed: ${answer}` : "hello got no answer")
     const response = answer
-    if (response.status === 0) {
-      m.resay = true
-      return { failed: "hello got no answer" }
-    }
+    if (response.status === 0) return failed("hello got no answer")
     if (response.status === 403 || response.status === 426) return response.status
-    if (!response.ok) {
-      m.resay = true
-      return { failed: `hello answered ${response.status}` }
-    }
+    if (!response.ok) return failed(`hello answered ${response.status}`)
+    m.helloFailures = undefined
+    m.retryAt = undefined
     try {
       const answer = JSON.parse(response.text)
       m.quiet = answer?.quiet === true

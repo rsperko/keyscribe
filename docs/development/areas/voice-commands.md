@@ -1076,8 +1076,9 @@ connectors) delivers dictated text to another program, so every rule above appli
   when the connection drops is ignored when it answers and said again once the connection is back. A connection lost within moments of becoming usable is tried
   again after about a second, once; the quick retry, and the backoff's first step, come back only after a connection
   has stayed up or the app starts anew, so an app that keeps refusing is never retried in a tight loop and its retries climb the backoff. The
-  Ultimate connector follows this; a new app launch, or a connector starting fresh after its extension is rewritten,
-  says hello again for every live conversation.
+  Ultimate connector follows all of this. bb's plugin follows it except for the quick retry of a lost connection: a poll
+  it loses waits for the backoff's first step. A new app launch, or a connector starting fresh after its extension is
+  rewritten, says hello again for every live conversation.
 - **A bridge answer arrives whole or not at all.** The bridge's sockets are non-blocking and a Unix socket's send
   buffer is small (8 KB here), so an answer larger than that is finished as the reader drains it, on the bridge's
   queue without blocking other clients, and closed unfinished after a deadline; the client
@@ -1555,7 +1556,7 @@ connectors) delivers dictated text to another program, so every rule above appli
   the turn running, so the hub keeps a reply it already promised. The hello is said again at the end of the thread's
   queue of reports, never in place of it, so a reply queued behind the failed report is still sent and is never
   overtaken by a hello saying the thread is idle. A hello the app does not take for now (no answer, or an error
-  other than a refusal) leaves the thread marked to say hello again once the connection is back. It asks bb
+  other than a refusal) leaves the thread marked to say hello again on its own retry clock. It asks bb
   whether the request is still pending only while one is open, every few seconds for the first minute and then
   less often, and a failed read keeps waiting rather than clearing; anything but pending, or the turn ending, sends
   the clear, before that turn's `turnComplete`. The hosted row reads as a dialog while the prompt is open,
