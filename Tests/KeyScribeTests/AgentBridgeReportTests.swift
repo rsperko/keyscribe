@@ -21,7 +21,7 @@ struct AgentBridgeReportTests {
         excludes: @escaping @Sendable (String) -> Bool = { _ in false },
         onNotify: @escaping @Sendable (AgentEvent, @escaping @Sendable (Bool) -> Void) -> Void = { $1(false) }
     ) throws -> (AgentBridgeServer, Recorder, URL) {
-        let dir = URL(fileURLWithPath: "/tmp/ks-report-\(UUID().uuidString.prefix(8))", isDirectory: true)
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("ks-report-\(UUID().uuidString.prefix(8))", isDirectory: true)
         let recorder = Recorder()
         let server = AgentBridgeServer(
             directory: dir, token: "secret", admits: { agent, installation in agent != "claude" && installation == "inst-1" },

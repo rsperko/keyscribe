@@ -422,7 +422,7 @@ final class SpeechPresenceDetectorTests: XCTestCase {
             loadManager: { SpeechPresenceManager { _ in [0, 0] } })
 
         let reading = await detector.read(
-            samples: nil, url: URL(fileURLWithPath: "/tmp/does-not-exist-\(UUID().uuidString).wav"),
+            samples: nil, url: FileManager.default.temporaryDirectory.appendingPathComponent("does-not-exist-\(UUID().uuidString).wav"),
             sampleRate: 16_000)
 
         XCTAssertEqual(reading.presence, .speech)

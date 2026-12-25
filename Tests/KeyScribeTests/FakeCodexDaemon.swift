@@ -26,7 +26,7 @@ final class FakeCodexDaemon: @unchecked Sendable {
     private var acceptsUpgrade = true
 
     init() throws {
-        home = URL(fileURLWithPath: "/tmp/ks-cx-\(UUID().uuidString.prefix(8))", isDirectory: true)
+        home = FileManager.default.temporaryDirectory.appendingPathComponent("ks-cx-\(UUID().uuidString.prefix(8))", isDirectory: true)
         try FileManager.default.createDirectory(at: home.appendingPathComponent("app-server-control"), withIntermediateDirectories: true)
     }
 

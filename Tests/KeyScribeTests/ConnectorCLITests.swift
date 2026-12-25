@@ -130,7 +130,7 @@ struct ConnectorCLITests {
     }
 
     @Test func theBridgeProbeAnswersOnlyForAListeningSocket() throws {
-        let dir = URL(fileURLWithPath: "/tmp/ks-probe-\(UUID().uuidString.prefix(8))", isDirectory: true)
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("ks-probe-\(UUID().uuidString.prefix(8))", isDirectory: true)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: dir) }
         let socket = dir.appendingPathComponent("bridge.sock")

@@ -86,6 +86,7 @@ struct ScriptedTakeTests {
         let clip = try wav("clip bytes")
         capture.arm(clip)
         let recorded = try await capture.start(sampleRate: 16000, wantsSamples: true)
+        defer { try? FileManager.default.removeItem(at: recorded) }
         #expect(recorded != clip)
         #expect(try String(contentsOf: recorded, encoding: .utf8) == "clip bytes")
         #expect(await capture.finishDraining() == recorded)
@@ -102,8 +103,9 @@ struct ScriptedTakeTests {
         let microphone = Microphone()
         let capture = ScriptedCapture(microphone)
         capture.arm(try wav())
-        _ = try await capture.start(sampleRate: 16000, wantsSamples: false)
-        _ = capture.stop()
+        let recorded = try await capture.start(sampleRate: 16000, wantsSamples: false)
+        defer { try? FileManager.default.removeItem(at: recorded) }
+        #expect(capture.stop() == recorded)
         #expect(try await capture.start(sampleRate: 16000, wantsSamples: false) == microphone.file)
     }
 
