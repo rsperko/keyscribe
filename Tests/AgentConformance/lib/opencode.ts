@@ -95,8 +95,8 @@ export class OpencodeDriver implements AgentDriver {
     this.cli(["service", "set", "port", String(this.port)])
   }
 
-  private cli(args: string[]) {
-    const result = run(this.tool, args, { env: { ...process.env, ...this.environment }, cwd: this.project, timeout: 30 })
+  private cli(args: string[], timeout = 30) {
+    const result = run(this.tool, args, { env: { ...process.env, ...this.environment }, cwd: this.project, timeout })
     if (result.status !== 0) throw new Error(`OpenCode ${args.join(" ")} failed`)
   }
 
@@ -205,8 +205,8 @@ export class OpencodeDriver implements AgentDriver {
     },
     start: async () => {
       await this.releasePort()
-      this.cli(["service", "start"])
-      await this.api("/api/session/active", "GET", undefined, firstAnswerSeconds)
+      this.cli(["service", "start"], firstAnswerSeconds)
+      await this.api("/api/session/active")
     },
   }
 

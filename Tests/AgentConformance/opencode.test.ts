@@ -36,7 +36,8 @@ test("OpenCode's newest-first log puts steering in the running turn and ends onl
 })
 
 const slowOpenCode = `#!${process.execPath}
-const { mkdirSync, readFileSync, rmSync, writeFileSync } = require("node:fs")
+const { spawn } = require("node:child_process")
+const { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } = require("node:fs")
 const { createServer } = require("node:http")
 const { join } = require("node:path")
 const state = join(process.env.XDG_STATE_HOME, "opencode")
@@ -49,7 +50,10 @@ if (process.argv[2] === "service") {
     try { process.kill(JSON.parse(readFileSync(service, "utf8")).pid) } catch {}
     rmSync(service)
   }
-  process.exit(0)
+  if (process.argv[3] !== "start") process.exit(0)
+  spawn(process.execPath, [__filename], { detached: true, stdio: "ignore" }).unref()
+  setInterval(() => { if (existsSync(service)) process.exit(0) }, 20)
+  return
 }
 writeFileSync(join(state, "temporary-folder"), process.env.TMPDIR)
 const port = Number(readFileSync(chosen, "utf8"))
@@ -96,7 +100,7 @@ test("a scratch OpenCode whose service takes longer than an ordinary call to giv
   })
 })
 
-test("a stopped scratch service stays stopped: the open TUI cannot start another on its port until the driver does", async () => {
+test("a stopped scratch service stays stopped: the open TUI cannot start another on its port, and the driver can", async () => {
   await withSlowOpenCode(async (driver) => {
     const port = Number(readFileSync(join(driver.environment.XDG_STATE_HOME, "opencode", "port"), "utf8"))
     const listen = () => new Promise<string>((resolve) => {
@@ -106,6 +110,8 @@ test("a stopped scratch service stays stopped: the open TUI cannot start another
     })
     await driver.server.stop()
     assert.equal(await listen(), "EADDRINUSE")
+    await driver.server.start()
+    await driver.server.stop()
     await driver.stop(false)
     assert.equal(await listen(), "listening")
   })
