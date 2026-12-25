@@ -1,5 +1,5 @@
 import assert from "node:assert/strict"
-import { existsSync, mkdirSync, mkdtempSync, rmSync, utimesSync } from "node:fs"
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, utimesSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { test } from "node:test"
@@ -27,4 +27,17 @@ test("only conformance folders with an expired keep marker are removed", (t) => 
     removeExpiredScratch(root, now)
     assert.equal(existsSync(folder), remains, name)
   }
+})
+
+test("a folder that cannot be read never stops the run", (t) => {
+  const root = mkdtempSync(join(tmpdir(), "ks-retention-"))
+  const shut = join(root, "kc-shut")
+  mkdirSync(shut)
+  chmodSync(shut, 0)
+  t.after(() => {
+    chmodSync(shut, 0o700)
+    rmSync(root, { recursive: true, force: true })
+  })
+  removeExpiredScratch(root)
+  assert.equal(existsSync(shut), true)
 })

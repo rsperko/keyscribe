@@ -19,7 +19,11 @@ export function removeExpiredScratch(root = "/tmp", now = Date.now()) {
   for (const entry of readdirSync(root, { withFileTypes: true })) {
     if (!entry.isDirectory() || !prefixes.some((prefix) => entry.name.startsWith(prefix))) continue
     const folder = join(root, entry.name)
-    const marker = lstatSync(join(folder, scratchPrefixes.keptMarker), { throwIfNoEntry: false })
-    if (marker?.isFile() && marker.mtimeMs < cutoff) rmSync(folder, { recursive: true, force: true })
+    try {
+      const marker = lstatSync(join(folder, scratchPrefixes.keptMarker), { throwIfNoEntry: false })
+      if (marker?.isFile() && marker.mtimeMs < cutoff) rmSync(folder, { recursive: true, force: true })
+    } catch (error) {
+      console.log(`could not remove ${folder}: ${(error as Error).message}`)
+    }
   }
 }

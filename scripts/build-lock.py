@@ -71,7 +71,8 @@ def acquire(path, limit):
 
 def swift_idle():
     result = subprocess.check_output(["ps", "-axo", "comm="], text=True, timeout=2)
-    tools = {"swift-build", "swift-test", "swift-package", "swift-driver", "swiftc", "xcodebuild"}
+    tools = {"swift-build", "swift-test", "swift-package", "swift-run", "swift-driver", "swift-frontend", "swiftc",
+             "xcodebuild"}
     return not any(os.path.basename(line.strip()) in tools for line in result.splitlines())
 
 
@@ -99,7 +100,7 @@ def remove_empty_driver_folder(path):
         path.rmdir()
 
 
-def clean_driver_folders_and_find_leftovers(root, started, remove_driver_folders=False):
+def clean_driver_folders_and_find_leftovers(root, started, ended, remove_driver_folders=False):
     with os.scandir(root) as entries:
         for entry in entries:
             name = entry.name
@@ -109,7 +110,7 @@ def clean_driver_folders_and_find_leftovers(root, started, remove_driver_folders
             if not (driver_folder or looks_ours):
                 continue
             try:
-                if birthtime(entry) < started:
+                if not started <= birthtime(entry) <= ended:
                     continue
                 if driver_folder and entry.is_dir(follow_symlinks=False):
                     remove_empty_driver_folder(Path(entry.path))
@@ -120,7 +121,7 @@ def clean_driver_folders_and_find_leftovers(root, started, remove_driver_folders
                 continue
 
 
-def report_scratch(started):
+def report_scratch(started, ended):
     try:
         root = subprocess.check_output(["getconf", "DARWIN_USER_TEMP_DIR"], text=True, timeout=2).strip()
     except (OSError, subprocess.SubprocessError):
@@ -133,7 +134,7 @@ def report_scratch(started):
     first = []
     for folder in dict.fromkeys(filter(None, (root, "/tmp"))):
         try:
-            for name in clean_driver_folders_and_find_leftovers(folder, started, remove_driver_folders and folder == root):
+            for name in clean_driver_folders_and_find_leftovers(folder, started, ended, remove_driver_folders and folder == root):
                 count += 1
                 if len(first) < 5:
                     first.append(repr(name))
@@ -150,7 +151,7 @@ def run_holding_lock(command):
         signal.signal(signum, lambda received, frame: child.send_signal(received))
     status = child.wait()
     try:
-        report_scratch(started)
+        report_scratch(started, time.time())
     except Exception:
         pass
     sys.exit(128 - status if status < 0 else status)

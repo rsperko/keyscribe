@@ -44,10 +44,7 @@ def run(command, root):
                 return 1
         return 128 - status if status < 0 else status
     finally:
-        try:
-            shutil.rmtree(scratch)
-        except FileNotFoundError:
-            pass
+        shutil.rmtree(scratch, ignore_errors=True)
 
 
 if __name__ == "__main__":

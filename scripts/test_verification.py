@@ -6,6 +6,7 @@ from pathlib import Path
 import re
 import runpy
 import shlex
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -44,26 +45,47 @@ class BuildScratchTests(unittest.TestCase):
             old.mkdir()
             old_driver.mkdir()
             (old_driver / ".keep-directory").touch()
-            started = 100
+            started, ended = 100, 200
             safe = root / "TemporaryDirectory.aaaaaa"
             unsafe = root / "TemporaryDirectory.bbbbbb"
+            later = root / "TemporaryDirectory.dddddd"
+            later_ours = root / "ks-later"
             live = root / f"ks-tests-{os.getpid()}"
             keyscribe = root / "keyscribe-new"
             uuid = root / "12345678-1234-1234-1234-123456789abc"
-            for folder in (safe, unsafe, live, keyscribe, uuid):
+            for folder in (safe, unsafe, later, later_ours, live, keyscribe, uuid):
                 folder.mkdir()
+            (later / ".keep-directory").touch()
             (safe / ".keep-directory").touch()
             (unsafe / ".keep-directory").touch()
             (unsafe / "output").touch()
             born = {**dict.fromkeys((old, old_driver), started - 1),
-                    **dict.fromkeys((safe, unsafe, live, keyscribe, uuid), started + 1)}
+                    **dict.fromkeys((safe, unsafe, live, keyscribe, uuid), started + 1),
+                    **dict.fromkeys((later, later_ours), ended + 1)}
             with patch.dict(scan.__globals__, birthtime=lambda entry: born[Path(entry.path)]):
-                self.assertCountEqual(scan(root, started, remove_driver_folders=False), [keyscribe.name, uuid.name])
+                self.assertCountEqual(scan(root, started, ended, remove_driver_folders=False), [keyscribe.name, uuid.name])
                 self.assertTrue(safe.exists())
-                self.assertCountEqual(scan(root, started, remove_driver_folders=True), [keyscribe.name, uuid.name])
+                self.assertCountEqual(scan(root, started, ended, remove_driver_folders=True), [keyscribe.name, uuid.name])
             self.assertFalse(safe.exists())
-            for folder in (old, old_driver, unsafe, live, keyscribe, uuid):
+            for folder in (old, old_driver, unsafe, later, later_ours, live, keyscribe, uuid):
                 self.assertTrue(folder.exists())
+
+
+class OwnTempTests(unittest.TestCase):
+    def test_a_folder_that_cannot_be_removed_never_changes_the_suites_exit_code(self):
+        wrapper = str(Path(__file__).with_name("own-temp.py"))
+        for status, expected in ((0, 1), (2, 2), (3, 3)):
+            with tempfile.TemporaryDirectory() as scratch:
+                record = Path(scratch) / "folder"
+                script = f'mkdir -p "$TMPDIR/shut/in"; chmod 000 "$TMPDIR/shut"; echo "$TMPDIR" > "{record}"; exit {status}'
+                answer = subprocess.run([wrapper, "sh", "-c", script], capture_output=True, text=True, timeout=20)
+                kept = Path(record.read_text().strip())
+                if kept.exists():
+                    (kept / "shut").chmod(0o700)
+                    shutil.rmtree(kept)
+            self.assertEqual(answer.returncode, expected, answer.stderr)
+            self.assertNotIn("Traceback", answer.stderr)
+            self.assertIn("1 leftover", answer.stderr)
 
 
 class VerificationTests(unittest.TestCase):
