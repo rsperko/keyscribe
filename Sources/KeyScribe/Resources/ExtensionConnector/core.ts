@@ -102,7 +102,7 @@ function absent(err: unknown): boolean {
 type Image = { data: string; mimeType: string }
 export type SubmissionInput = { text: string; ticket: string }
 export type Delivery = SubmissionInput & { images: Image[]; delivery: "idle" | "steer" | "aside" }
-export type ObservedMessage = { ticket: string | null; text: string; changed: boolean }
+export type ObservedMessage = { ticket: string | null; text: string }
 export type AssistantReply = { text: string; outcome: "failed" | "tool" | "final" }
 
 export type ReadAloudOffer = {
@@ -143,7 +143,6 @@ export type AgentPort = {
 type Core = {
   ticketPrefix: string
   activeSession: () => string | null
-  sentText: (ticket: string) => string | undefined
   start: (fresh: boolean) => void
   end: () => void
   typed: () => void
@@ -162,6 +161,7 @@ type Core = {
   toolEnded: (id: string) => void
   waitBegan: (kind: string | undefined, title: string | undefined, holds: boolean, tool?: { id: string; name?: string } | null) => void
   waitEnded: (holds: boolean) => void
+  waitsEnded: () => void
 }
 
 export function core(host: Host, settings: Settings, port: AgentPort): Core {
@@ -902,11 +902,10 @@ export function core(host: Host, settings: Settings, port: AgentPort): Core {
     return true
   }
 
-  function received({ ticket, text, changed }: ObservedMessage): void {
+  function received({ ticket, text }: ObservedMessage): void {
     const taken = ticket === null ? -1 : steered.findIndex((item) => item.ticket === ticket)
     if (taken >= 0) {
       const [item] = steered.splice(taken, 1)
-      track(item.id, { altered: changed })
       lastPrompt = item.prompt
       opened = true
       if (session) observe({ op: "absorbed", session, turn: currentTurn || "", prompt: item.prompt, request: item.id })
@@ -914,17 +913,17 @@ export function core(host: Host, settings: Settings, port: AgentPort): Core {
     }
     const item = take(ticket)
     lastPrompt = item ? item.prompt : promptDigest(text)
-    if (item) settleSeen(item, changed, currentTurn || "")
+    if (item) settleSeen(item, text, currentTurn || "")
     if (session && currentTurn !== null && !opened) observe({ op: "turnStarted", session, turn: currentTurn, prompt: lastPrompt, opening: true })
     opened = true
   }
 
-  function accepted({ ticket, changed }: ObservedMessage): void {
+  function accepted({ ticket, text }: ObservedMessage): void {
     const item = take(ticket)
     if (!item || !item.steer) return
     steered.push(item)
     while (steered.length > lateLimit) steered.shift()
-    settleSeen(item, changed, "")
+    settleSeen(item, text, "")
   }
 
   function take(ticket: string | null): Pending | null {
@@ -939,8 +938,8 @@ export function core(host: Host, settings: Settings, port: AgentPort): Core {
     return item
   }
 
-  function settleSeen(item: Pending, changed: boolean, turn: string): void {
-    track(item.id, { state: "seen", turn, seenAt: host.now(), altered: changed })
+  function settleSeen(item: Pending, text: string, turn: string): void {
+    track(item.id, { state: "seen", turn, seenAt: host.now(), altered: text !== item.text })
     confirm(item.id)
   }
 
@@ -987,7 +986,7 @@ export function core(host: Host, settings: Settings, port: AgentPort): Core {
     if (cmd.op === "check") return answerCheck(cmd, gen)
     if (cmd.op === "focus") return focus(cmd, gen)
     if (cmd.op === "status") {
-      if (quiet || !port.features.includes("label")) return
+      if (quiet) return
       shownLabel = cmd.text || null
       show(shownLabel)
       return
@@ -1168,10 +1167,17 @@ export function core(host: Host, settings: Settings, port: AgentPort): Core {
     })
   }
 
+  function waitsEnded(): void {
+    if (promptsOpen === 0) return
+    promptsOpen = 0
+    holdsOpen = 0
+    waiting = null
+    if (session) observe({ op: "waiting", session })
+  }
+
   return {
     ticketPrefix,
     activeSession: () => session,
-    sentText: (ticket) => (pending.find((item) => item.ticket === ticket) ?? steered.find((item) => item.ticket === ticket))?.text,
     start(fresh) {
       const id = port.sessionId()
       if (!id) return
@@ -1265,12 +1271,11 @@ export function core(host: Host, settings: Settings, port: AgentPort): Core {
     },
     waitEnded(holds) {
       if (promptsOpen === 0) return
+      if (promptsOpen === 1) return waitsEnded()
       promptsOpen -= 1
       if (holds && holdsOpen > 0) holdsOpen -= 1
-      if (promptsOpen > 0 || !session) return
-      waiting = null
-      observe({ op: "waiting", session })
     },
+    waitsEnded,
   }
 }
 

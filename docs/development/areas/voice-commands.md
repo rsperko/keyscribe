@@ -742,8 +742,9 @@ connectors) delivers dictated text to another program, so every rule above appli
   submission ticket as `clientTurnId` on `user.message`. Its `delivery: "steering"` joins the active turn;
   `"queued"` starts another turn, even when no idle event intervenes. `assistant.idle` ends the foreground
   reply; `session.idle` also waits for background work. Its permission handler returns `no-result` to see
-  requests without ever answering them. Several conversations in one process share the terminal; the
-  connector reads `session.getForeground` through the private session connection to tell which is showing.
+  requests without ever answering them. The connector holds delivery while a plan review is open: what an
+  immediate message does to that review was not measured. Several conversations in one process share the
+  terminal; the connector reads `session.getForeground` through the private session connection to tell which is showing.
   Approved extensions also load in `copilot -p`, but the connector admits only `github/cli` with the UI
   `canvases` capability; `-p` had no canvases, so it never connects. Process discovery still uses the same
   terminal rule as other agents: without a terminal it doesn’t list the process; with one it can show it as

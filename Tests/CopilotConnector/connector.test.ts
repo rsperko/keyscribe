@@ -290,7 +290,7 @@ test("subagent events are ignored even when they would change a live turn, its p
   stop?.()
 })
 
-test("question and approval notices identify their request and tool, never hold a send, and clear at run end", async () => {
+test("question and permission notices identify their request and tool without holding a send", async () => {
   const h = harness()
   const { stop } = await h.connect()
   h.emit("assistant.turn_start")
@@ -303,7 +303,6 @@ test("question and approval notices identify their request and tool, never hold 
   h.emit("permission.completed", { requestId: "hook" })
   h.emit("elicitation.requested", { requestId: "question", message: "A question", toolCallId: "a" })
   h.emit("elicitation.requested", { requestId: "question", message: "Duplicate", toolCallId: "a" })
-  h.emit("permission.completed", { requestId: "question" })
   h.emit("elicitation.completed", { requestId: "wrong" })
   await h.app.settle()
   assert.deepEqual(h.events("waiting").map(b => b.waiting), [{ kind: "select", title: "A question", tool: "asked", detail: "question args" }])
@@ -319,17 +318,44 @@ test("question and approval notices identify their request and tool, never hold 
   h.emit("user_input.completed", { requestId: "another" })
   h.emit("user_input.requested", { requestId: "old-question", question: "An older question" })
   h.emit("user_input.completed", { requestId: "old-question" })
-  h.emit("exit_plan_mode.requested", { requestId: "plan", summary: "The plan" })
   h.finish("done")
-  h.emit("exit_plan_mode.completed", { requestId: "plan" })
   await h.app.settle()
   assert.deepEqual(h.events("waiting").map(b => b.waiting), [
     { kind: "select", title: "A question", tool: "asked", detail: "question args" }, undefined,
     { kind: "confirm", title: "An approval", tool: "approved", detail: "approval args" }, undefined,
-    { kind: "select", title: "An older question" }, undefined, { kind: "confirm", title: "The plan" }, undefined,
+    { kind: "select", title: "An older question" }, undefined,
   ])
   assert.equal(h.events("submitted")[0].request, "steer")
   stop?.()
+})
+
+test("plan review holds delivery until it completes or the run ends", async () => {
+  for (const order of eventOrders([["completed"], ["idle"]] as const)) {
+    const h = harness()
+    const { stop } = await h.connect()
+    h.emit("assistant.turn_start")
+    h.emit("exit_plan_mode.requested", { requestId: "plan", summary: "The plan" })
+    h.emit("elicitation.requested", { requestId: "question", message: "Another question" })
+    h.emit("exit_plan_mode.completed", { requestId: "unknown" })
+    await h.app.settle()
+    assert.deepEqual(h.events("waiting").map(b => b.waiting), [{ kind: "confirm", title: "The plan" }])
+    await h.app.deliver([h.submit("held")])
+    assert.deepEqual(h.events("refused").map(b => [b.request, b.reason]), [["held", "dialog"]])
+    assert.equal(h.sends.length, 0)
+    for (const [index, step] of order.entries()) {
+      if (step === "completed") {
+        h.emit("exit_plan_mode.completed", { requestId: "plan" })
+        h.emit("exit_plan_mode.completed", { requestId: "plan" })
+      } else h.finish("done")
+      await h.app.settle()
+      const questionStillOpen = index === 0 && step === "completed"
+      assert.equal(h.events("waiting").length, questionStillOpen ? 1 : 2)
+      if (index === 0) await h.app.deliver([h.submit("released")])
+    }
+    assert.deepEqual(h.sends.map(b => [b.prompt, b.mode]), [["released", order[0] === "completed" ? "immediate" : undefined]])
+    assert.deepEqual(h.events("waiting").map(b => b.waiting), [{ kind: "confirm", title: "The plan" }, undefined])
+    stop?.()
+  }
 })
 
 test("the gate rejects print mode, unknown clients and metadata failures without bridge activity", async () => {
@@ -425,13 +451,7 @@ test("rename sanitizes and bounds the name before the SDK RPC", async () => {
   stop?.()
 })
 
-test("notices are ephemeral, repeated failures do not repeat a line, and labels are not shown", async () => {
-  const h = harness()
-  const { stop } = await h.connect()
-  await h.app.deliver([h.command("status", "label", { text: "not a notice" })])
-  assert.deepEqual(h.notices, [])
-  stop?.()
-
+test("notices are ephemeral and repeated failures do not repeat a line", async () => {
   const mismatch = harness()
   mismatch.app.ready("L1", 1)
   const end = await mismatch.start()
@@ -444,7 +464,7 @@ test("notices are ephemeral, repeated failures do not repeat a line, and labels 
   end?.()
 })
 
-test("image blobs are sent and changed content is tracked in either send ordering", async () => {
+test("image blobs are sent and altered text is compared only at the first receipt", async () => {
   for (const order of inputOrders) {
     const h = harness()
     const { stop } = await h.connect()
@@ -459,7 +479,7 @@ test("image blobs are sent and changed content is tracked in either send orderin
       await h.app.settle()
     }
     await h.app.deliver([h.command("check", "checked", { request: "take" })])
-    assert.equal(h.events("checked")[0].altered, true)
+    assert.equal(h.events("checked")[0].altered, order[0] === "message")
     assert.equal(h.events("submitted")[0].altered, order[0] === "message")
     h.finish("reply")
     await h.app.settle()
