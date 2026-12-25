@@ -2979,7 +2979,7 @@ folder is unconfirmed and offers **Try Again**. Reopen open conversations with `
 install, update or removal. If the app turned on experimental features, uninstall also offers **Uninstall and
 Turn Off Experimental Features**, which tries the setting change once and removes the connector regardless
 of the answer. Plain **Uninstall** leaves the setting as it is. The confirmation notes that other extensions
-need the setting and gives commands to check or turn it off. Uninstall never removes approval that Copilot
+need the setting and gives commands to check or turn it off, naming `COPILOT_HOME` for a chosen folder. Uninstall never removes approval that Copilot
 saved. Renaming a connected Copilot conversation also sets its name in Copilot. The connector never reads or
 joins a draft in Copilot’s prompt box.
 
