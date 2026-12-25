@@ -1,5 +1,6 @@
 import assert from "node:assert/strict"
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { createServer } from "node:net"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { test } from "node:test"
@@ -35,14 +36,19 @@ test("OpenCode's newest-first log puts steering in the running turn and ends onl
 })
 
 const slowOpenCode = `#!${process.execPath}
-const { mkdirSync, readFileSync, writeFileSync } = require("node:fs")
+const { mkdirSync, readFileSync, rmSync, writeFileSync } = require("node:fs")
 const { createServer } = require("node:http")
 const { join } = require("node:path")
 const state = join(process.env.XDG_STATE_HOME, "opencode")
 const chosen = join(state, "port")
 mkdirSync(state, { recursive: true })
 if (process.argv[2] === "service") {
+  const service = join(state, "service.json")
   if (process.argv[3] === "set") writeFileSync(chosen, process.argv[5])
+  if (process.argv[3] === "stop") {
+    try { process.kill(JSON.parse(readFileSync(service, "utf8")).pid) } catch {}
+    rmSync(service)
+  }
   process.exit(0)
 }
 writeFileSync(join(state, "temporary-folder"), process.env.TMPDIR)
@@ -62,11 +68,9 @@ createServer((request, response) => {
 })
 `
 
-test("a scratch OpenCode whose service takes longer than an ordinary call to give its first answer still starts, on a temporary folder of its own", async (context) => {
+async function withSlowOpenCode(check: (driver: OpencodeDriver) => Promise<void>) {
   const folder = mkdtempSync(join(tmpdir(), "ks-opencode-"))
   const chosen = process.env.OPENCODE_BIN
-  const timeout = AbortSignal.timeout.bind(AbortSignal)
-  context.mock.method(AbortSignal, "timeout", (ms: number) => timeout(ms / 20), { times: 1 })
   let driver: OpencodeDriver | undefined
   try {
     process.env.OPENCODE_BIN = join(folder, "opencode")
@@ -74,12 +78,35 @@ test("a scratch OpenCode whose service takes longer than an ordinary call to giv
     driver = new OpencodeDriver("kestrel")
     await driver.setUp()
     await driver.start()
-    assert.equal(driver.conversation, "opencode:ses_scratch")
-    assert.equal(readFileSync(join(driver.environment.XDG_STATE_HOME, "opencode", "temporary-folder"), "utf8"), join(driver.root, "tmp"))
+    await check(driver)
   } finally {
     await driver?.stop(false)
     if (chosen === undefined) delete process.env.OPENCODE_BIN
     else process.env.OPENCODE_BIN = chosen
     rmSync(folder, { recursive: true, force: true })
   }
+}
+
+test("a scratch OpenCode whose service takes longer than an ordinary call to give its first answer still starts, on a temporary folder of its own", async (context) => {
+  const timeout = AbortSignal.timeout.bind(AbortSignal)
+  context.mock.method(AbortSignal, "timeout", (ms: number) => timeout(ms / 20), { times: 1 })
+  await withSlowOpenCode(async (driver) => {
+    assert.equal(driver.conversation, "opencode:ses_scratch")
+    assert.equal(readFileSync(join(driver.environment.XDG_STATE_HOME, "opencode", "temporary-folder"), "utf8"), join(driver.root, "tmp"))
+  })
+})
+
+test("a stopped scratch service stays stopped: the open TUI cannot start another on its port until the driver does", async () => {
+  await withSlowOpenCode(async (driver) => {
+    const port = Number(readFileSync(join(driver.environment.XDG_STATE_HOME, "opencode", "port"), "utf8"))
+    const listen = () => new Promise<string>((resolve) => {
+      const service = createServer()
+      service.once("error", (error: NodeJS.ErrnoException) => resolve(error.code ?? "failed"))
+      service.listen(port, "127.0.0.1", () => service.close(() => resolve("listening")))
+    })
+    await driver.server.stop()
+    assert.equal(await listen(), "EADDRINUSE")
+    await driver.stop(false)
+    assert.equal(await listen(), "listening")
+  })
 })

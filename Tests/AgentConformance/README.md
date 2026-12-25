@@ -186,7 +186,7 @@ Stopping Ultimate closes its Chrome browsers and its server and fails, keeping t
 anywhere else. A driver whose agent's app can add its own note to a running turn (bb's notice that a child thread
 finished) offers `noteFromHost`, which R7 uses. One whose app can be
 made unreachable offers `server` to stop and start it (bb: its server is killed, then the scratch copy is started
-again on the same folder and ports; OpenCode: its scratch service restarts while the TUI stays open; Ultimate: its
+again on the same folder and ports; OpenCode: its scratch service restarts while the TUI stays open, and the driver holds its port in between, since an open TUI starts a stopped service again within seconds; Ultimate: its
 server is stopped and started again on the same port and project). One whose running turn the user can stop offers
 `interrupt` (Escape in a terminal agent, twice in OpenCode). bb's scratch threads run on a small model at a low
 reasoning level, since every exercise asks for one short reply.

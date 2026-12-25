@@ -1,4 +1,5 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
+import { createServer, type Server } from "node:net"
 import { join } from "node:path"
 import { type AgentDriver, type AppWindow, type Message, command, removeScratch, scratch } from "./driver.ts"
 import { homeChanges, snapshotHome, type HomeSnapshot } from "./home-audit.ts"
@@ -51,6 +52,7 @@ export class OpencodeDriver implements AgentDriver {
   private readonly tmux: Tmux
   private readonly auto: boolean
   private port: number | undefined
+  private portHeld: Server | undefined
   private thread: string | undefined
   private configBefore: HomeSnapshot | undefined
 
@@ -178,20 +180,38 @@ export class OpencodeDriver implements AgentDriver {
     return { "tmux-screen": () => this.tmux.screen(), "tmux-pane-title": () => this.tmux.paneTitle() }
   }
 
+  private async stopService() {
+    const service = this.service()
+    if (!service) return
+    await stopEach(async () => this.cli(["service", "stop"]), () => ensureExited([service.pid], 10_000, "OpenCode's scratch service"))
+  }
+
+  private async holdPort() {
+    const held = createServer((connection) => connection.destroy())
+    await new Promise<void>((resolve, reject) => { held.once("error", reject).listen(this.port, "127.0.0.1", resolve) })
+    this.portHeld = held
+  }
+
+  private async releasePort() {
+    const held = this.portHeld
+    this.portHeld = undefined
+    if (held) await new Promise((resolve) => held.close(resolve))
+  }
+
   readonly server = {
     stop: async () => {
-      const service = this.service()
-      if (!service) return
-      await stopEach(async () => this.cli(["service", "stop"]), () => ensureExited([service.pid], 10_000, "OpenCode's scratch service"))
+      await this.stopService()
+      await this.holdPort()
     },
     start: async () => {
+      await this.releasePort()
       this.cli(["service", "start"])
       await this.api("/api/session/active", "GET", undefined, firstAnswerSeconds)
     },
   }
 
   async stop(keep: boolean) {
-    await stopEach(() => this.window.close(), () => this.tmux.stop(), this.server.stop)
+    await stopEach(() => this.window.close(), () => this.tmux.stop(), () => this.releasePort(), () => this.stopService())
     removeScratch(this.root, keep)
   }
 }
