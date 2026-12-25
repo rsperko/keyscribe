@@ -363,7 +363,8 @@ connectors) delivers dictated text to another program, so every rule above appli
 - **A connector that stops trying stops only until the app launches again.** A plugin whose hello is refused (another
   protocol, an installation the app does not admit, or any other refusal) goes quiet for that launch, then says hello
   once to the next launch the ready file names; only a retire, or an installation replaced under it, ends it until
-  the agent reloads it. A bridge it cannot reach is retried with growing waits and at once when the ready file names
+  the agent reloads it. Claude Code's connector does not follow this yet: refused with `403` it stops for good, and
+  refused another way it waits for its next session. A bridge it cannot reach is retried with growing waits and at once when the ready file names
   a new launch, never given up for the rest of a launch, and a throw inside the connector's poll or send loop pauses
   and carries on rather than ending the loop. A bridge that stops removes the socket file only while it is still the
   one that bridge bound, so an earlier launch quitting after a later one started never cuts the later one off. Each
@@ -1077,7 +1078,7 @@ connectors) delivers dictated text to another program, so every rule above appli
   again after about a second, once; the quick retry, and the backoff's first step, come back only after a connection
   has stayed up or the app starts anew, so an app that keeps refusing is never retried in a tight loop and its retries climb the backoff. The
   Ultimate connector follows all of this. bb's plugin follows it except in how it returns from a lost poll: it
-  always waits the backoff's first step, with no quick retry before it and no climb after it. A new app launch, or a connector starting fresh after its extension is
+  has no quick retry, and each reconnection starts the backoff over unless a hello failed in it. A new app launch, or a connector starting fresh after its extension is
   rewritten, says hello again for every live conversation.
 - **A bridge answer arrives whole or not at all.** The bridge's sockets are non-blocking and a Unix socket's send
   buffer is small (8 KB here), so an answer larger than that is finished as the reader drains it, on the bridge's
