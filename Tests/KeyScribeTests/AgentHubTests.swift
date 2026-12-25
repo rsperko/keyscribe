@@ -4557,7 +4557,7 @@ struct AgentHubTests {
         registry.set("s1")
         let hub = AgentHub(transport: FakeTransport(), scan: { registry.entries }, focus: focus, scanDeadline: waitForLimit * 10)
         await hub.rescan()
-        #expect(await hub.open("claude:s1", stillWanted: { false }) == .exact)
+        #expect(await hub.open("claude:s1", stillWanted: { false }) == .none)
         #expect(focus.wanted == [false])
     }
 
