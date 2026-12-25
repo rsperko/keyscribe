@@ -1,6 +1,7 @@
 import { existsSync } from "node:fs"
 import { type AgentDriver, type AppWindow, type AwayWindow, type ListedWindow, type Message, command, removeScratch, scratch, settled } from "./driver.ts"
 import { promptText, Tmux } from "./tmux.ts"
+import { runOffscreen } from "./options.ts"
 import { startingApp } from "./preflight.ts"
 import { ensureExited, run, sleep, stopEach, until } from "./util.ts"
 
@@ -209,6 +210,7 @@ export abstract class TerminalAgent implements AgentDriver {
   readonly name: string
   readonly root: string
   readonly project: string
+  protected readonly offscreen = runOffscreen()
   protected readonly tmux: Tmux
   protected screens: Screen[] = []
   protected abstract ready: RegExp
@@ -224,7 +226,8 @@ export abstract class TerminalAgent implements AgentDriver {
 
   private shown: AppWindow | undefined
 
-  get window(): AppWindow {
+  get window(): AppWindow | undefined {
+    if (this.offscreen) return undefined
     return this.shown ??= terminalWindow(this.tmux, `ks-conf ${this.kind} ${this.name} ${process.pid}`, "kept")
   }
 
@@ -282,7 +285,7 @@ export abstract class TerminalAgent implements AgentDriver {
   }
 
   async stop(keep: boolean) {
-    await stopEach(() => this.window.close(), () => this.tmux.stop())
+    await stopEach(async () => { await this.window?.close() }, () => this.tmux.stop())
     removeScratch(this.root, keep)
   }
 }

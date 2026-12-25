@@ -2,7 +2,7 @@ import assert from "node:assert/strict"
 import { fork } from "node:child_process"
 import { once } from "node:events"
 import { test } from "node:test"
-import { copilotHistory } from "./lib/copilot.ts"
+import { copilotEnd, copilotHistory } from "./lib/copilot.ts"
 import { scriptedCopilotReply } from "./lib/copilot-model.ts"
 
 const entries = [
@@ -29,8 +29,8 @@ const entries = [
 ]
 
 test("Copilot's durable model turns group steering, separate the shell follow-up, and end an aborted run", () => {
-  for (const count of [5, 10, 13, 15, 19]) assert.equal(copilotHistory(entries.slice(0, count).join("\n")).running, true, `after event ${count}`)
-  assert.deepEqual(copilotHistory([...entries, '{"type":'].join("\n")), {
+  for (const count of [5, 10, 13, 15, 18]) assert.equal(copilotHistory(entries.slice(0, count).join("\n")).running, true, `after event ${count}`)
+  const expected = {
     running: false,
     messages: [
       { role: "user", text: "SLEEPY again", turn: "m1" },
@@ -41,9 +41,27 @@ test("Copilot's durable model turns group steering, separate the shell follow-up
       { role: "agent", text: "REPLY<background complete>", turn: "e13" },
       { role: "ended", text: "", turn: "e13" },
       { role: "user", text: "stop this", turn: "m3" },
-      { role: "ended", text: "", turn: "m3" },
+      { role: "ended", text: "", turn: "m3", mark: "aborted" },
     ],
-  })
+  }
+  const [abort, end] = entries.slice(-2)
+  for (const closing of [[abort], [abort, end], [end, abort]]) {
+    assert.deepEqual(copilotHistory([...entries.slice(0, -2), ...closing, '{"type":'].join("\n")), expected)
+  }
+})
+
+test("Copilot does not settle a new take on the previous turn's durable end", () => {
+  const stopped = copilotHistory(entries.join("\n"))
+  const since = stopped.messages.length
+  assert.equal(copilotEnd(stopped, since - 1)?.mark, "aborted")
+  const next = [
+    '{"type":"user.message","id":"e21","data":{"content":"Reply with only the word thyme.","messageId":"m4","delivery":"idle"}}',
+    '{"type":"assistant.turn_start","id":"e22","data":{"turnId":"0"}}',
+    '{"type":"assistant.message","id":"e23","data":{"content":"thyme","turnId":"0","toolRequests":[]}}',
+    '{"type":"assistant.turn_end","id":"e24","data":{"turnId":"0"}}',
+  ]
+  for (const count of [0, 1, 2, 3]) assert.equal(copilotEnd(copilotHistory([...entries, ...next.slice(0, count)].join("\n")), since), undefined)
+  assert.equal(copilotEnd(copilotHistory([...entries, ...next].join("\n")), since)?.turn, "m4")
 })
 
 const project = "/scratch/kestrel"

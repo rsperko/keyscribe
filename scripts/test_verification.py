@@ -234,6 +234,15 @@ class VerificationTests(unittest.TestCase):
         self.assertTrue(receipt["complete"])
         self.assertFalse(receipt["full_gate"])
 
+    def test_offscreen_refuses_screen_checks_before_running_any_job_or_writing_a_receipt(self):
+        folder = self.root / ".verification/plan"
+        checks = [self.command("print('not started')", screen=True)]
+        with contextlib.redirect_stdout(io.StringIO()), patch("verify_agents.execute") as execute:
+            code = run_plan(checks, self.root, folder, dict(os.environ, OFFSCREEN="1"), "full", ["fixture"])
+        self.assertEqual(code, 2)
+        execute.assert_not_called()
+        self.assertFalse((folder / "receipt.json").exists())
+
     def test_a_harness_filter_in_the_caller_environment_never_narrows_a_check(self):
         seen = {}
 

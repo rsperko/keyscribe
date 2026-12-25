@@ -2,7 +2,7 @@ import { spawnSync } from "node:child_process"
 import { writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { fileURLToPath } from "node:url"
-import { exercises, removal, type Context, type Exercise } from "./exercises.ts"
+import { exercises, removal, unavailable, type Context, type Exercise } from "./exercises.ts"
 import { BBDriver } from "./lib/bb.ts"
 import { ClaudeDriver } from "./lib/claude.ts"
 import { CopilotDriver } from "./lib/copilot.ts"
@@ -14,7 +14,7 @@ import { OmpDriver, PiDriver } from "./lib/pi.ts"
 import { UltimateDriver } from "./lib/ultimate.ts"
 import { failureBundle } from "./lib/artifacts.ts"
 import { clipboard, withClipboard } from "./lib/clipboard.ts"
-import { parseRunOptions } from "./lib/options.ts"
+import { parseRunOptions, runOffscreen } from "./lib/options.ts"
 import { homeChanges, snapshotHome } from "./lib/home-audit.ts"
 import { inputUnseen, voiceOverBlocks, voiceOverOn } from "./lib/preflight.ts"
 import { awayWindow, terminalHost } from "./lib/terminal.ts"
@@ -37,9 +37,13 @@ if (!agentKind || (!drivers[agentKind] && agentKind !== "all")) {
   console.error(`usage: run.ts --agent <${Object.keys(drivers).join("|")}|all> [--only D1,R1] [--fail-fast] [--repeat N] [--keep]`)
   process.exit(2)
 }
+const { only, failFast, repeat, keep, replyWait } = options
+const offscreen = runOffscreen()
+const needsNativeWindow = (kind: string) => offscreen && kind === "bb"
 if (agentKind === "all") {
   const passthrough = process.argv.slice(2).filter((_, index, args) => args[index] !== "--agent" && args[index - 1] !== "--agent")
   const outcomes = Object.keys(drivers).map((kind) => {
+    if (needsNativeWindow(kind)) return `${kind}: N/A (OFFSCREEN: needs to launch its native app)`
     console.log(`\n=== ${kind} ===`)
     const ran = spawnSync(process.execPath, [fileURLToPath(import.meta.url), "--agent", kind, ...passthrough], { stdio: "inherit" })
     return `${kind}: ${ran.status === 0 ? "passed" : "FAILED"}`
@@ -47,7 +51,10 @@ if (agentKind === "all") {
   console.log(`\n${outcomes.join("\n")}`)
   process.exit(outcomes.some((line) => line.endsWith("FAILED")) ? 1 : 0)
 }
-const { only, failFast, repeat, keep, replyWait } = options
+if (needsNativeWindow(agentKind)) {
+  console.log(`N/A  ${agentKind} (OFFSCREEN: needs to launch its native app)`)
+  process.exit(3)
+}
 
 function auditHome(): ReturnType<typeof snapshotHome> | string {
   try { return snapshotHome() } catch (error) { return (error as Error).message }
@@ -57,11 +64,13 @@ if (typeof homeBefore === "string") {
   console.log(`SETUP FAILED\n${homeBefore}`)
   process.exit(1)
 }
-let away: ReturnType<typeof awayWindow>
+let away: ReturnType<typeof awayWindow> | undefined
 try {
-  const host = terminalHost()
-  host.check()
-  away = awayWindow(host)
+  if (!offscreen) {
+    const host = terminalHost()
+    host.check()
+    away = awayWindow(host)
+  }
 } catch (error) {
   console.log(`SETUP FAILED\n${(error as Error).message}`)
   process.exit(1)
@@ -71,13 +80,13 @@ const agent = drivers[agentKind]("kestrel", only)
 const instance = new Instance(binary, agent.environment)
 const context: Context = {
   instance, agent, away, replyWait,
-  clipboard: { set: (kind, value) => clipboard(kind, ...(value === undefined ? [] : [value])), keep: withClipboard },
+  clipboard: offscreen ? undefined : { set: (kind, value) => clipboard(kind, ...(value === undefined ? [] : [value])), keep: withClipboard },
 }
 const results: { id: string; title: string; ok: boolean; why?: string; seconds: number }[] = []
 let cleaning: Promise<void> | undefined
 function cleanup(preserve: boolean) {
   return cleaning ??= (async () => {
-    await shutDown(() => stopEach(() => away.close(), () => agent.stop(keep)), (kept) => instance.dispose(kept), preserve)
+    await shutDown(() => stopEach(async () => { await away?.close() }, () => agent.stop(keep)), (kept) => instance.dispose(kept), preserve)
   })()
 }
 for (const signal of ["SIGTERM", "SIGINT"] as const) {
@@ -88,8 +97,9 @@ for (const signal of ["SIGTERM", "SIGINT"] as const) {
 }
 
 async function attempt(exercise: Exercise): Promise<boolean> {
-  if (exercise.applies && !exercise.applies(agent)) {
-    console.log(`N/A  ${exercise.id} ${exercise.title} (does not apply to ${agentKind})`)
+  const reason = unavailable(exercise, agent, offscreen)
+  if (reason) {
+    console.log(`N/A  ${exercise.id} ${exercise.title} (${reason})`)
     return true
   }
   const started = Date.now()
@@ -161,5 +171,5 @@ const homeAfter = auditHome()
 const touched = typeof homeAfter === "string" ? [homeAfter] : homeChanges(homeBefore, homeAfter)
 if (touched.length) console.log(`FAIL the run changed the user's own setup outside its scratch folders:\n     ${touched.join("\n     ")}`)
 const failed = results.filter((result) => !result.ok).length
-console.log(`agent-conformance: ${results.length - failed} passed, ${failed} failed${setupFailure ? ", setup failed" : ""}${stopFailure ? ", agent not stopped" : ""}${touched.length ? ", user's setup changed" : ""}`)
+console.log(`agent-conformance: ${results.length - failed} passed, ${failed} failed${setupFailure ? ", setup failed" : ""}${stopFailure ? ", agent not stopped" : ""}${touched.length ? ", user's setup changed" : ""}${offscreen ? ", OFFSCREEN (not a full gate)" : ""}`)
 process.exit(setupFailure || stopFailure || failed || touched.length ? 1 : 0)

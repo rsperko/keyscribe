@@ -3,6 +3,7 @@ import { createServer, type Server } from "node:net"
 import { join } from "node:path"
 import { type AgentDriver, type AppWindow, type Message, command, removeScratch, scratch } from "./driver.ts"
 import { homeChanges, snapshotHome, type HomeSnapshot } from "./home-audit.ts"
+import { runOffscreen } from "./options.ts"
 import { terminalWindow } from "./terminal.ts"
 import { Tmux } from "./tmux.ts"
 import { ensureExited, freePort, run, stopEach, until } from "./util.ts"
@@ -48,7 +49,7 @@ export class OpencodeDriver implements AgentDriver {
   readonly project: string
   readonly folder: string
   readonly environment: Record<string, string>
-  readonly window: AppWindow
+  readonly window: AppWindow | undefined
   private readonly tmux: Tmux
   private readonly auto: boolean
   private port: number | undefined
@@ -69,7 +70,7 @@ export class OpencodeDriver implements AgentDriver {
     }
     this.folder = join(this.environment.XDG_CONFIG_HOME, "opencode")
     this.tmux = new Tmux(`ks-conf-${process.pid}`, command("tmux", "TMUX_BIN"))
-    this.window = terminalWindow(this.tmux, `ks-conf opencode ${name} ${process.pid}`, "sent", "alone")
+    this.window = runOffscreen() ? undefined : terminalWindow(this.tmux, `ks-conf opencode ${name} ${process.pid}`, "sent", "alone")
   }
 
   get conversation() { return this.thread ? `opencode:${this.thread}` : undefined }
@@ -211,7 +212,7 @@ export class OpencodeDriver implements AgentDriver {
   }
 
   async stop(keep: boolean) {
-    await stopEach(() => this.window.close(), () => this.tmux.stop(), () => this.releasePort(), () => this.stopService())
+    await stopEach(async () => { await this.window?.close() }, () => this.tmux.stop(), () => this.releasePort(), () => this.stopService())
     removeScratch(this.root, keep)
   }
 }

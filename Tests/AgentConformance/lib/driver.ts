@@ -61,7 +61,7 @@ export interface AgentDriver {
   owns(conversation: string | undefined): boolean
   setUp(): Promise<void>
   start(): Promise<void>
-  idle(seconds: number): Promise<void>
+  idle(seconds: number, since?: number): Promise<void>
   messages(): Promise<Message[]>
   stop(keep: boolean): Promise<void>
   untouched?(): string[]

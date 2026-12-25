@@ -427,3 +427,15 @@ test("D2 checks the joined answer and rejects a read for the unsolicited backgro
   await assert.rejects(busy.run(fakeContext({ busyFollowUp: true, readsFollowUp: "requested" })), /does not show just the answer to the busy take/)
   await assert.rejects(busy.run(fakeContext({ busyFollowUp: true, readsFollowUp: "standalone" })), /History recorded a standalone read/)
 })
+
+
+test("D2 does not count a previous exercise's reply that was still being read", async () => {
+  const context = fakeContext({ busyFollowUp: true })
+  const ledger = context.instance.ledger
+  let pending = true
+  context.instance.ledger = () => {
+    if (pending) { pending = false; return [{ quiet: false }] }
+    return [{ quiet: false }, { request: "previous-exercise", read: true }, { quiet: true }, ...ledger()]
+  }
+  await exercises.find((exercise) => exercise.id === "D2")!.run(context)
+})
