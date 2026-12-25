@@ -11,6 +11,7 @@ struct ExtensionAgent: Sendable {
     let turnedOff: @Sendable (TurnedOffQuery) async -> TurnedOff
     let recognizedFiles: [String]
     let wording: Wording
+    let connectorFiles: ExtensionConnectorFiles.Layout
 
     struct Wording: Sendable {
         var disabledAdvice: String
@@ -107,7 +108,7 @@ struct ExtensionConnectorInstaller {
     let socketPath: String
     let tokenPath: String
     let readyPath: String
-    let script: String
+    let files: ExtensionConnectorFiles
     let surfaces: ConnectorSurfaces
 
     static func pluginDir(in setupFolder: URL, pluginName: String) -> URL {
@@ -115,7 +116,8 @@ struct ExtensionConnectorInstaller {
     }
 
     var pluginDir: URL { Self.pluginDir(in: setupFolder, pluginName: agent.folderName(plugin: pluginName)) }
-    var scriptURL: URL { pluginDir.appendingPathComponent("index.ts") }
+    var entryURL: URL { pluginDir.appendingPathComponent(files.entry.name) }
+    var version: String { files.version(surfaces: surfaces) }
     var configURL: URL { pluginDir.appendingPathComponent("keyscribe.json") }
 
     static func manualUninstall(pluginDir: URL, home: String = FileManager.default.homeDirectoryForCurrentUser.path) -> [String] {
@@ -125,24 +127,29 @@ struct ExtensionConnectorInstaller {
     private func config(installation: String) -> String {
         ExtensionConnectorFiles.configJSON(
             socketPath: socketPath, tokenPath: tokenPath, readyPath: readyPath, installation: installation, plugin: pluginName,
-            version: ExtensionConnectorFiles.version(for: script, surfaces: surfaces), surfaces: surfaces)
+            version: version, surfaces: surfaces)
     }
 
-    private func installedScript(_ installation: String) -> String {
-        ExtensionConnectorFiles.installedScript(
-            script, installation: installation, configPath: configURL.path, agent: agent.kind.id,
-            version: ExtensionConnectorFiles.version(for: script, surfaces: surfaces))
+    private func installedEntry(_ installation: String) throws -> String {
+        try files.installedEntry(installation: installation, configPath: configURL.path, agent: agent.kind.id, version: version)
+    }
+
+    private var leftovers: [URL] {
+        files.retired.map { pluginDir.appendingPathComponent($0) }.filter { url in
+            let type = (try? FileManager.default.attributesOfItem(atPath: url.path))?[.type] as? FileAttributeType
+            return type == .typeRegular || type == .typeSymbolicLink
+        }
     }
 
     func install(installation: String) throws {
+        let entry = try installedEntry(installation)
         try FileManager.default.createDirectory(at: pluginDir, withIntermediateDirectories: true)
-        let files: [(URL, String)] = [
-            (scriptURL, installedScript(installation)),
-            (configURL, config(installation: installation)),
-        ]
-        for (url, text) in files {
-            try Data(text.utf8).write(to: url, options: .atomic)
+        for file in files.shared {
+            try Data(file.text.utf8).write(to: pluginDir.appendingPathComponent(file.name), options: .atomic)
         }
+        for url in leftovers { try FileManager.default.removeItem(at: url) }
+        try Data(config(installation: installation).utf8).write(to: configURL, options: .atomic)
+        try Data(entry.utf8).write(to: entryURL, options: .atomic)
     }
 
     func uninstall() throws {
@@ -157,32 +164,70 @@ struct ExtensionConnectorInstaller {
     }
 
     func installed(installation: String?) -> Installed {
-        guard FileManager.default.fileExists(atPath: scriptURL.path), let data = FileManager.default.contents(atPath: configURL.path),
-              let config = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+        guard FileManager.default.fileExists(atPath: entryURL.path), FileManager.default.fileExists(atPath: configURL.path)
         else { return .absent }
-        let version = config["version"] as? String ?? ""
-        guard let installation, version == ExtensionConnectorFiles.version(for: script, surfaces: surfaces), config["installation"] as? String == installation,
-              String(decoding: data, as: UTF8.self) == self.config(installation: installation),
-              (try? String(contentsOf: scriptURL, encoding: .utf8)) == installedScript(installation)
+        let data = try? Data(contentsOf: configURL)
+        let config = data.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
+        let version = config?["version"] as? String ?? ""
+        guard let installation, version == self.version, data == Data(self.config(installation: installation).utf8),
+              let entry = try? installedEntry(installation), (try? Data(contentsOf: entryURL)) == Data(entry.utf8),
+              leftovers.isEmpty,
+              files.shared.allSatisfy({ (try? Data(contentsOf: pluginDir.appendingPathComponent($0.name))) == Data($0.text.utf8) })
         else { return .other(version: version) }
         return .current
     }
-
 }
 
-enum ExtensionConnectorFiles {
-    static let indexTS: String? = ConnectorResources.text(named: "index", extension: "ts")
-
-    static func version(for script: String, surfaces: ConnectorSurfaces) -> String {
-        ConnectorResources.version(for: script + "\n" + surfaces.fingerprint)
+struct ExtensionConnectorFiles: Sendable {
+    struct File: Sendable {
+        let name: String
+        let text: String
     }
 
-    static func installedScript(_ script: String, installation: String, configPath: String, agent: String, version: String) -> String {
-        script
-            .replacingOccurrences(of: "const configPath: string | null = null", with: "const configPath: string | null = \(quoted(configPath))")
-            .replacingOccurrences(of: "const loadedFrom: string | null = null", with: "const loadedFrom: string | null = \(quoted(installation))")
-            .replacingOccurrences(of: "const installedFor: string | null = null", with: "const installedFor: string | null = \(quoted(agent))")
-            .replacingOccurrences(of: "const builtVersion: string | null = null", with: "const builtVersion: string | null = \(quoted(version))")
+    struct Layout: Sendable {
+        struct Resource: Sendable {
+            let bundleName: String
+            let name: String
+        }
+
+        let entry: Resource
+        var shared: [Resource] = []
+        var retired: [String] = []
+
+        func load(_ read: (String) -> String? = ExtensionConnectorFiles.bundled) -> ExtensionConnectorFiles? {
+            guard let entryText = read(entry.bundleName) else { return nil }
+            var sharedFiles: [File] = []
+            for file in shared {
+                guard let text = read(file.bundleName) else { return nil }
+                sharedFiles.append(File(name: file.name, text: text))
+            }
+            return ExtensionConnectorFiles(entry: File(name: entry.name, text: entryText), shared: sharedFiles, retired: retired)
+        }
+    }
+
+    let entry: File
+    var shared: [File] = []
+    var retired: [String] = []
+
+    static func bundled(_ name: String) -> String? { ConnectorResources.text(named: name, extension: "ts") }
+
+    func version(surfaces: ConnectorSurfaces) -> String {
+        let fields = ([entry] + shared).sorted { $0.name < $1.name }.flatMap { [$0.name, $0.text] } + [surfaces.fingerprint]
+        return ConnectorResources.version(for: fields.map { "\($0.utf8.count):\($0)" }.joined())
+    }
+
+    struct MissingPlaceholder: Error, Equatable {
+        let name: String
+    }
+
+    func installedEntry(installation: String, configPath: String, agent: String, version: String) throws -> String {
+        let values = [("configPath", configPath), ("loadedFrom", installation), ("installedFor", agent), ("builtVersion", version)]
+        for (name, _) in values where !entry.text.contains("const \(name): string | null = null") {
+            throw MissingPlaceholder(name: name)
+        }
+        return values.reduce(entry.text) { text, value in
+            text.replacingOccurrences(of: "const \(value.0): string | null = null", with: "const \(value.0): string | null = \(Self.quoted(value.1))")
+        }
     }
 
     private static func quoted(_ text: String) -> String {
@@ -208,7 +253,7 @@ final class ExtensionConnector: AgentConnector {
     private let tools: ToolEnvironment
     private let agentsDir: URL
     private let pluginName: String
-    private let script: String?
+    private let files: ExtensionConnectorFiles?
     private let home: URL
     private let surfaces: ConnectorSurfaces
 
@@ -216,7 +261,7 @@ final class ExtensionConnector: AgentConnector {
         agent: ExtensionAgent,
         version: (@Sendable (String) async -> ToolCheck)? = nil,
         tools: ToolEnvironment = .shared,
-        agentsDir: URL, pluginName: String, surfaces: ConnectorSurfaces, script: String? = ExtensionConnectorFiles.indexTS,
+        agentsDir: URL, pluginName: String, surfaces: ConnectorSurfaces, load: (String) -> String? = ExtensionConnectorFiles.bundled,
         home: URL = FileManager.default.homeDirectoryForCurrentUser
     ) {
         self.agent = agent
@@ -225,7 +270,7 @@ final class ExtensionConnector: AgentConnector {
         self.tools = tools
         self.agentsDir = agentsDir
         self.pluginName = pluginName
-        self.script = script
+        self.files = agent.connectorFiles.load(load)
         self.home = home
         defaultFolder = agent.rule.defaultFolder(home: home)
         copy = .extensionAgent(agent)
@@ -233,8 +278,8 @@ final class ExtensionConnector: AgentConnector {
 
     var kind: AgentKind { agent.kind }
     let copy: AgentConnectorCopy
-    var isBundled: Bool { script != nil }
-    var bundledVersion: String? { script.map { ExtensionConnectorFiles.version(for: $0, surfaces: surfaces) } }
+    var isBundled: Bool { files != nil }
+    var bundledVersion: String? { files?.version(surfaces: surfaces) }
 
     func hasFiles(in target: ConnectorTarget) -> Bool {
         FileManager.default.fileExists(atPath: pluginDir(in: target).path)
@@ -301,13 +346,13 @@ final class ExtensionConnector: AgentConnector {
     }
 
     private func installer(for target: ConnectorTarget) -> ExtensionConnectorInstaller? {
-        guard let script else { return nil }
+        guard let files else { return nil }
         return ExtensionConnectorInstaller(
             agent: agent, setupFolder: target.folder, pluginName: pluginName,
             socketPath: agentsDir.appendingPathComponent("bridge.sock").path,
             tokenPath: agentsDir.appendingPathComponent("token").path,
             readyPath: agentsDir.appendingPathComponent("ready.json").path,
-            script: script, surfaces: surfaces)
+            files: files, surfaces: surfaces)
     }
 
     private func perform(_ target: ConnectorTarget, _ action: @escaping @Sendable (ExtensionConnectorInstaller) throws -> Void) async throws {

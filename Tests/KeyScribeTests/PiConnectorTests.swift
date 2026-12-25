@@ -45,9 +45,10 @@ struct PiConnectorInstallerTests {
     static let source = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
         .appendingPathComponent("Sources/KeyScribe/Resources/PiConnector/index.ts")
-    static let script = ExtensionConnectorFiles.indexTS ?? ""
+    static let files = ExtensionAgent.pi.connectorFiles.load() ?? ExtensionConnectorFiles(entry: .init(name: "index.ts", text: ""))
+    static let script = files.entry.text
 
-    private func setup(root: URL? = nil, surfaces: ConnectorSurfaces = .builtIn) -> (ExtensionConnectorInstaller, URL, URL) {
+    private func setup(root: URL? = nil, surfaces: ConnectorSurfaces = .builtIn, files: ExtensionConnectorFiles = Self.files) -> (ExtensionConnectorInstaller, URL, URL) {
         let root = root ?? FileManager.default.temporaryDirectory.appendingPathComponent("ks-pi-\(UUID().uuidString)")
         let agents = root.appendingPathComponent("agents")
         let folder = root.appendingPathComponent("pi-setup")
@@ -57,7 +58,7 @@ struct PiConnectorInstallerTests {
             socketPath: agents.appendingPathComponent("bridge.sock").path,
             tokenPath: agents.appendingPathComponent("token").path,
             readyPath: agents.appendingPathComponent("ready.json").path,
-            script: Self.script, surfaces: surfaces)
+            files: files, surfaces: surfaces)
         return (installer, agents, folder.appendingPathComponent("extensions"))
     }
 
@@ -67,11 +68,11 @@ struct PiConnectorInstallerTests {
         try before.install(installation: "id-1")
         let added = ConnectorSurfaces(environmentKeys: ResolvedSurfaces.builtIn.environmentKeys.union(["MUX_PANE"]), focusDefinitions: ConnectorSurfaces.builtIn.focusDefinitions)
         let (after, _, _) = setup(root: root, surfaces: added)
-        #expect(after.installed(installation: "id-1") == .other(version: ExtensionConnectorFiles.version(for: Self.script, surfaces: .builtIn)))
+        #expect(after.installed(installation: "id-1") == .other(version: Self.files.version(surfaces: .builtIn)))
         try after.install(installation: "id-1")
         #expect(after.installed(installation: "id-1") == .current)
-        #expect(before.installed(installation: "id-1") == .other(version: ExtensionConnectorFiles.version(for: Self.script, surfaces: added)))
-        #expect(ExtensionConnectorFiles.version(for: Self.script, surfaces: added) == ExtensionConnectorFiles.version(for: Self.script, surfaces: .builtIn))
+        #expect(before.installed(installation: "id-1") == .other(version: Self.files.version(surfaces: added)))
+        #expect(Self.files.version(surfaces: added) == Self.files.version(surfaces: .builtIn))
         #expect(ClaudeConnectorFiles.version(for: Self.script, surfaces: added) == ClaudeConnectorFiles.version(for: Self.script, surfaces: .builtIn))
     }
 
@@ -95,7 +96,7 @@ struct PiConnectorInstallerTests {
         #expect(config["readyPath"] as? String == agents.appendingPathComponent("ready.json").path)
         #expect(config["plugin"] as? String == "keyscribe-dev")
         #expect(config["appName"] as? String == Branding.appName)
-        #expect(config["version"] as? String == ExtensionConnectorFiles.version(for: Self.script, surfaces: .builtIn))
+        #expect(config["version"] as? String == Self.files.version(surfaces: .builtIn))
         #expect(Set(config["environmentKeys"] as? [String] ?? []) == ResolvedSurfaces.builtIn.environmentKeys)
         let focus = try #require((config["focusDefinitions"] as? [[String: Any]])?.first { $0["id"] as? String == "cmux" })
         #expect(focus["requiresEnv"] as? [String] == ["CMUX_SURFACE_ID"])
@@ -104,7 +105,7 @@ struct PiConnectorInstallerTests {
         let code = try String(contentsOf: plugin.appendingPathComponent("index.ts"), encoding: .utf8)
         #expect(code.contains("const loadedFrom: string | null = \"id-1\""))
         #expect(code.contains("const installedFor: string | null = \"pi\""))
-        let version = ExtensionConnectorFiles.version(for: Self.script, surfaces: .builtIn)
+        let version = Self.files.version(surfaces: .builtIn)
         #expect(code.contains("const builtVersion: string | null = \"\(version)\""))
         #expect(code.contains("const configPath: string | null = \"\(plugin.appendingPathComponent("keyscribe.json").path)\""))
         let restored = code
@@ -114,8 +115,59 @@ struct PiConnectorInstallerTests {
             .replacingOccurrences(of: "const configPath: string | null = \"\(plugin.appendingPathComponent("keyscribe.json").path)\"", with: "const configPath: string | null = null")
         #expect(restored == Self.script)
         #expect(installer.installed(installation: "id-1") == .current)
-        #expect(installer.installed(installation: "id-2") == .other(version: ExtensionConnectorFiles.version(for: Self.script, surfaces: .builtIn)))
-        #expect(installer.installed(installation: nil) == .other(version: ExtensionConnectorFiles.version(for: Self.script, surfaces: .builtIn)))
+        #expect(installer.installed(installation: "id-2") == .other(version: Self.files.version(surfaces: .builtIn)))
+        #expect(installer.installed(installation: nil) == .other(version: Self.files.version(surfaces: .builtIn)))
+    }
+
+    @Test func everyFileParticipatesInTheVersionAndMustMatchTheInstalledBytes() throws {
+        let files = ExtensionConnectorFiles(entry: Self.files.entry, shared: [
+            .init(name: "shared-a.ts", text: "export const a = 'é'"), .init(name: "shared-b.ts", text: "export {}"),
+        ])
+        let (installer, _, _) = setup(files: files)
+        defer { try? installer.uninstall() }
+        for file in files.shared {
+            try installer.install(installation: "id-1")
+            #expect(installer.installed(installation: "id-1") == .current)
+            let url = installer.pluginDir.appendingPathComponent(file.name)
+            #expect(try Data(contentsOf: url) == Data(file.text.utf8))
+            try FileManager.default.removeItem(at: url)
+            #expect(installer.installed(installation: "id-1") == .other(version: installer.version))
+            let changed = file.text + "\n"
+            try Data(changed.utf8).write(to: url)
+            #expect(installer.installed(installation: "id-1") == .other(version: installer.version))
+            var updated = files
+            updated.shared = files.shared.map { $0.name == file.name ? .init(name: file.name, text: changed) : $0 }
+            #expect(updated.version(surfaces: .builtIn) != installer.version)
+        }
+        let changedEntry = ExtensionConnectorFiles(entry: .init(name: files.entry.name, text: files.entry.text + "\n"), shared: files.shared)
+        #expect(changedEntry.version(surfaces: .builtIn) != installer.version)
+    }
+
+    @Test func updatingRemovesRetiredShippedFilesButKeepsTheUsersFile() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("ks-extension-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let retired = ExtensionConnectorFiles.File(name: "old.ts", text: "export {}")
+        let before = setup(root: root, files: .init(entry: Self.files.entry, shared: [retired])).0
+        let after = setup(root: root, files: .init(entry: Self.files.entry, shared: [.init(name: "new.ts", text: "export {}")], retired: [retired.name])).0
+        try before.install(installation: "id-1")
+        let user = after.pluginDir.appendingPathComponent("mine.ts")
+        let original = Data("user's file".utf8)
+        try original.write(to: user)
+        try after.install(installation: "id-1")
+        #expect(after.installed(installation: "id-1") == .current)
+        #expect(try Set(FileManager.default.contentsOfDirectory(atPath: after.pluginDir.path)) == ["index.ts", "keyscribe.json", "new.ts", "mine.ts"])
+        #expect(try Data(contentsOf: user) == original)
+        try Data(retired.text.utf8).write(to: after.pluginDir.appendingPathComponent(retired.name))
+        #expect(after.installed(installation: "id-1") == .other(version: after.version))
+    }
+
+    @Test(arguments: ["configPath", "loadedFrom", "installedFor", "builtVersion"])
+    func everyEntrySubstitutionRequiresItsPlaceholder(name: String) throws {
+        let entry = Self.script.replacingOccurrences(of: "const \(name): string | null = null", with: "")
+        let files = ExtensionConnectorFiles(entry: .init(name: "index.ts", text: entry))
+        let (installer, _, _) = setup(files: files)
+        #expect(throws: ExtensionConnectorFiles.MissingPlaceholder(name: name)) { try installer.install(installation: "id-1") }
+        #expect(installer.installed(installation: "id-1") == .absent)
     }
 
     @Test func uninstallRemovesOnlyTheConnectorsFolder() throws {
@@ -143,7 +195,7 @@ struct PiConnectorInstallerTests {
         try installer.install(installation: "id-1")
         #expect(installer.installed(installation: "id-1") == .current)
         try Data("edited\n".utf8).write(to: plugin.appendingPathComponent("index.ts"))
-        #expect(installer.installed(installation: "id-1") == .other(version: ExtensionConnectorFiles.version(for: Self.script, surfaces: .builtIn)))
+        #expect(installer.installed(installation: "id-1") == .other(version: Self.files.version(surfaces: .builtIn)))
     }
 
     @Test func anExtensionTurnedOffInPisSettingsIsSeen() throws {
@@ -238,12 +290,12 @@ struct PiConnectorStatusTests {
         }
     }
 
-    private func make(pi: String? = "/bin/pi-test", cli: CLI = CLI(), script: String? = ExtensionConnectorFiles.indexTS) -> (ExtensionConnector, CLI, URL, URL) {
+    private func make(pi: String? = "/bin/pi-test", cli: CLI = CLI(), load: (String) -> String? = ExtensionConnectorFiles.bundled) -> (ExtensionConnector, CLI, URL, URL) {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("ks-pi-conn-\(UUID().uuidString)")
         let agents = root.appendingPathComponent("agents")
         let home = root.appendingPathComponent("home")
         let tools = ToolEnvironment(appEnvironment: ["PATH": "/test-bin"], shell: "/bin/zsh", isExecutable: { pi != nil && $0 == "/test-bin/pi" })
-        let connector = ExtensionConnector(agent: .pi, version: cli.check, tools: tools, agentsDir: agents, pluginName: "keyscribe-dev", surfaces: .builtIn, script: script, home: home)
+        let connector = ExtensionConnector(agent: .pi, version: cli.check, tools: tools, agentsDir: agents, pluginName: "keyscribe-dev", surfaces: .builtIn, load: load, home: home)
         return (connector, cli, agents, home.appendingPathComponent(".pi/agent"))
     }
 
@@ -349,7 +401,7 @@ struct PiConnectorStatusTests {
     }
 
     @Test func aMissingBundledExtensionIsUnavailable() async {
-        let (connector, cli, _, folder) = make(script: nil)
+        let (connector, cli, _, folder) = make(load: { _ in nil })
         #expect(!connector.isBundled)
         #expect(await connector.check(tool: "/bin/pi-test", target: target(folder)) == .unavailable)
         await #expect(throws: AgentConnectorError.self) { try await connector.install(tool: "/bin/pi-test", target: target(folder)) }
@@ -390,7 +442,7 @@ struct PiConnectorStatusTests {
             version: CLI().check, tools: ToolEnvironment(appEnvironment: ["PATH": "/test-bin"], shell: "/bin/zsh", isExecutable: { $0 == "/test-bin/pi" }),
             agentsDir: agents, pluginName: "keyscribe-dev",
             surfaces: ConnectorSurfaces(environmentKeys: ResolvedSurfaces.builtIn.environmentKeys.union(["MUX_PANE"]), focusDefinitions: definitions),
-            script: ExtensionConnectorFiles.indexTS, home: folder.deletingLastPathComponent().deletingLastPathComponent())
+            home: folder.deletingLastPathComponent().deletingLastPathComponent())
         let updated = AgentsSettingsModel(describeTerminal: { _ in nil }, agentsDir: agents, connectors: [after])
         await updated.refresh()
         let setup = updated.connectors[0].setups[0]
@@ -419,7 +471,7 @@ struct PiConnectorStatusTests {
         await model.connectors[0].setups[0].install()
         let connector = ExtensionConnector(agent: .pi,
             version: { _ in .working("1.5.0") }, tools: ToolEnvironment(appEnvironment: ["PATH": "/test-bin"], shell: "/bin/zsh", isExecutable: { _ in false }),
-            agentsDir: agents, pluginName: "keyscribe-dev", surfaces: .builtIn, script: ExtensionConnectorFiles.indexTS,
+            agentsDir: agents, pluginName: "keyscribe-dev", surfaces: .builtIn,
             home: folder.deletingLastPathComponent().deletingLastPathComponent())
         let without = AgentsSettingsModel(describeTerminal: { _ in nil }, agentsDir: agents, connectors: [connector])
         await without.refresh()

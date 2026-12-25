@@ -55,5 +55,6 @@ extension ExtensionAgent {
         version: { PiCLI.version(in: $0) },
         turnedOff: { PiCLI.turnedOff(setupFolder: $0.setupFolder, pluginDir: $0.pluginDir, home: $0.home) },
         recognizedFiles: ["settings.json", "auth.json", "models.json", "extensions", "sessions"],
-        wording: .init(disabledAdvice: "Turn the extension back on in Pi.", updateStep: "Update Pi", alsoSearched: ["under Node version managers"]))
+        wording: .init(disabledAdvice: "Turn the extension back on in Pi.", updateStep: "Update Pi", alsoSearched: ["under Node version managers"]),
+        connectorFiles: .init(entry: .init(bundleName: "index", name: "index.ts")))
 }
