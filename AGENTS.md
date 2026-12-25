@@ -319,6 +319,9 @@ keyscribe/
 - **Grep-able invariants are pinned by `SourceInvariantsTests`** (Kit tests), each with an allowlist of the
   files allowed to break it. A failure names the rule; move the code behind the sanctioned seam rather
   than widen the allowlist.
+- **Tests own their temporary files.** Swift tests use `FileManager.default.temporaryDirectory` (the tests’
+  per-run folder); connector suites use `TMPDIR`. A `build-lock` leftover notice names possible leaks
+  created during the run, not necessarily by it.
 - **File-based storage, no SQLite** — everything under `~/Library/Application Support/KeyScribe/`.
 - **Reuse the UI vocabulary** in `docs/development/ui_components.md`; never overstate privacy (no "secure/safe/
   private" for best-effort redaction — say what actually happens).

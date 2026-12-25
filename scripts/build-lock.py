@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 import fcntl
 import os
+import re
 import signal
 import subprocess
 import sys
@@ -68,11 +69,90 @@ def acquire(path, limit):
     os.pwrite(fd, f"pid {os.getpid()}, {ROOT}\n".encode(), 0)
 
 
+def swift_idle():
+    result = subprocess.check_output(["ps", "-axo", "comm="], text=True, timeout=2)
+    tools = {"swift-build", "swift-test", "swift-package", "swift-driver", "swiftc", "xcodebuild"}
+    return not any(os.path.basename(line.strip()) in tools for line in result.splitlines())
+
+
+def birthtime(entry):
+    return entry.stat(follow_symlinks=False).st_birthtime
+
+
+def live_scratch(name):
+    match = re.fullmatch(r"ks-(?:tests|suite)-([1-9][0-9]{0,9})", name)
+    if not match:
+        return False
+    try:
+        os.kill(int(match[1]), 0)
+    except (ProcessLookupError, OverflowError):
+        return False
+    except PermissionError:
+        pass
+    return True
+
+
+def remove_empty_driver_folder(path):
+    marker = path / ".keep-directory"
+    if os.listdir(path) == [marker.name] and marker.is_file() and not marker.is_symlink():
+        marker.unlink()
+        path.rmdir()
+
+
+def clean_driver_folders_and_find_leftovers(root, started, remove_driver_folders=False):
+    with os.scandir(root) as entries:
+        for entry in entries:
+            name = entry.name
+            driver_folder = remove_driver_folders and name.startswith("TemporaryDirectory.") and len(name) == 25
+            looks_ours = name.startswith(("ks-", "keyscribe", "KeyScribeTest")) or (
+                len(name) == 36 and re.fullmatch(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", name, re.I))
+            if not (driver_folder or looks_ours):
+                continue
+            try:
+                if birthtime(entry) < started:
+                    continue
+                if driver_folder and entry.is_dir(follow_symlinks=False):
+                    remove_empty_driver_folder(Path(entry.path))
+                if looks_ours and not (name.startswith(("ks-tests-", "ks-suite-"))
+                                       and entry.is_dir(follow_symlinks=False) and live_scratch(name)):
+                    yield name
+            except OSError:
+                continue
+
+
+def report_scratch(started):
+    try:
+        root = subprocess.check_output(["getconf", "DARWIN_USER_TEMP_DIR"], text=True, timeout=2).strip()
+    except (OSError, subprocess.SubprocessError):
+        root = None
+    try:
+        remove_driver_folders = bool(root) and swift_idle()
+    except (OSError, subprocess.SubprocessError):
+        remove_driver_folders = False
+    count = 0
+    first = []
+    for folder in dict.fromkeys(filter(None, (root, "/tmp"))):
+        try:
+            for name in clean_driver_folders_and_find_leftovers(folder, started, remove_driver_folders and folder == root):
+                count += 1
+                if len(first) < 5:
+                    first.append(repr(name))
+        except OSError:
+            continue
+    if count:
+        say(f"build-lock: {count} possible KeyScribe temp leftover(s): " + ", ".join(first))
+
+
 def run_holding_lock(command):
+    started = time.time()
     child = subprocess.Popen(command)
     for signum in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
         signal.signal(signum, lambda received, frame: child.send_signal(received))
     status = child.wait()
+    try:
+        report_scratch(started)
+    except Exception:
+        pass
     sys.exit(128 - status if status < 0 else status)
 
 
@@ -91,4 +171,5 @@ def main():
     run_holding_lock(command)
 
 
-main()
+if __name__ == "__main__":
+    main()

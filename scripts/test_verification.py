@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 import re
+import runpy
 import shlex
 import subprocess
 import sys
@@ -30,6 +31,39 @@ from verify_agents import (
     select_checks,
     verification_plan,
 )
+
+
+class BuildScratchTests(unittest.TestCase):
+    def test_cleanup_and_notice_only_apply_to_new_matching_entries(self):
+        build_lock = runpy.run_path(str(Path(__file__).with_name("build-lock.py")))
+        scan = build_lock["clean_driver_folders_and_find_leftovers"]
+        with tempfile.TemporaryDirectory() as scratch:
+            root = Path(scratch)
+            old = root / "ks-old"
+            old_driver = root / "TemporaryDirectory.cccccc"
+            old.mkdir()
+            old_driver.mkdir()
+            (old_driver / ".keep-directory").touch()
+            started = 100
+            safe = root / "TemporaryDirectory.aaaaaa"
+            unsafe = root / "TemporaryDirectory.bbbbbb"
+            live = root / f"ks-tests-{os.getpid()}"
+            keyscribe = root / "keyscribe-new"
+            uuid = root / "12345678-1234-1234-1234-123456789abc"
+            for folder in (safe, unsafe, live, keyscribe, uuid):
+                folder.mkdir()
+            (safe / ".keep-directory").touch()
+            (unsafe / ".keep-directory").touch()
+            (unsafe / "output").touch()
+            born = {**dict.fromkeys((old, old_driver), started - 1),
+                    **dict.fromkeys((safe, unsafe, live, keyscribe, uuid), started + 1)}
+            with patch.dict(scan.__globals__, birthtime=lambda entry: born[Path(entry.path)]):
+                self.assertCountEqual(scan(root, started, remove_driver_folders=False), [keyscribe.name, uuid.name])
+                self.assertTrue(safe.exists())
+                self.assertCountEqual(scan(root, started, remove_driver_folders=True), [keyscribe.name, uuid.name])
+            self.assertFalse(safe.exists())
+            for folder in (old, old_driver, unsafe, live, keyscribe, uuid):
+                self.assertTrue(folder.exists())
 
 
 class VerificationTests(unittest.TestCase):
