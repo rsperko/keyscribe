@@ -18,14 +18,14 @@ extension ExtensionAgent {
         },
         recognizedFiles: ["settings.json", "extensions", "session-state"],
         wording: .init(
-            disabledAdvice: "Run copilot config experimental on if experimental features are off. If extensions or the connector are turned off, turn them back on in Copilot with /extensions. Then quit open conversations and reopen them with copilot --resume.",
+            disabledAdvice: "If experimental features are off, run copilot config experimental on with \(AgentProcesses.Rule.copilot.setupVariable) set to this folder. If extensions or the connector are turned off, turn them back on in Copilot with /extensions. Then quit open conversations and reopen them with copilot --resume.",
             updateStep: "Run copilot update",
             minimumReason: "no older GitHub Copilot CLI has been checked with it",
             alsoSearched: ["under Node version managers"],
             foldersHelp: "A configuration folder is where GitHub Copilot CLI loads its settings: \(AgentProcesses.Rule.copilot.defaultSetup), or the folder \(AgentProcesses.Rule.copilot.setupVariable) names. Copilot asks whether to launch the connector. Choosing No keeps that conversation from connecting.",
             installNote: "GitHub Copilot needs experimental features to load extensions. Installing turns them on if they’re off. When Copilot first asks whether to launch the connector, choose “any repository or folder” to approve it once for all folders.",
             undoOnUninstallLabel: "Uninstall and Turn Off Experimental Features",
-            undoOnUninstallNote: "\(Branding.appName) turned on GitHub Copilot’s experimental features to load the connector. Other extensions need them too. Check the setting with copilot config --list --json, or turn it off with copilot config experimental off. If this isn’t your default folder, set \(AgentProcesses.Rule.copilot.setupVariable) to it for those commands."),
+            undoOnUninstallNote: "\(Branding.appName) turned on GitHub Copilot’s experimental features to load the connector. Other extensions need them too. Check the setting with copilot config --list --json, or turn it off with copilot config experimental off. Run them with \(AgentProcesses.Rule.copilot.setupVariable) set to this folder."),
         connectorFiles: .init(
             entry: .init("copilot", installedAs: "index.ts"),
             shared: [.init("core"), .init("node-host"), .init("extension", extension: "mjs")]),

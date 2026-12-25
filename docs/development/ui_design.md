@@ -2974,12 +2974,12 @@ if they’re off, and that Copilot asks whether to launch the connector. Approvi
 applies to future conversations across folders. The configuration folder help explains that choosing **No** keeps
 that conversation from connecting; **Not connected** alone doesn’t diagnose why. If Copilot has experimental
 features, extensions, or this connector turned off, Settings shows **Turned off in GitHub Copilot** and advises
-using `copilot config experimental on` or `/extensions` as appropriate. If the settings cannot be checked, the
+using `copilot config experimental on`, with `COPILOT_HOME` set to that folder, or `/extensions` as appropriate. If the settings cannot be checked, the
 folder is unconfirmed and offers **Try Again**. Reopen open conversations with `copilot --resume` after an
 install, update or removal. If the app turned on experimental features, uninstall also offers **Uninstall and
 Turn Off Experimental Features**, which tries the setting change once and removes the connector regardless
 of the answer. Plain **Uninstall** leaves the setting as it is. The confirmation notes that other extensions
-need the setting and gives commands to check or turn it off, naming `COPILOT_HOME` for a chosen folder. Uninstall never removes approval that Copilot
+need the setting and gives commands to check or turn it off, with `COPILOT_HOME` set to that folder. Uninstall never removes approval that Copilot
 saved. Renaming a connected Copilot conversation also sets its name in Copilot. The connector never reads or
 joins a draft in Copilot’s prompt box.
 

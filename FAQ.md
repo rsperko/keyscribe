@@ -914,7 +914,7 @@ Uninstalling**.
 If KeyScribe turned on Copilot’s experimental features, **Uninstall and Turn Off Experimental Features** tries
 once to turn them off before removing the connector. Plain **Uninstall** leaves the setting alone. Other Copilot
 extensions need it too. To check `experimental`, run `copilot config --list --json`; to turn it off yourself, run
-`copilot config experimental off`. Use the same `COPILOT_HOME` if you use a different configuration folder.
+`copilot config experimental off`. Run them with `COPILOT_HOME` set to the folder you mean.
 Copilot keeps any approval you saved by connector name, even after uninstalling. Reinstalling it, or putting
 different files under that name, doesn’t ask you again if that approval still applies.
 
