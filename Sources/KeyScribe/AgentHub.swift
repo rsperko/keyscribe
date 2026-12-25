@@ -586,8 +586,7 @@ final class AgentHub {
         let offeredFront = offersFront(id)
         let pane = await focus?.focus(
             session: id, pid: pid, environment: environments[id] ?? [:], stillWanted: stillWanted, asking: asking) ?? .none
-        guard stillWanted(), !Task.isCancelled else { return .none }
-        guard pane == .exact, offeredFront || offersFront(id) else { return pane }
+        guard pane == .exact, offeredFront else { return pane }
         let shown = await askFront(id, show: true, stillWanted: stillWanted)
         guard stillWanted(), !Task.isCancelled else { return .none }
         return shown == id ? .exact : .conversationNotShown
