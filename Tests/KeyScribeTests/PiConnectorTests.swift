@@ -84,7 +84,7 @@ struct PiConnectorInstallerTests {
         for (agent, entry) in [(ExtensionAgent.pi, "pi.ts"), (.omp, "omp.ts")] {
             let files = try #require(agent.connectorFiles.load())
             #expect(Data(files.entry.text.utf8) == (try Data(contentsOf: Self.source.appendingPathComponent(entry))))
-            #expect(Set(files.shared.map(\.name)) == ["core.ts", "pi-family.ts"])
+            #expect(Set(files.shared.map(\.name)) == ["core.ts", "pi-family.ts", "node-host.ts"])
             for file in files.shared {
                 #expect(Data(file.text.utf8) == (try Data(contentsOf: Self.source.appendingPathComponent(file.name))))
             }
@@ -141,7 +141,7 @@ struct PiConnectorInstallerTests {
         #expect(installer.installed(installation: "id-1") == .other(version: oldVersion))
         try installer.install(installation: "id-1")
         #expect(installer.installed(installation: "id-1") == .current)
-        #expect(try Set(FileManager.default.contentsOfDirectory(atPath: installer.pluginDir.path)) == ["index.ts", "keyscribe.json", "core.ts", "pi-family.ts"])
+        #expect(try Set(FileManager.default.contentsOfDirectory(atPath: installer.pluginDir.path)) == ["index.ts", "keyscribe.json", "core.ts", "pi-family.ts", "node-host.ts"])
     }
 
     @Test func everyFileParticipatesInTheVersionAndMustMatchTheInstalledBytes() throws {

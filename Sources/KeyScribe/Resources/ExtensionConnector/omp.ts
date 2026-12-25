@@ -1,6 +1,7 @@
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent"
 import type { Host, Settings } from "./core.ts"
-import { hostedByOmp, nodeHost, piFamily } from "./pi-family.ts"
+import { nodeHost } from "./node-host.ts"
+import { hostedByOmp, piFamily } from "./pi-family.ts"
 
 const configPath: string | null = null
 const loadedFrom: string | null = null
@@ -148,5 +149,5 @@ export function ompConnector(pi: ExtensionAPI, host: Host, settings: Settings): 
 }
 
 export default function (pi: ExtensionAPI): void {
-  ompConnector(pi, nodeHost(pi), { configPath, loadedFrom, builtVersion })
+  ompConnector(pi, nodeHost((command, args, timeout) => pi.exec(command, args, { timeout })), { configPath, loadedFrom, builtVersion })
 }

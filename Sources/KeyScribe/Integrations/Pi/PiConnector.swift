@@ -58,5 +58,5 @@ extension ExtensionAgent {
         wording: .init(disabledAdvice: "Turn the extension back on in Pi.", updateStep: "Update Pi", alsoSearched: ["under Node version managers"]),
         connectorFiles: .init(
             entry: .init("pi", installedAs: "index.ts"),
-            shared: [.init("core"), .init("pi-family")]))
+            shared: [.init("core"), .init("pi-family"), .init("node-host")]))
 }

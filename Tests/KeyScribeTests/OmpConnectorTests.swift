@@ -65,8 +65,11 @@ struct OmpConnectorTests {
     @Test func theInstalledConnectorUsesOmpsEntryInAFolderOfItsOwn() async throws {
         let made = make()
         try await made.omp.install(tool: "/test-bin/omp", target: target(made.folder))
-        let code = try String(contentsOf: made.folder.appendingPathComponent("extensions/keyscribe-dev-omp/index.ts"), encoding: .utf8)
-        #expect(code.contains("ompConnector(pi, nodeHost(pi), { configPath, loadedFrom, builtVersion })"))
+        let plugin = made.folder.appendingPathComponent("extensions/keyscribe-dev-omp", isDirectory: true)
+        let code = try String(contentsOf: plugin.appendingPathComponent("index.ts"), encoding: .utf8)
+        #expect(code.contains("ompConnector(pi, nodeHost("))
+        #expect(code.contains("from \"./node-host.ts\""))
+        #expect(FileManager.default.fileExists(atPath: plugin.appendingPathComponent("node-host.ts").path))
         let config = try JSONSerialization.jsonObject(with: Data(contentsOf: made.folder.appendingPathComponent("extensions/keyscribe-dev-omp/keyscribe.json"))) as? [String: Any]
         #expect(config?["plugin"] as? String == "keyscribe-dev")
         #expect(await made.omp.check(tool: "/test-bin/omp", target: target(made.folder)) == .status(.ready))

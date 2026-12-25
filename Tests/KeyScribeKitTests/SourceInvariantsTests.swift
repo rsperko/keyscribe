@@ -12,6 +12,8 @@ struct SourceInvariantsTests {
             "Sources/KeyScribe/Resources/ClaudeConnector/register.js",
             "Sources/KeyScribe/Resources/ExtensionConnector/core.ts", "Sources/KeyScribe/Resources/ExtensionConnector/pi-family.ts",
             "Sources/KeyScribe/Resources/ExtensionConnector/pi.ts", "Sources/KeyScribe/Resources/ExtensionConnector/omp.ts",
+            "Sources/KeyScribe/Resources/ExtensionConnector/node-host.ts", "Sources/KeyScribe/Resources/ExtensionConnector/copilot.ts",
+            "Sources/KeyScribe/Resources/ExtensionConnector/extension.mjs",
             "Sources/KeyScribe/Resources/BBPlugin/keyscribe.ts", "Sources/KeyScribe/Resources/BBPlugin/server.ts",
             "Sources/KeyScribe/Resources/BBPlugin/app.tsx",
         ]

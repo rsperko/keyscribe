@@ -58,6 +58,7 @@ export type Command = {
   expiresAt?: number
   images?: string[]
   merge?: boolean
+  show?: boolean
   request?: string
   definition?: string
 }
@@ -125,6 +126,7 @@ export type AgentPort = {
   quiet: () => boolean
   send: (input: Delivery) => void | Promise<void>
   asideWhileWaiting?: boolean
+  explicitTurnBoundaries?: boolean
   box?: {
     read: () => string
     write: (text: string) => void
@@ -158,7 +160,7 @@ type Core = {
   titled: (text: string) => void
   toolStarted: (id: string, name: string, args: unknown) => void
   toolEnded: (id: string) => void
-  waitBegan: (kind: string | undefined, title: string | undefined, holds: boolean, tool?: { id: string; name: string }) => void
+  waitBegan: (kind: string | undefined, title: string | undefined, holds: boolean, tool?: { id: string; name?: string } | null) => void
   waitEnded: (holds: boolean) => void
 }
 
@@ -904,6 +906,7 @@ export function core(host: Host, settings: Settings, port: AgentPort): Core {
     const taken = ticket === null ? -1 : steered.findIndex((item) => item.ticket === ticket)
     if (taken >= 0) {
       const [item] = steered.splice(taken, 1)
+      track(item.id, { altered: changed })
       lastPrompt = item.prompt
       opened = true
       if (session) observe({ op: "absorbed", session, turn: currentTurn || "", prompt: item.prompt, request: item.id })
@@ -984,7 +987,7 @@ export function core(host: Host, settings: Settings, port: AgentPort): Core {
     if (cmd.op === "check") return answerCheck(cmd, gen)
     if (cmd.op === "focus") return focus(cmd, gen)
     if (cmd.op === "status") {
-      if (quiet) return
+      if (quiet || !port.features.includes("label")) return
       shownLabel = cmd.text || null
       show(shownLabel)
       return
@@ -1168,7 +1171,7 @@ export function core(host: Host, settings: Settings, port: AgentPort): Core {
   return {
     ticketPrefix,
     activeSession: () => session,
-    sentText: (ticket) => pending.find((item) => item.ticket === ticket)?.text,
+    sentText: (ticket) => (pending.find((item) => item.ticket === ticket) ?? steered.find((item) => item.ticket === ticket))?.text,
     start(fresh) {
       const id = port.sessionId()
       if (!id) return
@@ -1225,13 +1228,13 @@ export function core(host: Host, settings: Settings, port: AgentPort): Core {
     },
     userStarted(message) {
       if (!session) return
-      splitAfterAnswer()
+      if (!port.explicitTurnBoundaries) splitAfterAnswer()
       lastFrom = null
       received(message)
     },
     otherStarted() {
       if (!session) return
-      const after = splitAfterAnswer()
+      const after = !port.explicitTurnBoundaries && splitAfterAnswer()
       opened = true
       if (after) lastFrom = "other"
       else if (repliedThisRun) lastPrompt = null
@@ -1254,7 +1257,9 @@ export function core(host: Host, settings: Settings, port: AgentPort): Core {
       promptsOpen += 1
       if (holds) holdsOpen += 1
       if (promptsOpen > 1 || !session) return
-      const shown = tool ? tools.find((started) => started.id === tool.id) ?? { name: tool.name, args: undefined } : tools[tools.length - 1]
+      const shown = tool === undefined ? tools[tools.length - 1] : tool
+        ? tools.find((started) => started.id === tool.id) ?? (tool.name ? { name: tool.name, args: undefined } : undefined)
+        : undefined
       waiting = waitingFor(kind, title, shown, said)
       observe({ op: "waiting", session, waiting })
     },

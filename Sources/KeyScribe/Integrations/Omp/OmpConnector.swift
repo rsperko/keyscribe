@@ -20,7 +20,7 @@ extension ExtensionAgent {
             foldersHelp: "A configuration folder is where omp loads its settings from: \(AgentProcesses.Rule.omp.defaultSetup), or the folder \(AgentProcesses.Rule.omp.setupVariable) names. \(Branding.appName) lists the default folder, the folders its connector is installed in, the folders open conversations use, and the one your login shell sets. A conversation started with --profile uses that profile\u{2019}s own folder, which \(Branding.appName) learns once the conversation connects; choose Add Folder\u{2026} to install the connector there. If another agent reads the same folder, each agent\u{2019}s connector works only in that agent."),
         connectorFiles: .init(
             entry: .init("omp", installedAs: "index.ts"),
-            shared: [.init("core"), .init("pi-family")]))
+            shared: [.init("core"), .init("pi-family"), .init("node-host")]))
 }
 
 private func unreadableConfig(_ ran: ToolCLI.Ran) -> String {
