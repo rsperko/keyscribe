@@ -1,4 +1,4 @@
-tools	a-verification-tests	verification infrastructure tests	python3 -B scripts/test_verification.py	300	0
+tools	a-verification-tests	verification infrastructure tests	./scripts/own-temp.py python3 -B scripts/test_verification.py	300	0
 claude-connector	a-connector-tests	connector tests	./scripts/test-claude-connector.sh	600	1
 pi-connector	a-pi-connector-tests	Pi connector tests	./scripts/test-extension-connector.sh pi	600	1
 omp-connector	a-omp-connector-tests	omp connector tests	./scripts/test-extension-connector.sh omp	600	1

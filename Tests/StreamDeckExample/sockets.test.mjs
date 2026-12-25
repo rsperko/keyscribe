@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, renameSync, rmSync, statSync, watch, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 
@@ -17,7 +18,7 @@ async function waitFor(what, check) {
 }
 
 function setup(t, options = {}) {
-  const root = mkdtempSync("/tmp/sd-");
+  const root = mkdtempSync(join(tmpdir(), "sd-"));
   const closers = [];
   const seen = [];
   const follower = followRecordingSockets({ root, scanMs: 10, onChange: (state) => seen.push(state), ...options });
@@ -147,7 +148,7 @@ test("a build whose first line is an event this plugin does not know is still fo
 });
 
 test("nothing is reported after the follower is stopped", async () => {
-  const root = mkdtempSync("/tmp/sd-");
+  const root = mkdtempSync(join(tmpdir(), "sd-"));
   mkdirSync(join(root, "KeyScribe", "control"), { recursive: true });
   const clients = new Set();
   const server = createServer((client) => {
@@ -343,7 +344,7 @@ test("a build refused while the folder could not be watched is looked at again o
     const info = statSync(path);
     return info.isSocket() ? `${info.dev}:${info.ino}` : null;
   };
-  const root = mkdtempSync("/tmp/sd-");
+  const root = mkdtempSync(join(tmpdir(), "sd-"));
   mkdirSync(join(root, "KeyScribe", "control"), { recursive: true });
   const server = createServer((client) => {
     client.on("error", () => {});

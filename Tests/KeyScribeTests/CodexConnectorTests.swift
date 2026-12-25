@@ -49,7 +49,7 @@ struct CodexConnectorTests {
     }
 
     private func rig(config: String? = nil, installation: String = "inst-1") throws -> Rig {
-        let root = URL(fileURLWithPath: "/tmp/ks-cxc-\(UUID().uuidString.prefix(8))", isDirectory: true)
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("ks-cxc-\(UUID().uuidString.prefix(8))", isDirectory: true)
         let agents = root.appendingPathComponent("agents dir", isDirectory: true)
         let home = root.appendingPathComponent(".codex", isDirectory: true)
         try FileManager.default.createDirectory(at: agents, withIntermediateDirectories: true)
@@ -182,10 +182,11 @@ struct CodexConnectorTests {
     }
 
     @Test func anAppNameTheShellWouldReadIsWrittenIntoTheExecutableAsPlainText() throws {
-        let name = #"Ac"me $(touch /tmp/ks-never) `x` \ App"#
+        let name = #"Ac"me $(touch ks-never) `x` \ App"#
         let filled = CodexConnector.filled("app=__APP_NAME__\nprintf '%s' \"$app\"\n", agentsDir: URL(fileURLWithPath: "/tmp/a"), app: name)
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/bin/sh")
+        process.currentDirectoryURL = FileManager.default.temporaryDirectory
         process.arguments = ["-c", filled]
         let output = Pipe()
         process.standardOutput = output
@@ -193,7 +194,7 @@ struct CodexConnectorTests {
         process.waitUntilExit()
         let printed = String(decoding: output.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
         #expect(try JSONDecoder().decode(String.self, from: Data("\"\(printed)\"".utf8)) == name)
-        #expect(!FileManager.default.fileExists(atPath: "/tmp/ks-never"))
+        #expect(!FileManager.default.fileExists(atPath: FileManager.default.temporaryDirectory.appendingPathComponent("ks-never").path))
     }
 
     @Test func anUninstallAfterTheUserDeletedTheConfigLeavesItDeleted() async throws {

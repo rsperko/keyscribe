@@ -15,6 +15,7 @@ import { UltimateDriver } from "./lib/ultimate.ts"
 import { failureBundle } from "./lib/artifacts.ts"
 import { clipboard, withClipboard } from "./lib/clipboard.ts"
 import { parseRunOptions, runOffscreen } from "./lib/options.ts"
+import { removeExpiredScratch } from "./lib/scratch.ts"
 import { homeChanges, snapshotHome } from "./lib/home-audit.ts"
 import { inputUnseen, voiceOverBlocks, voiceOverOn } from "./lib/preflight.ts"
 import { awayWindow, terminalHost } from "./lib/terminal.ts"
@@ -55,6 +56,7 @@ if (needsNativeWindow(agentKind)) {
   console.log(`N/A  ${agentKind} (OFFSCREEN: needs to launch its native app)`)
   process.exit(3)
 }
+removeExpiredScratch()
 
 function auditHome(): ReturnType<typeof snapshotHome> | string {
   try { return snapshotHome() } catch (error) { return (error as Error).message }

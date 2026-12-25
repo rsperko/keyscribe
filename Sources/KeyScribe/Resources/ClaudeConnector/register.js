@@ -247,8 +247,12 @@ function enqueue($, item) {
   wake(resolve)
 }
 
+function wire(body) {
+  return JSON.stringify(body, (_key, value) => (typeof value === 'string' ? value.toWellFormed() : value))
+}
+
 function bound(event) {
-  return JSON.stringify({ ...event, instance, connection })
+  return wire({ ...event, instance, connection })
 }
 
 function observe($, event) {
@@ -284,7 +288,7 @@ async function sender($) {
       await settled
       continue
     }
-    const outcome = result === turnedAway ? 'refused' : result === unreachable ? 'unreachable' : result.status === 403 ? 'retired' : !result.ok ? 'rejected' : deliverable(item) ? 'ok' : 'stale'
+    const outcome = result === turnedAway ? 'refused' : result === unreachable ? 'unreachable' : result.status === 403 || result.status === 426 ? 'refused' : !result.ok ? 'rejected' : deliverable(item) ? 'ok' : 'stale'
     if (outcome === 'ok' && item.answer) item.answer(result.text)
     settle(item, outcome)
     if (outcome !== 'ok' && item.kind !== 'hello' && item.generation === generation) lose($)
@@ -311,15 +315,15 @@ async function tryHello($, target) {
     clearOwnedUI($)
     return false
   }
-  if (ready.protocol !== config.protocol) {
-    goDormant($)
-    return false
-  }
   if (ready.launch !== launch) {
     launch = ready.launch
     failures = 0
     token = ''
     endCooldown()
+  }
+  if (ready.protocol !== config.protocol) {
+    clearOwnedUI($)
+    return false
   }
   if (launch === refusedLaunch || cooldown) return false
   if (!token) {
@@ -342,10 +346,12 @@ function heard($, outcome, attemptLaunch) {
   } else if (outcome === 'refused') {
     refusedLaunch = attemptLaunch
     clearOwnedUI($)
+  } else if (outcome === 'rejected') {
+    token = ''
+    clearOwnedUI($)
+    coolDown($)
   } else if (outcome === 'unreachable') {
     coolDown($)
-  } else if (outcome === 'rejected') {
-    goDormant($)
   } else if (outcome === 'late') {
     coolDown($)
   }
@@ -354,7 +360,7 @@ function heard($, outcome, attemptLaunch) {
 function sayHello($, target, attemptLaunch) {
   if (hello && hello.target === target && hello.generation === generation) return hello.result
   const attempt = { target, generation, connection: Math.random().toString(36).slice(2, 12) }
-  const render = () => JSON.stringify(quiet ? {
+  const render = () => wire(quiet ? {
     op: 'hello', protocol: config.protocol, installation: config.installation, codeVersion: builtVersion ?? undefined, agent: 'claude', agentVersion: '',
     instance, connection: attempt.connection, session: target, pid: 0,
     features, idle: turnKnown && currentTurn === null, gap: freshSession !== target,
@@ -371,7 +377,6 @@ function sayHello($, target, attemptLaunch) {
       answer: (text) => { goQuiet($, quietIn(text)) },
       done: (outcome) => {
         if (hello === attempt) hello = null
-        if (outcome === 'retired') retire($)
         if (outcome === 'ok') {
           helloSession = target
           connection = attempt.connection

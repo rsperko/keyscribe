@@ -38,7 +38,14 @@ APP="KeyScribe.app"
 ID="${KEYSCRIBE_SIGN_ID:-}"
 
 CLEANUP_P8=""
-cleanup() { [ -n "$CLEANUP_P8" ] && rm -f "$CLEANUP_P8"; return 0; }
+EXPORT_OPTIONS=""
+ZIP_DIR=""
+cleanup() {
+  [ -n "$CLEANUP_P8" ] && rm -f "$CLEANUP_P8"
+  [ -n "$EXPORT_OPTIONS" ] && rm -f "$EXPORT_OPTIONS"
+  [ -n "$ZIP_DIR" ] && rm -rf "$ZIP_DIR"
+  return 0
+}
 trap cleanup EXIT
 
 if [ -z "$ID" ] || [ "$ID" = "-" ]; then
@@ -144,6 +151,7 @@ sed "s/__TEAM_ID__/$TEAM_ID/" App/ExportOptions-developer-id.plist > "$EXPORT_OP
 xcodebuild -exportArchive -archivePath "$ARCHIVE" -exportPath "$EXPORT_DIR" \
   -exportOptionsPlist "$EXPORT_OPTIONS" -quiet
 rm -f "$EXPORT_OPTIONS"
+EXPORT_OPTIONS=""
 rm -rf "$APP"
 cp -R "$EXPORT_DIR/$APP" "$APP"
 "$APP/Contents/MacOS/KeyScribe" --mlx-smoke
@@ -151,7 +159,8 @@ codesign --verify --deep --strict --verbose=2 "$APP"
 
 if [ ${#NOTARY_ARGS[@]} -gt 0 ]; then
   echo "== notarize + staple app =="
-  ZIP="$(mktemp -d)/KeyScribe.zip"
+  ZIP_DIR="$(mktemp -d)"
+  ZIP="$ZIP_DIR/KeyScribe.zip"
   ditto -c -k --keepParent "$APP" "$ZIP"          # notarytool wants a zip/dmg; stapler staples the .app
   xcrun notarytool submit "$ZIP" "${NOTARY_ARGS[@]}" --wait
   xcrun stapler staple "$APP"

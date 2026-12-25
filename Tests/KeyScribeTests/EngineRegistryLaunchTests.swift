@@ -4,7 +4,7 @@ import Testing
 import KeyScribeKit
 
 struct EngineRegistryLaunchTests {
-    private let modelsDir = URL(fileURLWithPath: "/tmp/keyscribe-engine-registry-tests", isDirectory: true)
+    private let modelsDir = FileManager.default.temporaryDirectory.appendingPathComponent("keyscribe-engine-registry-tests", isDirectory: true)
 
     @Test func retiredSavedEngineResolvesToAConstructibleEngine() throws {
         let id = EngineRegistry.launchEngineId(saved: "moonshine-base-en", installed: [], failed: [])

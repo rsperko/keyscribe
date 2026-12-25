@@ -8,7 +8,12 @@ set -eu
 KIT="${0:A:h}"
 REPO=rsperko/keyscribe
 TAG=voice-kit
-OUT="${VOICE_KIT_DRY_RUN:-$(mktemp -d)}"
+if [ -n "${VOICE_KIT_DRY_RUN:-}" ]; then
+  OUT="$VOICE_KIT_DRY_RUN"
+else
+  OUT="$(mktemp -d)"
+  trap 'rm -rf "$OUT"' EXIT
+fi
 mkdir -p "$OUT"
 NOTES="$OUT/notes.md"
 echo "Guided recordings that help improve speech recognition. Download the zip for the study you were asked to record and follow its steps." > "$NOTES"

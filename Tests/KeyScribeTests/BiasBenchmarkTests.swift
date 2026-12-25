@@ -86,7 +86,7 @@ struct BiasBenchmarkTests {
 
 
     static func audioURL() throws -> URL {
-        let wav = URL(fileURLWithPath: "/tmp/keyscribe-bench.wav")
+        let wav = FileManager.default.temporaryDirectory.appendingPathComponent("keyscribe-bench.wav")
         if FileManager.default.fileExists(atPath: wav.path) { return wav }
         let passage = """
             I am building a dictation app called KeyScribe on top of FluidBloo. The speech recognition \

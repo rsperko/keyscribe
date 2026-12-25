@@ -50,7 +50,7 @@ struct AgentBridgeServerTests {
         onHello: @escaping @Sendable (AgentEvent.Hello, @escaping @Sendable (String?) -> Void) -> Void = { $1(nil) },
         onNotify: @escaping @Sendable (AgentEvent, @escaping @Sendable (Bool) -> Void) -> Void = { $1(false) }
     ) throws -> (AgentBridgeServer, Events, URL) {
-        let dir = URL(fileURLWithPath: "/tmp/ks-bridge-\(UUID().uuidString.prefix(8))", isDirectory: true)
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("ks-bridge-\(UUID().uuidString.prefix(8))", isDirectory: true)
         let events = Events()
         let schedule: AgentBridgeServer.Schedule?
         if let clock {
@@ -368,7 +368,7 @@ struct AgentBridgeServerTests {
     }
 
     @Test func aFailedStartClearsAStaleReadiness() throws {
-        let dir = URL(fileURLWithPath: "/tmp/ks-bridge-\(UUID().uuidString)-\(String(repeating: "x", count: 90))", isDirectory: true)
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("ks-bridge-\(UUID().uuidString)-\(String(repeating: "x", count: 90))", isDirectory: true)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: dir) }
         try Data(#"{"launch":"crashed","protocol":1}"#.utf8).write(to: dir.appendingPathComponent("ready.json"))
@@ -1164,7 +1164,7 @@ struct AgentBridgeServerTests {
         final class Registry: @unchecked Sendable { var status = "busy" }
         let box = HubBox()
         let registry = Registry()
-        let dir = URL(fileURLWithPath: "/tmp/ks-bridge-\(UUID().uuidString.prefix(8))", isDirectory: true)
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("ks-bridge-\(UUID().uuidString.prefix(8))", isDirectory: true)
         let server = AgentBridgeServer(
             directory: dir, token: "secret", admits: { $1 == "inst-1" }, pollHold: 0.3, activeWindow: 5,
             onHello: { hello, done in Task { @MainActor in box.hub?.prepare(for: hello); done(nil) } }

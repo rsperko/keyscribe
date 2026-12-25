@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Runs the Claude Code connector's behavior tests (Tests/ClaudeConnector/*.test.ts, sharing support.ts) with the Claude Code
+# Runs the Claude Code connector's behavior tests (Tests/ClaudeConnector/*.test.ts, sharing support.ts and reconnecting.ts) with the Claude Code
 # CLI's own mod test runner, against the register.js the app packages, with the environment reader installed
 # the way the app installs it, for the variables the tests use. Exits 2 before
 # any test when the CLI is missing, older than the validated minimum, or has no test runner, so an
@@ -8,6 +8,7 @@ set -euo pipefail
 exec </dev/null
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+[ -n "${KEYSCRIBE_OWN_TEMP_HELD:-}" ] || KEYSCRIBE_OWN_TEMP_HELD=1 exec "$ROOT/scripts/own-temp.py" "$ROOT/scripts/test-claude-connector.sh" "$@"
 MIN_VERSION="2.1.316"
 CLAUDE="${CLAUDE:-$(command -v claude || true)}"
 

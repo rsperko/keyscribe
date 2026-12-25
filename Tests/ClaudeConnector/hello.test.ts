@@ -26,7 +26,7 @@ test('a retire ends the connector for good without answering, even for a new ses
   expect(h.readyChecks()).toBe(checks)
 })
 
-test('a connector whose installation was replaced never reconnects, even for a new session', async ($, on) => {
+test('a connector whose installation was replaced never takes the new one: it is refused under its own at each launch', async ($, on) => {
   const h = harness(on)
   await h.connect($)
   h.files['/plugin/keyscribe.json'] = JSON.stringify({ protocol: 2, socketPath: '/tmp/ks.sock', tokenPath: '/tmp/ks-token', readyPath: '/tmp/ks-ready.json', installation: 'I2', ...surfaces })
@@ -41,22 +41,12 @@ test('a connector whose installation was replaced never reconnects, even for a n
   await h.clock.advance(60000)
   await h.settle()
   expect(h.requests.length).toBe(seen)
-})
 
-test('a connector whose unchanged installation is refused never reconnects, even for a new session', async ($, on) => {
-  const h = harness(on)
-  await h.connect($)
-  h.open('/poll')[0].answer(409)
+  h.ready('L2')
+  await h.clock.advance(10000)
   await h.settle()
-  h.open('/event')[0].answer(403)
-  await h.settle()
-  const seen = h.requests.length
-
-  await cleared($, h, 's2')
-  await h.settle()
-  await h.clock.advance(60000)
-  await h.settle()
-  expect(h.requests.length).toBe(seen)
+  expect(h.requests.length).toBe(seen + 1)
+  expect(h.events().slice(-1)[0]).toMatchObject({ op: 'hello', installation: 'I1' })
 })
 
 test('an empty status from the app clears the line instead of leaving it blank', async ($, on) => {

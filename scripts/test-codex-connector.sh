@@ -2,8 +2,9 @@
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+[ -n "${KEYSCRIBE_OWN_TEMP_HELD:-}" ] || KEYSCRIBE_OWN_TEMP_HELD=1 exec "$ROOT/scripts/own-temp.py" "$ROOT/scripts/test-codex-connector.sh" "$@"
 TEMPLATE="$ROOT/Sources/KeyScribe/Resources/CodexConnector/keyscribe-codex.sh"
-WORK="$(mktemp -d /tmp/kscx.XXXXXX)"
+WORK="$(mktemp -d "$TMPDIR/kscx.XXXXXX")"
 AGENTS="$WORK/agents dir"
 EXE="$WORK/keyscribe-codex"
 SOCKET="$AGENTS/bridge.sock"

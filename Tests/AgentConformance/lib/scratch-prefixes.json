@@ -1,1 +1,1 @@
-{"instance": "ks-conf-", "agent": "kc-", "keptMarker": ".kept"}
+{"instance": "ks-conf-", "agent": "kc-", "keptMarker": ".kept", "keepDays": 7}
