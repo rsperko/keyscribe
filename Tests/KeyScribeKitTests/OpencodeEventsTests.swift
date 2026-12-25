@@ -76,14 +76,17 @@ struct OpencodeEventsTests {
         }
     }
 
-    @Test func aLongAnswerIsCutToTheReplyLimit() {
+    @Test func aLongAnswerIsCutToItsOpeningAndEnding() {
         var turns = OpencodeTurns()
         _ = turns.apply(event("session.execution.started", #"{"sessionID":"ses_a"}"#), key: key)
-        let long = String(repeating: "a", count: OpencodeTurns.answerLimit + 50)
+        let long = String(repeating: "a", count: 5000) + String(repeating: "\u{1F600}", count: 5000) + String(repeating: "c", count: 5000)
         _ = turns.apply(event("session.text.ended", #"{"sessionID":"ses_a","text":"\#(long)"}"#), key: key)
         guard case .event(.turnComplete(_, _, let answer, _, _)) = turns.apply(event("session.execution.succeeded", #"{"sessionID":"ses_a"}"#), key: key).first
         else { Issue.record("no completion"); return }
         #expect(answer.count == OpencodeTurns.answerLimit)
+        #expect(answer.hasPrefix(String(repeating: "a", count: 100)))
+        #expect(answer.hasSuffix(String(repeating: "c", count: 100)))
+        #expect(answer.contains("[\u{2026}]"))
     }
 
     @Test(arguments: [("interrupted", "aborted"), ("failed", "error")])

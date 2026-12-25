@@ -369,6 +369,26 @@ test("a note Ultimate itself adds to a dictated turn never replaces the dictatio
   }
 })
 
+test("a long reply crosses the bridge bounded to its opening and its ending, as text the app can read", async () => {
+  for (const text of ["a".repeat(5000) + "b".repeat(5000) + "c".repeat(5000), "a" + "\u{1F600}".repeat(8000) + "c", "\u{1F600}".repeat(8000)]) {
+    const h = harness()
+    await h.connect()
+    h.state.conversations[1].busy = true
+    h.connector.changed()
+    await h.waitForEvent("turnStarted")
+    h.connector.replied(61, text, "stop")
+    h.state.conversations[1].busy = false
+    h.connector.changed()
+    await h.waitForEvent("turnComplete")
+    const { answer } = h.events("turnComplete")[0]
+    assert.ok(answer.length <= 8 * 1024)
+    assert.equal(answer[0], text[0])
+    assert.equal(answer.at(-1), text.at(-1))
+    assert.ok(answer.includes("[…]"))
+    assert.doesNotMatch(JSON.stringify(answer), /\\ud[89a-f]/)
+  }
+})
+
 test("a turn Ultimate started with its own note reads as someone else's, and one an automation started as scheduled", async () => {
   for (const [kind, from] of [["subagents.report", "other"], ["automations.fired", "schedule"], ["board.delivered", "agent"]]) {
     const h = harness()
@@ -1245,6 +1265,53 @@ test("the app retiring the extension stops it", async () => {
   h.connector.changed()
   await settle()
   assert.equal(h.requests.length, before)
+})
+
+test("refused by the app it says why, sends nothing more to that launch, and says hello to the next one", async () => {
+  for (const watches of [true, false]) {
+    for (const refusal of [403, 426, "protocol"]) {
+      const h = harness({ watches, ready: refusal !== "protocol" })
+      const appStarted = async () => {
+        if (watches) h.watching[0].fn()
+        else await h.advance(60_000)
+        await settle()
+      }
+      if (refusal === "protocol") {
+        await waitFor("the missing app log", () => h.logs.some((log) => log.includes("not running")))
+        h.files["/s/ready.json"] = JSON.stringify({ launch: "L1", protocol: 4 })
+        await appStarted()
+      } else {
+        await h.waitForEvent("hello", 2)
+        for (const r of h.requests.filter((r) => r.body.op === "hello")) r.answer(refusal as number)
+      }
+      await waitFor("the refusal log", () => h.logs.some((log) => log.includes(String(refusal))))
+      const refused = h.requests.length
+      const logged = h.logs.length
+      await appStarted()
+      await h.advance(3_600_000)
+      h.state.conversations = roster([53, 61, 80])
+      h.connector.changed()
+      await settle()
+      assert.equal(h.requests.length, refused, "the launch that refused is left alone")
+      assert.equal(h.logs.length, logged)
+      assert.equal(h.connector.stopped, false)
+
+      h.files["/s/ready.json"] = JSON.stringify({ launch: "L2", protocol: 3 })
+      await appStarted()
+      await waitFor("hellos on the next launch", () => h.requests.length >= refused + 3)
+      await h.connect()
+      await waitFor("the poll on the next launch", () => h.poll())
+      assert.deepEqual(polled(h), [session(53), session(61), session(80)])
+    }
+  }
+})
+
+test("a question's title cut inside an emoji still crosses as text the app can read", async () => {
+  const h = harness()
+  await h.connect()
+  h.connector.waiting(new Map([[61, waitingFor("", [{ text: "a".repeat(299) + "\u{1F600}" }])]]))
+  await h.waitForEvent("waiting")
+  assert.equal(h.events("waiting")[0].waiting.title, "a".repeat(299) + "\uFFFD")
 })
 
 test("a draft is joined with a single space", () => {
