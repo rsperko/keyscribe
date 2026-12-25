@@ -4,7 +4,7 @@ import { core } from "../../Sources/KeyScribe/Resources/ExtensionConnector/core.
 import type { Delivery } from "../../Sources/KeyScribe/Resources/ExtensionConnector/core.ts"
 import { fakeApp } from "../AgentConformance/lib/fake-app.ts"
 
-test("an agent without a prompt box, keystrokes or read-aloud submits by ticket, reports its reply and routes operations", async () => {
+async function harness() {
   const app = fakeApp({
     now: 1, pid: 7, token: "test-auth", settingsPath: "settings", config: { plugin: "voice", socketPath: "socket", tokenPath: "bridge-auth", readyPath: "ready" },
   })
@@ -29,6 +29,11 @@ test("an agent without a prompt box, keystrokes or read-aloud submits by ticket,
   c.start(true)
   await app.settle()
   const hello = await app.acceptHello()
+  return { app, c, deliveries, hello }
+}
+
+test("an agent without a prompt box, keystrokes or read-aloud submits by ticket, reports its reply and routes operations", async () => {
+  const { app, c, deliveries, hello } = await harness()
   assert.deepEqual([hello.op, hello.agent, hello.agentVersion, hello.session, hello.title, hello.example], ["hello", "fake", "1.0", "S1", "Fake conversation", 12])
   await app.deliver([{ op: "submit", id: "dictation", text: "hi there", expectedSession: "S1", expiresAt: 2, merge: true }])
   const [sent] = deliveries
@@ -59,3 +64,36 @@ test("an agent without a prompt box, keystrokes or read-aloud submits by ticket,
   assert.deepEqual([unknown?.request, unknown?.reason], ["unknown", "unsupported"])
   c.end()
 })
+
+test("a final reply cut inside an emoji crosses as well-formed text", async () => {
+  const { app, c } = await harness()
+  c.turnStarted()
+  c.assistantEnded({ text: "h".repeat(2047) + "🙂" + "m".repeat(10_000) + "end", outcome: "final" })
+  c.turnFinished(false)
+  await app.settle()
+  const answer = app.events().find(b => b.op === "turnComplete").answer as string
+  assert.equal(answer.isWellFormed(), true)
+  assert.ok(answer.startsWith("h".repeat(2047) + "�"))
+  assert.ok(answer.endsWith("end"))
+  c.end()
+})
+
+for (const op of ["waiting", "hello"]) {
+  test(`a ${op} carries well-formed prompt text even when the cuts split an emoji`, async () => {
+    const { app, c } = await harness()
+    c.turnStarted()
+    c.assistantEnded({ text: "🙂" + "s".repeat(499), outcome: "tool" })
+    c.toolStarted("call", "question", "d".repeat(999) + "🙂")
+    c.waitBegan("select", "t".repeat(299) + "🙂", true)
+    await app.settle()
+    if (op === "hello") {
+      app.open("/poll")[0].answer(409)
+      await app.settle()
+    }
+    const prompt = app.events().filter(b => b.op === op).at(-1).waiting
+    assert.deepEqual(prompt, {
+      kind: "select", tool: "question", title: "t".repeat(299) + "�", detail: "d".repeat(999) + "�", said: "�" + "s".repeat(499),
+    })
+    c.end()
+  })
+}

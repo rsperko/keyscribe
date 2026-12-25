@@ -90,6 +90,10 @@ const late = { late: true } as const
 const unreachable = { unreachable: true } as const
 const refused = { refused: true } as const
 
+function encodeBody(body: object): string {
+  return JSON.stringify(body, (_key, value) => typeof value === "string" ? value.toWellFormed() : value)
+}
+
 function absent(err: unknown): boolean {
   const e = err as { code?: unknown, message?: unknown } | null
   return /ENOENT|ECONNREFUSED/.test(e && typeof e === "object" ? `${e.code || ""} ${e.message || ""}` : String(err))
@@ -427,7 +431,7 @@ export function core(host: Host, settings: Settings, port: AgentPort): Core {
   }
 
   function bound(event: Record<string, unknown>): string {
-    return JSON.stringify({ ...event, instance, connection })
+    return encodeBody({ ...event, instance, connection })
   }
 
   function observe(event: Record<string, unknown>): void {
@@ -551,7 +555,7 @@ export function core(host: Host, settings: Settings, port: AgentPort): Core {
   function sayHello(target: string, attemptLaunch: string): Promise<boolean> {
     if (hello && hello.target === target && hello.generation === generation) return hello.result
     const attempt = { target, generation, connection: Math.random().toString(36).slice(2, 12), result: Promise.resolve(false) }
-    const render = () => JSON.stringify(quiet ? {
+    const render = () => encodeBody(quiet ? {
       ...port.helloFields?.(),
       op: "hello", protocol: (config as Config).protocol, installation: (config as Config).installation,
       codeVersion: settings.builtVersion ?? undefined, agent: port.agent, agentVersion: port.version(),
@@ -1038,7 +1042,7 @@ export function core(host: Host, settings: Settings, port: AgentPort): Core {
       if (!(await greet(target)) && session === target && helloSession !== target) await rest()
       return
     }
-    polling = open("/poll", JSON.stringify({ session: target, instance, connection, wait: pollDeadline / 1000 }))
+    polling = open("/poll", encodeBody({ session: target, instance, connection, wait: pollDeadline / 1000 }))
     const { result, settled } = await exchange(polling, pollDeadline)
     polling = null
     if (result === late) {
