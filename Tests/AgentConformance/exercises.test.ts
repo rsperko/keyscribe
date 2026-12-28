@@ -103,7 +103,7 @@ function fakeContext(options: {
     noting = false
     const word = options.ignoresBusy || !/cherry/.test(body) ? "ok" : "cherry"
     if (answering) log.push({ role: "agent", text: word, turn }, { role: "ended", text: "", turn })
-    if (options.busyFollowUp && /cherry/.test(body)) {
+    if (options.busyFollowUp && /cherry/.test(body) && !body.startsWith("When the command finishes")) {
       const follow = `turn${++turns}`
       log.push({ role: "agent", text: "The command finished.", turn: follow }, { role: "ended", text: "", turn: follow })
       if (options.readsFollowUp === "requested") ledger.push({ request: "unexpected", read: true })

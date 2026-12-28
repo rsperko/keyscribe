@@ -86,7 +86,7 @@ const ask = (content: string) => ({ role: "user", content })
 const gate = `${project}/.ks-busy-aB3dE6`
 const shell = `touch ${gate}/started; i=0; while [ ! -f ${gate}/release ] && [ $i -lt 900 ]; do sleep 0.2; i=$((i+1)); done`
 const busy = ask(`Use your shell tool to run this exact command, then reply with only the word ready: ${shell}`)
-const steer = ask("When the command finishes, reply with only the word cherry.")
+const steer = ask("Reply with only the word cherry now, without waiting for the command.")
 
 test("Copilot's fake model answers the exercise wording and asks a structured question", () => {
   const answer = (prompt: string) => scriptedCopilotReply([ask(prompt)], project)

@@ -327,7 +327,9 @@ export const exercises: Exercise[] = [
       const release = join(gate, "release")
       const working = "Use your shell tool to run this exact command, then reply with only the word ready: "
         + `touch ${started}; i=0; while [ ! -f ${release} ] && [ $i -lt 900 ]; do sleep 0.2; i=$((i+1)); done`
-      const later = "When the command finishes, reply with only the word cherry."
+      const later = agent.busyFollowUp
+        ? "Reply with only the word cherry now, without waiting for the command."
+        : "When the command finishes, reply with only the word cherry."
       try {
         if (agent.window) await lookAway(context)
         const since = (await agent.messages()).length

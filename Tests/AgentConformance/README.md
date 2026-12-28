@@ -164,7 +164,11 @@ Copilot's log saves model-round `assistant.turn_end` events, not the SDK's ephem
 recorded `abort`, as the end of the run. A take waits for a newer ending than the one already on disk when it
 began. That is not a general idle signal: an empty or failed round with no matching final message or abort may
 time out, and a tool-free round can end while a background command is still
-running. D2 waits for the command's later unprompted answer separately, checks that the joined run answered the
+running. A take sent during a command makes Copilot move the command to the background. Asked for a word once the
+command finishes, `claude-haiku-5.5` either waited for the command in the same run, with no later answer, or ended the
+run saying it was waiting (Copilot 1.0.129, 2026-12-28). So D2 tells Copilot not to wait and to answer now, and the
+command's end then brings the later answer.
+D2 waits for the command's later unprompted answer separately, checks that the joined run answered the
 take, and checks for extra reads both in the request-scoped read ledger and in the standalone replies History
 records for reads without a request.
 
