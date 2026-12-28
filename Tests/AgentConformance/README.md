@@ -165,12 +165,12 @@ recorded `abort`, as the end of the run. A take waits for a newer ending than th
 began. That is not a general idle signal: an empty or failed round with no matching final message or abort may
 time out, and a tool-free round can end while a background command is still
 running. A take sent during a command makes Copilot move the command to the background. Asked for a word once the
-command finishes, `claude-haiku-5.5` either waited for the command in the same run, with no later answer, or ended the
-run saying it was waiting (Copilot 1.0.129, 2026-12-28). So D2 tells Copilot not to wait and to answer now, and the
-command's end then brings the later answer.
-D2 waits for the command's later unprompted answer separately, checks that the joined run answered the
-take, and checks for extra reads both in the request-scoped read ledger and in the standalone replies History
-records for reads without a request.
+command finishes, `claude-haiku-5.5` either waited for the command in the same run, with no later answer, or ended
+the run saying it was waiting (Copilot 1.0.129, 2026-12-28). So D2 tells Copilot not to wait and to answer now; the
+command's end then brings the later answer, unless Copilot read the command's output itself first. D2 does not cover
+the request to answer once the command finishes. D2 waits for the command's later unprompted answer separately,
+checks that the joined run answered the take, and checks for extra reads both in the request-scoped read ledger and
+in the standalone replies History records for reads without a request.
 
 OpenCode and the test instance share scratch XDG folders. Its background service uses a private port,
 and the driver stops it as well as the TUI. KeyScribe installs nothing in OpenCode; the run switches the

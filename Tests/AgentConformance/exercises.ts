@@ -364,7 +364,7 @@ export const exercises: Exercise[] = [
           const joined = fresh[steered].turn
           check(joined && fresh[ended].turn === joined && fresh[asked].turn === joined, "the take did not join the recorded running turn")
           const answer = fresh.slice(steered, ended).findLast((message) => message.role === "agent" && message.turn === joined)
-          check(answer && /cherry/i.test(answer.text), `the agent did not follow the take while busy: its answer was ${JSON.stringify(answer?.text)}`)
+          check(answer && /^\W*cherry\W*$/i.test(answer.text), `the agent did not follow the take while busy: its answer was ${JSON.stringify(answer?.text)}`)
           check(result.reply?.kind === "answer" && result.reply.sha256 === sha256(answer!.text), `the reply read is not the answer from the joined run: ${show(result)}`)
           await until("the agent's own follow-up to the background command to finish without a new user message", async () => {
             const after = (await agent.messages()).slice(since + ended + 1)
