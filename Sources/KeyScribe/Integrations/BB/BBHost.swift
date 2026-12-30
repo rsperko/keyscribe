@@ -202,6 +202,8 @@ final class BBHost: AgentHost {
         return nil
     }
 
+    private(set) var isClosed = false
+
     func scan() async -> AgentHostScan {
         let undescribed = folders.filter { known[$0]?.app == nil || launching[$0] != nil || outdated.contains($0) }
         let builds = undescribed.isEmpty ? self.builds : await refreshBuilds(undescribed)
@@ -213,7 +215,11 @@ final class BBHost: AgentHost {
         var firstUnlisted: String?
         var withThreads: String?
         var problem: String?
-        defer { retryLaunched(listedNow) }
+        var allClosed = !builds.isEmpty
+        defer {
+            retryLaunched(listedNow)
+            isClosed = allClosed
+        }
         for build in builds {
             func lastSeen(_ said: String) -> [BBThreads.Thread] {
                 listedNow[build.folder] = false
@@ -226,12 +232,14 @@ final class BBHost: AgentHost {
             let threads: [BBThreads.Thread]
             switch await list(build) {
             case .threads(let found):
+                allClosed = false
                 threads = found
                 listed[build.folder] = found
                 listedNow[build.folder] = true
             case .closed(let said):
                 threads = lastSeen(said)
             case .problem(let said):
+                allClosed = false
                 problem = problem ?? said
                 threads = lastSeen(said)
             }

@@ -22,6 +22,7 @@ struct AgentHostTests {
         var carried: Set<AgentHostLocation> = []
         var problem: String?
         var answers = true
+        var isClosed = false
         var hangs = false
         var opening = AgentHostOpen.opened
         var opensConversations = false
@@ -4471,6 +4472,26 @@ struct AgentHostTests {
         await hub.rescan()
         #expect(hub.names == ["docs": "claude:a"])
         #expect(hub.directory.remembered[Self.id("t1")]?.name == "docs")
+    }
+
+    @Test(arguments: [false, true])
+    func aHostThatIsNotRunningHoldsNoNameButOneThatDoesNotAnswerDoes(_ closed: Bool) async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("ks-host-names-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let host = FakeHost()
+        host.conversations = [Self.thread("t1", startedAt: 100)]
+        let first = makeHub(host, names: AgentNameStore(directory: dir))
+        await first.rescan()
+        try first.rename(Self.id("t1"), to: "planner")
+        let restarted = FakeHost()
+        restarted.answers = false
+        restarted.isClosed = closed
+        let claude = FakeDiscovery(kind: .claude)
+        claude.result = .found([AgentSession(agent: "claude", id: "a", pid: 10, cwd: "/src/docs", explicitName: "Planner", state: .idle, startedAt: 1)])
+        let second = makeHub(restarted, names: AgentNameStore(directory: dir), claude: claude)
+        await second.rescan()
+        #expect(second.names == [closed ? "planner" : "planner blue": "claude:a"])
+        #expect(second.directory.chosenNames == [Self.id("t1"): "planner"])
     }
 
     @Test func aNameTakenWhileItsConversationWasAwayIsSavedWithItsWordWhenItReturns() async throws {

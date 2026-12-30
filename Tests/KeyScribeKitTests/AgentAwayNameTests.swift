@@ -127,7 +127,7 @@ struct AgentAwayNameTests {
         let other = session("ultimate", "t@/u", "Planner")
         var directory = AgentDirectory()
         directory.update(entries: [other], live: [])
-        directory.update(entries: [open], live: [], running: { _ in true }, turnedOff: ["ultimate"])
+        directory.update(entries: [open], live: [], running: { _ in true }, closedAgents: ["ultimate"])
         #expect(directory.handles == ["planner"])
         #expect(directory.remembered["ultimate:t@/u"]?.name == "planner")
         #expect(directory.renameProblem(chat, to: "planner") == nil)
@@ -146,5 +146,98 @@ struct AgentAwayNameTests {
         #expect(directory.conversation(handle: "planner")?.id == "bb:t1@/i")
         #expect(directory.conversation(handle: "planner blue")?.id == chat)
         #expect(directory.chosenNames == ["bb:t1@/i": "planner"])
+    }
+
+    enum Presence: String, CaseIterable { case together, holderFirst, otherFirst }
+
+    @Test(arguments: Presence.allCases, ["claude", "zeta"])
+    func theOneThatHadANameGivenTwiceKeepsItWhicheverIsListedFirstAfterARestart(_ order: Presence, _ rival: String) throws {
+        var directory = AgentDirectory(chosen: ["\(rival):old": "planner"])
+        let holder = session("pi-roam", "chat@/p", "Planner")
+        let old = session(rival, "old", nil)
+        directory.update(entries: [holder], live: [])
+        try directory.rename(chat, to: "planner")
+        directory = try relaunch(directory)
+        #expect(directory.remembered[chat]?.previous.isEmpty == true)
+        switch order {
+        case .together: break
+        case .holderFirst: directory.update(entries: [holder], live: [], running: { _ in true })
+        case .otherFirst: directory.update(entries: [old], live: [], running: { _ in true })
+        }
+        directory.update(entries: [old, holder], live: [], running: { _ in true })
+        #expect(directory.conversation(handle: "planner")?.id == chat)
+        #expect(directory.chosenNames == [chat: "planner", "\(rival):old": "planner blue"])
+    }
+
+    @Test func aGivenNameIsHeldWhileItsConversationMayBeOpen() throws {
+        var directory = AgentDirectory()
+        let named = session("bb", "t1@/i", nil)
+        directory.update(entries: [named], live: [])
+        try directory.rename("bb:t1@/i", to: "planner")
+        directory.update(entries: [named, open], live: [])
+        directory = try relaunch(directory)
+        directory.update(entries: [open], live: [], running: { _ in true })
+        #expect(directory.handles == ["planner blue"])
+        #expect(directory.formerNames["planner"] == nil)
+        #expect(directory.renameProblem(chat, to: "planner") == .taken)
+        directory.update(entries: [open, named], live: [])
+        #expect(directory.conversation(handle: "planner")?.id == "bb:t1@/i")
+    }
+
+    @Test func aConversationKeepsTheNameItHadThoughTheFileHasItForAnotherOneToo() throws {
+        let other = session("bb", "t1@/i", "Planner")
+        var directory = AgentDirectory()
+        directory.update(entries: [other], live: [])
+        directory.update(entries: [open], live: [], running: { _ in true }, closedAgents: ["bb"])
+        directory = try relaunch(directory)
+        directory.update(entries: [open], live: [], running: { _ in true })
+        #expect(directory.conversation(handle: "planner")?.id == chat)
+        directory.update(entries: [open, other], live: [], running: { _ in true })
+        #expect(directory.conversation(handle: "planner")?.id == chat)
+    }
+
+    @Test func anAddedWordStaysWhenOneScanMissesItsConversation() {
+        let other = session("claude", "other", "Planner")
+        var directory = AgentDirectory()
+        directory.update(entries: [other], live: [])
+        directory.update(entries: [other, open], live: [])
+        directory.update(entries: [], live: [], running: { $0.agent == "pi-roam" })
+        directory.update(entries: [open], live: [], running: { _ in false })
+        #expect(directory.handles == ["planner blue"])
+    }
+
+    @Test func anAddedWordStaysWhenAnUntitledConversationListedLaterHasThePlainName() throws {
+        let folder = AgentSession(agent: "claude", id: "f", pid: 10, cwd: "/src/planner", state: .idle, startedAt: 1)
+        var directory = AgentDirectory()
+        directory.update(entries: [folder], live: [])
+        directory.update(entries: [open, folder], live: [])
+        directory = try relaunch(directory)
+        directory.update(entries: [open, folder], live: [])
+        #expect(directory.conversation(handle: "planner")?.id == "claude:f")
+        #expect(directory.conversation(handle: "planner blue")?.id == chat)
+    }
+
+    @Test func aGivenNameThatMovesGetsAWordWhenItWasGivenToAnotherMeanwhile() throws {
+        var directory = AgentDirectory(chosen: ["claude:s1": "planner"])
+        let hosted = session("bb", "t1@/i", nil)
+        directory.update(entries: [open, hosted], live: [])
+        try directory.rename(chat, to: "planner")
+        let moved = directory.carryChosenName(from: "claude:s1", to: "bb:t1@/i", previous: ["hawk"])
+        #expect(moved)
+        #expect(directory.chosenNames == [chat: "planner", "bb:t1@/i": "planner blue"])
+        #expect(directory.previousNames(of: "bb:t1@/i") == ["hawk"])
+    }
+
+    @Test func theDefaultNameOfferedIsTheOneGiven() throws {
+        let saved = RememberedName(name: "planner blue", pid: nil, startedAt: 1, native: "planner", agent: "pi-roam")
+        let named = session("claude", "n", "Planner")
+        var directory = AgentDirectory(chosen: ["claude:n": "notes"], remembered: [chat: saved])
+        directory.update(entries: [open], live: [])
+        directory.update(entries: [open, named], live: [])
+        let offered = directory.defaultName(for: "claude:n")?.name
+        directory.useDefaultName("claude:n")
+        directory.update(entries: [open, named], live: [])
+        #expect(directory.listed(id: "claude:n")?.handle == offered)
+        #expect(offered == "planner green")
     }
 }

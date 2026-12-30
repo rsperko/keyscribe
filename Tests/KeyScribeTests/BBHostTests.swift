@@ -832,9 +832,11 @@ struct BBHostTests {
         #expect(await some.scan() == .found([]))
         let (none, _) = host(runner, builds: [Self.usual, Self.acme], open: { _ in false })
         #expect(await none.scan() == .unreadable("bb isn\u{2019}t open. Open bb to reach its threads."))
+        #expect(none.isClosed)
         let failing = Runner()
         let (broken, _) = host(failing, builds: [Self.usual, Self.acme], open: { $0 == Self.acme })
         #expect(await broken.scan() == .unreadable("bb (Acme) could not list its threads. Try again in a moment."))
+        #expect(!broken.isClosed)
     }
 
     @Test func everyCopyClosedNamesACopyWhoseThreadsWereListedOverOneThatNeverHadAny() async {

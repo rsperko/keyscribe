@@ -166,6 +166,7 @@ public protocol AgentHost: AnyObject {
     var identityKeys: [String] { get }
     func location(in environment: [String: String]) -> AgentHostLocation?
     func scan() async -> AgentHostScan
+    var isClosed: Bool { get }
     func open(_ location: AgentHostLocation, stillWanted: @escaping @MainActor () -> Bool) async -> AgentHostOpen
     var opensConversations: Bool { get }
     var openDeadline: Duration { get }
@@ -201,6 +202,7 @@ extension AgentHost {
     public var latestFrontRead: FrontReadTrace? { nil }
     public func want() {}
     public func appShowing(_ location: AgentHostLocation) -> String? { nil }
+    public var isClosed: Bool { false }
     public var takesImages: Bool { false }
     public var identityKeys: [String] { [] }
     public func location(in environment: [String: String]) -> AgentHostLocation? { nil }

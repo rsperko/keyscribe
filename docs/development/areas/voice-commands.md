@@ -597,11 +597,12 @@ connectors) delivers dictated text to another program, so every rule above appli
   label several conversations share asks, as the label does; one several conversations had is a shared name that
   asks. All of this is derived in one place, from the names, place labels and previous lists, and routing and the
   saved file read that one result, whose previous names never hold the current name.
-- **A conversation that is away keeps its name in the file, never from an open one.** A name the user gave, or one of a
-  host that is turned off, reserves nothing while its conversation isn't listed. A given name beats an agent's own
-  whichever is listed first, so the outcome never depends on which scan answers first. A generated name stays held only
-  while its process runs or its host has not answered yet, since that conversation may be open
-  (`AgentAwayNameTests`).
+- **A closed conversation keeps its name in the file, never from an open one.** One rule covers names the user gave
+  and generated ones: an unlisted conversation's name is held only while that conversation may be open, which is
+  while its process runs, or while its host has not answered yet and is neither turned off nor known not to be running
+  (`AgentHost.isClosed`). The saved `remembered` entry is the one record of that. A given name beats an agent's own
+  whichever is listed first, and of two given the same name the one that had it last keeps it, so the outcome never
+  depends on which scan answers first (`AgentAwayNameTests`).
 - **An integration owns its own conversation ids; shared code never reads one.** An integration whose
   conversations have ids people say (a numbered branch, a ticket id) registers an `AgentNativeAddress` on its
   descriptor (`AgentHostIntegration.addresses`, or `AgentIntegration`'s for a terminal agent): a pure, synchronous
