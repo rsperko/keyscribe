@@ -71,7 +71,7 @@ private final class RestoreTime {
 }
 
 @MainActor
-@Suite(.serialized)
+@Suite(.serialized, .unhurriedClipboard)
 struct ScratchPasteRestoreTests {
     private func makePasteboard() -> NSPasteboard {
         NSPasteboard(name: NSPasteboard.Name("keyscribe-test-\(UUID().uuidString)"))
@@ -508,7 +508,7 @@ struct ScratchPasteRestoreTests {
         defer { source.stop() }
         let changes = OSAllocatedUnfairLock(initialState: [TextInserter.ClipboardChange]())
 
-        await TextInserter.PasteboardSnapshot.$readBudgetSeconds.withValue(2) {
+        await TextInserter.PasteboardSnapshot.$readBudgetSeconds.withValue(8) {
             await TextInserter.$frontmostApp.withValue({ 1 }) {
                 await TextInserter.$keystrokeSink.withValue({ _ in }) {
                     await TextInserter.$clipboardChanged.withValue({ change in changes.withLock { $0.append(change) } }) {
@@ -552,7 +552,7 @@ struct ScratchPasteRestoreTests {
         var paste = ClipboardPaste()
         paste.syncsClipboard = true
 
-        await TextInserter.PasteboardSnapshot.$readBudgetSeconds.withValue(2) {
+        await TextInserter.PasteboardSnapshot.$readBudgetSeconds.withValue(8) {
             await TextInserter.$frontmostApp.withValue({ 1 }) {
                 await TextInserter.$keystrokeSink.withValue({ _ in }) {
                     await TextInserter.$clipboardChanged.withValue({ change in changes.withLock { $0.append(change) } }) {

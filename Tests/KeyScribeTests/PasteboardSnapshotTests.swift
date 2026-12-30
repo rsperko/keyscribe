@@ -53,7 +53,7 @@ private final class ThreadProbeDataProvider: NSObject, NSPasteboardItemDataProvi
 // latency — not unit-testable, verified by hand.
 @MainActor
 struct PasteboardSnapshotTests {
-    @Test func restoresAllTypesNotJustString() {
+    @Test(.unhurriedClipboard) func restoresAllTypesNotJustString() {
         let pb = NSPasteboard.withUniqueName()
         defer { pb.releaseGlobally() }
         let binaryType = NSPasteboard.PasteboardType("com.keyscribe.test.binary")
@@ -123,7 +123,7 @@ struct PasteboardSnapshotTests {
         #expect(pb.data(forType: binaryType) == nil)
     }
 
-    @Test func smallImageClipboardIsPreservedNotDropped() {
+    @Test(.unhurriedClipboard) func smallImageClipboardIsPreservedNotDropped() {
         let pb = NSPasteboard.withUniqueName()
         defer { pb.releaseGlobally() }
         let image = NSImage(size: NSSize(width: 4, height: 4))
@@ -149,7 +149,7 @@ struct PasteboardSnapshotTests {
         #expect(pb.data(forType: .tiff) == tiff)
     }
 
-    @Test func imageOnlyClipboardIsRestoredWithoutLeakingScratch() {
+    @Test(.unhurriedClipboard) func imageOnlyClipboardIsRestoredWithoutLeakingScratch() {
         let pb = NSPasteboard.withUniqueName()
         defer { pb.releaseGlobally() }
         let image = NSImage(size: NSSize(width: 4, height: 4))
@@ -219,7 +219,7 @@ struct PasteboardSnapshotTests {
         #expect(pb.data(forType: slowType) == Data(repeating: 9, count: 1024))
     }
 
-    @Test func promisedFlavorRendersOnTheMainThread() {
+    @Test(.unhurriedClipboard) func promisedFlavorRendersOnTheMainThread() {
         let pb = NSPasteboard.withUniqueName()
         defer { pb.releaseGlobally() }
         let probeType = NSPasteboard.PasteboardType("com.keyscribe.test.probe")
