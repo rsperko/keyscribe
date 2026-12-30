@@ -783,8 +783,8 @@ why. A copied picture arrives as the path of a saved file, not as an attached pi
 and Safari, when you open Pi Roam at its address on this Mac; anywhere else, name the conversation.
 
 You hear the reply when the turn ends, and the question when a conversation asks you something. What you dictate while
-that turn still runs waits until you answer or the turn ends. After that it is sent, as typing there would be, and the
-question stays open in Pi Roam for you to answer. “Open” does not work for these conversations yet.
+that turn still runs waits until you answer or the turn ends. After that it is sent, as typing there would be, so
+Ultimate may take it that you wrote instead of answering and close the question. “Open” does not work for these conversations yet.
 Uninstalling removes only KeyScribe's plugin.
 
 ### Can I talk to Ultimate?

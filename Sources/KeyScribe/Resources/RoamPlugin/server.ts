@@ -19,6 +19,7 @@ import { dictation } from './plugin.ts'
 const responseLimit = 512 * 1024
 const requestsPage = 100
 const listeningCheck = 100
+const questionsDeadline = 1000
 const people = 'person'
 const features = ['readiness', 'notify', 'check', 'checkOnReturn', 'steer', 'promptDigest', 'shown']
 const noWait = new Set(['ultimate.ask.do', 'ultimate.ask.run', 'ultimate.ask.note', 'ultimate.ask.plugin-run', 'ultimate.automations.report'])
@@ -113,7 +114,7 @@ export function begin(pi: { home: string; port: () => number | undefined; send: 
   })
 
   function askedInTurn() {
-    return new Map<Id, Waiting>([...open].flatMap(([id, { at, waiting }]) => at >= (busy.get(id) ?? Infinity) ? [[id, waiting] as const] : []))
+    return new Map<Id, Waiting>([...open].flatMap(([id, { at, waiting }]) => at > (busy.get(id) ?? Infinity) ? [[id, waiting] as const] : []))
   }
 
   function changed() {
@@ -131,7 +132,7 @@ export function begin(pi: { home: string; port: () => number | undefined; send: 
           connector.waiting(askedInTurn())
           connector.askedLast(session)
           busy.delete(session)
-        } else if (!busy.has(session)) busy.set(session, host.now())
+        } else busy.set(session, event.since ?? host.now())
         changed()
       }
     }
@@ -165,6 +166,13 @@ async function asOwner<T>(host: ServerRuntime['host'], act: (owner: Root) => Pro
     const { person, name } = await (await root.get(People, {})).owner({}, root)
     return host.root(act, root, { principal: { kind: 'person', person, name } })
   }, context)
+}
+
+export async function readInTime(serving: Pick<Serving, 'readQuestions'> | undefined) {
+  let clear = () => {}
+  const late = new Promise<void>(resolve => { clear = thisMac.after(questionsDeadline, resolve) })
+  await Promise.race([serving?.readQuestions(), late])
+  clear()
 }
 
 const sendAsOwner = (runtime: ServerRuntime): Send => (session, main, text, requestId, stillWanted) => asOwner(runtime.host, async owner => {
@@ -248,7 +256,7 @@ async function followQuestions(runtime: ServerRuntime, serving: Serving, ctx: Co
         const page = await inbox.actionablePage({ limit: requestsPage, ...(after === undefined ? {} : { after: after as never }) }, owner)
         for (const row of page.rows) {
           const session = row.conversation?.session
-          if (session === undefined || noWait.has(row.type) || row.raisedAt < (open.get(session)?.at ?? 0)) continue
+          if (session === undefined || noWait.has(row.type) || open.has(session)) continue
           open.set(session, { at: row.raisedAt, waiting: waitingOf(row) })
         }
         after = page.next
@@ -340,7 +348,7 @@ export default defineFacet((host, self) => {
   host.serve(Turns, ({ session }, _principal, _admitted, turns) => {
     turns.open(async () => session, async () => current?.gone(session))
     return { report: async ({ events }) => {
-      if (events.some(event => event.kind === 'busy' && !event.busy)) await current?.readQuestions()
+      if (events.some(event => event.kind === 'busy' && !event.busy)) await readInTime(current)
       current?.turn(session, events)
       return null
     } }

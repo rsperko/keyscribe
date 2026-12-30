@@ -28,20 +28,35 @@ export function entryEvent(entry: EntryRecord): TurnEvent | undefined {
   return { kind: 'input', entry: String(entry.id), author: author.kind, text: textOf(typeof content === 'string' ? content : saidParts(content, entry)) }
 }
 
-export function commitEvents(publication: CommitPublication, main: number): TurnEvent[] {
+export type Run = { first: number | undefined; since: number }
+
+export function commitEvents(publication: CommitPublication, main: number, known: Run | undefined, now: number): { events: TurnEvent[]; run: Run | undefined } {
   const placed: TurnEvent[] = []
-  const entries: TurnEvent[] = []
-  const busy: TurnEvent[] = []
+  const entries: { id: number; event: TurnEvent }[] = []
+  let run = known
+  let ended: TurnEvent[] = []
   for (const change of publication.changes) {
     if (change.type === 'submission' && change.value.status === 'placed' && change.value.requestId !== undefined)
       placed.push({ kind: 'placed', request: change.value.requestId, entry: String(change.value.entry) })
     else if (change.type === 'entry' && change.value.conversationId === main) {
       const event = entryEvent(change.value)
-      if (event) entries.push(event)
-    } else if (change.type === 'document' && change.kind === 'change' && change.record.kind === LiveDoc.definition.kind && change.conversationId === main)
-      busy.push({ kind: 'busy', busy: change.value.run !== undefined })
+      if (event) entries.push({ id: change.value.id, event })
+    } else if (change.type === 'document' && change.kind === 'change' && change.record.kind === LiveDoc.definition.kind && change.conversationId === main) {
+      const live = change.value.run as { first?: number } | undefined
+      const same = live && known && (live.first === undefined || known.first === undefined || live.first === known.first)
+      if (known && !same) ended = [{ kind: 'busy', busy: false }]
+      run = live && { first: live.first ?? known?.first, since: same ? known.since : now }
+    }
   }
-  return [...placed, ...entries, ...busy]
+  const next = ended.length > 0 ? run?.first ?? Infinity : Infinity
+  return {
+    run,
+    events: [
+      ...placed, ...entries.filter(({ id }) => id < next).map(({ event }) => event), ...ended,
+      ...entries.filter(({ id }) => id >= next).map(({ event }) => event),
+      ...(run && run.since !== known?.since ? [{ kind: 'busy', busy: true, since: run.since } as const] : []),
+    ],
+  }
 }
 
 export default defineFacet(host => {
@@ -52,7 +67,8 @@ export default defineFacet(host => {
     const turns = self.get(Turns, { session })
     self.onLive(async ctx => {
       let pending: TurnEvent[] = []
-      let busy: boolean | undefined
+      let run: Run | undefined
+      let seen = false
       let sending = false
       let detach = () => {}
       const main = () => {
@@ -70,12 +86,11 @@ export default defineFacet(host => {
         sending = false
       }
       const tell = (events: TurnEvent[]) => {
-        const news = events.filter(event => event.kind !== 'busy' || event.busy !== busy)
-        for (const event of news) if (event.kind === 'busy') busy = event.busy
-        if (news.length === 0) return
-        pending = [...pending, ...news].slice(-pendingLimit)
+        if (events.length === 0) return
+        pending = [...pending, ...events].slice(-pendingLimit)
         void send()
       }
+      const state = (): TurnEvent => (run ? { kind: 'busy', busy: true, since: run.since } : { kind: 'busy', busy: false })
       const attach = (open: OpenHarness | undefined) => {
         detach()
         detach = () => {}
@@ -83,7 +98,10 @@ export default defineFacet(host => {
         const observation = open.durable.observeCommits({
           advance: publication => {
             const id = main()
-            if (id !== undefined) tell(commitEvents(publication, id))
+            if (id === undefined) return
+            const now = commitEvents(publication, id, run, Date.now())
+            run = now.run
+            tell(now.events)
           },
           end: () => {},
         })
@@ -91,7 +109,10 @@ export default defineFacet(host => {
         const id = main()
         if (id === undefined) return
         void open.durable.snapshot(LiveDoc, id, ctx).then(live => {
-          if (busy === undefined) tell([{ kind: 'busy', busy: live?.run !== undefined }])
+          if (seen) return
+          seen = true
+          run ??= live?.run && { first: live.run.first, since: Date.now() }
+          tell([state()])
         }, () => undefined)
       }
       const opened = await harnesses.watch(ctx)
@@ -99,12 +120,9 @@ export default defineFacet(host => {
       const heard = await turns.state.watch(ctx)
       try {
         opened.start(async () => attach(harnesses.value))
-        known.start(async () => { if (busy === undefined) attach(harnesses.value) })
+        known.start(async () => { if (!seen) attach(harnesses.value) })
         heard.start(async call => {
-          if (call.kind !== 'value' || call.value.kind !== 'live' || busy === undefined) return
-          const now = busy
-          busy = undefined
-          tell([{ kind: 'busy', busy: now }])
+          if (call.kind === 'value' && call.value.kind === 'live' && seen) tell([state()])
         })
         attach(harnesses.value)
         await untilAborted(ctx)

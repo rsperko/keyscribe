@@ -15,7 +15,7 @@ export const plugin = () => any
 export const inputAuthor = (entry) => entry.data?.author
 export const saidParts = (content) => content.slice(1)
 export const LiveDoc = { definition: { kind: "pi.live" } }
-export const { ${["allow", "arr", "BACKGROUND_CONTEXT", "bool", "constant", "isChordError", "invalid", "admitOwner", "contribute", "conversationId", "deny", "lit", "method", "nul", "obj", "opt",
+export const { ${["allow", "arr", "BACKGROUND_CONTEXT", "bool", "constant", "num", "isChordError", "invalid", "admitOwner", "contribute", "conversationId", "deny", "lit", "method", "nul", "obj", "opt",
   "PI_WORKSPACE", "reportError", "RequestInbox", "SelectionList", "Server", "SessionId", "str", "union", "unknown", "untilAborted", "withTicks", "Workspace",
   "Http", "People", "serveSelections", "ServerRuntime", "AgentConversation", "SessionWorkspace", "WorkerRuntime", "SessionHarness", "SessionSettings"].join(", ")} } = any
 `
@@ -23,7 +23,7 @@ const hooks = registerHooks({
   resolve: (specifier, context, next) => (specifier.startsWith("@earendil-works/") ? { url: "roam-stub:" + specifier, shortCircuit: true } : next(specifier, context)),
   load: (url, context, next) => (url.startsWith("roam-stub:") ? { format: "module", shortCircuit: true, source: stub } : next(url, context)),
 })
-const { begin, reportFrom, senderOf, waitingOf } = await import("../../Sources/KeyScribe/Resources/RoamPlugin/server.ts")
+const { begin, readInTime, reportFrom, senderOf, waitingOf } = await import("../../Sources/KeyScribe/Resources/RoamPlugin/server.ts")
 const { commitEvents } = await import("../../Sources/KeyScribe/Resources/RoamPlugin/worker.ts")
 hooks.deregister()
 
@@ -101,7 +101,7 @@ connectionContract("Pi Roam", () => {
       return turn({ kind: "placed", request: `sessions:person:${request}`, entry: at }, { kind: "input", entry: at, author: "person", text }, { kind: "busy", busy: true })
     },
     beginTurn: () => turn({ kind: "busy", busy: true }),
-    openPrompt: async (title) => { h.serving.questions(new Map([[garden, { at: h.app.host.now(), waiting: { kind: "input", title } }]])); await settle() },
+    openPrompt: async (title) => { h.serving.questions(new Map([[garden, { at: h.app.host.now() + 1, waiting: { kind: "input", title } }]])); await settle() },
     finishTurn: (reply) => turn({ kind: "reply", text: reply, stop: "stop" }, { kind: "busy", busy: false }),
   }
 }, ["deadline", "lostEvent", "duplicate", "wrongSession", "receipt"])
@@ -136,7 +136,7 @@ test("a Pi that does not listen yet says hello once it does, with its port", asy
   h.serving.close()
 })
 
-const question = (h: ReturnType<typeof harness>, title: string, at = h.app.host.now()) => new Map([[garden, { at, waiting: { kind: "input" as const, title } }]])
+const question = (h: ReturnType<typeof harness>, title: string, at = h.app.host.now() + 1) => new Map([[garden, { at, waiting: { kind: "input" as const, title } }]])
 
 for (const order of eventOrders([["question"], ["listed"], ["connected"]])) {
   test(`an open question holds dictation when things are read as ${order.join(" → ")}`, async () => {
@@ -330,10 +330,61 @@ test("a commit tells only the main conversation's news, in the order they happen
     { type: "submission", value: { status: "placed", requestId: "sessions:p:r", entry: 9 } },
     { type: "submission", value: { status: "queued", requestId: "sessions:p:q" } },
   ] }
-  assert.deepEqual(commitEvents(publication as any, 1), [
+  assert.deepEqual(commitEvents(publication as any, 1, undefined, 500), { run: { first: undefined, since: 500 }, events: [
     { kind: "placed", request: "sessions:p:r", entry: "9" },
     { kind: "input", entry: "9", author: "person", text: "hello" },
     { kind: "reply", stop: "toolUse", text: "" },
-    { kind: "busy", busy: true },
-  ])
+    { kind: "busy", busy: true, since: 500 },
+  ] })
 })
+
+const live = (run?: object) => ({ type: "document", kind: "change", record: { kind: "pi.live" }, conversationId: 1, value: run ? { run } : {} })
+const said = (id: number, role: string) => ({ type: "entry", value: { id, conversationId: 1, model: [{ role, content: role === "user" ? `e${id}` : [{ type: "text", text: `e${id}` }], stopReason: "stop" }], data: role === "user" ? { author: { kind: "person" } } : undefined } })
+const told = (events: any[]) => events.map((event) => event.kind === "busy" ? (event.busy ? `begins ${event.since}` : "ends") : event.text)
+
+for (const [name, known, changes, events, run] of [
+  ["a run begins", undefined, [live({ first: 8 }), said(8, "user")], ["e8", "begins 500"], { first: 8, since: 500 }],
+  ["a run goes on under another task", { first: 8, since: 100 }, [live({ first: 8 }), said(9, "assistant")], ["e9"], { first: 8, since: 100 }],
+  ["a run learns its first entry", { first: undefined, since: 100 }, [live({ first: 8 })], [], { first: 8, since: 100 }],
+  ["a run ends", { first: 8, since: 100 }, [live(), said(9, "assistant")], ["e9", "ends"], undefined],
+  ["a run ends and the next begins in one commit", { first: 8, since: 100 }, [live({ first: 10 }), said(9, "assistant"), said(10, "user")], ["e9", "ends", "e10", "begins 500"], { first: 10, since: 500 }],
+  ["nothing about the run", { first: 8, since: 100 }, [said(9, "user")], ["e9"], { first: 8, since: 100 }],
+] as const) {
+  test(`the worker tells runs apart: ${name}`, () => {
+    const now = commitEvents({ seq: 1, changes } as any, 1, known, 500)
+    assert.deepEqual([told(now.events), now.run], [events, run])
+  })
+}
+
+test("a turn's end is told even when the questions cannot be read", async () => {
+  await readInTime({ readQuestions: () => new Promise<void>(() => {}) })
+})
+
+test("a message queued behind a question's turn starts a turn that question no longer holds", async () => {
+  const h = harness()
+  await h.connect()
+  const since = h.app.host.now()
+  h.serving.turn(garden, [{ kind: "input", entry: "3", author: "person", text: "ask me" }, { kind: "busy", busy: true, since }])
+  h.serving.questions(question(h, "Which color?", since + 10))
+  h.serving.turn(garden, [{ kind: "busy", busy: false }, { kind: "input", entry: "5", author: "agent", text: "news" }, { kind: "busy", busy: true, since: since + 20 }])
+  await h.drain()
+  const all = h.app.requests.map((r) => r.body)
+  assert.deepEqual(all.filter((body) => body.op === "turnComplete").map((body) => body.answer), ["Which color?"])
+  assert.equal(all.filter((body) => body.op === "waiting").at(-1).waiting, undefined)
+  h.serving.turn(garden, [{ kind: "busy", busy: true, since: since + 20 }, { kind: "busy", busy: false }])
+  await h.drain()
+  assert.deepEqual(h.events("turnComplete").map((body) => body.answer), ["Which color?", ""])
+  h.serving.close()
+})
+
+for (const since of [100, 1000]) {
+  test(`after a restart in the middle of a turn, its own question ${since === 100 ? "still waits" : "does not when it is older than the turn"}`, async () => {
+    const h = harness()
+    await h.connect()
+    h.serving.questions(question(h, "Which color?", 500))
+    h.serving.turn(garden, [{ kind: "busy", busy: true, since }])
+    await h.drain()
+    assert.equal(h.events("waiting").at(-1)?.waiting?.title, since === 100 ? "Which color?" : undefined)
+    h.serving.close()
+  })
+}

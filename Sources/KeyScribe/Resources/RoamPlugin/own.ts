@@ -1,4 +1,4 @@
-import { arr, bool, lit, method, nul, obj, opt, Server, SessionId, str, union, unknown } from '@earendil-works/pi-roam/v1'
+import { arr, bool, lit, method, nul, num, obj, opt, Server, SessionId, str, union, unknown } from '@earendil-works/pi-roam/v1'
 import type { Static } from '@earendil-works/pi-roam/v1'
 import { dictation } from './plugin.ts'
 
@@ -6,7 +6,7 @@ export const TurnEvent = union([
   obj({ kind: lit('placed'), request: str(), entry: str() }),
   obj({ kind: lit('input'), entry: str(), author: str(), text: str() }),
   obj({ kind: lit('reply'), text: str(), stop: str() }),
-  obj({ kind: lit('busy'), busy: bool() }),
+  obj({ kind: lit('busy'), busy: bool(), since: opt(num()) }),
 ])
 export type TurnEvent = Static<typeof TurnEvent>
 
