@@ -6,7 +6,9 @@ agent_notes/
 .claude/*
 !.claude/rules/
 .codex/
-.pi/
+.pi/*
+!.pi/agents/
+!.pi/icon.svg
 .agents/
 AGENTS.override.md
 CLAUDE.local.md
