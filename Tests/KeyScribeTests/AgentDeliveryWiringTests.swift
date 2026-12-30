@@ -2608,6 +2608,23 @@ struct AgentDeliveryWiringTests {
         #expect(rig.sent.isEmpty)
     }
 
+    @Test(arguments: ["tell login bug", "tell flex two forty"], [false, true])
+    func aNameAloneOffersOpenOnlyForAConversationItsHostCanOpenHoweverItWasNamed(said: String, opens: Bool) async throws {
+        let host = AgentHostTests.FakeHost()
+        host.opensConversations = opens
+        var ticket = AgentHostTests.thread("FLEX-240")
+        ticket.explicitName = "Login bug"
+        host.conversations = [ticket]
+        var integration = AgentHostIntegration(kind: AgentHostTests.kind, make: { host })
+        integration.addresses = Self.tickets
+        let rig = await rig(said, focused: "claude:s1", hosts: [integration])
+        defer { rig.cleanUp() }
+        await take(rig)
+        let message = try #require(rig.hud.states.compactMap { state in if case .error(let message, _, _, _) = state { message } else { nil } }.last)
+        #expect(message.hasPrefix("Only a name was heard"))
+        #expect(message.contains("to bring it forward") == opens)
+    }
+
     @Test func aTerminalAgentsAddressIsNarrowedByTheWorkspaceItsPaneShows() async {
         let reader = AgentPlaceTrackerTests.Reader()
         reader.answers = [
