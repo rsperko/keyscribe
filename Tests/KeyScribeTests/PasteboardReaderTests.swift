@@ -387,6 +387,42 @@ struct PasteboardReaderTests {
         #expect(snapshot == nil)
     }
 
+    @Test func aReadRepeatedLateKeepsTheWholeClipboardOrNoneOfItIsTouched() async throws {
+        let pb = pasteboard {
+            $0.clearContents()
+            $0.setString("a caption", forType: .string)
+        }
+        defer { pb.releaseGlobally() }
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("keyscribe-late-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let image = Data([1, 2, 3])
+        let packets: [(String, [String: Any])] = [
+            ("stale", ["changeCount": pb.changeCount - 1, "text": "older"]),
+            ("header", ["changeCount": pb.changeCount, "text": "a caption"]),
+            ("items", ["items": [["public.tiff": image]]]),
+        ]
+        for (name, frame) in packets {
+            try #require(PasteboardReader.encode(frame)).write(to: folder.appendingPathComponent(name))
+        }
+        let helper = folder.appendingPathComponent("helper.sh")
+        try Data("""
+        #!/bin/sh
+        cd "$(dirname "$0")"
+        if [ ! -e repeated ]; then touch repeated; sleep 7; exec cat stale; fi
+        cat header; sleep 5; exec cat items
+        """.utf8).write(to: helper)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: helper.path)
+
+        let scratch = await TextInserter.PasteboardSnapshot.$readBudgetSeconds.withValue(10) {
+            await TextInserter.beginScratchPaste("dictation", on: pb, helper: helper)
+        }
+        scratch?.snapshot.restore(to: pb)
+
+        #expect(scratch?.snapshot.loss == nil)
+        #expect(scratch == nil ? pb.string(forType: .string) == "a caption" : pb.data(forType: .tiff) == image)
+    }
+
     private enum FrameProgress: CaseIterable { case starting, ready, header, headerWithoutReady, items }
 
     @Test func framesHandleEveryStateAndEventOrdering() async throws {

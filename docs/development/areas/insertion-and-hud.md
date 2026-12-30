@@ -56,9 +56,12 @@ Read before changing text insertion, pasteboard capture or restore, selection ca
   `defaultStartupBudgetSeconds` (5 s, or the caller's read budget if that is longer), or when reading outlasts
   `readBudgetSeconds` (1 s), counted from ready. The first contact with the pasteboard server is part of the start,
   as it can be slow on a Mac short of memory and makes no other app render anything; a hung server is therefore given
-  up on after the start limit. One read waits at most about 6 s. For an on-device model the early read overlaps
+  up on after the start limit. One read waits at most about 6 s. A paste reads again when a copy landed during its
+  read, but only within the first second, and that read gets both limits in full: one cut to the time left would keep
+  only the text (`aReadRepeatedLateKeepsTheWholeClipboardOrNoneOfItIsTouched`). For an on-device model the early read overlaps
   transcription; with a cloud model it starts once the transcript is back. A paste whose early read got nothing reads
-  once more, so a declined paste can wait about 12 s in all, plus any earlier paste's pending restore. With a single
+  once more, so a declined paste can wait about 12 s in all (a second more if a copy made it read again), plus any
+  earlier paste's pending restore. With a single
   1 s limit for both, a slow start alone declined the paste: the contributor of the split reported starts of the
   47 MB binary at 0.28–0.47 s at rest and over 1 s under memory pressure on an 8 GB Apple Silicon Mac, with about
   2,100 major page faults after some 100 s idle (reported 2026-12-22, not measured again here). Both reads keep the same number of flavor bytes
@@ -109,7 +112,8 @@ Read before changing text insertion, pasteboard capture or restore, selection ca
   clipboard or the next paste's text. A prefetch takes the gate itself, so a paste awaits its prefetch before
   taking the gate, never inside it. Because a paste can now wait (on its prefetch, a pending restore, or a read)
   after the take's target check, it checks again just before the keystroke whenever it waited
-  (`TextInserter.targetStillFocused`, set by `InsertOutput` from the same `decideInsertion`). That check
+  (`TextInserter.targetStillFocused`, set by `InsertOutput` from the same `decideInsertion`; Paste last dictation, a
+  correction's paste and a selection capture don't set it and check only that the same app is in front). That check
   suspends, so the synchronous checks come after it, with nothing between them and the keystroke: the take
   still wants it, the same app is in front (`frontmostApp`), and the clipboard still holds the scratch (so a
   tool that rewrites every copy can skip a paste in a mode with a paste settle delay; skipping is the safe
