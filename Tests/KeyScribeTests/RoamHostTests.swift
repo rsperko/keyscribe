@@ -81,6 +81,11 @@ struct RoamHostTests {
         #expect(PageHost.isOnThisMac(try #require(URL(string: page))))
     }
 
+    @Test func onlyThePluginClosesAQuestionHereWhileTheOlderUltimatesEndsWithItsTurn() {
+        #expect(!host().listsStates)
+        #expect(UltimateHost().listsStates)
+    }
+
     @Test func thePageInFrontNamesTheConversationItsMessageBoxBelongsTo() async throws {
         let host = host()
         host.observe(hello())

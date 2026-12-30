@@ -1,13 +1,5 @@
 export type Response = { status: number; ok: boolean; text: string }
 export type Exchange = { response: Promise<Response>; cancel: () => void }
-const dropped = (response: Response) => {
-  try {
-    return JSON.parse(response.text)?.quiet === true
-  } catch {
-    return false
-  }
-}
-
 export type Host = {
   pid: number
   now: () => number
@@ -84,7 +76,6 @@ type Member = {
   retryAt?: number
   resay: boolean
   quiet: boolean
-  unsaid: boolean
   busy: boolean
   title?: string
   label?: string
@@ -619,7 +610,6 @@ export function keyscribe(agent: Agent, host: Host, loadConfig: () => Promise<Co
     }
     m.helloed = true
     relabel()
-    if (!m.quiet) m.unsaid = false
     if (!m.quiet && m.prompts > greetedPrompts) {
       const prompts = m.prompts
       report(id, () => ({ op: "typed", session: sessionOf(id), prompts }))
@@ -697,7 +687,7 @@ export function keyscribe(agent: Agent, host: Host, loadConfig: () => Promise<Co
       if (command.op === "quiet" || command.op === "admit") {
         m.quiet = command.op === "quiet"
         told = undefined
-        if (command.op === "admit" && m.unsaid) readmitted.push(id)
+        if (command.op === "admit") readmitted.push(id)
       }
       if (command.op === "status" && typeof command.text === "string") m.label = command.text.slice(0, labelLimit)
       if (pollAcks) acked.push({ request: command.id, instance: instanceOf(id) })
@@ -730,7 +720,6 @@ export function keyscribe(agent: Agent, host: Host, loadConfig: () => Promise<Co
       })
     }
     m.chain = m.chain.then(async () => {
-      if (state && m.quiet) m.unsaid = true
       if (stopped || m.quiet || !m.helloed) return
       if (!connected) return state ? rehello() : undefined
       const event = body()
@@ -740,7 +729,6 @@ export function keyscribe(agent: Agent, host: Host, loadConfig: () => Promise<Co
         m.helloed = false
         if (connected) void greetAll()
       } else if (state && !response?.ok) rehello()
-      else if (state && response && dropped(response)) m.unsaid = true
     })
   }
 
@@ -969,7 +957,7 @@ export function keyscribe(agent: Agent, host: Host, loadConfig: () => Promise<Co
       const m = members.get(summary.id)
       if (!m) {
         members.set(summary.id, {
-          helloed: false, greeting: false, resay: false, quiet: false, unsaid: false, busy: summary.busy, title,
+          helloed: false, greeting: false, resay: false, quiet: false, busy: summary.busy, title,
           turn: summary.busy ? { id: newTurn() } : null, answer: "", answered: false, failed: null, waiting: null, prompts: 0, chain: Promise.resolve(),
         })
         added = true

@@ -191,24 +191,28 @@ for (const [when, order] of [["before", ["input", "lost"]], ["after", ["lost", "
   })
 }
 
-test("a question closed while the app was already turning the conversation off is told when it is turned on again", async () => {
-  const h = harness()
-  h.serving.waiting(new Map([[garden, { kind: "input", title: "Which color?" }]]))
-  await h.connect()
-  h.serving.waiting(new Map())
-  await settle()
-  h.app.requests.find((r) => r.body.op === "waiting" && !r.settled)!.answer(200, '{"ok":true,"quiet":true}')
-  await settle()
-  const before = h.events("hello").length
-  await h.deliver([{ op: "quiet", id: "c1", expectedSession: `${garden}@${home}` }])
-  await h.drain()
-  await h.deliver([{ op: "admit", id: "c2", expectedSession: `${garden}@${home}` }])
-  await h.drain()
-  const told = h.events("hello").slice(before).at(-1)
-  assert.equal(told?.session, `${garden}@${home}`)
-  assert.equal(told.waiting, undefined)
-  h.serving.close()
-})
+for (const restarted of [false, true]) {
+  test(`turned on again after ${restarted ? "a restart" : "a question that changed"} while it was off, a conversation tells the question open now`, async () => {
+    const h = harness()
+    h.serving.waiting(new Map([[garden, { kind: "input", title: "Which color?" }]]))
+    if (!restarted) await h.connect()
+    else {
+      h.app.files["/tmp/ks-ready.json"] = JSON.stringify({ launch: "L1", protocol: 3 })
+      h.app.watching[0]?.fn()
+      await h.drain('{"acks":true,"quiet":true}')
+    }
+    if (!restarted) {
+      await h.deliver([{ op: "quiet", id: "c1", expectedSession: `${garden}@${home}` }])
+      h.serving.waiting(new Map([[garden, { kind: "input", title: "Which size?" }]]))
+      await h.drain()
+    }
+    const before = h.events("hello").length
+    await h.deliver([{ op: "admit", id: "c2", expectedSession: `${garden}@${home}` }])
+    await h.drain()
+    assert.deepEqual(h.events("hello").slice(before).map((body) => body.waiting?.title), [restarted ? "Which color?" : "Which size?"])
+    h.serving.close()
+  })
+}
 
 const digest = promptDigest("run the tests")
 for (const order of eventOrders([["accepted"], ["input", "reply", "idle"]])) {

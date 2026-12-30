@@ -301,6 +301,16 @@ enum SourceInvariants {
                 + "on a silent error answer leaves nothing to diagnose (docs/development/areas/voice-commands.md)."
         ),
         SourceRule(
+            pattern: #"(?i)roam"#,
+            allowed: [
+                "Sources/KeyScribe/AgentIntegrations.swift": 1,
+            ],
+            reason: "Everything Pi Roam needs lives in its own Integrations/Roam/ folder; shared code speaks AgentHost and "
+                + "AgentHostLocation, so another host is another adapter, never a branch "
+                + "(docs/development/areas/voice-commands.md). The composition root lists the hosts.",
+            own: SourceInvariants.integrationTool
+        ),
+        SourceRule(
             pattern: #"(?<![.\w])Pi(?![a-z])(?! Roam)"#,
             allowed: [
                 "Sources/KeyScribe/Integrations/Roam/RoamConnector.swift": 2,
