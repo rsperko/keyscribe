@@ -128,6 +128,28 @@ session, which wakes it.
   with no type prefix (`feat:`, `fix:`) and no AI references. Reword a worker commit that breaks this before you
   submit.
 - Submit only when the machine is quiet.
+- As the last step before every `submit`, and before a `conclude` of a branch that won't land, delete the packages Swift
+  fetched, in your own worktree and never in the main checkout, once no build or test of yours runs. Swift keeps them as
+  git repositories, whose commits count as unlanded work, so the finished branch's worktree would stay behind with
+  everything built in it. This applies even if you never built: the setup script puts them into every new worktree. The
+  command refuses to run outside a linked worktree:
+
+  ```bash
+  (
+    cd "$(git rev-parse --show-toplevel)" || exit 1
+    if [ "$(git rev-parse --path-format=absolute --git-dir)" = "$(git rev-parse --path-format=absolute --git-common-dir)" ]; then
+      echo "Nothing deleted: not a linked worktree" >&2
+      exit 1
+    fi
+    find . -path '*/.build/*' \( -name checkouts -o -name repositories -o -name workspace-state.json \) \
+      -prune -exec rm -rf {} +
+  )
+  ```
+
+  It covers `.build/checkouts`, `.build/repositories` and the copies app and probe builds keep deeper down, with Swift's
+  record of them, so that a restored set matches its record. The rest of `.build` can stay: it goes with the worktree.
+- When a landing is refused and you must build again, first run `sh -e .ultimate/worktree-setup.sh`, which brings back
+  the packages directly in `.build`; app and probe builds fetch theirs again. Delete them again before the next `submit`.
 - When a landing fails in tests your change doesn't touch, don't resubmit or rerun the suite: message the failing test
   names to the session that started the branch, and hold.
 - **Never change `appcast.xml` in a branch.** Installed copies read it from GitHub's `main`, so pushing a change of it
