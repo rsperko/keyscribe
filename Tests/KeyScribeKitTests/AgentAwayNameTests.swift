@@ -201,6 +201,35 @@ struct AgentAwayNameTests {
         #expect(directory.previousNames(of: "bb:t1@/i") == ["hawk"])
     }
 
+    @Test func aGivenNameMovesThoughAnUnlistedConversationHoldsItAsItsTitle() throws {
+        let titled = session("codex", "t@/c", "Planner")
+        let hosted = session("bb", "t1@/i", nil)
+        var directory = AgentDirectory(chosen: ["claude:s1": "planner"])
+        directory.update(entries: [titled], live: [])
+        directory.update(entries: [hosted], live: [], running: { _ in true })
+        let moved = directory.carryChosenName(from: "claude:s1", to: "bb:t1@/i", previous: [])
+        #expect(moved)
+        directory.update(entries: [hosted, titled], live: [])
+        #expect(directory.conversation(handle: "planner")?.id == "bb:t1@/i")
+        #expect(directory.conversation(handle: "planner blue")?.id == "codex:t@/c")
+    }
+
+    @Test(arguments: [false, true])
+    func aClosedConversationsPreviousNamesSurviveItsNameBeingTaken(_ renamed: Bool) throws {
+        let thread = session("bb", "t1@/i", nil)
+        var directory = AgentDirectory()
+        directory.update(entries: [thread], live: [])
+        try directory.rename("bb:t1@/i", to: "hawk")
+        try directory.rename("bb:t1@/i", to: "planner")
+        directory = try relaunch(directory)
+        directory.update(entries: [open], live: [], running: { _ in true }, closedAgents: ["bb"])
+        if renamed { try directory.rename(chat, to: "planner") }
+        directory = try relaunch(directory)
+        directory.update(entries: [open, thread], live: [])
+        #expect(directory.conversation(handle: renamed ? "planner blue" : "planner")?.id == "bb:t1@/i")
+        #expect(reached("hawk", in: directory) == "bb:t1@/i")
+    }
+
     @Test func aSessionShownInsideAHostsConversationHoldsNoNameOfItsOwn() throws {
         let inner = session("claude", "s1", nil)
         var directory = AgentDirectory()

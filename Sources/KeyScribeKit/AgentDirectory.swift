@@ -205,7 +205,7 @@ public struct AgentDirectory: Sendable {
 
     private mutating func rememberAll() {
         let inUse = Set(handleById.values.map(AgentHandles.matchKey))
-        remembering = remembering.filter { holds($0.key, $0.value) || !inUse.contains(AgentHandles.matchKey($0.value.name)) }
+        remembering = remembering.filter { chosen[$0.key] != nil || holds($0.key, $0.value) || !inUse.contains(AgentHandles.matchKey($0.value.name)) }
         remembered = rememberedNow()
     }
 
@@ -697,6 +697,7 @@ public struct AgentDirectory: Sendable {
         retired[old] = nil
         former[old] = nil
         let key = AgentHandles.matchKey(name)
+        remembering = remembering.filter { chosen[$0.key] != nil || AgentHandles.matchKey($0.value.name) != key }
         if let holder = (conversations + disconnected).first(where: {
             $0.id != new && chosen[$0.id] == nil && AgentHandles.matchKey($0.handle) == key
         }) {
@@ -725,6 +726,7 @@ public struct AgentDirectory: Sendable {
             chosen[closed] = AgentHandles.assign(
                 [AgentHandles.Conversation(id: closed, folder: "", name: name)], existing: [:],
                 reserved: Set(handleById.values).union(heldNames()).union(chosen.values), answered: former)[closed]
+            remembering[closed]?.name = chosen[closed] ?? name
         }
         if let old, let now = handleById[id], AgentHandles.matchKey(old) != AgentHandles.matchKey(now) {
             let kept = wasChosen ? [] : (former[id] ?? []).filter { AgentHandles.matchKey($0) != AgentHandles.matchKey(now) }
