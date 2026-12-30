@@ -301,11 +301,13 @@ enum SourceInvariants {
                 + "on a silent error answer leaves nothing to diagnose (docs/development/areas/voice-commands.md)."
         ),
         SourceRule(
-            pattern: #"(?<![.\w])Pi(?![a-z])"#,
-            allowed: [:],
+            pattern: #"(?<![.\w])Pi(?![a-z])(?! Roam)"#,
+            allowed: [
+                "Sources/KeyScribe/Integrations/Roam/RoamConnector.swift": 2,
+                "Sources/KeyScribeKit/Integrations/Roam/RoamAnswers.swift": 2,
+            ],
             reason: "Everything Pi needs lives in its own Integrations/Pi/ folder; shared code never names an agent "
                 + "(docs/development/areas/voice-commands.md). Pi Roam calls each installation a Pi, so its own folder does too.",
-            exempt: { $0.contains("/Integrations/Roam/") },
             own: SourceInvariants.integrationTool
         ),
         SourceRule(

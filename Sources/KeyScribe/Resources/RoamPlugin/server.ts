@@ -99,7 +99,7 @@ export function begin(pi: { home: string; port: () => number | undefined; send: 
   let closed = false
 
   const connector = keyscribe({
-    kind: 'pi-roam', name: 'Pi Roam', version: '', home: pi.home, features, asksPastTurns: true, senderOf, port: pi.port,
+    kind: 'pi-roam', name: 'Pi Roam', version: '', home: pi.home, features, senderOf, port: pi.port,
     list: (): Summary[] => [...chats].map(([id, chat]) => ({ id, title: chat.name, named: true, cwd: '', busy: busy.has(id) })),
     submit: async (id: Id, text: string, _images: Image[], requestId: string, stillWanted: () => boolean) => {
       const chat = chats.get(String(id))
@@ -163,7 +163,7 @@ const sendAsOwner = (runtime: ServerRuntime): Send => (session, main, text, requ
   if (!conversation) throw new Error('Pi Roam does not let its owner write in this conversation.')
   if (!stillWanted()) return false
   await conversation.submit({ parts: [text], whenBusy: 'steer', requestId }, owner).catch(error => {
-    throw isChordError(error) && error.code === 'unavailable' ? new Unanswered(error.message) : error
+    throw isChordError(error) && (error.code === 'unavailable' || error.code === 'released') ? new Unanswered(error.message) : error
   })
   return true
 })

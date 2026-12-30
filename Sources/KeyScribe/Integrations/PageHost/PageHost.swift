@@ -257,7 +257,7 @@ class PageHost: AgentHost {
         return loopback.contains(host) || host.hasSuffix(".localhost")
     }
 
-    private nonisolated static let loopback: Set<String> = ["127.0.0.1", "localhost", "[::1]"]
+    private nonisolated static let loopback: Set<String> = ["127.0.0.1", "localhost", "::1"]
 
     private func isOwnPage(_ url: URL) -> Bool {
         Self.isOnThisMac(url) && url.host.map { Self.loopback.contains($0) || $0 == style.pageHost } == true

@@ -319,7 +319,7 @@ final class HostDiscovery: AgentDiscovery {
         case .waiting(let session, let prompt): self.prompt(session, open: prompt != nil)
         case .turnStarted(let session, _, _): if reportsTurns.contains(session) { observed[session] = (.working, now(), false) }
         case .turnComplete(let session, _, _, _, _):
-            prompt(session, open: false)
+            if host.listsStates { prompt(session, open: false) }
             if reportsTurns.contains(session) { observed[session] = (.idle, now(), false) }
         default: break
         }

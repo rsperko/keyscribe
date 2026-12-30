@@ -151,21 +151,6 @@ for (const order of eventOrders([["question"], ["listed"], ["connected"]])) {
   })
 }
 
-test("a question still open when its turn ends is told again after the end, since an end closes it for the app", async () => {
-  const h = harness()
-  await h.connect()
-  h.serving.turn(garden, [{ kind: "input", entry: "3", author: "person", text: "ask me" }, { kind: "busy", busy: true }])
-  h.serving.waiting(new Map([[garden, { kind: "input", title: "Which color?" }]]))
-  h.serving.turn(garden, [{ kind: "reply", text: "Asked.", stop: "stop" }, { kind: "busy", busy: false }])
-  await h.drain()
-  const told = () => h.app.requests.map((r) => r.body).filter((body) => ["waiting", "turnComplete"].includes(body.op)).map((body) => [body.op, body.waiting?.title])
-  assert.deepEqual(told(), [["waiting", "Which color?"], ["turnComplete", undefined], ["waiting", "Which color?"]])
-  h.serving.waiting(new Map())
-  await h.drain()
-  assert.deepEqual(told().at(-1), ["waiting", undefined])
-  h.serving.close()
-})
-
 for (const [when, order] of [["before", ["input", "lost"]], ["after", ["lost", "input"]]] as const) {
   test(`an answer lost ${when} the message was placed is not reported as not sent, and its reply is still matched`, async () => {
     const h = harness()
@@ -182,6 +167,26 @@ for (const [when, order] of [["before", ["input", "lost"]], ["after", ["lost", "
     assert.deepEqual(h.events("refused"), [])
     assert.deepEqual(h.events("submitted").map((body) => body.request), ["d1"])
     assert.deepEqual(h.events("turnComplete").map((body) => [body.answer, body.prompt]), [["All green.", digest]])
+    h.serving.close()
+  })
+}
+
+for (const [when, order] of [["before", ["input", "lost"]], ["after", ["lost", "input"]]] as const) {
+  test(`an answer lost ${when} words joined a running turn still says they arrived, once`, async () => {
+    const h = harness()
+    await h.connect()
+    h.serving.turn(garden, [{ kind: "input", entry: "3", author: "person", text: "typed" }, { kind: "busy", busy: true }])
+    await h.drain()
+    const lose = h.loseAnswer()
+    await h.deliver([{ op: "submit", id: "d1", expectedSession: `${garden}@${home}`, expiresAt: h.app.host.now() + 8000, text: "run the tests" }])
+    for (const step of order) {
+      if (step === "lost") lose()
+      else h.serving.turn(garden, [{ kind: "placed", request: "sessions:person:d1", entry: "7" }, { kind: "input", entry: "7", author: "person", text: "run the tests" }])
+      await h.drain()
+    }
+    assert.deepEqual(h.events("refused"), [])
+    assert.deepEqual(h.events("submitted").map((body) => [body.request, body.turn]), [["d1", ""]])
+    assert.deepEqual(h.events("absorbed").map((body) => body.request), ["d1"])
     h.serving.close()
   })
 }

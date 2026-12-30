@@ -76,6 +76,11 @@ struct RoamHostTests {
         #expect(problem == nil)
     }
 
+    @Test(arguments: ["http://127.0.0.1:8123/", "http://localhost:8123/", "http://[::1]:8123/"])
+    func aPageOnThisMacIsRecognisedHoweverItsAddressIsWritten(page: String) throws {
+        #expect(PageHost.isOnThisMac(try #require(URL(string: page))))
+    }
+
     @Test func thePageInFrontNamesTheConversationItsMessageBoxBelongsTo() async throws {
         let host = host()
         host.observe(hello())

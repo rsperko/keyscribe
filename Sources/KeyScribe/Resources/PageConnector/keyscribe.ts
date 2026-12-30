@@ -23,7 +23,6 @@ export type Agent = {
   home: string
   port?(): number | undefined
   features: string[]
-  asksPastTurns?: boolean
   list(): Summary[]
   senderOf(kind: string): string | null | undefined
   unavailable?(id: Id): string | undefined
@@ -815,11 +814,7 @@ export function keyscribe(agent: Agent, host: Host, loadConfig: () => Promise<Co
     }
     if (joining) finishJoin(delivery.id, true)
     delivery.submission = submission
-    if (delivery.steer && delivery.state === "handed") {
-      delivery.state = "seen"
-      delivery.seenAt = host.now()
-      receipt(id, delivery)
-    }
+    if (delivery.steer && delivery.state === "handed") arrived(delivery)
     const entry = placements.get(submission)
     if (entry !== undefined) match(delivery, entry)
   }
@@ -863,18 +858,24 @@ export function keyscribe(agent: Agent, host: Host, loadConfig: () => Promise<Co
     const id = delivery.conversation
     const turn = members.get(id)?.turn
     if (turn?.id === seen.turn && turn.input?.entry === entry) turn.input.prompt = delivery.prompt
-    delivery.turn = seen.turn
     if (delivery.steer) {
+      if (delivery.state === "handed") arrived(delivery)
+      delivery.turn = seen.turn
       const prompt = delivery.prompt
       const request = delivery.id
       report(id, () => ({ op: "absorbed", session: sessionOf(id), turn: seen.turn, prompt, request }))
       return
     }
+    delivery.turn = seen.turn
+    arrived(delivery)
+  }
+
+  function arrived(delivery: Delivery) {
     if (delivery.state === "handed") {
       delivery.state = "seen"
       delivery.seenAt = host.now()
     }
-    receipt(id, delivery)
+    receipt(delivery.conversation, delivery)
   }
 
   function placed(submission: Id, entry: Id, requestId?: string) {
@@ -947,7 +948,6 @@ export function keyscribe(agent: Agent, host: Host, loadConfig: () => Promise<Co
     m.failed = null
     const after = turn.input ? { ...(turn.input.prompt ? { prompt: turn.input.prompt } : {}), ...(turn.input.from ? { from: turn.input.from } : {}) } : {}
     report(id, () => ({ op: "turnComplete", session: sessionOf(id), reason, answer, ...after }))
-    if (agent.asksPastTurns && m.waiting) report(id, () => (m.waiting ? { op: "waiting", session: sessionOf(id), waiting: m.waiting } : null), true)
   }
 
   function changed() {
