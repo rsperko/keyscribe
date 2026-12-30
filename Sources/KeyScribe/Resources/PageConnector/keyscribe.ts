@@ -1,5 +1,13 @@
 export type Response = { status: number; ok: boolean; text: string }
 export type Exchange = { response: Promise<Response>; cancel: () => void }
+const dropped = (response: Response) => {
+  try {
+    return JSON.parse(response.text)?.quiet === true
+  } catch {
+    return false
+  }
+}
+
 export type Host = {
   pid: number
   now: () => number
@@ -732,7 +740,7 @@ export function keyscribe(agent: Agent, host: Host, loadConfig: () => Promise<Co
         m.helloed = false
         if (connected) void greetAll()
       } else if (state && !response?.ok) rehello()
-      else if (state && (await response?.json().catch(() => null) as { quiet?: boolean } | null)?.quiet) m.unsaid = true
+      else if (state && response && dropped(response)) m.unsaid = true
     })
   }
 
