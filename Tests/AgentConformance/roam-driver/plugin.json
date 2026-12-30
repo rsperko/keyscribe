@@ -1,0 +1,6 @@
+{
+  "name": "conformance.driver",
+  "version": "0.1.0",
+  "title": "Conformance driver",
+  "description": "Makes and reads conversations for the agent conformance checks. Never install it in a Pi you use."
+}

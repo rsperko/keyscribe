@@ -6,8 +6,8 @@ import { focusConnectionContract } from "../AgentConformance/lib/focus-contract.
 import {
   automatedBrowser, joined, keyscribe, namedByUser, promptDigest, readAloudReply, readAloudToolName, readDeadline, readLongest, readWithin,
   waitingFor,
-  type Host, type Image, type Summary, type Ultimate,
-} from "../../Sources/KeyScribe/Resources/UltimateConnector/keyscribe.ts"
+  type Host, type Image, type Agent, type Id, type Summary,
+} from "../../Sources/KeyScribe/Resources/PageConnector/keyscribe.ts"
 
 type Request = { at: number; auth: string; cancelled: boolean; path: string; body: any; answer: (status: number, text?: string) => void; fail: (message: string) => void; settled: boolean }
 const home = "/u/.ultimate/projects/app-1234"
@@ -22,11 +22,15 @@ async function waitFor(outcome: string, observed: () => unknown) {
   assert.fail(`Timed out waiting for ${outcome}`)
 }
 
+function senderOf(kind: string) {
+  return kind === "pi.user" ? undefined : kind.startsWith("board.") ? "agent" : kind === "automations.fired" ? "schedule" : null
+}
+
 function harness(options: {
   conversations?: Summary[]; ready?: boolean; holdShown?: boolean; watches?: boolean; acks?: boolean; holdReadyRead?: boolean
   eventStatus?: (op: string) => number
   manualEvents?: boolean
-  submit?: (id: number, text: string, images: Image[], requestId: string, stillWanted: () => boolean) => Promise<number | null>
+  submit?: (id: Id, text: string, images: Image[], requestId: string, stillWanted: () => boolean) => Promise<Id | null>
 } = {}) {
   const requests: Request[] = []
   const watching: Array<{ folder: string; fn: () => void; broken: () => void }> = []
@@ -35,7 +39,7 @@ function harness(options: {
   let watchable = true
   const timers: Array<{ at: number; fn: () => void; id: number }> = []
   const logs: string[] = []
-  const submitted: Array<{ id: number; text: string; images: Image[]; requestId: string }> = []
+  const submitted: Array<{ id: Id; text: string; images: Image[]; requestId: string }> = []
   let timerId = 0
   let lists = 0
   let now = 1_000_000
@@ -55,9 +59,13 @@ function harness(options: {
       { id: 61, title: "Fix the login", named: false, cwd: "/h/wt/61", busy: false },
     ] as Summary[],
   }
-  const ultimate: Ultimate = {
+  const ultimate: Agent = {
+    kind: "ultimate",
+    name: "Ultimate",
     version: "",
     home,
+    features: ["readiness", "notify", "images", "check", "checkOnReturn", "steer", "merge", "promptDigest", "shown", "label", "start"],
+    senderOf,
     list: () => {
       lists++
       return state.conversations
@@ -1429,7 +1437,7 @@ test("a new reason the page cannot take a take is told, also while the previous 
 })
 
 test("typing follows the visible writable composer, including a side chat over its parent", async () => {
-  const { typingConversation } = await import("../../Sources/KeyScribe/Resources/UltimateConnector/keyscribe.ts")
+  const { typingConversation } = await import("../../Sources/KeyScribe/Resources/PageConnector/keyscribe.ts")
   assert.equal(typeof typingConversation, "function")
   assert.equal(typingConversation([{ id: 53, active: true }], false), 53)
   assert.equal(typingConversation([{ id: 70, active: true }], false), 70)
@@ -1492,13 +1500,13 @@ for (const order of [["page", "listed", "hello"], ["listed", "page", "hello"], [
 }
 
 test("focus in a text box that is not a message box holds the take even beside one composer", async () => {
-  const { typingTarget } = await import("../../Sources/KeyScribe/Resources/UltimateConnector/keyscribe.ts") as any
+  const { typingTarget } = await import("../../Sources/KeyScribe/Resources/PageConnector/keyscribe.ts") as any
   assert.deepEqual(typingTarget([{ id: 53, active: false }], false, true), { kind: "none" })
   assert.deepEqual(typingTarget([{ id: 53, active: false }], false, false), { kind: "conversation", id: 53 })
 })
 
 test("a focused text box is one that takes typing", async () => {
-  const { typesText } = await import("../../Sources/KeyScribe/Resources/UltimateConnector/keyscribe.ts") as any
+  const { typesText } = await import("../../Sources/KeyScribe/Resources/PageConnector/keyscribe.ts") as any
   assert.equal(typesText({ tagName: "TEXTAREA" }), true)
   assert.equal(typesText({ tagName: "INPUT", type: "search" }), true)
   assert.equal(typesText({ tagName: "INPUT", type: "" }), true)
@@ -1512,18 +1520,18 @@ test("a focused text box is one that takes typing", async () => {
 })
 
 test("the page says what is in front when no message box can take a take", async () => {
-  const { composerProblem } = await import("../../Sources/KeyScribe/Resources/UltimateConnector/keyscribe.ts") as any
+  const { composerProblem } = await import("../../Sources/KeyScribe/Resources/PageConnector/keyscribe.ts") as any
   const base = { blocked: false, elsewhere: false, editors: 0, home: true }
-  assert.match(composerProblem({ ...base, blocked: true }), /dialog/)
-  assert.match(composerProblem({ ...base, elsewhere: true, editors: 1 }), /not a conversation’s message box\. Click in a message box, or say the conversation’s name/)
-  assert.match(composerProblem({ ...base, elsewhere: true }), /not a conversation’s message box\. Open a conversation, or say its name/)
-  assert.match(composerProblem({ ...base, editors: 2 }), /several message boxes/)
-  assert.match(composerProblem({ ...base, home: false }), /has no message box\. Open a conversation, or say its name/)
-  assert.match(composerProblem(base), /composer is not ready/)
+  assert.match(composerProblem("Ultimate", { ...base, blocked: true }), /dialog/)
+  assert.match(composerProblem("Ultimate", { ...base, elsewhere: true, editors: 1 }), /not a conversation’s message box\. Click in a message box, or say the conversation’s name/)
+  assert.match(composerProblem("Ultimate", { ...base, elsewhere: true }), /not a conversation’s message box\. Open a conversation, or say its name/)
+  assert.match(composerProblem("Ultimate", { ...base, editors: 2 }), /several message boxes/)
+  assert.match(composerProblem("Ultimate", { ...base, home: false }), /has no message box\. Open a conversation, or say its name/)
+  assert.match(composerProblem("Ultimate", base), /composer is not ready/)
 })
 
 test("Tab new side-chat mode targets a new side chat and never routes to @ultimate", async () => {
-  const { typingTarget } = await import("../../Sources/KeyScribe/Resources/UltimateConnector/keyscribe.ts") as any
+  const { typingTarget } = await import("../../Sources/KeyScribe/Resources/PageConnector/keyscribe.ts") as any
   assert.equal(typeof typingTarget, "function")
   assert.deepEqual(typingTarget([{ id: 53, active: true, sideMode: true }], false), { kind: "newSideChat", parent: 53 })
   assert.deepEqual(typingTarget([{ id: 53, active: false, sideMode: true }], false), { kind: "newSideChat", parent: 53 })
@@ -1572,7 +1580,7 @@ test("a start command refuses cleanly when the page leaves side-chat mode or the
 })
 
 test("a side chat carries its parent pageConversation on shown and a new side chat turn carries its prompt digest on turnStarted", async () => {
-  const { promptDigest } = await import("../../Sources/KeyScribe/Resources/UltimateConnector/keyscribe.ts")
+  const { promptDigest } = await import("../../Sources/KeyScribe/Resources/PageConnector/keyscribe.ts")
   const h = harness()
   h.state.conversations.push({ id: 147, named: false, cwd: "/w/app", busy: false })
   h.connector.changed()
@@ -1591,7 +1599,7 @@ test("a side chat carries its parent pageConversation on shown and a new side ch
 })
 
 test("a brand-new conversation whose first input arrives before its hello settles still reports turnStarted with its prompt digest", async () => {
-  const { promptDigest } = await import("../../Sources/KeyScribe/Resources/UltimateConnector/keyscribe.ts")
+  const { promptDigest } = await import("../../Sources/KeyScribe/Resources/PageConnector/keyscribe.ts")
   const h = harness()
   await h.connect()
   h.state.conversations.push({ id: 238, named: false, cwd: "/w/app", busy: false })

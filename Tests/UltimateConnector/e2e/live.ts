@@ -5,7 +5,7 @@ import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdir
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
-import { promptDigest } from "../../../Sources/KeyScribe/Resources/UltimateConnector/keyscribe.ts"
+import { promptDigest } from "../../../Sources/KeyScribe/Resources/PageConnector/keyscribe.ts"
 
 const clone = process.env.ULTIMATE_CLONE
 const node = process.env.ULTIMATE_NODE ?? process.execPath
@@ -16,7 +16,6 @@ if (!clone || !existsSync(join(clone, "bin/ultimate.ts"))) {
   process.exit(2)
 }
 
-const sources = join(dirname(fileURLToPath(import.meta.url)), "../../../Sources/KeyScribe/Resources/UltimateConnector")
 const root = realpathSync(mkdtempSync(join(tmpdir(), "ks-ultimate-live-")))
 const user = join(root, "user")
 const setup = join(user, ".ultimate")
@@ -32,7 +31,7 @@ writeFileSync(join(project, "README.md"), "A scratch project.\n")
 const socketPath = join(bridge, "bridge.sock")
 writeFileSync(join(bridge, "token"), "live-token\n")
 writeFileSync(join(bridge, "ready.json"), JSON.stringify({ launch: "live", protocol: 3 }))
-for (const name of readdirSync(sources)) copyFileSync(join(sources, name), join(extension, name))
+layOutPageConnector("UltimateConnector", extension)
 writeFileSync(join(extension, "keyscribe.json"), JSON.stringify({
   protocol: 3, socketPath, tokenPath: join(bridge, "token"), readyPath: join(bridge, "ready.json"), installation: "live",
   setup, version: "live", appName: "KeyScribe", plugin: "keyscribe",

@@ -16,7 +16,6 @@ if (!clone || !existsSync(join(clone, "bin/ultimate.ts"))) {
 }
 const { chromium } = createRequire(join(resolve(clone), "package.json"))("playwright-core")
 
-const sources = join(dirname(fileURLToPath(import.meta.url)), "../../../Sources/KeyScribe/Resources/UltimateConnector")
 const root = realpathSync(mkdtempSync(join(tmpdir(), "ks-ultimate-smoke-")))
 const user = join(root, "user")
 const setup = join(user, ".ultimate")
@@ -34,7 +33,7 @@ writeFileSync(join(setup, "trust.json"), JSON.stringify({ [project]: true }))
 const socketPath = join(bridge, "bridge.sock")
 writeFileSync(join(bridge, "token"), "smoke-token\n")
 writeFileSync(join(bridge, "ready.json"), JSON.stringify({ launch: "smoke", protocol: 3 }))
-for (const name of readdirSync(sources)) copyFileSync(join(sources, name), join(extension, name))
+layOutPageConnector("UltimateConnector", extension)
 writeFileSync(join(extension, "keyscribe.json"), JSON.stringify({
   protocol: 3, socketPath, tokenPath: join(bridge, "token"), readyPath: join(bridge, "ready.json"), installation: "smoke",
   setup, version: "smoke", appName: "KeyScribe", plugin: "keyscribe",

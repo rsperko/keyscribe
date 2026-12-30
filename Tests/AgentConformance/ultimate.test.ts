@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { traceLimit } from "../../Sources/KeyScribe/Resources/UltimateConnector/keyscribe.ts"
+import { traceLimit } from "../../Sources/KeyScribe/Resources/PageConnector/keyscribe.ts"
 import { newPageReported, pageChange } from "./lib/ultimate.ts"
 
 const line = (entry: object) => JSON.stringify({ at: 1, ...entry })

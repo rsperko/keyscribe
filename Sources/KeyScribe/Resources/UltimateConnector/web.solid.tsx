@@ -1,5 +1,5 @@
 import { createEffect, createMemo, createSignal, onSettled, Show } from 'solid-js'
-import { joined, runsAsCommand } from './keyscribe.ts'
+import { joined, runsAsCommand } from '../PageConnector/keyscribe.ts'
 import {
   draftOf, editorOf, keepReporting, labelOf, pageNow, reportOf, subscribe, subscribeLabels, viewNow, type PageNow, type Shown,
 } from './page.ts'

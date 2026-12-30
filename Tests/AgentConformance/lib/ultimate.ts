@@ -2,7 +2,7 @@ import { spawn, type ChildProcess } from "node:child_process"
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync, realpathSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { type AgentDriver, type AppWindow, type Message, command, removeScratch, scratch, settled } from "./driver.ts"
-import { traceLimit } from "../../../Sources/KeyScribe/Resources/UltimateConnector/keyscribe.ts"
+import { traceLimit } from "../../../Sources/KeyScribe/Resources/PageConnector/keyscribe.ts"
 import { freePort, run, sleep, stopEach, until } from "./util.ts"
 import { tail } from "./artifacts.ts"
 

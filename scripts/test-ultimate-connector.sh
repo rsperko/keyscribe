@@ -42,7 +42,7 @@ if [ -n "$CLONE" ]; then
   CHECK="$(mktemp -d "${TMPDIR:-/tmp}/ks-ultimate-check.XXXXXX")"
   trap 'rm -rf "$CHECK"' EXIT
   mkdir "$CHECK/keyscribe"
-  cp "$ROOT"/Sources/KeyScribe/Resources/UltimateConnector/* "$CHECK/keyscribe/"
+  "$NODE" "$ROOT/Tests/AgentConformance/lib/layout.ts" UltimateConnector "$CHECK/keyscribe"
   if grep -qF "web.solid.tsx" "$CHECKER"; then
     rm "$CHECK/keyscribe/web.tsx"
   else
