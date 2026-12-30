@@ -342,8 +342,8 @@ enum TextInserter {
         _ text: String, on pb: NSPasteboard, early: PasteboardSnapshot?, concealed: Bool,
         afterCapture: (() -> Void)?, helper: URL?
     ) async -> ScratchPaste? {
-        // ONE deadline across every read below, so a clipboard that keeps changing cannot hold the paste for
-        // several budgets.
+        // ONE deadline for starting another read, so a clipboard that keeps changing cannot hold the paste for
+        // several budgets. A read that starts gets a whole budget: one cut to the time left would keep only text.
         let deadline = PasteboardSnapshot.readDeadline()
         var snapshot: PasteboardSnapshot?
         if let early, early.changeCount == pb.changeCount {
@@ -356,8 +356,9 @@ enum TextInserter {
         // landed mid-read. If it never stabilizes within the cap, or a read gives nothing to restore, fail
         // closed below rather than lose the user's clipboard.
         var stabilizeAttempts = 0
-        while let current = snapshot, pb.changeCount != current.changeCount && stabilizeAttempts < maxSnapshotStabilizeAttempts {
-            snapshot = await PasteboardSnapshot.read(from: pb, deadline: deadline, helper: helper)
+        while let current = snapshot, pb.changeCount != current.changeCount,
+              stabilizeAttempts < maxSnapshotStabilizeAttempts, ContinuousClock.now < deadline {
+            snapshot = await PasteboardSnapshot.read(from: pb, deadline: PasteboardSnapshot.readDeadline(), helper: helper)
             afterCapture?()
             stabilizeAttempts += 1
         }
@@ -680,7 +681,7 @@ enum TextInserter {
             from pb: NSPasteboard, deadline: ContinuousClock.Instant, helper: URL? = PasteboardReader.helper
         ) async -> PasteboardSnapshot? {
             guard ContinuousClock.now < deadline else { return nil }
-            guard let helper else { return capture(from: pb, renderDeadline: min(deadline, renderDeadline())) }
+            guard let helper else { return capture(from: pb, renderDeadline: renderDeadline()) }
             switch await PasteboardReader.read(pb.name, maxBytes: maxSnapshotBytes, deadline: deadline, helper: helper) {
             case .read(let reading):
                 return PasteboardSnapshot(
@@ -689,7 +690,8 @@ enum TextInserter {
             case .unreadable:
                 return nil
             case .couldNotStart:
-                return capture(from: pb, renderDeadline: min(deadline, renderDeadline()))
+                guard ContinuousClock.now < deadline else { return nil }
+                return capture(from: pb, renderDeadline: renderDeadline())
             }
         }
 

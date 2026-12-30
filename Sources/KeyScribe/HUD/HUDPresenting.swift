@@ -188,7 +188,7 @@ extension HUDState {
             return .warning
         case .complete, .commandDone:
             return .complete
-        case .rewriteSkipped(.failed, _, _, _):
+        case .localFallback(.failed, _, _, _, _), .rewriteSkipped(.failed, _, _, _):
             return .error
         case .rewriteSkipped:
             return .skipped
@@ -227,11 +227,12 @@ extension HUDState {
             return mode
         case .rewriting(_, let mode, _, _, _, _):
             return mode
-        case .rewriteSkipped(.failed, _, _, _):
-            return Self.completePrimary(.failed)
         case .localFallback(let outcome, _, _, _, _), .rewriteSkipped(let outcome, _, _, _):
-            if case .copied = outcome { return "Copied without rewriting" }
-            return "Inserted without rewriting"
+            switch outcome {
+            case .inserted: return "Inserted without rewriting"
+            case .copied: return "Copied without rewriting"
+            case .noSpeech, .failed: return Self.completePrimary(outcome)
+            }
         case .complete(let outcome, _, _, _):
             return Self.completePrimary(outcome)
         case .commandDone(let summary, _):
@@ -301,7 +302,8 @@ extension HUDState {
             return edits.map { Self.joined(line, Self.spokenEditsLine($0)) } ?? line
         case .localFallback(.copied(let reason), _, _, _, _), .stoppedAtLimit(.copied(let reason), _, _, _):
             return Self.copiedSecondary(reason)
-        case .stoppedAtLimit(_, _, let rewriteSkipped, _):
+        case .stoppedAtLimit(let outcome, _, let rewriteSkipped, _):
+            guard outcome == .inserted else { return Self.completePrimary(outcome) }
             return rewriteSkipped
                 ? "Inserted without rewriting — dictate again to continue"
                 : "Inserted — dictate again to continue"

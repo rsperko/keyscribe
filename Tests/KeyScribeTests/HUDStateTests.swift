@@ -323,6 +323,44 @@ struct HUDStateTests {
         #expect(state.errorAction == nil)
     }
 
+    @Test func onlyAnInsertSaysInsertedWhateverBecameOfTheRewrite() {
+        let reason = "Rewrite unavailable"
+        let titles: [(DictationOutcome, ending: String, withoutRewrite: String)] = [
+            (.inserted, "Inserted", "Inserted without rewriting"),
+            (.copied(.focusChanged), "Copied instead of inserted", "Copied without rewriting"),
+            (.noSpeech, "No speech detected", "No speech detected"),
+            (.failed, "Dictation failed", "Dictation failed"),
+        ]
+        for (outcome, ending, withoutRewrite) in titles {
+            let atLimit = [true, false].map { HUDState.stoppedAtLimit(outcome: outcome, limit: "5-minute", rewriteSkipped: $0) }
+            let fallbacks: [HUDState] = [
+                .localFallback(outcome: outcome, mode: "Cleanup"),
+                .localFallback(outcome: outcome, mode: "Cleanup", reason: reason, connectionId: "c", speechNotice: "Speech notice."),
+                .rewriteSkipped(outcome: outcome, mode: "Cleanup", seconds: 6),
+            ]
+            #expect(HUDState.complete(outcome: outcome, mode: "Cleanup").primaryText == ending)
+            for state in fallbacks {
+                #expect(state.primaryText == withoutRewrite, "\(state)")
+                #expect(state.voiceOverAnnouncement?.hasPrefix(withoutRewrite + ". ") == true, "\(state)")
+                #expect((state.indicator == .error) == (outcome == .failed), "\(state)")
+            }
+            for state in fallbacks + atLimit where outcome != .inserted {
+                #expect(state.secondaryText?.contains("Inserted") == false, "\(state)")
+                #expect(state.voiceOverAnnouncement?.contains("Inserted") == false, "\(state)")
+            }
+        }
+    }
+
+    @Test func aFailedRewriteThatThenFailedToInsertLeadsWithTheFailure() {
+        let state = HUDState.localFallback(
+            outcome: .failed, mode: "Cleanup",
+            reason: ProviderTransportError.limitBeforeAnswer(reasoningEvidence: true).rewriteFailureReason, connectionId: "c")
+        #expect(state.primaryText == "Dictation failed")
+        #expect(state.secondaryText == "The model reached its output limit while reasoning.")
+        #expect(state.voiceOverAnnouncement == "Dictation failed. The model reached its output limit while reasoning.")
+        #expect(state.indicator == .error)
+    }
+
     @Test func aSkippedRewriteThatWasCopiedStillSaysWhereTheTextWent() {
         let state = HUDState.rewriteSkipped(outcome: .copied(.focusChanged), mode: "Cleanup", seconds: 6)
         #expect(state.primaryText == "Copied without rewriting")
