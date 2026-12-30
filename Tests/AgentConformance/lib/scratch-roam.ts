@@ -1,6 +1,6 @@
 import { fork, spawn, type ChildProcess } from "node:child_process"
 import { randomBytes } from "node:crypto"
-import { closeSync, cpSync, mkdirSync, openSync, writeFileSync } from "node:fs"
+import { closeSync, cpSync, existsSync, mkdirSync, openSync, realpathSync, writeFileSync } from "node:fs"
 import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { command } from "./driver.ts"
@@ -47,7 +47,7 @@ export class ScratchRoam {
       this.model!.once("exit", () => reject(new Error("the scripted model did not start")))
     })
     writeFileSync(join(this.folder, "models.json"), JSON.stringify({ providers: { mock: {
-      baseUrl: `http://127.0.0.1:${port}/v1`, api: "openai-completions", apiKey: "mock", models: [{ id: roamModel, contextWindow: 100_000 }] } } }))
+      baseUrl: `http://127.0.0.1:${port}/v1`, api: "openai-completions", apiKey: "mock", models: [{ id: roamModel, contextWindow: 100_000, input: ["text", "image"] }] } } }))
     writeFileSync(join(this.folder, "pi.json"), JSON.stringify({ kinds: { "pi.sessions.defaults": { value: {
       model: { provider: { thing: "pi.providers.compatible:mock" }, model: roamModel, thinking: "off" } } } } }))
     this.port = await freePort()
@@ -91,7 +91,18 @@ export class ScratchRoam {
   }
 
   async make(name: string, parent?: string) { return (await this.do<{ workspace: string }>({ op: "make", name, ...(parent ? { parent } : {}) })).workspace }
+  title(session: string) { return this.do<string>({ op: "name", session }) }
   messages(session: string) { return this.do<Spoken[]>({ op: "messages", session }) }
+
+  async askBeforeCommands(rules: string) {
+    const here = join(dirname(realpathSync(this.tool)), "..")
+    const recipe = [here, join(here, "node_modules/@earendil-works/pi-roam")].map((folder) => join(folder, "docs/recipes/rc-approvals")).find(existsSync)
+    if (!recipe) throw new Error(`Pi Roam's approvals recipe was not found beside ${this.tool}`)
+    cpSync(recipe, join(this.plugins, "approvals"), { recursive: true, filter: (path) => !path.startsWith(join(recipe, "test")) })
+    const applied = this.cli("apply")
+    if (applied.status !== 0) throw new Error(`the approvals plugin did not load: ${applied.why}`)
+    await this.do({ op: "thing", kind: "acme.approvals.rules", name: "Rules", input: { rules } })
+  }
 
   signInLink() {
     const printed = run(this.tool, ["login", "--link", "--dir", this.folder], { env: this.environment, cwd: this.home, timeout: 60 })

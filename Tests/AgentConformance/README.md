@@ -232,7 +232,8 @@ finished) offers `noteFromHost`, which R7 uses. One whose app can be
 made unreachable offers `server` to stop and start it (bb: its server is killed, then the scratch copy is started
 again on the same folder and ports; OpenCode: its scratch service restarts while the TUI stays open, and the driver holds its port in between, since an open TUI starts a stopped service again within seconds; Ultimate: its
 server is stopped and started again on the same port and project). One whose running turn the user can stop offers
-`interrupt` (Escape in a terminal agent, twice in OpenCode and Copilot). bb's scratch threads run on a small model at a low
+`interrupt` (Escape in a terminal agent, twice in OpenCode and Copilot). One that can make its agent wait for an
+approval and answer it offers `approval`, which D16 uses (Pi Roam: its own approvals recipe, loaded into the scratch Pi). bb's scratch threads run on a small model at a low
 reasoning level, since every exercise asks for one short reply.
 
 Exercises that copy something set the clipboard through the context (`clipboard.set`) inside `clipboard.keep`, which

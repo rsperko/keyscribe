@@ -6,7 +6,7 @@ import type { EntryRecord } from '@earendil-works/pi-roam/v1/server'
 import { AgentConversation, ROOT_MAIN, SessionWorkspace } from '@earendil-works/pi-roam/v1/sessions'
 import { driver } from './plugin.ts'
 
-type Asked = { op?: string; name?: string; session?: string; text?: string; parent?: string; kind?: string; input?: unknown }
+type Asked = { op?: string; name?: string; session?: string; text?: string; parent?: string; kind?: string; input?: unknown; answer?: unknown }
 
 const textOf = (content: unknown) =>
   typeof content === 'string' ? content : (content as { type: string; text?: string }[]).flatMap(part => (part.type === 'text' ? [part.text ?? ''] : [])).join('\n')
@@ -26,10 +26,20 @@ export default defineFacet(host => {
         await withTicks(await owner.get(Workspace, { workspace: session as unknown as WorkspaceId }), 'rename')!.setName({ name: asked.name! }, owner)
         return null
       }
-      if (asked.op === 'decline') {
+      if (asked.op === 'thing') {
+        const at = withTicks(await owner.get(Workspace, { workspace: PI_WORKSPACE }), 'make')!
+        return at.makeThing({ kind: asked.kind as never, name: asked.name!, input: asked.input }, owner)
+      }
+      if (asked.op === 'name') {
+        const place = await owner.get(Workspace, { workspace: session as unknown as WorkspaceId })
+        return place.info.value.name
+      }
+      if (asked.op === 'decline' || asked.op === 'answer') {
         const { rows } = await (await owner.get(RequestInbox, {})).actionablePage({ limit: 100 }, owner)
         const { request } = rows.find(row => row.conversation?.session === session)!
-        await (await owner.get(Request, { request })).decline({}, owner)
+        const card = await owner.get(Request, { request })
+        if (asked.op === 'answer') await withTicks(card, 'respond')!.answer({ answer: asked.answer }, owner)
+        else await card.decline({}, owner)
         return null
       }
       const conversation = await owner.get(AgentConversation, { session, conversation: ROOT_MAIN })

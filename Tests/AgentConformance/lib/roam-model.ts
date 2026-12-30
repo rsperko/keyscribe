@@ -28,6 +28,9 @@ export function scriptedRoamReply(messages: ModelMessage[], tools: string[], pro
             : { kind: "choice", text: "Which color do you want?", options: [{ label: "red" }, { label: "blue" }] }] } } }
         : { text: "I have a question.", tool: { name: "codemode", args: { code: askInScript(open) } } }
     }
+    const admin = /\bask for Admin of (\S+)/.exec(prompt)?.[1]
+    if (admin) return { text: "I need more rights.", tool: { name: "codemode", args: { code:
+      `await tools.pi__things__workspace__ask_elevation({ workspace: ${JSON.stringify(admin)}, why: "To set up the project." }); return "asked"` } } }
     if (/\bgive me a to-do\b/i.test(prompt) && tools.includes("ask_to_do")) {
       return { text: "Something for you.", tool: { name: "ask_to_do", args: { title: "Water the plants", why: "They are dry." } } }
     }
@@ -35,6 +38,8 @@ export function scriptedRoamReply(messages: ModelMessage[], tools: string[], pro
   const { text, tool } = scriptedCopilotReply(messages.map((message) => (message.role === "user" ? { role: "user", content: saidOf(message) } : message)), project)
   return { text, ...(tool?.name === "bash" ? { tool: { name: "bash", args: { command: tool.args.command } } } : {}) }
 }
+
+const pictures = (messages: ModelMessage[]) => messages.flatMap((message) => (Array.isArray(message.content) ? message.content : [])).filter((part) => /image/.test(part.type)).length
 
 export function fakeRoamServer(project: string) {
   return createServer(async (request, response) => {
@@ -47,7 +52,9 @@ export function fakeRoamServer(project: string) {
     for await (const chunk of request) body += chunk
     const input = JSON.parse(body) as { messages: ModelMessage[]; tools?: { function?: { name?: string } }[] }
     const tools = (input.tools ?? []).flatMap((tool) => tool.function?.name ?? [])
-    const { text, tool } = scriptedRoamReply(input.messages, tools, project)
+    const reply = scriptedRoamReply(input.messages, tools, project)
+    const { tool } = reply
+    const text = /how many pictures/i.test(textOf(input.messages.findLast((message) => message.role === "user"))) ? `pictures: ${pictures(input.messages)}` : reply.text
     const base = { id: randomUUID(), created: 1, model: roamModel, object: "chat.completion.chunk" }
     response.setHeader("content-type", "text/event-stream")
     const chunk = (choices: unknown[], usage?: object) => response.write(`data: ${JSON.stringify({ ...base, choices, usage })}\n\n`)

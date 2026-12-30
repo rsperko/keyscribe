@@ -1,5 +1,6 @@
 import { spawn, type ChildProcess } from "node:child_process"
 import { join } from "node:path"
+import type { AutomatedKind } from "./driver.ts"
 import { DevtoolsSession } from "./ultimate.ts"
 import { freePort, sleep, until } from "./util.ts"
 
@@ -8,16 +9,25 @@ export class RoamPage {
   private session: DevtoolsSession | undefined
   private readonly root: string
 
-  constructor(root: string) { this.root = root }
+  private readonly profile: string
 
-  async open(url: string, options: { automated?: boolean } = {}) {
+  constructor(root: string, profile = "chrome") {
+    this.root = root
+    this.profile = profile
+  }
+
+  get pid() { return this.process?.exitCode === null ? this.process.pid : undefined }
+
+  async open(url: string, options: { automated?: AutomatedKind; visible?: boolean } = {}) {
     const port = await freePort()
     this.process = spawn(process.env.CHROME_BIN ?? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", [
-      `--user-data-dir=${join(this.root, "chrome")}`, `--remote-debugging-port=${port}`, "--headless=new", "--window-size=1400,900",
-      "--disable-blink-features=AutomationControlled", "--no-first-run", "--no-default-browser-check", "about:blank",
+      `--user-data-dir=${join(this.root, this.profile)}`, `--remote-debugging-port=${port}`, "--no-first-run", "--no-default-browser-check",
+      ...(options.visible ? ["--app=about:blank"] : ["--headless=new", "--window-size=1400,900",
+        options.automated === "webdriver" ? "--enable-automation" : "--disable-blink-features=AutomationControlled", "about:blank"]),
     ], { stdio: "ignore", detached: true })
     this.session = await until("the browser's page", () => DevtoolsSession.ofPage(port, () => true).catch(() => undefined), 60)
-    if (!options.automated) {
+    if (options.visible) return this.go(url)
+    if (options.automated !== "headless") {
       const agent = String(await this.session.evaluate("navigator.userAgent")).replace("HeadlessChrome/", "Chrome/")
       await this.session.send("Emulation.setUserAgentOverride", { userAgent: agent })
     }
@@ -25,8 +35,13 @@ export class RoamPage {
     await this.go(url)
   }
 
+  async focus(on: boolean) {
+    await this.session!.send("Emulation.setFocusEmulationEnabled", { enabled: on })
+    if (!on) await this.evaluate("Object.defineProperty(document, 'hasFocus', { value: () => false, configurable: true }); window.dispatchEvent(new Event('blur'))")
+    else await this.evaluate("delete document.hasFocus; window.dispatchEvent(new Event('focus'))")
+  }
   async go(url: string) { await this.session!.send("Page.navigate", { url }) }
-  evaluate(expression: string) { return this.session!.evaluate(expression) }
+  evaluate(expression: string) { return this.session?.evaluate(expression) ?? Promise.resolve(undefined) }
   async shows(what: string, expression: string, seconds = 30) {
     return until(what, async () => (await this.evaluate(expression).catch(() => undefined)) || undefined, seconds)
   }
@@ -36,9 +51,11 @@ export class RoamPage {
 
   async close() {
     this.session?.close()
+    this.session = undefined
     if (!this.process?.pid) return
     try { process.kill(-this.process.pid, "SIGTERM") } catch {}
     await sleep(1000)
     try { process.kill(-this.process.pid, "SIGKILL") } catch {}
+    this.process = undefined
   }
 }

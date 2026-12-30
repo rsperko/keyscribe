@@ -23,7 +23,7 @@ final class UltimateHost: PageHost {
             else { return nil }
             return value
         },
-        page: { URL(string: "http://ultimate.localhost:\($0)/?conversation=\($1)") },
+        page: { port, conversation, _ in URL(string: "http://ultimate.localhost:\(port)/?conversation=\(conversation)") },
         name: { $0.map { "Ultimate for \($0.name)" } ?? "An Ultimate project" },
         number: { "\(kind.displayName) \($0)" })
 

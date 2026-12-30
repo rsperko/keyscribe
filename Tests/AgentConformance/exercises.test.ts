@@ -15,6 +15,7 @@ function fakeContext(options: {
   turns?: boolean; cue?: string; sentWhileDown?: boolean; endsBeforeSteering?: string; comments?: boolean; doubted?: boolean
   readTwice?: boolean; clipboardChanged?: boolean; historyLags?: boolean; hint?: string; unlisted?: boolean; keepsBehind?: boolean; declaresBehind?: "kept" | "sent"
   automatedTakesFront?: boolean; automatedHoldsBehind?: boolean; automatedStealsFocus?: boolean
+  passesApprovals?: boolean
   busyFollowUp?: boolean; readsFollowUp?: "requested" | "standalone"
   waits?: boolean; waitsButJoins?: boolean; ignoresBusy?: boolean; sendsAloneInFront?: boolean; awayUnlisted?: boolean; declaresFront?: "joined" | "alone"
 } = {}): Context & { silence: () => void; automatedOpen: () => number; automatedKinds: string[] } {
@@ -35,6 +36,8 @@ function fakeContext(options: {
   const sandboxed = (path: string) => { if (!path.startsWith(`${project}/`)) throw new Error(`the agent may write only inside its project, not ${path}`); writeFileSync(path, "") }
   let noting = false
   let clip = ""
+  let approving: string | undefined
+  const held: string[] = []
   let down = false
   let running = true
   let busyTurn: string | undefined
@@ -77,6 +80,18 @@ function fakeContext(options: {
       busyTurn = `turn${++turns}`
       log.push({ role: "user", text: body, turn: busyTurn })
       return { id: "t", ok: true, receiptKind: "sent", conversation, history: remember(said, chosen) }
+    }
+    const approved = body.match(/word quartz: touch (\S+)$/)
+    if (approved) {
+      sandboxed(approved[1])
+      rmSync(approved[1])
+      approving = approved[1]
+      log.push({ role: "user", text: body })
+      return { id: "t", ok: true, receiptKind: "sent", conversation, history: remember(said, chosen) }
+    }
+    if (approving && !options.passesApprovals) {
+      held.push(body)
+      return { id: "t", ok: true, receiptKind: "queued", hud: "Queued. Waiting for approval.", conversation }
     }
     const gated = body.match(/touch (\S+); .*-f (\S+) \]/)
     if (gated) {
@@ -155,6 +170,14 @@ function fakeContext(options: {
       messages.push({ role: "ended", text: "", turn: busyTurn })
       busyTurn = undefined
     },
+    approval: {
+      prepare: async () => {},
+      answer: async () => {
+        writeFileSync(approving!, "")
+        approving = undefined
+        for (const text of held.splice(0)) messages.push({ role: "user", text })
+      },
+    },
     server: { stop: async () => { down = true }, start: async () => { down = false } },
   } as unknown as AgentDriver
   const instance = {
@@ -178,7 +201,7 @@ function fakeContext(options: {
       ? { status: 1, stdout: "connector: the KeyScribe using it is running. Quit it first", stderr: "" }
       : { status: 0, stdout: "", stderr: "" }),
     take(said: string): TakeResult {
-      if (said === `check on ${title}`) return { id: "t", ok: true, conversation: "fake:1" }
+      if (said === `check on ${title}`) return { id: "t", ok: true, conversation: "fake:1", ...(approving ? { hud: "kestrel is waiting for approval." } : {}) }
       if (said === `check on ${secondName}`) return { id: "t", ok: true, conversation: "fake:2" }
       if (said.startsWith("rename this conversation to ")) {
         title = said.slice("rename this conversation to ".length)
@@ -254,6 +277,11 @@ test("a reply read as answering someone else fails the check for the app's own n
   const context = fakeContext({ cue: ", answering someone else" })
   const note = exercises.find(exercise => exercise.id === "R7")!
   await assert.rejects(note.run(context), /answering someone else/)
+})
+
+test("a take that reaches a conversation waiting for an approval fails its check", async () => {
+  const approval = exercises.find(exercise => exercise.id === "D16")!
+  await assert.rejects(approval.run(fakeContext({ passesApprovals: true })), /not held for the approval/)
 })
 
 test("a take to an unreachable app that reads as sent fails its check", async () => {

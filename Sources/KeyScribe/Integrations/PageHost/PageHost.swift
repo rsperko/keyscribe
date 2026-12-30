@@ -8,9 +8,11 @@ struct PageHostStyle: Sendable {
     var pageHost: String?
     var isNative: @Sendable (String) -> Bool
     var conversation: @Sendable (URL) -> String?
-    var page: @Sendable (_ port: Int, _ conversation: String) -> URL?
+    var page: @Sendable (_ port: Int, _ conversation: String, _ seen: URL?) -> URL?
     var name: @Sendable (PageHostProject?) -> String
     var number: @Sendable (String) -> String? = { _ in nil }
+    var renames: @Sendable (PageHostConversation) -> Bool = { $0.handle == nil }
+    var eachPageShowsItsOwn = false
 }
 
 @MainActor
@@ -65,6 +67,7 @@ class PageHost: AgentHost {
 
     enum PageChange: Equatable, Sendable {
         case changed
+        case noPage
         case refused(String)
         case unanswered
     }
@@ -95,6 +98,7 @@ class PageHost: AgentHost {
     private let now: @MainActor () -> Date
     static let pageReportsWithin: TimeInterval = 15
     private var lastWindow: [String: AgentHostApp] = [:]
+    private var lastPage: [String: URL] = [:]
     private var lastShown: [String: (conversation: String, bundle: String)] = [:]
     private var rememberTasks: [String: Task<Void, Never>] = [:]
 
@@ -199,6 +203,7 @@ class PageHost: AgentHost {
         reportedAt = reportedAt.filter { reports[$0.key] != nil }
         lastWindow = lastWindow.filter { running[$0.key] != nil }
         lastShown = lastShown.filter { running[$0.key] != nil }
+        lastPage = lastPage.filter { running[$0.key] != nil }
         for (instance, task) in rememberTasks where running[instance] == nil {
             task.cancel()
             rememberTasks[instance] = nil
@@ -221,7 +226,7 @@ class PageHost: AgentHost {
             Log.agents.info("\(self.style.kind.displayName, privacy: .public) page report was not recorded: invalid conversation identity")
             return
         }
-        let wasClaiming = reports[location.instance]?.claimsFocus == true
+        let before = reports[location.instance]
         let report = Report(
             conversation: on ? location.native : nil, pageConversation: pageConversation,
             on: on, newConversation: newConversation, problem: problem,
@@ -236,11 +241,12 @@ class PageHost: AgentHost {
             lastClaim[location.instance] = now()
             lastFocused[location.instance] = report
         }
-        if !wasClaiming, report.claimsFocus {
+        if report.claimsFocus, before == nil || style.eachPageShowsItsOwn && before?.pageConversation != report.pageConversation {
             let instance = location.instance
             rememberTasks[instance]?.cancel()
             rememberTasks[instance] = Task { @MainActor [weak self] in
                 _ = await self?.verifiedPage(requireClaim: true)
+                guard !Task.isCancelled else { return }
                 self?.rememberTasks[instance] = nil
             }
         }
@@ -289,6 +295,7 @@ class PageHost: AgentHost {
         if let project = running.values.first(where: { $0.lock.port == url.port }) {
             found.instance = project.home
             lastWindow[project.home] = found
+            lastPage[project.home] = url
             lastShown[project.home] = style.conversation(url).map { ($0, found.bundle) }
             return (found, project, style.conversation(url), true, nil)
         }
@@ -527,8 +534,9 @@ class PageHost: AgentHost {
         guard location.host == style.kind.id, let project = running[location.instance], style.isNative(location.native) else { return .failed }
         let conversation = location.native
         guard stillWanted() else { return .failed }
-        switch await show(project.lock.port, conversation) {
-        case .changed: break
+        let change = await show(project.lock.port, conversation)
+        switch change {
+        case .changed, .noPage: break
         case .refused(let why): return .refused("\(style.kind.displayName) refused the page change: \(why)")
         case .unanswered: return .failed
         }
@@ -537,28 +545,35 @@ class PageHost: AgentHost {
             await task.value
             guard !Task.isCancelled, stillWanted() else { return .failed }
         }
-        if stillWanted(), let window = lastWindow[location.instance], await activate(window, stillWanted) {
-            switch await view(of: project, in: window) {
+        if change == .changed, stillWanted(), let window = lastWindow[location.instance], await activate(window, stillWanted) {
+            switch await view(of: project, showing: conversation, in: window) {
             case .page: return .opened
             case .unknown: return !Task.isCancelled && stillWanted() ? .requested : .failed
             case .elsewhere: break
             }
         }
-        guard !Task.isCancelled, stillWanted(), let page = style.page(project.lock.port, conversation) else { return .failed }
+        guard !Task.isCancelled, stillWanted(), let page = style.page(project.lock.port, conversation, lastPage[location.instance]) else { return .failed }
         Log.agents.info("\(self.style.kind.displayName, privacy: .public) open found no window showing the project's page; opening it")
         return openPage(page) ? .requested : .refused("No browser opened \(name(project))\u{2019}s page.")
     }
 
     private enum WindowView { case page, elsewhere, unknown }
 
-    private func view(of project: Running, in window: AgentHostApp) async -> WindowView {
-        guard let front = frontApp(), front.pid == window.pid, front.window == window.window, let url = await documentURL(front) else { return .unknown }
-        return isOwnPage(url) && url.port == project.lock.port ? .page : .elsewhere
+    private func view(of project: Running, showing conversation: String, in window: AgentHostApp) async -> WindowView {
+        for look in 0..<Self.addressLooks {
+            if look > 0 { try? await Task.sleep(for: .milliseconds(100)) }
+            guard let front = frontApp(), front.pid == window.pid, front.window == window.window, let url = await documentURL(front) else { return .unknown }
+            guard isOwnPage(url), url.port == project.lock.port else { return .elsewhere }
+            if !style.eachPageShowsItsOwn || style.conversation(url) == conversation { return .page }
+        }
+        return .elsewhere
     }
+
+    private static let addressLooks = 4
 
     func rename(_ location: AgentHostLocation, to name: String) async -> Bool {
         guard location.host == style.kind.id, let project = running[location.instance], style.isNative(location.native),
-              let conversation = listed[location.instance]?.first(where: { $0.id == location.native }), conversation.handle == nil
+              let conversation = listed[location.instance]?.first(where: { $0.id == location.native }), style.renames(conversation)
         else { return false }
         return await retitle(project.lock.port, location.native, name)
     }

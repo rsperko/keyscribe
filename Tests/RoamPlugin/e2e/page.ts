@@ -22,6 +22,9 @@ const reads = async (what: string, match: (answer: Read) => boolean, seconds = 2
   return until(what, async () => { last = await read(); return match(last) ? last : undefined }, seconds)
     .catch((error) => { throw new Error(`${(error as Error).message}; last read ${JSON.stringify(last)}`) })
 }
+const show = async (session: string): Promise<boolean> => (await (await fetch(`${pi.origin}/x/keyscribe.dictation/call`, {
+  method: "POST", body: JSON.stringify({ op: "show", session }), signal: AbortSignal.timeout(5000),
+  headers: { authorization: `Bearer ${hub.token}`, "content-type": "application/json" } })).json() as { result: { shown: boolean } }).result.shown
 const step = async (name: string, run: () => Promise<void>) => { await run(); console.log(`ok   ${name}`) }
 const composer = "[data-composer] [contenteditable=true], [data-composer] textarea"
 
@@ -51,6 +54,23 @@ try {
   })
   await step("another conversation takes over", async () => {
     await opened(second)
+    await reads("the second conversation", (it) => it.conversation === second)
+  })
+  await step("the app opens another conversation in the page used last, whether or not it has focus", async () => {
+    const began = performance.now()
+    assert.equal(await show(first), true)
+    console.log(`     ${(performance.now() - began).toFixed(0)} ms, ${await page.evaluate("location.pathname + location.search")}`)
+    await page.shows("its message box", `location.pathname.includes('${first}') && !!document.querySelector('${composer}')`)
+    assert.equal((await reads("the first conversation", (it) => it.conversation === first)).pageConversation, first)
+    await page.focus(false)
+    await until("the page away", () => hub.of("shown", (event) => event.on === false).at(-1), 10)
+    assert.equal(await show(second), true)
+    await page.shows("the second conversation", `location.pathname.includes('${second}')`)
+    await page.focus(true)
+    assert.equal(await show(second), true)
+    await page.evaluate("history.back()")
+    await page.shows("the first conversation again, a step back", `location.pathname.includes('${first}')`)
+    assert.equal(await show(second), true)
     await reads("the second conversation", (it) => it.conversation === second)
   })
   await step("a read answers fast", async () => {
@@ -110,6 +130,14 @@ try {
     const began = Date.now()
     await until("the page forgotten", () => hub.of("shown", (event) => event.on === false && event.at >= began - 500).at(-1), 40)
     console.log(`     after ${Date.now() - began} ms`)
+    assert.equal(await show(first), false)
+  })
+  await step("a page that automation drives is never the one to open a conversation in", async () => {
+    await page.close()
+    await page.open(`${pi.origin}/at/w/${second}`, { automated: "headless" })
+    await page.shows("the message box", `location.pathname.includes('${second}') && !!document.querySelector('${composer}')`)
+    await sleep(1000)
+    assert.equal(await show(first), false)
   })
 } finally {
   await page.close()

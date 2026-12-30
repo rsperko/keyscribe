@@ -261,7 +261,7 @@ function start(host: Host, config: Config) {
     if (!conversation) throw new Error('Ultimate no longer has this conversation.')
     if (!stillWanted()) return null
     const content = images.length
-      ? [...(text.trim() ? [{ type: 'text', text }] : []), ...images.map((image) => ({ type: 'image', ...image }))]
+      ? [...(text.trim() ? [{ type: 'text', text }] : []), ...images.map(({ data, mimeType }) => ({ type: 'image', data, mimeType }))]
       : text
     const submission = await conversation.submit({ type: 'input', content, whenBusy: 'steer', requestId }, context)
     const status = await submission.status(context)

@@ -27,6 +27,26 @@ public enum RoamAnswers {
         return parts[(start + 1)...].prefix(while: isChat).last
     }
 
+    public static func page(port: Int, chat: String, seen: URL?) -> URL? {
+        var address = seen.flatMap { URLComponents(url: $0, resolvingAgainstBaseURL: false) } ?? URLComponents(string: "http://127.0.0.1")!
+        address.port = port
+        address.path = "/at/w/\(chat)"
+        address.query = nil
+        address.fragment = nil
+        return address.url
+    }
+
+    private struct Done: Decodable {
+        struct Result: Decodable {
+            var shown: Bool?
+            var renamed: Bool?
+        }
+        var result: Result
+    }
+
+    public static func shown(_ answer: Data) -> Bool? { (try? JSONDecoder().decode(Done.self, from: answer))?.result.shown }
+    public static func renamed(_ answer: Data) -> Bool { (try? JSONDecoder().decode(Done.self, from: answer))?.result.renamed == true }
+
     public enum Plugin: Equatable, Sendable {
         case absent, loaded, off, waiting
     }

@@ -73,7 +73,6 @@ final class AgentsSettingsModel: ObservableObject {
     var onDisconnect: ((String) -> Void)?
     var onReconnect: ((String) -> Void)?
     var onShow: ((String) -> Void)?
-    var neverOpens: (String) -> Bool = { _ in false }
     var onCancelReadAloud: ((String) -> Void)?
     var onCheckAgain: (() -> Void)?
     var onRetrySavingExclusions: (() -> Void)?

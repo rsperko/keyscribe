@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import KeyScribeKit
 
@@ -7,7 +8,8 @@ final class RoamHost: PageHost {
         id: "pi-roam", displayName: "Pi Roam", connectorName: "Pi Roam plugin", symbol: AgentSymbol(glyph: "\u{03C0}", artwork: "pi"))
 
     nonisolated static let style = PageHostStyle(
-        kind: kind, pageHost: nil, isNative: RoamAnswers.isChat, conversation: RoamAnswers.place, page: { _, _ in nil }, name: { _ in kind.displayName })
+        kind: kind, pageHost: nil, isNative: RoamAnswers.isChat, conversation: RoamAnswers.place, page: RoamAnswers.page,
+        name: { _ in kind.displayName }, renames: { _ in true }, eachPageShowsItsOwn: true)
 
     nonisolated static let integration: AgentHostIntegration = {
         var integration = AgentHostIntegration(kind: kind, make: { RoamHost(token: { nil }, enrolled: { [] }, admits: { _ in false }) })
@@ -46,6 +48,8 @@ final class RoamHost: PageHost {
         admits: @escaping @MainActor (_ installation: String?) -> Bool, ask: Ask? = nil,
         frontApp: @escaping @MainActor () -> AgentHostApp? = PageHost.frontApp,
         documentURL: @escaping @Sendable (AgentHostApp) async -> URL? = PageHost.documentURL,
+        activate: @escaping @MainActor (AgentHostApp, @escaping @MainActor () -> Bool) async -> Bool = PageHost.activate,
+        openPage: @escaping @MainActor (URL) -> Bool = { NSWorkspace.shared.open($0) },
         now: @escaping @MainActor () -> Date = Date.init
     ) {
         let servers = Servers(admits: admits)
@@ -67,15 +71,18 @@ final class RoamHost: PageHost {
                 guard let answer = await ask(port, body, PageHost.pageReadWithin + PageHost.requestTimeout) else { return .silent }
                 return PageHost.freshRead(answer)
             },
-            show: { _, _ in .unanswered }, retitle: { _, _, _ in false }, frontApp: frontApp, documentURL: documentURL, now: now)
+            show: { port, conversation in
+                guard let shown = await ask(port, ["op": "show", "session": conversation], PageHost.requestTimeout).flatMap(RoamAnswers.shown)
+                else { return .unanswered }
+                return shown ? .changed : .noPage
+            },
+            retitle: { port, conversation, title in
+                await ask(port, ["op": "rename", "session": conversation, "name": title], PageHost.requestTimeout).map(RoamAnswers.renamed) ?? false
+            },
+            frontApp: frontApp, documentURL: documentURL, activate: activate, openPage: openPage, now: now)
     }
 
-    override var takesImages: Bool { false }
-    override var opensConversations: Bool { false }
-
     override var listsStates: Bool { false }
-
-    override func open(_ location: AgentHostLocation, stillWanted: @escaping @MainActor () -> Bool) async -> AgentHostOpen { .unsupported }
 
     override func observe(_ event: AgentEvent) {
         if case .hello(let hello) = event, let port = hello.port, (1..<65536).contains(port), let location = location(of: hello.session) {

@@ -990,8 +990,7 @@ running, the take goes into that turn when the agent takes messages during a tur
 finishes”), unless that conversation is the one in front and its connector can enter it for the user, below.
 When the conversation is waiting on the user instead (an approval, a question, or a dialog), the take still
 waits for the turn, and the receipt says what it waits on, how to respond, and what happens to the message
-(“Waiting for approval. Say “open docs” to respond; this message stays queued”, or “Respond there; …” for a
-conversation KeyScribe cannot open, such as one in Pi Roam, which is never offered “open” or **Show Conversation**). An open dialog whose prompt
+(“Waiting for approval. Say “open docs” to respond; this message stays queued”). An open dialog whose prompt
 reports its kind is named by it: a confirm reads as an approval, a select, input or editor as a question, and
 anything else as a dialog. It is named the same way in the receipt, the
 spoken notice, the conversation list and a status check, its "last seen" included.

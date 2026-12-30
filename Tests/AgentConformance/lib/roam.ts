@@ -1,8 +1,12 @@
 import { cpSync, existsSync } from "node:fs"
 import { join } from "node:path"
-import { type AgentDriver, type Message, removeScratch, scratch, settled } from "./driver.ts"
+import { type AgentDriver, type AppWindow, type Message, removeScratch, scratch, settled } from "./driver.ts"
+import { RoamPage } from "./roam-page.ts"
 import { ScratchRoam, type Spoken } from "./scratch-roam.ts"
 import { tail } from "./artifacts.ts"
+import { sleep, stopEach } from "./util.ts"
+
+const composer = `[...document.querySelectorAll('[data-composer] [contenteditable=true], [data-composer] textarea')].find((box) => box.getClientRects().length)`
 
 export function roamMessages(spoken: Spoken[]): Message[] {
   return spoken.flatMap((message): Message[] => {
@@ -21,6 +25,10 @@ export class RoamDriver implements AgentDriver {
   private readonly root: string
   private readonly pi: ScratchRoam
   private id: string | undefined
+  private other: string | undefined
+  private readonly page: RoamPage
+  private readonly automated: RoamPage
+  private asksFirst = false
 
   constructor(name: string) {
     this.name = name
@@ -28,6 +36,8 @@ export class RoamDriver implements AgentDriver {
     this.root = root
     this.project = project
     this.pi = new ScratchRoam(root, project)
+    this.page = new RoamPage(root)
+    this.automated = new RoamPage(root, "automated-chrome")
   }
 
   get tool() { return this.pi.tool }
@@ -46,7 +56,8 @@ export class RoamDriver implements AgentDriver {
   }
 
   idle(seconds: number) { return settled(() => this.messages(), seconds) }
-  async messages() { return roamMessages(await this.pi.messages(this.id!)) }
+  async messages(id = this.id!) { return roamMessages(await this.pi.messages(id)) }
+  title() { return this.id === undefined ? undefined : this.pi.title(this.id) }
   async interrupt() { await this.pi.do({ op: "stop", session: this.id }) }
 
   readonly server = { stop: () => this.pi.stopServer(), start: () => this.pi.start() }
@@ -59,8 +70,67 @@ export class RoamDriver implements AgentDriver {
     return { "pi-roam-log": () => tail(join(this.root, "pi-roam.log"), 64 * 1024).toString("utf8").replace(/sign-in\/owner\/\S*/g, "sign-in") }
   }
 
+  readonly approval = {
+    prepare: async () => {
+      if (!this.asksFirst) await this.pi.askBeforeCommands("otherwise allow\nask touch *\n")
+      this.asksFirst = true
+    },
+    answer: async () => { await this.pi.do({ op: "answer", session: this.id, answer: { allow: true } }) },
+  }
+
+  private async show(id: string) {
+    const url = `${this.pi.origin}/at/w/${id}`
+    if (this.page.pid === undefined) {
+      await this.page.open(this.pi.signInLink(), { visible: process.env.OFFSCREEN !== "1" })
+      await this.page.shows("the signed-in page", "document.readyState === 'complete' && !location.href.includes('sign-in')", 60)
+    }
+    await this.page.go(url)
+    await this.page.shows("the conversation's message box", `location.pathname.includes('${id}') && !!${composer}`, 60)
+  }
+
+  readonly window: AppWindow = {
+    owns: (listed) => this.page.pid !== undefined && Number(listed.spec.split(":")[0]) === this.page.pid,
+    reopens: false,
+    takeBehindDraft: "sent",
+    takeInFrontOfDraft: "alone",
+    show: () => this.show(this.id!),
+    look: async () => {
+      const seen = await this.page.evaluate(`(() => { const box = ${composer}; const thread = location.pathname.includes('${this.id}') && !!box
+        return { thread, focused: thread && document.hasFocus() && document.visibilityState === "visible", draft: thread ? (box.value ?? box.textContent) || null : null } })()`)
+        .catch(() => undefined)
+      return seen ?? { thread: false, focused: false, draft: null }
+    },
+    fill: async (text) => {
+      await this.page.evaluate(`(() => { ${composer}.focus(); document.execCommand("insertText", false, ${JSON.stringify(text)}) })()`)
+      const shown = await this.window.look()
+      if (!shown.draft?.includes(text)) throw new Error(`the conversation's message box did not take the draft: ${JSON.stringify(shown)}`)
+    },
+    close: () => this.page.close(),
+    second: async () => {
+      const id = this.other ??= await this.pi.make("osprey")
+      await this.show(id)
+      return {
+        name: "osprey", conversation: `pi-roam:${id}@${this.folder}`, owns: (conversation) => conversation === `pi-roam:${id}@${this.folder}`,
+        idle: (seconds) => settled(() => this.messages(id), seconds), messages: () => this.messages(id),
+        shown: async () => (await this.page.evaluate(`location.pathname.includes('${id}')`)) === true,
+      }
+    },
+    openAutomated: async (kind) => {
+      const id = this.other ??= await this.pi.make("osprey")
+      await this.automated.open(this.pi.signInLink(), { automated: kind })
+      await this.automated.shows("the signed-in automated page", "document.readyState === 'complete' && !location.href.includes('sign-in')", 60)
+      await this.automated.go(`${this.pi.origin}/at/w/${id}`)
+      const signals = await this.automated.shows("the automated page with focus", `location.pathname.includes('${id}') && !!${composer} && document.hasFocus()
+        && { webdriver: navigator.webdriver === true, headless: /HeadlessChrome\\//.test(navigator.userAgent) }`, 60)
+      if (signals.webdriver !== (kind === "webdriver") || signals.headless !== (kind === "headless"))
+        throw new Error(`the automated page does not show only the ${kind} signal: ${JSON.stringify(signals)}`)
+      await sleep(1000)
+      return () => this.automated.close()
+    },
+  }
+
   async stop(keep: boolean) {
-    await this.pi.stop()
+    await stopEach(() => this.page.close(), () => this.automated.close(), () => this.pi.stop())
     removeScratch(this.root, keep)
   }
 }
