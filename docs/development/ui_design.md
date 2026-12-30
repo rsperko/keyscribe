@@ -801,7 +801,7 @@ question (ends in “?”), since bb titles an approval with its reason; else a 
 service (the HUD says “Checking docs…” while it waits), else the state (“waiting for approval”), which for an
 open prompt follows its kind: a confirm is waiting for approval, a select, input or editor waiting for an answer,
 anything else “a dialog is open”. The HUD adds
-“Say “open docs” to see it”; speech leaves it out. A working conversation is “working. No pending input
+“Say “open docs” to see it”, unless the app cannot open that conversation; speech leaves it out. A working conversation is “working. No pending input
 request is reported.” and an idle one “idle. No pending input request is reported.”, never that it needs
 nothing. One that is not connected is “not connected. Its current status is unavailable.” with what it was last
 seen, and one whose state was carried over because its agent's session list could not be read is
@@ -990,7 +990,8 @@ running, the take goes into that turn when the agent takes messages during a tur
 finishes”), unless that conversation is the one in front and its connector can enter it for the user, below.
 When the conversation is waiting on the user instead (an approval, a question, or a dialog), the take still
 waits for the turn, and the receipt says what it waits on, how to respond, and what happens to the message
-(“Waiting for approval. Say “open docs” to respond; this message stays queued”). An open dialog whose prompt
+(“Waiting for approval. Say “open docs” to respond; this message stays queued”, or “Respond there; …” for a
+conversation KeyScribe cannot open, such as one in Pi Roam, which is never offered “open” or **Show Conversation**). An open dialog whose prompt
 reports its kind is named by it: a confirm reads as an approval, a select, input or editor as a question, and
 anything else as a dialog. It is named the same way in the receipt, the
 spoken notice, the conversation list and a status check, its "last seen" included.

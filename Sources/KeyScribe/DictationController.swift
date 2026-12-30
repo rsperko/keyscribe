@@ -2969,10 +2969,11 @@ final class DictationController {
                 canRepeat: spokenUpdates?.hasReplyToRepeat == true, canRead: spokenUpdates?.hasReplyToRead == true, stages: stages)
         }
         if mode?.output == .agent {
+            let named = session?.agentFocus?.id ?? agents?.recordingOrder.first?.id
             return SpokenHelp.agent(
                 title: title, focused: session?.agentFocus.flatMap { agents?.handle(of: $0.id) }, example: agents?.recordingOrder.first?.handle,
                 readsReplies: spokenUpdates?.readsReplies == true, canRepeat: spokenUpdates?.hasReplyToRepeat == true,
-                canRead: spokenUpdates?.hasReplyToRead == true, stages: stages)
+                canRead: spokenUpdates?.hasReplyToRead == true, opens: named.map { agents?.neverOpens($0) != true } ?? true, stages: stages)
         }
         return SpokenHelp.dictation(
             title: title, stages: stages, current: mode?.id, eligible: session?.eligibleModes ?? [],

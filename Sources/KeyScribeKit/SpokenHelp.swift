@@ -77,10 +77,10 @@ public struct SpokenHelp: Equatable, Sendable {
 
     public static func agent(
         title: String, focused: String?, example: String?, readsReplies: Bool, canRepeat: Bool, canRead: Bool = false,
-        stages: [any PipelineStage]
+        opens: Bool = true, stages: [any PipelineStage]
     ) -> SpokenHelp {
         var commands = notingRepeat(
-            agentPhrases(name: focused ?? example, inFront: focused, readsReplies: readsReplies), canRepeat: canRepeat, canRead: canRead)
+            agentPhrases(name: focused ?? example, inFront: focused, readsReplies: readsReplies, opens: opens), canRepeat: canRepeat, canRead: canRead)
         if focused == nil {
             commands = noting(commands, openAConversation) { $0.said == sampleInstruction || $0.said == renameRow(inFront: nil).said }
         }
@@ -97,7 +97,7 @@ public struct SpokenHelp: Equatable, Sendable {
         Row(said: "rename this conversation to \u{2026}", effect: inFront.map { "Renames \($0)." } ?? "Renames the conversation in front.")
     }
 
-    public static func agentPhrases(name: String?, inFront: String? = nil, readsReplies: Bool) -> [Row] {
+    public static func agentPhrases(name: String?, inFront: String? = nil, readsReplies: Bool, opens: Bool = true) -> [Row] {
         let bare = Row(
             said: sampleInstruction,
             effect: inFront.map { "Sends it to \($0), the conversation in front." } ?? "Sends it to the conversation in front when you start speaking.")
@@ -108,9 +108,9 @@ public struct SpokenHelp: Equatable, Sendable {
                 bare,
                 Row(said: "ask \(name) what changed", effect: "Sends this question to \(name)."),
                 Row(said: "tell conversation one \u{2026}", effect: "Sends it to number 1 in the list shown while recording."),
-                Row(said: "open \(name)", effect: "Brings \(name) to the front. Nothing is sent."),
-                Row(said: "check on \(name)", effect: "Reports \(name)\u{2019}s status. Nothing is sent."),
             ]
+            if opens { rows.append(Row(said: "open \(name)", effect: "Brings \(name) to the front. Nothing is sent.")) }
+            rows.append(Row(said: "check on \(name)", effect: "Reports \(name)\u{2019}s status. Nothing is sent."))
         } else {
             rows.append(bare)
         }

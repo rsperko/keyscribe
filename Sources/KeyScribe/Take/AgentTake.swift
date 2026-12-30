@@ -990,10 +990,11 @@ final class AgentTake {
                             outcome: .failed, heard: heard, body: body, transformed: nil, recorded: shown, facts: facts)
                 return
             }
-            let shown = line(reason, retry, reachable(snapshot, agents, for: retry))
+            let opens = Self.opens(reason, agents)
+            let shown = line(reason, retry, reachable(snapshot, agents, for: retry), opens)
             finishAgent(state: .error(message: AgentOutput.kept(shown, body: body), action: Self.askAction(reason, mode: mode), heard: HeardExcerpt(heard: body)),
                         outcome: .failed, heard: heard, body: body, transformed: nil,
-                        recorded: line(reason, nil, [:]), facts: facts)
+                        recorded: line(reason, nil, [:], opens), facts: facts)
         case .deliver(let id, let body, _):
             host.noteAgentDestination(id, facts: facts)
             await host.rewriteAndDeliver(
@@ -1194,7 +1195,7 @@ final class AgentTake {
                     return fail("Couldn\u{2019}t check conversation names yet. \(AgentOutput.nothingSent) Say it again, or say \u{201C}check on conversation\u{201D} and its number.",
                                 keepingWords: true)
                 }
-                return fail(AgentOutput.askLine(reason), action: .openAgents(mode.id), keepingWords: true)
+                return fail(AgentOutput.askLine(reason, opens: Self.opens(reason, agents)), action: .openAgents(mode.id), keepingWords: true)
             }
             if host.agentFocusUnconfirmed { return fail(Self.unconfirmedCheckLine, action: .openAccessibilitySettings) }
             if let unanswered = unansweredLine(host) {
@@ -1408,7 +1409,14 @@ final class AgentTake {
         let disconnected = Set(snapshot.disconnected.values)
         return agents.names.filter {
             frozen.contains($0.value) && listed.contains($0.value) && !disconnected.contains($0.value) && !agents.isExcluded($0.value)
+                && !(retry == .open && agents.neverOpens($0.value))
         }
+    }
+
+    private static func opens(_ reason: AgentRecipient.AskReason, _ agents: AgentHub) -> Bool {
+        guard case .nameOnly(let name) = reason, let id = agents.names.first(where: { $0.key.caseInsensitiveCompare(name) == .orderedSame })?.value
+        else { return true }
+        return !agents.neverOpens(id)
     }
 
     private static func spokenName(_ reason: AgentRecipient.AskReason) -> String? {
