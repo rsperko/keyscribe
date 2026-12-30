@@ -935,9 +935,11 @@ connectors) delivers dictated text to another program, so every rule above appli
   - **A question holds dictation; a to-do does not.** Any open request the owner can answer counts as a question, except
     the types that ask for something to be done or read without stopping the agent (`noWait` in the plugin's server part).
     It holds only while the turn that asked it runs: a card can stay open for days after that, and typing there is not
-    held either. The plugin tells the two apart by when the card was raised and when the run began, which the worker
-    takes from the run itself, since one run can begin in the commit that ends the last. It reads the Inbox again before it
-    reports a turn's end, and gives a card as the reply when the turn ends on it without other words, so the question is still read aloud.
+    held either. The plugin tells the two apart by when the card was raised and when the run began, as the
+    worker sees it in the harness's commits, since one run can begin in the commit that ends the last. A worker that
+    restarts in the middle of a run no longer counts the cards raised before. The plugin reads the Inbox again before it
+    reports a turn's end, and gives a card as the reply when the turn ends on it without other words, so the question is
+    still read aloud.
     Pi Roam's list carries no state (`listsStates`), so only the plugin's reports open and close a question.
   - **Install writes the plugin folder and runs `pi-roam apply` for each running Pi**, which reloads without a restart
     and exits 0 even when a plugin does not build, so the connector reads the plugin's state after it. The folder is

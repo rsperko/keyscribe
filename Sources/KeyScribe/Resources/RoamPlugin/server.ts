@@ -19,7 +19,7 @@ import { dictation } from './plugin.ts'
 const responseLimit = 512 * 1024
 const requestsPage = 100
 const listeningCheck = 100
-const questionsDeadline = 1000
+const questionsDeadline = 2000
 const people = 'person'
 const features = ['readiness', 'notify', 'check', 'checkOnReturn', 'steer', 'promptDigest', 'shown']
 const noWait = new Set(['ultimate.ask.do', 'ultimate.ask.run', 'ultimate.ask.note', 'ultimate.ask.plugin-run', 'ultimate.automations.report'])
