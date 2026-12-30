@@ -322,7 +322,7 @@ test("a commit tells only the main conversation's news, in the order they happen
     { type: "document", kind: "change", record: { kind: "pi.live" }, conversationId: 1, value: { run: {} } },
     { type: "document", kind: "change", record: { kind: "pi.live" }, conversationId: 2, value: {} },
     { type: "document", kind: "change", record: { kind: "other" }, conversationId: 1, value: {} },
-    entry(9, 1, { role: "user", content: [{ type: "text", text: "from Rick" }, { type: "text", text: "hello" }] }, { author: { kind: "person" } }),
+    entry(9, 1, { role: "user", content: [{ type: "text", text: "from Ana" }, { type: "text", text: "hello" }] }, { author: { kind: "person" } }),
     entry(10, 2, { role: "assistant", content: [{ type: "text", text: "a subagent" }], stopReason: "stop" }),
     entry(11, 1, { role: "assistant", content: [{ type: "text", text: "a step" }], stopReason: "toolUse" }),
     entry(12, 1, { role: "toolResult", content: [] }),
