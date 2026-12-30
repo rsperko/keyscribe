@@ -29,7 +29,7 @@ writeFileSync(join(setup, "settings.json"), JSON.stringify({ onboarding: false }
 execFileSync("git", ["init", "-q", project])
 writeFileSync(join(project, "README.md"), "A scratch project.\n")
 mkdirSync(join(project, ".ultimate"))
-writeFileSync(join(project, ".ultimate", "settings.json"), JSON.stringify({ defaultSurface: "inbox" }))
+writeFileSync(join(project, ".ultimate", "settings.json"), JSON.stringify({ defaultSurface: "system" }))
 writeFileSync(join(setup, "trust.json"), JSON.stringify({ [project]: true }))
 const socketPath = join(bridge, "bridge.sock")
 writeFileSync(join(bridge, "token"), "smoke-token\n")
@@ -186,10 +186,10 @@ try {
   console.log("focus in another text box holds the take, and closing that box releases it at once")
 
   mark = reports.length
-  await page.locator(`[data-ui="surface-tabs"] [data-surface="inbox"]:visible`).first().click()
-  const inInbox = await until("a report from the Inbox",
+  await page.locator(`[data-ui="surface-tabs"] [data-surface="system"]:visible`).first().click()
+  const inSystem = await until("a report from the System surface",
     after(mark, (report) => report.conversation === null && /has no message box\. Open a conversation, or say its name/.test(report.problem ?? "")))
-  assert.equal(inInbox.pageConversation, addressed(page.url()), "the report names the conversation in the browser's address")
+  assert.equal(inSystem.pageConversation, addressed(page.url()), "the report names the conversation in the browser's address")
   mark = reports.length
   await page.locator(`[data-ui="surface-tabs"] [data-surface="agent"]:visible`).first().click()
   const back = await until("a report after returning to the conversation", after(mark, (report) => report.conversation === second), 30)
