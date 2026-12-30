@@ -600,9 +600,11 @@ connectors) delivers dictated text to another program, so every rule above appli
 - **A closed conversation keeps its name in the file, never from an open one.** One rule covers names the user gave
   and generated ones: an unlisted conversation's name is held only while that conversation may be open, which is
   while its process runs, or while its host has not answered yet and is neither turned off nor known not to be running
-  (`AgentHost.isClosed`). The saved `remembered` entry is the one record of that. A given name beats an agent's own
-  whichever is listed first, and of two given the same name the one that had it last keeps it, so the outcome never
-  depends on which scan answers first (`AgentAwayNameTests`).
+  (`AgentHost.isClosed`). A terminal session shown inside a host's conversation holds none. The saved `remembered`
+  entry is the one record of that. A given name beats an agent's own whichever is listed first. No two conversations
+  are ever saved with one name: Rename adds a word to the closed one's given name at once, and a closed one's entry goes
+  when an open conversation takes its name, so the outcome never depends on which scan answers first
+  (`AgentAwayNameTests`).
 - **An integration owns its own conversation ids; shared code never reads one.** An integration whose
   conversations have ids people say (a numbered branch, a ticket id) registers an `AgentNativeAddress` on its
   descriptor (`AgentHostIntegration.addresses`, or `AgentIntegration`'s for a terminal agent): a pure, synchronous

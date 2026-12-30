@@ -4471,7 +4471,6 @@ struct AgentHostTests {
         claude.result = .found([AgentSession(agent: "claude", id: "a", pid: 10, cwd: "/src/docs", state: .idle, startedAt: 1)])
         await hub.rescan()
         #expect(hub.names == ["docs": "claude:a"])
-        #expect(hub.directory.remembered[Self.id("t1")]?.name == "docs")
     }
 
     @Test(arguments: [false, true])
@@ -4494,7 +4493,7 @@ struct AgentHostTests {
         #expect(second.directory.chosenNames == [Self.id("t1"): "planner"])
     }
 
-    @Test func aNameTakenWhileItsConversationWasAwayIsSavedWithItsWordWhenItReturns() async throws {
+    @Test func aNameTakenFromAClosedConversationIsSavedWithAWordForIt() async throws {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("ks-host-names-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: dir) }
         let store = AgentNameStore(directory: dir)

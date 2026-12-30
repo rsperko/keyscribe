@@ -95,41 +95,34 @@ struct AgentAwayNameTests {
         #expect(directory.handles == ["planner"])
     }
 
-    @Test func aNameGivenToOneThatIsAwayCanBeGivenToAnOpenOneAndTheOldOneGetsAWordWhenItReturns() throws {
-        var directory = AgentDirectory(chosen: ["claude:old": "planner"])
-        let other = session("pi-roam", "chat@/p", "Notes")
-        let old = session("claude", "old", nil)
-        directory.update(entries: [other], live: [])
+    @Test(arguments: ["claude", "zeta"], [["old", "chat"], ["chat", "old"], ["both"]])
+    func aNameGivenToAClosedOneCanBeGivenToAnOpenOneAndTheClosedOneThenHasItWithAWord(_ rival: String, _ order: [String]) throws {
+        let old = session(rival, "old", nil)
+        let notes = session("pi-roam", "chat@/p", "Notes")
+        var directory = AgentDirectory()
+        directory.update(entries: [old], live: [])
+        try directory.rename("\(rival):old", to: "planner")
+        directory = try relaunch(directory)
+        directory.update(entries: [notes], live: [], running: { _ in true }, closedAgents: [rival])
         #expect(directory.renameProblem(chat, to: "Planner") == nil)
         try directory.rename(chat, to: "Planner")
-        #expect(directory.chosenNames == ["claude:old": "planner", chat: "planner"])
-        directory.update(entries: [old, other], live: [])
-        #expect(directory.conversation(handle: "planner")?.id == chat)
-        #expect(directory.chosenNames == ["claude:old": "planner blue", chat: "planner"])
+        #expect(directory.chosenNames == ["\(rival):old": "planner blue", chat: "planner"])
         directory = try relaunch(directory)
-        directory.update(entries: [old], live: [])
-        directory.update(entries: [old, other], live: [])
+        for step in order {
+            let listed = step == "both" ? [old, notes] : step == "old" ? [old] : [notes]
+            directory.update(entries: listed, live: [], running: { _ in true })
+        }
+        directory.update(entries: [old, notes], live: [])
         #expect(directory.conversation(handle: "planner")?.id == chat)
-        #expect(directory.conversation(handle: "planner blue")?.id == "claude:old")
+        #expect(directory.conversation(handle: "planner blue")?.id == "\(rival):old")
     }
 
-    @Test func whenBothAreListedAtOnceAfterARestartTheOneNamedLastKeepsTheName() throws {
-        var directory = AgentDirectory(chosen: ["claude:old": "planner"])
-        let other = session("pi-roam", "chat@/p", "Notes")
-        directory.update(entries: [other], live: [])
-        try directory.rename(chat, to: "planner")
-        directory = try relaunch(directory)
-        directory.update(entries: [session("claude", "old", nil), other], live: [])
-        #expect(directory.conversation(handle: "planner")?.id == chat)
-    }
-
-    @Test func aHostThatIsTurnedOffKeepsItsNamesButHoldsNone() throws {
+    @Test func aHostThatIsTurnedOffHoldsNoName() throws {
         let other = session("ultimate", "t@/u", "Planner")
         var directory = AgentDirectory()
         directory.update(entries: [other], live: [])
         directory.update(entries: [open], live: [], running: { _ in true }, closedAgents: ["ultimate"])
         #expect(directory.handles == ["planner"])
-        #expect(directory.remembered["ultimate:t@/u"]?.name == "planner")
         #expect(directory.renameProblem(chat, to: "planner") == nil)
         directory.update(entries: [open, other], live: [], running: { _ in true })
         #expect(directory.conversation(handle: "planner")?.id == chat)
@@ -148,27 +141,6 @@ struct AgentAwayNameTests {
         #expect(directory.chosenNames == ["bb:t1@/i": "planner"])
     }
 
-    enum Presence: String, CaseIterable { case together, holderFirst, otherFirst }
-
-    @Test(arguments: Presence.allCases, ["claude", "zeta"])
-    func theOneThatHadANameGivenTwiceKeepsItWhicheverIsListedFirstAfterARestart(_ order: Presence, _ rival: String) throws {
-        var directory = AgentDirectory(chosen: ["\(rival):old": "planner"])
-        let holder = session("pi-roam", "chat@/p", "Planner")
-        let old = session(rival, "old", nil)
-        directory.update(entries: [holder], live: [])
-        try directory.rename(chat, to: "planner")
-        directory = try relaunch(directory)
-        #expect(directory.remembered[chat]?.previous.isEmpty == true)
-        switch order {
-        case .together: break
-        case .holderFirst: directory.update(entries: [holder], live: [], running: { _ in true })
-        case .otherFirst: directory.update(entries: [old], live: [], running: { _ in true })
-        }
-        directory.update(entries: [old, holder], live: [], running: { _ in true })
-        #expect(directory.conversation(handle: "planner")?.id == chat)
-        #expect(directory.chosenNames == [chat: "planner", "\(rival):old": "planner blue"])
-    }
-
     @Test func aGivenNameIsHeldWhileItsConversationMayBeOpen() throws {
         var directory = AgentDirectory()
         let named = session("bb", "t1@/i", nil)
@@ -184,16 +156,17 @@ struct AgentAwayNameTests {
         #expect(directory.conversation(handle: "planner")?.id == "bb:t1@/i")
     }
 
-    @Test func aConversationKeepsTheNameItHadThoughTheFileHasItForAnotherOneToo() throws {
+    @Test func aConversationKeepsTheNameItTookFromAClosedOneAfterARestart() throws {
         let other = session("bb", "t1@/i", "Planner")
         var directory = AgentDirectory()
         directory.update(entries: [other], live: [])
         directory.update(entries: [open], live: [], running: { _ in true }, closedAgents: ["bb"])
-        directory = try relaunch(directory)
-        directory.update(entries: [open], live: [], running: { _ in true })
-        #expect(directory.conversation(handle: "planner")?.id == chat)
-        directory.update(entries: [open, other], live: [], running: { _ in true })
-        #expect(directory.conversation(handle: "planner")?.id == chat)
+        for together in [false, true] {
+            var after = try relaunch(directory)
+            if !together { after.update(entries: [other], live: [], running: { _ in true }) }
+            after.update(entries: [other, open], live: [], running: { _ in true })
+            #expect(after.conversation(handle: "planner")?.id == chat)
+        }
     }
 
     @Test func anAddedWordStaysWhenOneScanMissesItsConversation() {
@@ -217,7 +190,7 @@ struct AgentAwayNameTests {
         #expect(directory.conversation(handle: "planner blue")?.id == chat)
     }
 
-    @Test func aGivenNameThatMovesGetsAWordWhenItWasGivenToAnotherMeanwhile() throws {
+    @Test func aGivenNameThatMovesKeepsItsWordWhenItWasGivenToAnotherMeanwhile() throws {
         var directory = AgentDirectory(chosen: ["claude:s1": "planner"])
         let hosted = session("bb", "t1@/i", nil)
         directory.update(entries: [open, hosted], live: [])
@@ -226,6 +199,16 @@ struct AgentAwayNameTests {
         #expect(moved)
         #expect(directory.chosenNames == [chat: "planner", "bb:t1@/i": "planner blue"])
         #expect(directory.previousNames(of: "bb:t1@/i") == ["hawk"])
+    }
+
+    @Test func aSessionShownInsideAHostsConversationHoldsNoNameOfItsOwn() throws {
+        let inner = session("claude", "s1", nil)
+        var directory = AgentDirectory()
+        directory.update(entries: [inner], live: [])
+        try directory.rename("claude:s1", to: "planner")
+        directory.update(entries: [open], live: [], running: { _ in true }, insideHosts: ["claude:s1"])
+        #expect(directory.handles == ["planner"])
+        #expect(directory.chosenNames == ["claude:s1": "planner"])
     }
 
     @Test func theDefaultNameOfferedIsTheOneGiven() throws {

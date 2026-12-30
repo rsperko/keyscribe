@@ -3038,8 +3038,8 @@ a name of your own.”). Renaming changes the
 name used in KeyScribe. A connected agent that supports renaming can update its own title too; if it cannot,
 only KeyScribe's name changes. A chosen name stays with its session
 across restarts of either app, also while it is closed, but an open conversation can have the same name then: its own
-title keeps the plain name, and it can be renamed to it. When the closed one returns, the chosen name wins over a title,
-and of two chosen ones the one that had it last; the other gets a distinguishing word. A name KeyScribe gave a session
+title keeps the plain name, and it can be renamed to it. When the closed one returns, its chosen name wins over
+a title, which gets a distinguishing word; a rename to the name of a closed one adds that word to the closed one's name. A name KeyScribe gave a session
 stays with it across KeyScribe restarts while that session keeps running, and is free once it closes. If those names
 cannot be saved, the Conversations row shows an orange advisory that they may change when the app restarts, with
 the reason beneath it; saving is retried and the advisory clears once it succeeds. The name is saved before it takes
