@@ -106,12 +106,14 @@ public enum AgentEvent: Equatable, Sendable {
         public var quiet: Bool
         public var turn: String?
         public var label: String?
+        public var port: Int?
         public init(
             protocolVersion: Int, agent: String, agentVersion: String, instance: String, session: String, pid: Int,
             connectorPid: Int? = nil, features: [String] = [], title: String? = nil, prompts: Int? = nil, idle: Bool? = nil, gap: Bool? = nil,
             connection: String? = nil, installation: String? = nil, environment: [String: String] = [:], cwd: String? = nil,
-            waiting: AgentPrompt? = nil, codeVersion: String? = nil, quiet: Bool = false, turn: String? = nil, label: String? = nil
+            waiting: AgentPrompt? = nil, codeVersion: String? = nil, quiet: Bool = false, turn: String? = nil, label: String? = nil, port: Int? = nil
         ) {
+            self.port = port
             self.label = label
             self.turn = turn
             self.codeVersion = codeVersion
@@ -404,6 +406,7 @@ public enum AgentBridgeCodec {
         var instance: String?
         var pid: Int?
         var connectorPid: Int?
+        var port: Int?
         var features: [String]?
         var expiresAt: Double?
         var title: String?
@@ -480,7 +483,7 @@ public enum AgentBridgeCodec {
                 protocolVersion: p, agent: agent, agentVersion: w.agentVersion ?? "", instance: instance, session: session, pid: pid,
                 connectorPid: w.connectorPid, features: w.features ?? [], title: w.title, prompts: w.prompts, idle: w.idle, gap: w.gap, connection: w.connection,
                 installation: w.installation, environment: w.environment ?? [:], cwd: w.cwd, waiting: w.waiting,
-                codeVersion: w.codeVersion, turn: w.turn, label: w.label))
+                codeVersion: w.codeVersion, turn: w.turn, label: w.label, port: w.port))
         case "ack":
             return .ack(request: try required(w.request))
         case "submitted":

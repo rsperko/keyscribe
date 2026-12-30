@@ -2,22 +2,12 @@ import Foundation
 import KeyScribeKit
 
 enum UltimateConnectorFiles {
-    static let names = ["server.ts", "keyscribe.ts", "page.ts", "web.solid.tsx", "web.tsx", "README.md"]
+    static let names = ["server.ts", "page.ts", "web.solid.tsx", "web.tsx", "README.md"] + PageConnectorFiles.shared
     static let configName = "keyscribe.json"
-    static let writeOrder = [configName, "keyscribe.ts", "page.ts", "web.solid.tsx", "web.tsx", "README.md", "server.ts"]
+    static let writeOrder = [configName, "keyscribe.ts", "front.ts", "page.ts", "web.solid.tsx", "web.tsx", "README.md", "server.ts"]
     private static let extensionLine = "const extension = 'keyscribe'"
 
-    static let sources: [String: String]? = {
-        var found: [String: String] = [:]
-        for name in names {
-            let dot = name.lastIndex(of: ".")!
-            guard let text = ConnectorResources.text(
-                named: String(name[..<dot]), extension: String(name[name.index(after: dot)...]), subdirectory: "UltimateConnector")
-            else { return nil }
-            found[name] = text
-        }
-        return found
-    }()
+    static let sources = PageConnectorFiles.sources(names.filter { !PageConnectorFiles.shared.contains($0) }, in: "UltimateConnector")
 
     static func version(for sources: [String: String]) -> String {
         ConnectorResources.version(for: names.map { "\($0)\n\(sources[$0] ?? "")" }.joined(separator: "\n"))

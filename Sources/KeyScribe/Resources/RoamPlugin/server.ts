@@ -10,7 +10,7 @@ import { watch } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import { request } from 'node:http'
 import { keyscribe, readWithin, shownIds } from '../PageConnector/keyscribe.ts'
-import type { Config, Exchange, Id, Image, PageReport, PageView, Response, Summary, Waiting } from '../PageConnector/keyscribe.ts'
+import type { Config, Exchange, Host, Id, Image, PageReport, PageView, Response, Summary, Waiting } from '../PageConnector/keyscribe.ts'
 import { config } from './config.ts'
 import { Pages, Turns } from './own.ts'
 import type { TurnEvent } from './own.ts'
@@ -24,9 +24,8 @@ const noWait = new Set(['ultimate.ask.do', 'ultimate.ask.run', 'ultimate.ask.not
 
 const Chats = dictation.selection('chats', { kinds: [SessionWorkspace], depth: 'everything', sort: [] })
 
-type Chat = { name: string; place: string; placeName?: string; touchedAt: number; main: string }
+type Chat = { name: string; place: string; touchedAt: number; main: string }
 type Root = Ctx<PiRoamPrincipal>
-type Host = ServerRuntime['host']
 
 export function senderOf(kind: string): string | null | undefined {
   if (kind === people) return undefined
@@ -74,46 +73,37 @@ function watchFolder(folder: string, changed: () => void, broken: () => void): (
   }
 }
 
-function begin(runtime: ServerRuntime, config: Config) {
+const thisMac: Host = {
+  pid: process.pid,
+  now: () => Date.now(),
+  read: path => readFile(path, 'utf8'),
+  readBase64: async path => (await readFile(path)).toString('base64'),
+  after: (ms, fn) => {
+    const timer = setTimeout(fn, ms)
+    timer.unref()
+    return () => clearTimeout(timer)
+  },
+  post,
+  random: () => randomBytes(6).toString('hex'),
+  log: message => console.log(`${dictation.name}: ${message}`),
+  watch: watchFolder,
+}
+
+type Send = (session: string, main: string, text: string, requestId: string, stillWanted: () => boolean) => Promise<boolean>
+
+export function begin(pi: { home: string; port: () => number | undefined; send: Send }, config: Config, host: Host = thisMac) {
   const chats = new Map<string, Chat>()
   const busy = new Set<string>()
 
-  const list = (): Summary[] => [...chats].map(([id, chat]) => ({ id, title: chat.name, named: true, cwd: '', busy: busy.has(id) }))
-
-  async function submit(id: Id, text: string, _images: Image[], requestId: string, stillWanted: () => boolean): Promise<Id | null> {
-    const chat = chats.get(String(id))
-    if (!chat) throw new Error('Pi Roam no longer has this chat.')
-    return asOwner(runtime.host, async owner => {
-      const conversation = withTicks(await owner.get(AgentConversation, { session: id as SessionId, conversation: chat.main as SessionSummary['main'] }), 'send')
-      if (!conversation) throw new Error('Pi Roam does not let its owner write in this conversation.')
-      if (!stillWanted()) return null
-      await conversation.submit({ parts: [text], whenBusy: 'steer', requestId }, owner)
-      return requestId
-    })
-  }
-
-  const connector = keyscribe(
-    {
-      kind: 'pi-roam', name: 'Pi Roam', version: '', home: runtime.dataDir, features, list, senderOf, submit,
-      port: () => runtime.listening()?.port,
+  const connector = keyscribe({
+    kind: 'pi-roam', name: 'Pi Roam', version: '', home: pi.home, features, senderOf, port: pi.port,
+    list: (): Summary[] => [...chats].map(([id, chat]) => ({ id, title: chat.name, named: true, cwd: '', busy: busy.has(id) })),
+    submit: async (id: Id, text: string, _images: Image[], requestId: string, stillWanted: () => boolean) => {
+      const chat = chats.get(String(id))
+      if (!chat) throw new Error('Pi Roam no longer has this conversation.')
+      return await pi.send(String(id), chat.main, text, requestId, stillWanted) ? requestId : null
     },
-    {
-      pid: process.pid,
-      now: () => Date.now(),
-      read: path => readFile(path, 'utf8'),
-      readBase64: async path => (await readFile(path)).toString('base64'),
-      after: (ms, fn) => {
-        const timer = setTimeout(fn, ms)
-        timer.unref()
-        return () => clearTimeout(timer)
-      },
-      post,
-      random: () => randomBytes(6).toString('hex'),
-      log: message => console.log(`${dictation.name}: ${message}`),
-      watch: watchFolder,
-    },
-    async () => config,
-  )
+  }, host, async () => config)
 
   function turn(session: string, events: readonly TurnEvent[]) {
     for (const event of events) {
@@ -143,12 +133,20 @@ function begin(runtime: ServerRuntime, config: Config) {
   }
 }
 
-async function asOwner<T>(host: Host, act: (owner: Root) => Promise<T>, context: Context = BACKGROUND_CONTEXT): Promise<T> {
+async function asOwner<T>(host: ServerRuntime['host'], act: (owner: Root) => Promise<T>, context: Context = BACKGROUND_CONTEXT): Promise<T> {
   return host.root(async root => {
     const { person, name } = await (await root.get(People, {})).owner({}, root)
     return host.root(act, root, { principal: { kind: 'person', person, name } })
   }, context)
 }
+
+const sendAsOwner = (runtime: ServerRuntime): Send => (session, main, text, requestId, stillWanted) => asOwner(runtime.host, async owner => {
+  const conversation = withTicks(await owner.get(AgentConversation, { session: session as SessionId, conversation: main as SessionSummary['main'] }), 'send')
+  if (!conversation) throw new Error('Pi Roam does not let its owner write in this conversation.')
+  if (!stillWanted()) return false
+  await conversation.submit({ parts: [text], whenBusy: 'steer', requestId }, owner)
+  return true
+})
 
 type Serving = ReturnType<typeof begin>
 
@@ -156,7 +154,6 @@ async function followChats(runtime: ServerRuntime, serving: Serving, ctx: Contex
   await runtime.host.root(async root => {
     const list = await root.get(SelectionList, { screen: Chats.name, selection: Chats.name, workspace: PI_WORKSPACE })
     const followed = await list.list.watch(root)
-    const places = new Map<string, string>()
     let reading = Promise.resolve()
     const read = async () => {
       const { rows, moreAfter } = followed.value
@@ -165,12 +162,13 @@ async function followChats(runtime: ServerRuntime, serving: Serving, ctx: Contex
         return
       }
       const seen = new Set<string>()
+      const places = new Map<string, string>()
       for (const row of rows) {
         const id = String(row.row)
         const summary = row.summary as SessionSummary | null
         seen.add(id)
-        if (!places.has(row.parent)) places.set(row.parent, await nameOf(row.parent, root))
-        serving.chats.set(id, { name: row.name, place: row.parent, placeName: places.get(row.parent), touchedAt: row.touchedAt, main: summary?.main ?? '1' })
+        if (!places.has(row.parent)) places.set(row.parent, await projectName(row.parent, root))
+        serving.chats.set(id, { name: row.name, place: places.get(row.parent) ?? '', touchedAt: row.touchedAt, main: summary?.main ?? '1' })
       }
       for (const id of [...serving.chats.keys()]) if (!seen.has(id)) serving.chats.delete(id)
       serving.changed()
@@ -186,9 +184,14 @@ async function followChats(runtime: ServerRuntime, serving: Serving, ctx: Contex
   }, ctx)
 }
 
-async function nameOf(workspace: WorkspaceId, root: Root): Promise<string> {
+async function projectName(workspace: WorkspaceId, root: Root): Promise<string> {
   const place = await root.get(Workspace, { workspace })
-  return place.info.value.name
+  try {
+    const { name, parent } = place.info.value
+    return parent === null ? '' : name
+  } finally {
+    place.release()
+  }
 }
 
 export function waitingOf(row: { type: string; description: string; input: unknown }): Waiting {
@@ -280,7 +283,7 @@ export default defineFacet((host, self) => {
             if (!serving) return { kind: 'error', status: 503 }
             const { op, within, window } = await asked.json() as { op?: unknown; within?: unknown; window?: unknown }
             if (op === 'list') return { kind: 'json', value: { result: [...serving.chats].map(([id, chat]) => ({
-              id, title: chat.name, place: chat.placeName ?? '', activeAt: Math.floor(chat.touchedAt / 1000) })) } }
+              id, title: chat.name, place: chat.place, activeAt: Math.floor(chat.touchedAt / 1000) })) } }
             if (op !== 'read') return { kind: 'error', status: 400 }
             const answer = await serving.connector.readFront(readWithin(within), ctx.abortSignal, typeof window === 'string' ? window.slice(0, 64) : undefined)
             const result = answer === 'declined' ? { read: false, declined: true } : answer === null ? { read: false }
@@ -291,7 +294,7 @@ export default defineFacet((host, self) => {
       },
     })
     bridge.onLive(async ctx => {
-      const serving = begin(runtime.value, settings)
+      const serving = begin({ home: runtime.value.dataDir, port: () => runtime.value.listening()?.port, send: sendAsOwner(runtime.value) }, settings)
       current = serving
       const failed = (what: string) => (error: unknown) => { if (!ctx.abortSignal?.aborted) reportError(`${dictation.name}: ${what}`, error, ctx) }
       void followChats(runtime.value, serving, ctx).catch(failed('the chats could not be followed'))

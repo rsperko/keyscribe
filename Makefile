@@ -2,7 +2,7 @@
 # The scripts under ./ and scripts/ stay the implementation; this just makes them
 # discoverable and gives a uniform interface. Full detail: BUILD.md.
 .DEFAULT_GOAL := help
-.PHONY: help build run release publish ship cask test test-kit test-kit-asan test-release-tools test-connector test-pi-connector test-omp-connector test-copilot-connector test-bb-plugin test-stream-deck-example stream-deck-plugin check-bb-sdk check-upstream test-ultimate-connector test-ultimate-live test-ultimate-page-smoke test-agents test-codex-connector check-deps check-catalog-contract check check-min-xcode capture-probe fix-deps preflight preflight-pre setup reset-permissions verify icon clean patch minor major beta cheatsheet test-cheatsheet voice-kit publish-voice-kit test-voice-kit voice-replay voice-soak
+.PHONY: help build run release publish ship cask test test-kit test-kit-asan test-release-tools test-connector test-pi-connector test-omp-connector test-copilot-connector test-bb-plugin test-stream-deck-example stream-deck-plugin check-bb-sdk check-upstream test-ultimate-connector test-roam-plugin test-roam-live test-ultimate-live test-ultimate-page-smoke test-agents test-codex-connector check-deps check-catalog-contract check check-min-xcode capture-probe fix-deps preflight preflight-pre setup reset-permissions verify icon clean patch minor major beta cheatsheet test-cheatsheet voice-kit publish-voice-kit test-voice-kit voice-replay voice-soak
 
 help: ## List available targets
 	@grep -hE '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | \
@@ -102,6 +102,13 @@ check-upstream: ## Check the Ultimate extension and bb plugin against the hosts'
 
 test-ultimate-connector: ## Run the Ultimate connector's behavior tests (needs Node 22.18 or later; never needed to build)
 	./scripts/test-ultimate-connector.sh
+
+test-roam-plugin: ## Run the Pi Roam plugin's behavior tests (needs Node 22.18 or later; never needed to build)
+	./scripts/test-roam-plugin.sh
+
+test-roam-live: ## Drive a scratch Pi Roam through the plugin with a scripted model, then its page in headless Chrome (PI_ROAM_BIN=<pi-roam>; no account, no screen; ROAM_PLUGINS=<folder> adds plugins such as Ultimate's)
+	timeout 600 node Tests/RoamPlugin/e2e/live.ts
+	timeout 400 node Tests/RoamPlugin/e2e/page.ts
 
 test-ultimate-live: ## Drive a real headless Ultimate through the connector (ULTIMATE_CLONE=<clone>, ULTIMATE_NODE=<node 26>; spends a few cents of the model ULTIMATE_MODEL names)
 	timeout 600 "$${ULTIMATE_NODE:-node}" Tests/UltimateConnector/e2e/live.ts

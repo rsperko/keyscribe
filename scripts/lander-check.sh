@@ -22,13 +22,13 @@ else
         *) swift=true ;;
       esac
       case "$path" in
-        Sources/KeyScribe/Resources/UltimateConnector/*|Sources/KeyScribe/Resources/PageConnector/*|Tests/UltimateConnector/*|Tests/AgentConformance/*|scripts/test-ultimate-connector.sh|scripts/lander-check.sh|Makefile)
+        Sources/KeyScribe/Resources/UltimateConnector/*|Sources/KeyScribe/Resources/PageConnector/*|Sources/KeyScribe/Resources/RoamPlugin/*|Tests/UltimateConnector/*|Tests/RoamPlugin/*|Tests/AgentConformance/*|scripts/test-ultimate-connector.sh|scripts/test-roam-plugin.sh|scripts/lander-check.sh|Makefile)
           connector=true
           ;;
       esac
     done < "$paths"
     if $connector; then
-      reason='Ultimate connector inputs changed (outside the Swift skip list)'
+      reason='page connector inputs changed (outside the Swift skip list)'
     elif ! $swift; then
       reason='no changes outside the Swift skip list'
     fi
@@ -41,7 +41,7 @@ fi
 
 checks=()
 if $swift; then checks+=(test); fi
-if $connector; then checks+=(test-ultimate-connector); fi
+if $connector; then checks+=(test-ultimate-connector test-roam-plugin); fi
 
 if [ "${#checks[@]}" -eq 0 ]; then
   printf 'lander-check: skipping both suites (%s)\n' "$reason"

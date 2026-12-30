@@ -8,18 +8,22 @@ export const roamModel = "mock-1"
 
 const textOf = (message?: ModelMessage) => (typeof message?.content === "string" ? message.content : message?.content?.map((part) => part.text ?? "").join("\n") ?? "")
 
-const askInScript = `const it = await tools.pi__things__workspace__ask({ question: "Which color do you want?", choices: ["red", "blue"], why: "To paint the door." }); return "asked"`
+const askInScript = (open: boolean) =>
+  `await tools.pi__things__workspace__ask({ question: "Which color do you want?", ${open ? "" : `choices: ["red", "blue"], `}why: "To paint the door." }); return "asked"`
 
 export function scriptedRoamReply(messages: ModelMessage[], tools: string[]): Reply {
   const prompt = textOf(messages.findLast((message) => message.role === "user"))
   if (messages.at(-1)?.role !== "tool") {
     const command = /run (?:the command )?`([^`]+)`/i.exec(prompt)?.[1]
     if (command) return { text: "I will run the command.", tool: { name: "bash", args: { command } } }
-    if (/\bask (?:me|the user) a question\b/i.test(prompt)) {
+    const asked = /\bask (?:me|the user) an? (open )?question\b/i.exec(prompt)
+    if (asked) {
+      const open = asked[1] !== undefined
       return tools.includes("ask")
         ? { text: "I have a question.", tool: { name: "ask", args: { text: "The door needs paint.",
-          questions: [{ kind: "choice", text: "Which color do you want?", options: [{ label: "red" }, { label: "blue" }] }] } } }
-        : { text: "I have a question.", tool: { name: "codemode", args: { code: askInScript } } }
+          questions: [open ? { kind: "text", text: "Which color do you want?" }
+            : { kind: "choice", text: "Which color do you want?", options: [{ label: "red" }, { label: "blue" }] }] } } }
+        : { text: "I have a question.", tool: { name: "codemode", args: { code: askInScript(open) } } }
     }
     if (/\bgive me a to-do\b/i.test(prompt) && tools.includes("ask_to_do")) {
       return { text: "Something for you.", tool: { name: "ask_to_do", args: { title: "Water the plants", why: "They are dry." } } }

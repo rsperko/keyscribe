@@ -278,6 +278,8 @@ export function shownIds(ids: unknown): Id[] {
   return Array.isArray(ids) ? [...new Set(ids.filter(isId))].slice(0, shownLimit) : []
 }
 
+const numbered = (ids: Id[]) => ids.filter((id) => typeof id === "number")
+
 export function automatedBrowser(browser: { webdriver?: boolean; userAgent: string }): boolean {
   return browser.webdriver === true || /HeadlessChrome\//.test(browser.userAgent)
 }
@@ -1109,7 +1111,7 @@ export function keyscribe(agent: Agent, host: Host, loadConfig: () => Promise<Co
       ...(disconnected !== null ? { disconnected: sessionOf(disconnected) } : {}),
       ...(away.length ? { away } : {}),
       ...(typeof wantedSeq === "number" ? { seq: wantedSeq } : {}),
-      ...(wantedChoices.length ? { choices: wantedChoices } : {}),
+      ...(numbered(wantedChoices).length ? { choices: numbered(wantedChoices) } : {}),
       session: sessionOf(via), on: target !== null, draft, instance: instanceOf(via), connection,
       visible: shownNow.map(sessionOf),
     }
@@ -1225,7 +1227,7 @@ export function keyscribe(agent: Agent, host: Host, loadConfig: () => Promise<Co
       asked.answer({ focused, conversation: shown.target, ...(shown.newConversation ? { newConversation: true } : {}),
         ...(shown.pageConversation ? { pageConversation: shown.pageConversation } : {}), ...(shown.problem ? { problem: shown.problem } : {}),
         ...(shown.disconnected !== null ? { disconnected: shown.disconnected } : {}),
-        ...(typeof report.seq === "number" ? { seq: report.seq } : {}), ...(choices.length ? { choices } : {}) })
+        ...(typeof report.seq === "number" ? { seq: report.seq } : {}), ...(numbered(choices).length ? { choices: numbered(choices) } : {}) })
     }
     return true
   }
