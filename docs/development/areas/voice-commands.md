@@ -799,7 +799,9 @@ connectors) delivers dictated text to another program, so every rule above appli
   against the folder, with the page facet that checkout loads;
   `make test-ultimate-page-smoke` loads the page in headless Chrome and checks what its page half reports
   (conversation, switching, draft, a dialog, leaving and reloading), and `make check-upstream` runs both against
-  Ultimate's newest main, with bb's newest SDK. Current files are not proof the extension runs: Settings reads
+  the newest commit of Ultimate's `durable` branch, with bb's newest SDK. The extension is for the app on that branch
+  (`npx ultimate@1`), not for Ultimate for Pi Roam, which will take over that repository's `main`.
+  Current files are not proof the extension runs: Settings reads
   an installed extension as not working when an Ultimate project under that user folder has been running past
   a startup grace and the extension's `list` action does not answer, which covers
   the server half only. The page half is judged where it matters, at a take: a project page verified in front

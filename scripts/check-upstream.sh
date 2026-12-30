@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Checks the agent extensions against the hosts' latest upstream: moves a cached Ultimate checkout to the newest
-# main of ULTIMATE_REPO, installs it and runs the Ultimate connector tests with its own extension checker and the
-# headless page smoke check, then
+# commit of ULTIMATE_REPO's durable branch, installs it and runs the Ultimate connector tests with its own
+# extension checker and the headless page smoke check, then
 # type-checks the bb plugin against bb's latest published SDK. Prints the Ultimate commit and the bb SDK version it
 # checked. Needs network access, git, npm, and for Ultimate a Node that its package.json accepts (ULTIMATE_NODE)
 # with pnpm beside it.
@@ -19,10 +19,10 @@ fi
 
 mkdir -p "$CACHE"
 if [ ! -d "$CLONE/.git" ]; then
-  timeout 300 git clone --quiet "$REPO" "$CLONE"
+  timeout 300 git clone --quiet --branch durable "$REPO" "$CLONE"
 fi
-timeout 300 git -C "$CLONE" fetch --quiet origin main
-git -C "$CLONE" checkout --quiet --detach --force origin/main
+timeout 300 git -C "$CLONE" fetch --quiet origin durable
+git -C "$CLONE" checkout --quiet --detach --force origin/durable
 git -C "$CLONE" clean --quiet -fdx -e node_modules
 (cd "$CLONE" && PATH="$(dirname "$ULTIMATE_NODE"):$PATH" timeout 600 pnpm install --frozen-lockfile --silent)
 echo "check-upstream: Ultimate $(git -C "$CLONE" log -1 --format='%h %cs %s')"
