@@ -101,7 +101,7 @@ struct PasteboardReaderTests {
 
     static let helper = Bundle(for: BundleMarker.self).bundleURL.deletingLastPathComponent().appendingPathComponent("KeyScribe")
 
-    private func read(_ pb: NSPasteboard, within seconds: Double = 5) async -> TextInserter.PasteboardSnapshot? {
+    private func read(_ pb: NSPasteboard, within seconds: Double = UnhurriedClipboard.limitSeconds) async -> TextInserter.PasteboardSnapshot? {
         await TextInserter.PasteboardSnapshot.read(
             from: pb, deadline: .now.advanced(by: .seconds(seconds)), helper: Self.helper)
     }
@@ -266,7 +266,7 @@ struct PasteboardReaderTests {
         #expect(snapshot == nil)
     }
 
-    @Test func aHelperThatCannotStartReadsInThisProcess() async {
+    @Test(.unhurriedClipboard) func aHelperThatCannotStartReadsInThisProcess() async {
         let binaryType = NSPasteboard.PasteboardType("com.keyscribe.test.binary")
         let pb = pasteboard {
             let item = NSPasteboardItem()
