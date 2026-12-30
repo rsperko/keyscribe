@@ -434,9 +434,10 @@ struct UltimateHostTests {
     }
 
     @Test func theConnectorsSessionKeyNamesTheSameConversationTheScanLists() {
-        #expect(UltimateHost.location(of: AgentSessionID.native(session("53"))) == location("53"))
-        #expect(UltimateHost.location(of: session("53")) == nil)
-        #expect(UltimateHost.location(of: "x@" + Self.home) == nil)
+        let host = host(Front())
+        #expect(host.location(of: AgentSessionID.native(session("53"))) == location("53"))
+        #expect(host.location(of: session("53")) == nil)
+        #expect(host.location(of: "x@" + Self.home) == nil)
     }
 
     @Test func aConversationIsInFrontOnlyWhileAWindowShowingItsProjectsPageIsFrontmost() async {

@@ -1,11 +1,11 @@
 import assert from "node:assert/strict"
 import { spawn, execFileSync } from "node:child_process"
 import { createServer } from "node:http"
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs"
 import { createRequire } from "node:module"
 import { tmpdir } from "node:os"
-import { dirname, join, resolve } from "node:path"
-import { fileURLToPath } from "node:url"
+import { join, resolve } from "node:path"
+import { layOutPageConnector } from "../../AgentConformance/lib/layout.ts"
 
 const clone = process.env.ULTIMATE_CLONE
 const node = process.env.ULTIMATE_NODE ?? process.execPath
@@ -16,7 +16,6 @@ if (!clone || !existsSync(join(clone, "bin/ultimate.ts"))) {
 }
 const { chromium } = createRequire(join(resolve(clone), "package.json"))("playwright-core")
 
-const sources = join(dirname(fileURLToPath(import.meta.url)), "../../../Sources/KeyScribe/Resources/UltimateConnector")
 const root = realpathSync(mkdtempSync(join(tmpdir(), "ks-ultimate-smoke-")))
 const user = join(root, "user")
 const setup = join(user, ".ultimate")
@@ -34,7 +33,7 @@ writeFileSync(join(setup, "trust.json"), JSON.stringify({ [project]: true }))
 const socketPath = join(bridge, "bridge.sock")
 writeFileSync(join(bridge, "token"), "smoke-token\n")
 writeFileSync(join(bridge, "ready.json"), JSON.stringify({ launch: "smoke", protocol: 3 }))
-for (const name of readdirSync(sources)) copyFileSync(join(sources, name), join(extension, name))
+layOutPageConnector("UltimateConnector", extension)
 writeFileSync(join(extension, "keyscribe.json"), JSON.stringify({
   protocol: 3, socketPath, tokenPath: join(bridge, "token"), readyPath: join(bridge, "ready.json"), installation: "smoke",
   setup, version: "smoke", appName: "KeyScribe", plugin: "keyscribe",

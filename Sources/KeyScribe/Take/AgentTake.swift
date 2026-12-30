@@ -990,10 +990,14 @@ final class AgentTake {
                             outcome: .failed, heard: heard, body: body, transformed: nil, recorded: shown, facts: facts)
                 return
             }
-            let shown = line(reason, retry, reachable(snapshot, agents, for: retry))
+            let meantId = AgentRecipient.conversation(
+                address, focused: inFront, rows: snapshot.rows, names: snapshot.addressable, shared: snapshot.sharedNames,
+                closeness: { agents.closeness(of: $0, onScreen: onScreen) }).recipient
+            let opens = meantId.map { !agents.neverOpens($0) } ?? true
+            let shown = line(reason, retry, reachable(snapshot, agents, for: retry), opens)
             finishAgent(state: .error(message: AgentOutput.kept(shown, body: body), action: Self.askAction(reason, mode: mode), heard: HeardExcerpt(heard: body)),
                         outcome: .failed, heard: heard, body: body, transformed: nil,
-                        recorded: line(reason, nil, [:]), facts: facts)
+                        recorded: line(reason, nil, [:], opens), facts: facts)
         case .deliver(let id, let body, _):
             host.noteAgentDestination(id, facts: facts)
             await host.rewriteAndDeliver(
@@ -1230,7 +1234,7 @@ final class AgentTake {
         let line = AgentStatusAnswer.status(
             handle: handle, state: now.conversation.state, connected: connected, current: current, prompt: now.prompt,
             description: description)
-        let shown = [line, AgentStatusAnswer.hint(handle: handle, state: now.conversation.state, connected: connected, current: current)]
+        let shown = [line, agents.neverOpens(id) ? nil : AgentStatusAnswer.hint(handle: handle, state: now.conversation.state, connected: connected, current: current)]
             .compactMap { $0 }.joined(separator: " ")
         answered(line, shown: shown, conversation: id, handle: handle, summary: "Checked \(handle)", heard: heard, facts: facts,
                  whileTrue: {
@@ -1352,7 +1356,7 @@ final class AgentTake {
             receipt = sent == .sent(handle) && (cause == .joinedDraft || cause == .joinedDraftMidTurn) ? .sentWithDraft(handle) : sent
         }
         note(receipt, for: id, agent: runningAgent(of: id), request: request)
-        finishAgent(state: AgentOutput.receiptState(receipt, mode: mode.name, heard: text, settingsMode: mode.id, conversation: id, clipboard: clipboard),
+        finishAgent(state: AgentOutput.receiptState(receipt, mode: mode.name, heard: text, settingsMode: mode.id, conversation: id, clipboard: clipboard, opens: !agents.neverOpens(id)),
                     outcome: AgentOutput.dictationOutcome(receipt),
                     heard: heard, body: text, transformed: transformed, transitioned: true,
                     summary: AgentOutput.receiptSummary(receipt, clipboard: clipboard),
@@ -1408,6 +1412,7 @@ final class AgentTake {
         let disconnected = Set(snapshot.disconnected.values)
         return agents.names.filter {
             frozen.contains($0.value) && listed.contains($0.value) && !disconnected.contains($0.value) && !agents.isExcluded($0.value)
+                && !(retry == .open && agents.neverOpens($0.value))
         }
     }
 

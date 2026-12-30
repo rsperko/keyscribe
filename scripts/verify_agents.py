@@ -109,6 +109,7 @@ def load_connector_checks(root):
 LIVE_PREREQUISITES = {
     "pi": {"commands": (("pi", "PI_BIN"),), "paths": (("Pi login folder", "PI_LOGIN_HOME", "~/.pi/agent", ""),)},
     "bb": {"paths": (("bb.app", "BB_APP", "/Applications/bb.app", ""),)},
+    "pi-roam": {"commands": (("pi-roam", "PI_ROAM_BIN"),)},
     "ultimate": {"commands": (("ultimate", "ULTIMATE_BIN"),)},
     "claude": {"login": "claude", "commands": (("claude", "CLAUDE_BIN"),)},
     "omp": {"commands": (("omp", "OMP_BIN"),), "paths": (("omp login folder", "OMP_LOGIN_HOME", "~/.omp/agent", ""),)},

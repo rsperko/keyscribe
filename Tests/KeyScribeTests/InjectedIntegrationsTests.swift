@@ -158,14 +158,14 @@ struct InjectedIntegrationsTests {
         let surfaces = ConnectorSurfaces(environmentKeys: [])
         let builtIn = AgentIntegrations.builtIn
         #expect(builtIn.discoveries(setups: setups, processes: processes).map(\.kind.id) == ["claude", "pi", "omp", "copilot"])
-        #expect(builtIn.connectors(agentsDir: dir, pluginName: "p", surfaces: surfaces).map(\.kind.id) == ["claude", "pi", "omp", "copilot", "bb", "codex", "ultimate"])
+        #expect(builtIn.connectors(agentsDir: dir, pluginName: "p", surfaces: surfaces).map(\.kind.id) == ["claude", "pi", "omp", "copilot", "bb", "codex", "pi-roam", "ultimate"])
         let fake = AgentKind(id: "fake", displayName: "Fake", connectorName: "Fake connector")
         var extended = builtIn
         extended.agents.append(AgentIntegration(
             kind: fake, discovery: { _, _ in AgentHubTests.FakeDiscovery(kind: fake) },
             connector: { AgentIntegration.pi.connector($0, $1, $2) }))
         #expect(extended.discoveries(setups: setups, processes: processes).map(\.kind.id) == ["claude", "pi", "omp", "copilot", "fake"])
-        #expect(extended.connectors(agentsDir: dir, pluginName: "p", surfaces: surfaces).count == 8)
+        #expect(extended.connectors(agentsDir: dir, pluginName: "p", surfaces: surfaces).count == 9)
     }
 
     @Test @MainActor func aHostWhoseIdAnotherAgentOrHostUsesIsRejectedBeforeAnythingStarts() throws {

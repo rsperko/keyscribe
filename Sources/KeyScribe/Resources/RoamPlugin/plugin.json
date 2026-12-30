@@ -1,0 +1,8 @@
+{
+  "$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
+  "name": "keyscribe.dictation",
+  "version": "0.1.0",
+  "title": "KeyScribe",
+  "description": "Connects Pi Roam to the dictation app on this Mac, so you can talk to your chats by voice and hear their replies.",
+  "requires": ["pi.sessions", "pi.transcript"]
+}

@@ -596,6 +596,12 @@ final class AgentHub {
         features(of: id).contains(AgentBridgeFeature.front.rawValue)
     }
 
+    func neverOpens(_ id: String) -> Bool {
+        guard let conversation = directory.conversations.first(where: { $0.id == id }), conversation.pid == nil,
+              let (source, _) = host(of: conversation) else { return false }
+        return !source.host.opensConversations
+    }
+
     func opensConversation(_ id: String) async -> Bool {
         guard let conversation = directory.conversations.first(where: { $0.id == id }) else { return false }
         if let (source, _) = host(of: conversation), source.host.opensConversations { return true }

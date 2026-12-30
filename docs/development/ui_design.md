@@ -486,7 +486,8 @@ deliberate name for one conversation beats a place that can hold several. The sa
 other places a conversation can run in, closest first: a tmux window the user renamed and a tmux session
 the user named (only while tmux shows its status line, and a window name only while tmux does not let
 programs rename windows), a Zellij tab the user renamed (a Zellij pane title follows the program's own
-title, so it is not a name), a bb thread's title as bb shows it, a Codex conversation's title, a user-set OpenCode title, an Ultimate
+title, so it is not a name), a bb thread's title as bb shows it, a Codex conversation's title, a user-set OpenCode title, a Pi Roam
+conversation's sidebar name, an Ultimate
 standing agent's handle or a title the user gave an Ultimate conversation (never one Ultimate generated; an untitled
 Ultimate branch is called `ultimate` and the number Ultimate shows, `ultimate 61` for #61, which stays one of its
 other names once it has a title, and a number after `ultimate` that names no listed conversation holds; its current sidebar title
@@ -800,7 +801,7 @@ question (ends in “?”), since bb titles an approval with its reason; else a 
 service (the HUD says “Checking docs…” while it waits), else the state (“waiting for approval”), which for an
 open prompt follows its kind: a confirm is waiting for approval, a select, input or editor waiting for an answer,
 anything else “a dialog is open”. The HUD adds
-“Say “open docs” to see it”; speech leaves it out. A working conversation is “working. No pending input
+“Say “open docs” to see it”, unless the app cannot open that conversation; speech leaves it out. A working conversation is “working. No pending input
 request is reported.” and an idle one “idle. No pending input request is reported.”, never that it needs
 nothing. One that is not connected is “not connected. Its current status is unavailable.” with what it was last
 seen, and one whose state was carried over because its agent's session list could not be read is
@@ -989,7 +990,8 @@ running, the take goes into that turn when the agent takes messages during a tur
 finishes”), unless that conversation is the one in front and its connector can enter it for the user, below.
 When the conversation is waiting on the user instead (an approval, a question, or a dialog), the take still
 waits for the turn, and the receipt says what it waits on, how to respond, and what happens to the message
-(“Waiting for approval. Say “open docs” to respond; this message stays queued”). An open dialog whose prompt
+(“Waiting for approval. Say “open docs” to respond; this message stays queued”, or “Respond there; …” for a
+conversation KeyScribe cannot open, such as one in Pi Roam, which is never offered “open” or **Show Conversation**). An open dialog whose prompt
 reports its kind is named by it: a confirm reads as an approval, a select, input or editor as a question, and
 anything else as a dialog. It is named the same way in the receipt, the
 spoken notice, the conversation list and a status check, its "last seen" included.

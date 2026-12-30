@@ -50,6 +50,11 @@ struct AgentAskLineTests {
                 == "\u{201C}cos\u{201D} could be \u{201C}cos claude\u{201D} or \u{201C}cos pi\u{201D}. Name the panes in herdr to tell them apart.")
     }
 
+    @Test func aNameAloneOffersOpenOnlyWhenThatConversationCanBeOpened() {
+        #expect(AgentOutput.askLine(.nameOnly("backend")).contains("open backend"))
+        #expect(!AgentOutput.askLine(.nameOnly("backend"), opens: false).contains("open"))
+    }
+
     @Test func aConversationSaidAloneAsksForTheInstructionAndNeverTeachesSelect() {
         let line = AgentOutput.askLine(.nameOnly("backend"), retry: .tell, names: names)
         #expect(line == "Only a name was heard: \u{201C}backend\u{201D}. Nothing sent. Say your instruction after \u{201C}backend\u{201D}, or \u{201C}open backend\u{201D} to bring it forward.")

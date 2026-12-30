@@ -8,14 +8,16 @@ import { readFile } from 'node:fs/promises'
 import { request } from 'node:http'
 import { basename, dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { appNameOf, keyscribe, namedByUser, readAloudReply, readAloudToolName, readWithin, shownIds, traceLimit, waitingFor } from './keyscribe.ts'
-import type { Config, Exchange, Image, PageReport, PageView, Response, Summary, Waiting } from './keyscribe.ts'
+import { appNameOf, keyscribe, namedByUser, readAloudReply, readAloudToolName, readWithin, shownIds, traceLimit, waitingFor } from '../PageConnector/keyscribe.ts'
+import type { Config, Exchange, Id, Image, PageReport, PageView, Response, Summary, Waiting } from '../PageConnector/keyscribe.ts'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const name = basename(here)
 const responseLimit = 512 * 1024
 const listSettles = 1000
 const root = 1
+const userInput = 'pi.user'
+const features = ['readiness', 'notify', 'images', 'check', 'checkOnReturn', 'steer', 'merge', 'promptDigest', 'shown', 'label', 'start']
 const standing = 'agent'
 const roles = new Set(['coordinator', 'side-chat'])
 const freshFor = 30_000
@@ -146,6 +148,13 @@ function settings(): Config | null {
   }
 }
 
+export function senderOf(kind: string): string | null | undefined {
+  if (kind === userInput) return undefined
+  if (kind.startsWith('board.')) return 'agent'
+  if (kind === 'automations.fired') return 'schedule'
+  return null
+}
+
 function textOf(content: unknown): string {
   if (typeof content === 'string') return content
   if (!Array.isArray(content)) return ''
@@ -197,7 +206,7 @@ export function concludedIn(ui: unknown): Set<number> {
 
 export function verifiesShown(host: Pick<Host, 'conversations'>, report: PageReport, fresh: Conversation[]): boolean {
   const shown = report.conversation
-  return report.focused && !report.problem && shown !== null
+  return report.focused && !report.problem && typeof shown === 'number'
     && !host.conversations().some(c => c.id === shown) && !fresh.some(c => c.id === shown)
 }
 
@@ -247,7 +256,7 @@ function start(host: Host, config: Config) {
     }))
   }
 
-  async function submit(id: number, text: string, images: Image[], requestId: string, stillWanted: () => boolean): Promise<number | null> {
+  async function submit(id: Id, text: string, images: Image[], requestId: string, stillWanted: () => boolean): Promise<number | null> {
     const conversation = await harness.conversation(id as ConversationId, context)
     if (!conversation) throw new Error('Ultimate no longer has this conversation.')
     if (!stillWanted()) return null
@@ -270,8 +279,8 @@ function start(host: Host, config: Config) {
   }
 
   const connector = keyscribe(
-    { version: '', home: realpathSync(host.home), list, submit,
-      unavailable: id => unlistedReason(host.conversations().find(c => c.id === id) ?? { id }) },
+    { kind: 'ultimate', name: 'Ultimate', version: '', home: realpathSync(host.home), features, list, senderOf, submit,
+      unavailable: id => unlistedReason(host.conversations().find(c => c.id === id) ?? { id: id as number }) },
     {
       pid: process.pid,
       now,
@@ -406,7 +415,7 @@ function start(host: Host, config: Config) {
     connector,
     list: rows,
     page: async (report: PageReport) => {
-      if (verifiesShown(host, report, stillFresh()) && report.conversation !== null) await rememberFresh(report.conversation)
+      if (verifiesShown(host, report, stillFresh()) && typeof report.conversation === 'number') await rememberFresh(report.conversation)
       return connector.page(report)
     },
     started: async (id: string, page: string, result: { sent: boolean; withDraft?: boolean; reason?: string; detail?: string; conversation?: number }) => {
@@ -463,6 +472,7 @@ export async function askNext(serving: Serving | null, value: unknown, signal?: 
   return { ask, labels: serving.connector.labels(labelsOf) }
 }
 
+const numbers = (ids: unknown) => Array.isArray(ids) ? ids.filter(id => typeof id === 'number') : []
 const viewWord = (value: unknown) => typeof value === 'string' ? value.toLowerCase().replace(/[^a-z0-9-]/g, '').slice(0, 32) : ''
 
 export function pageViewOf(value: unknown): { view: PageView } | undefined {
@@ -484,8 +494,8 @@ function pageReport(value: unknown): PageReport {
     ...(typeof parent === 'number' ? { parent } : {}),
     ...(typeof pageConversation === 'number' ? { pageConversation } : {}),
     ...(typeof problem === 'string' ? { problem: problem.slice(0, 300) } : {}),
-    shown: shownIds(labelsOf),
-    ...(Array.isArray(choices) ? { choices: shownIds(choices) } : {}),
+    shown: shownIds(numbers(labelsOf)),
+    ...(Array.isArray(choices) ? { choices: shownIds(numbers(choices)) } : {}),
     ...(typeof read === 'string' ? { read: read.slice(0, 64) } : {}),
     ...(reads === true ? { reads: true } : {}),
     ...(pageViewOf(view) ?? {}),

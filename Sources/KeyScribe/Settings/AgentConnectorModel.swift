@@ -23,6 +23,7 @@ struct AgentConnectorCopy: Sendable {
     var setupTitle = "Connector"
     var purpose: String?
     var installNote: String?
+    var connectDetails: [String]?
     var undoOnUninstallLabel = ""
     var undoOnUninstallNote = ""
     var folderNoun = "configuration folder"

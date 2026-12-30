@@ -11,14 +11,22 @@ export type Host = {
   log: (message: string) => void
   watch?: (folder: string, changed: () => void, broken: () => void) => (() => void) | null
 }
-export type Summary = { id: number; title?: string; named: boolean; cwd: string; busy: boolean }
+export type Id = number | string
+export type Summary = { id: Id; title?: string; named: boolean; cwd: string; busy: boolean }
 export type Image = { data: string; mimeType: string }
-export type Ultimate = {
+export class Unanswered extends Error {}
+
+export type Agent = {
+  kind: string
+  name: string
   version: string
   home: string
-  list: () => Summary[]
-  unavailable?: (id: number) => string | undefined
-  submit: (id: number, text: string, images: Image[], requestId: string, stillWanted: () => boolean) => Promise<number | null>
+  port?(): number | undefined
+  features: string[]
+  list(): Summary[]
+  senderOf(kind: string): string | null | undefined
+  unavailable?(id: Id): string | undefined
+  submit(id: Id, text: string, images: Image[], requestId: string, stillWanted: () => boolean): Promise<Id | null>
 }
 export type Waiting = { kind?: string; title?: string; detail?: string }
 export type ReadAloud = boolean | "quiet" | null
@@ -26,14 +34,14 @@ export type PageReport = {
   page: string
   seq?: number
   focused: boolean
-  conversation: number | null
+  conversation: Id | null
   draft: boolean
   newConversation?: boolean
-  parent?: number
-  pageConversation?: number | null
+  parent?: Id
+  pageConversation?: Id | null
   problem?: string
-  shown?: number[]
-  choices?: number[]
+  shown?: Id[]
+  choices?: Id[]
   read?: string
   reads?: boolean
   view?: PageView
@@ -41,12 +49,12 @@ export type PageReport = {
 export type PageView = { hasFocus: boolean; visibility: string; active?: string; role?: string }
 export type Unfocused = { unfocused: true; view: PageView }
 export type ReadAnswer = {
-  focused: boolean; conversation: number | null; newConversation?: boolean; pageConversation?: string; problem?: string; disconnected?: number
-  seq?: number; choices?: number[]
+  focused: boolean; conversation: Id | null; newConversation?: boolean; pageConversation?: string; problem?: string; disconnected?: Id
+  seq?: number; choices?: Id[]
 }
-export type ComposeAsk = { id: string; kind?: "start" | "read"; conversation: number; text: string }
+export type ComposeAsk = { id: string; kind?: "start" | "read"; conversation: Id; text: string }
 export type Watch = { asking?: boolean; labelsOf?: unknown; labels?: unknown }
-type Waiter = { answer: (ask: ComposeAsk | null) => void; asking: boolean; ids: number[]; known: string }
+type Waiter = { answer: (ask: ComposeAsk | null) => void; asking: boolean; ids: Id[]; known: string }
 export type StartResult = { sent: boolean; withDraft?: boolean; reason?: string; detail?: string }
 export type Config = {
   protocol: number
@@ -60,7 +68,7 @@ export type Config = {
   plugin?: string
 }
 
-type Turn = { id: string; input?: { entry: number; from?: string; prompt?: string } }
+type Turn = { id: string; input?: { entry: Id; from?: string; prompt?: string } }
 type Member = {
   helloed: boolean
   greeting: boolean
@@ -68,7 +76,6 @@ type Member = {
   retryAt?: number
   resay: boolean
   quiet: boolean
-  unsaid: boolean
   busy: boolean
   title?: string
   label?: string
@@ -82,11 +89,11 @@ type Member = {
 }
 type Delivery = {
   id: string
-  conversation: number
+  conversation: Id
   prompt: string
   steer: boolean
-  submission: number | null
-  entry: number | null
+  submission: Id | null
+  entry: Id | null
   matched: boolean
   state: "holding" | "handed" | "seen" | "refused"
   reason?: string
@@ -95,7 +102,7 @@ type Delivery = {
   seenAt?: number
   withDraft?: boolean
 }
-type Placed = { conversation: number; turn: string; started: boolean }
+type Placed = { conversation: Id; turn: string; started: boolean }
 type Join = { ask: ComposeAsk; page: string; started: boolean; stop: () => void; draft: (text: string | null) => void; sent?: (ok: boolean) => void }
 type PendingStart = { ask: ComposeAsk; page: string; picked: boolean; stop: () => void; finish: (result: StartResult) => void }
 type Command = {
@@ -103,7 +110,6 @@ type Command = {
   expectedPrompts?: unknown
 }
 
-const features = ["readiness", "notify", "images", "check", "checkOnReturn", "steer", "merge", "promptDigest", "shown", "label", "start"]
 const labelLimit = 200
 const answerLimit = 8 * 1024
 const eventDeadline = 2000
@@ -129,7 +135,7 @@ const composeWait = 25000
 const waitingTitleLimit = 300
 const waitingDetailLimit = 1000
 const maxImages = 8
-const userInput = "pi.user"
+const idLimit = 200
 
 function boundedAnswer(text: string): string {
   const gap = "\n[…]\n"
@@ -141,13 +147,6 @@ function boundedAnswer(text: string): string {
     cut = text.slice(0, head) + gap + text.slice(text.length - Math.max(0, budget - head - gap.length))
   }
   return cut
-}
-
-export function senderOf(kind: string): string | null | undefined {
-  if (kind === userInput) return undefined
-  if (kind.startsWith("board.")) return "agent"
-  if (kind === "automations.fired") return "schedule"
-  return null
 }
 
 export function promptDigest(text: string): string {
@@ -201,7 +200,7 @@ export function waitingFor(text: string, questions: unknown): Waiting {
   return found
 }
 
-function key(conversation: number, instance: string): string {
+function key(conversation: Id, instance: string): string {
   return String(conversation).replace(/%/g, "%25").replace(/@/g, "%40") + "@" + instance
 }
 
@@ -209,8 +208,8 @@ function said(error: unknown): string {
   return (error instanceof Error ? error.message : String(error)).trim().slice(0, 500)
 }
 
-function failure(error: unknown): string {
-  return said(error) || "Ultimate refused the message."
+export function isId(value: unknown): value is Id {
+  return typeof value === "string" ? value !== "" && value.length <= idLimit : Number.isSafeInteger(value) && (value as number) > 0
 }
 
 function remember<K, V>(map: Map<K, V>, key: K, value: V) {
@@ -222,10 +221,10 @@ function remember<K, V>(map: Map<K, V>, key: K, value: V) {
   }
 }
 
-export type TypingTarget = { kind: "conversation"; id: number } | { kind: "newSideChat"; parent: number } | { kind: "none" }
+export type TypingTarget = { kind: "conversation"; id: Id } | { kind: "newSideChat"; parent: Id } | { kind: "none" }
 
 export function typingTarget(
-  editors: Array<{ id: number; active: boolean; sideMode?: boolean }>, blocked: boolean, elsewhere = false
+  editors: Array<{ id: Id; active: boolean; sideMode?: boolean }>, blocked: boolean, elsewhere = false
 ): TypingTarget {
   if (blocked || elsewhere) return { kind: "none" }
   const active = editors.filter(editor => editor.active)
@@ -245,22 +244,22 @@ export function typesText(element: {
   return element.isContentEditable === true || element.role === "textbox"
 }
 
-export function composerProblem(state: { blocked: boolean; elsewhere: boolean; editors: number; home: boolean }): string {
-  if (state.blocked) return "A dialog covers Ultimate’s composer."
-  if (state.elsewhere) return "The box with focus in Ultimate is not a conversation’s message box. "
+export function composerProblem(agent: string, state: { blocked: boolean; elsewhere: boolean; editors: number; home: boolean }): string {
+  if (state.blocked) return `A dialog covers ${agent}’s composer.`
+  if (state.elsewhere) return `The box with focus in ${agent} is not a conversation’s message box. `
     + (state.editors > 0 ? "Click in a message box, or say the conversation’s name." : "Open a conversation, or say its name.")
-  if (state.editors > 1) return severalComposers([])
-  if (!state.home) return "What Ultimate shows has no message box. Open a conversation, or say its name."
-  return "Ultimate’s composer is not ready."
+  if (state.editors > 1) return severalComposers(agent, [])
+  if (!state.home) return `What ${agent} shows has no message box. Open a conversation, or say its name.`
+  return `${agent}’s composer is not ready.`
 }
 
-export function severalComposers(names: string[]): string {
+export function severalComposers(agent: string, names: string[]): string {
   return names.length > 1
-    ? `Ultimate shows several message boxes (${names.join(", ")}). Click in the one to use, or say its name.`
-    : "Ultimate shows several message boxes. Click in the one to use."
+    ? `${agent} shows several message boxes (${names.join(", ")}). Click in the one to use, or say its name.`
+    : `${agent} shows several message boxes. Click in the one to use.`
 }
 
-export function typingConversation(editors: Array<{ id: number; active: boolean; sideMode?: boolean }>, blocked: boolean): number | null {
+export function typingConversation(editors: Array<{ id: Id; active: boolean; sideMode?: boolean }>, blocked: boolean): Id | null {
   const target = typingTarget(editors, blocked)
   return target.kind === "conversation" ? target.id : null
 }
@@ -276,9 +275,11 @@ export function readWithin(within: unknown): number {
   return typeof within === "number" && Number.isFinite(within) ? Math.min(Math.max(within, readDeadline), readLongest) : readDeadline
 }
 
-export function shownIds(ids: unknown): number[] {
-  return Array.isArray(ids) ? [...new Set(ids.filter((id): id is number => Number.isSafeInteger(id) && id > 0))].slice(0, shownLimit) : []
+export function shownIds(ids: unknown): Id[] {
+  return Array.isArray(ids) ? [...new Set(ids.filter(isId))].slice(0, shownLimit) : []
 }
+
+const numbered = (ids: Id[]) => ids.filter((id) => typeof id === "number")
 
 export function automatedBrowser(browser: { webdriver?: boolean; userAgent: string }): boolean {
   return browser.webdriver === true || /HeadlessChrome\//.test(browser.userAgent)
@@ -288,17 +289,17 @@ export function namedByUser(title: string | undefined, generatedTitle: string | 
   return title !== undefined && title !== generatedTitle
 }
 
-export function keyscribe(ultimate: Ultimate, host: Host, loadConfig: () => Promise<Config | null>) {
-  const connection = "ultimate-" + host.random()
-  const members = new Map<number, Member>()
+export function keyscribe(agent: Agent, host: Host, loadConfig: () => Promise<Config | null>) {
+  const connection = `${agent.kind}-` + host.random()
+  const members = new Map<Id, Member>()
   const deliveries = new Map<string, Delivery>()
-  const placements = new Map<number, number>()
-  const inputs = new Map<number, Placed>()
+  const placements = new Map<Id, Id>()
+  const inputs = new Map<Id, Placed>()
   const pages = new Map<string, {
-    conversation: number | null; draft: boolean; newConversation: boolean; parent?: number; pageConversation?: string
-    focused: boolean; focusedAt: number; seenAt: number; problem?: string; seq?: number; choices: number[]; reads: boolean; view?: PageView
+    conversation: Id | null; draft: boolean; newConversation: boolean; parent?: Id; pageConversation?: string
+    focused: boolean; focusedAt: number; seenAt: number; problem?: string; seq?: number; choices: Id[]; reads: boolean; view?: PageView
   }>()
-  const shownBy = new Map<string, { ids: number[]; until: number; seq?: number }>()
+  const shownBy = new Map<string, { ids: Id[]; until: number; seq?: number }>()
   const joins = new Map<string, Join>()
   const starts = new Map<string, PendingStart>()
   const waiters = new Map<string, Waiter>()
@@ -324,28 +325,28 @@ export function keyscribe(ultimate: Ultimate, host: Host, loadConfig: () => Prom
   let polling: { cancel: () => void } | null = null
   let focusings = 0
   let turns = 0
-  let wanted: number | null = null
+  let wanted: Id | null = null
   let wantedDraft = false
   let wantedNew = false
   let wantedPage: string | undefined
   let wantedProblem: string | undefined
-  let told: number | null | undefined
+  let told: Id | null | undefined
   let toldDraft = false
   let toldNew = false
   let toldPage: string | undefined
   let toldProblem: string | undefined
-  let toldDisconnected: number | null = null
+  let toldDisconnected: Id | null = null
   let toldVisible = ""
   let toldUnfocused = ""
-  let wantedChoices: number[] = []
+  let wantedChoices: Id[] = []
   let wantedSeq: number | undefined
   const reads = new Map<string, { page: string | null; answer: (answer: ReadAnswer | null) => void }>()
   let telling = false
   let retelling: (() => void) | null = null
   let sweeping: (() => void) | null = null
 
-  const instanceOf = (id: number) => `${connection}/${id}`
-  const sessionOf = (id: number) => key(id, ultimate.home)
+  const instanceOf = (id: Id) => `${connection}/${id}`
+  const sessionOf = (id: Id) => key(id, agent.home)
   const memberOf = (session: unknown) => [...members.keys()].find((id) => sessionOf(id) === session)
   const newTurn = () => `${connection}.${++turns}`
 
@@ -522,7 +523,7 @@ export function keyscribe(ultimate: Ultimate, host: Host, loadConfig: () => Prom
       return owes(m) && (m.retryAt === undefined || m.retryAt <= now)
     })
     const results: Array<"ok" | "gone" | number | { failed: string; first: boolean }> = []
-    const cwds = new Map(ultimate.list().map((s) => [s.id, s.cwd]))
+    const cwds = new Map(agent.list().map((s) => [s.id, s.cwd]))
     let next = 0
     const worker = async () => {
       while (next < due.length && !stopped && epoch === run) {
@@ -569,7 +570,7 @@ export function keyscribe(ultimate: Ultimate, host: Host, loadConfig: () => Prom
     return tries === 1
   }
 
-  async function greet(id: number, cwds: Map<number, string>, run: number): Promise<"ok" | "gone" | number | { failed: string; first: boolean }> {
+  async function greet(id: Id, cwds: Map<Id, string>, run: number): Promise<"ok" | "gone" | number | { failed: string; first: boolean }> {
     const m = members.get(id)
     if (!m || !config) return "gone"
     m.greeting = true
@@ -578,9 +579,10 @@ export function keyscribe(ultimate: Ultimate, host: Host, loadConfig: () => Prom
     const greetedTitle = m.title
     const greetedWaiting = JSON.stringify(m.waiting ?? null)
     const answer = await send("/event", {
-      op: "hello", protocol: config.protocol, agent: "ultimate", agentVersion: ultimate.version, codeVersion: config.version,
-      instance: instanceOf(id), session: sessionOf(id), pid: host.pid, features, idle: !m.busy, gap: true, connection,
+      op: "hello", protocol: config.protocol, agent: agent.kind, agentVersion: agent.version, codeVersion: config.version,
+      instance: instanceOf(id), session: sessionOf(id), pid: host.pid, features: agent.features, idle: !m.busy, gap: true, connection,
       installation: config.installation, cwd: cwds.get(id), prompts: greetedPrompts,
+      ...(agent.port?.() ? { port: agent.port() } : {}),
       ...(greetedTitle ? { title: greetedTitle } : {}),
       ...(m.waiting ? { waiting: m.waiting } : {}),
       ...(m.turn ? { turn: m.turn.id } : {}),
@@ -608,7 +610,6 @@ export function keyscribe(ultimate: Ultimate, host: Host, loadConfig: () => Prom
     }
     m.helloed = true
     relabel()
-    if (!m.quiet) m.unsaid = false
     if (!m.quiet && m.prompts > greetedPrompts) {
       const prompts = m.prompts
       report(id, () => ({ op: "typed", session: sessionOf(id), prompts }))
@@ -677,8 +678,8 @@ export function keyscribe(ultimate: Ultimate, host: Host, loadConfig: () => Prom
     }
     const commands: Command[] = Array.isArray(parsed) ? parsed : Array.isArray(parsed?.commands) ? parsed.commands : []
     if (commands.some((c) => c && c.op === "retire")) return stop("the app retired this extension")
-    const readmitted: number[] = []
-    const ids = new Map<unknown, number>([...members.keys()].map((id) => [sessionOf(id), id]))
+    const readmitted: Id[] = []
+    const ids = new Map<unknown, Id>([...members.keys()].map((id) => [sessionOf(id), id]))
     for (const command of commands) {
       const id = ids.get(command?.expectedSession)
       if (id === undefined || typeof command.id !== "string") continue
@@ -686,7 +687,7 @@ export function keyscribe(ultimate: Ultimate, host: Host, loadConfig: () => Prom
       if (command.op === "quiet" || command.op === "admit") {
         m.quiet = command.op === "quiet"
         told = undefined
-        if (command.op === "admit" && m.unsaid) readmitted.push(id)
+        if (command.op === "admit") readmitted.push(id)
       }
       if (command.op === "status" && typeof command.text === "string") m.label = command.text.slice(0, labelLimit)
       if (pollAcks) acked.push({ request: command.id, instance: instanceOf(id) })
@@ -704,11 +705,11 @@ export function keyscribe(ultimate: Ultimate, host: Host, loadConfig: () => Prom
     repoll()
   }
 
-  function reply(id: number, body: object) {
+  function reply(id: Id, body: object) {
     void post("/event", { ...body, instance: instanceOf(id), connection }, eventDeadline)
   }
 
-  function report(id: number, body: () => object | null, state = false) {
+  function report(id: Id, body: () => object | null, state = false) {
     const m = members.get(id)
     if (!m) return
     const rehello = () => {
@@ -719,7 +720,6 @@ export function keyscribe(ultimate: Ultimate, host: Host, loadConfig: () => Prom
       })
     }
     m.chain = m.chain.then(async () => {
-      if (state && m.quiet) m.unsaid = true
       if (stopped || m.quiet || !m.helloed) return
       if (!connected) return state ? rehello() : undefined
       const event = body()
@@ -732,13 +732,13 @@ export function keyscribe(ultimate: Ultimate, host: Host, loadConfig: () => Prom
     })
   }
 
-  function refuse(id: number, delivery: Delivery, reason: string, detail?: string) {
+  function refuse(id: Id, delivery: Delivery, reason: string, detail?: string) {
     delivery.state = "refused"
     delivery.reason = reason
     reply(id, { op: "refused", request: delivery.id, reason, ...(detail ? { detail } : {}) })
   }
 
-  function receipt(id: number, delivery: Delivery) {
+  function receipt(id: Id, delivery: Delivery) {
     reply(id, {
       op: "submitted", request: delivery.id, turn: delivery.turn ?? "", handedAt: delivery.handedAt, seenAt: delivery.seenAt,
       ...(delivery.withDraft ? { withDraft: true } : {}),
@@ -758,7 +758,7 @@ export function keyscribe(ultimate: Ultimate, host: Host, loadConfig: () => Prom
     return read.filter((image): image is Image => image !== null)
   }
 
-  function held(id: number, command: Command): string | null {
+  function held(id: Id, command: Command): string | null {
     const m = members.get(id)
     if (!m || !m.helloed || memberOf(command.expectedSession) !== id) return "sessionChanged"
     if (m.quiet) return "disconnected"
@@ -767,7 +767,7 @@ export function keyscribe(ultimate: Ultimate, host: Host, loadConfig: () => Prom
     return null
   }
 
-  async function submit(id: number, command: Command) {
+  async function submit(id: Id, command: Command) {
     const text = typeof command.text === "string" ? command.text : ""
     const delivery: Delivery = { id: command.id as string, conversation: id, prompt: promptDigest(text), steer: false, submission: null, entry: null, matched: false, state: "holding" }
     remember(deliveries, delivery.id, delivery)
@@ -797,12 +797,13 @@ export function keyscribe(ultimate: Ultimate, host: Host, loadConfig: () => Prom
     delivery.steer = members.get(id)!.busy
     delivery.state = "handed"
     delivery.handedAt = host.now()
-    let submission: number | null
+    let submission: Id | null
     try {
-      submission = await ultimate.submit(id, send, images, delivery.id, () => held(id, command) === null)
+      submission = await agent.submit(id, send, images, delivery.id, () => held(id, command) === null)
     } catch (error) {
       finishJoin(delivery.id, false)
-      return refuse(id, delivery, failure(error))
+      if (error instanceof Unanswered || delivery.matched) return
+      return refuse(id, delivery, said(error) || `${agent.name} refused the message.`)
     }
     if (submission === null) {
       finishJoin(delivery.id, false)
@@ -810,16 +811,12 @@ export function keyscribe(ultimate: Ultimate, host: Host, loadConfig: () => Prom
     }
     if (joining) finishJoin(delivery.id, true)
     delivery.submission = submission
-    if (delivery.steer && delivery.state === "handed") {
-      delivery.state = "seen"
-      delivery.seenAt = host.now()
-      receipt(id, delivery)
-    }
+    if (delivery.steer && delivery.state === "handed") arrived(delivery)
     const entry = placements.get(submission)
     if (entry !== undefined) match(delivery, entry)
   }
 
-  async function startFromPage(id: number, command: Command) {
+  async function startFromPage(id: Id, command: Command) {
     const requestId = command.id as string
     const text = typeof command.text === "string" ? command.text : ""
     if (!(host.now() < (typeof command.expiresAt === "number" ? command.expiresAt : 0))) {
@@ -840,7 +837,7 @@ export function keyscribe(ultimate: Ultimate, host: Host, loadConfig: () => Prom
     reply(id, { op: "refused", request: requestId, reason: result.reason ?? "failed", ...(result.detail ? { detail: result.detail } : {}) })
   }
 
-  function check(id: number, command: Command) {
+  function check(id: Id, command: Command) {
     const request = typeof command.request === "string" ? command.request : ""
     const delivery = deliveries.get(request)
     const state = delivery
@@ -849,7 +846,7 @@ export function keyscribe(ultimate: Ultimate, host: Host, loadConfig: () => Prom
     reply(id, { op: "checked", request, check: command.id, ...state })
   }
 
-  function match(delivery: Delivery, entry: number) {
+  function match(delivery: Delivery, entry: Id) {
     if (delivery.matched || delivery.state === "refused") return
     delivery.entry = entry
     const seen = inputs.get(entry)
@@ -858,21 +855,27 @@ export function keyscribe(ultimate: Ultimate, host: Host, loadConfig: () => Prom
     const id = delivery.conversation
     const turn = members.get(id)?.turn
     if (turn?.id === seen.turn && turn.input?.entry === entry) turn.input.prompt = delivery.prompt
-    delivery.turn = seen.turn
     if (delivery.steer) {
+      if (delivery.state === "handed") arrived(delivery)
+      delivery.turn = seen.turn
       const prompt = delivery.prompt
       const request = delivery.id
       report(id, () => ({ op: "absorbed", session: sessionOf(id), turn: seen.turn, prompt, request }))
       return
     }
+    delivery.turn = seen.turn
+    arrived(delivery)
+  }
+
+  function arrived(delivery: Delivery) {
     if (delivery.state === "handed") {
       delivery.state = "seen"
       delivery.seenAt = host.now()
     }
-    receipt(id, delivery)
+    receipt(delivery.conversation, delivery)
   }
 
-  function placed(submission: number, entry: number, requestId?: string) {
+  function placed(submission: Id, entry: Id, requestId?: string) {
     remember(placements, submission, entry)
     const delivery = (requestId === undefined ? undefined : deliveries.get(requestId)) ?? [...deliveries.values()].find((d) => d.submission === submission)
     if (!delivery) return
@@ -880,7 +883,7 @@ export function keyscribe(ultimate: Ultimate, host: Host, loadConfig: () => Prom
     match(delivery, entry)
   }
 
-  function startTurn(id: number, m: Member, prompt?: string): Turn {
+  function startTurn(id: Id, m: Member, prompt?: string): Turn {
     m.busy = true
     if (m.turn) return m.turn
     const turn: Turn = { id: newTurn() }
@@ -892,7 +895,7 @@ export function keyscribe(ultimate: Ultimate, host: Host, loadConfig: () => Prom
     return turn
   }
 
-  function input(id: number, entry: number, kind: string, text: string) {
+  function input(id: Id, entry: Id, kind: string, text: string) {
     if (!members.has(id)) changed()
     const m = members.get(id)
     if (!m) return
@@ -900,7 +903,7 @@ export function keyscribe(ultimate: Ultimate, host: Host, loadConfig: () => Prom
     const started = m.turn === null
     const prompt = promptDigest(text)
     const turn = startTurn(id, m, prompt)
-    const from = senderOf(kind)
+    const from = agent.senderOf(kind)
     if (from === null) {
       if (!turn.input) turn.input = { entry, from: "other" }
     } else {
@@ -909,13 +912,13 @@ export function keyscribe(ultimate: Ultimate, host: Host, loadConfig: () => Prom
     remember(inputs, entry, { conversation: id, turn: turn.id, started })
     const delivery = [...deliveries.values()].find((d) => d.conversation === id && (d.entry === entry || (d.submission !== null && placements.get(d.submission) === entry)))
     if (delivery) return match(delivery, entry)
-    if (kind !== userInput) return
+    if (from !== undefined) return
     m.prompts += 1
     const prompts = m.prompts
     report(id, () => ({ op: "typed", session: sessionOf(id), prompts }))
   }
 
-  function replied(id: number, text: string, stopReason: string | undefined) {
+  function replied(id: Id, text: string, stopReason: string | undefined) {
     const m = members.get(id)
     if (!m) return
     m.answered = false
@@ -930,7 +933,14 @@ export function keyscribe(ultimate: Ultimate, host: Host, loadConfig: () => Prom
     m.answered = m.answer !== ""
   }
 
-  function endTurn(id: number, m: Member) {
+  function askedLast(id: Id) {
+    const m = members.get(id)
+    if (!m?.waiting?.title || m.answer || m.failed) return
+    m.answer = m.waiting.title + (m.waiting.detail ? ` Choices: ${m.waiting.detail}.` : "")
+    m.answered = true
+  }
+
+  function endTurn(id: Id, m: Member) {
     m.busy = false
     const turn = m.turn
     m.turn = null
@@ -946,15 +956,15 @@ export function keyscribe(ultimate: Ultimate, host: Host, loadConfig: () => Prom
 
   function changed() {
     if (stopped) return
-    const seen = new Set<number>()
+    const seen = new Set<Id>()
     let added = false
-    for (const summary of ultimate.list()) {
+    for (const summary of agent.list()) {
       seen.add(summary.id)
       const title = summary.named ? summary.title : undefined
       const m = members.get(summary.id)
       if (!m) {
         members.set(summary.id, {
-          helloed: false, greeting: false, resay: false, quiet: false, unsaid: false, busy: summary.busy, title,
+          helloed: false, greeting: false, resay: false, quiet: false, busy: summary.busy, title,
           turn: summary.busy ? { id: newTurn() } : null, answer: "", answered: false, failed: null, waiting: null, prompts: 0, chain: Promise.resolve(),
         })
         added = true
@@ -983,7 +993,7 @@ export function keyscribe(ultimate: Ultimate, host: Host, loadConfig: () => Prom
     }
   }
 
-  function waiting(open: Map<number, Waiting>) {
+  function waiting(open: Map<Id, Waiting>) {
     for (const [id, m] of members) {
       const now = open.get(id) ?? null
       if (JSON.stringify(now) === JSON.stringify(m.waiting)) continue
@@ -992,7 +1002,7 @@ export function keyscribe(ultimate: Ultimate, host: Host, loadConfig: () => Prom
     }
   }
 
-  function readAloud(id: number, on = true): Promise<ReadAloud> {
+  function readAloud(id: Id, on = true): Promise<ReadAloud> {
     const m = members.get(id)
     if (!m) return Promise.resolve(null)
     const turn = m.turn?.id ?? ""
@@ -1021,45 +1031,45 @@ export function keyscribe(ultimate: Ultimate, host: Host, loadConfig: () => Prom
     })
   }
 
-  async function command(id: number, on: boolean): Promise<string> {
+  async function command(id: Id, on: boolean): Promise<string> {
     const running = (members.get(id)?.turn ?? null) !== null
     return commandAnswer(appNameOf(config), !on, await readAloud(id, on), running)
   }
 
   function frontPage(): {
-    page: string; conversation: number | null; draft: boolean; newConversation: boolean; parent?: number; pageConversation?: string; problem?: string
-    seq?: number; choices: number[]
+    page: string; conversation: Id | null; draft: boolean; newConversation: boolean; parent?: Id; pageConversation?: string; problem?: string
+    seq?: number; choices: Id[]
   } | null {
     const now = host.now()
     for (const [page, p] of pages) if (!waiters.has(page) && now - p.seenAt > silenceOf(p)) pages.delete(page)
     let best: {
-      page: string; conversation: number | null; draft: boolean; newConversation: boolean; parent?: number; pageConversation?: string
-      focusedAt: number; problem?: string; seq?: number; choices: number[]
+      page: string; conversation: Id | null; draft: boolean; newConversation: boolean; parent?: Id; pageConversation?: string
+      focusedAt: number; problem?: string; seq?: number; choices: Id[]
     } | null = null
     for (const [page, p] of pages) if (p.focused && p.focusedAt > 0 && (!best || p.focusedAt > best.focusedAt)) best = { page, ...p }
     return best
   }
 
-  function shownPage(id: number): string | null {
+  function shownPage(id: Id): string | null {
     const front = frontPage()
     return front && front.conversation === id ? front.page : null
   }
 
-  function reachable(id: number | null | undefined): id is number {
+  function reachable(id: Id | null | undefined): id is Id {
     const m = id === null || id === undefined ? undefined : members.get(id)
     return !!m && m.helloed && !m.quiet
   }
 
-  function unavailableLine(id: number): string {
+  function unavailableLine(id: Id): string {
     const app = appNameOf(config)
     const m = members.get(id)
-    if (m?.quiet) return `${m.title ?? "The conversation Ultimate shows"} is disconnected from ${app}. Reconnect it in ${app}’s Agent settings.`
-    return ultimate.unavailable?.(id) ?? `The conversation Ultimate shows isn’t connected to ${app} yet. Try again in a moment, or say its name.`
+    if (m?.quiet) return `${m.title ?? `The conversation ${agent.name} shows`} is disconnected from ${app}. Reconnect it in ${app}’s Agent settings.`
+    return agent.unavailable?.(id) ?? `The conversation ${agent.name} shows isn’t connected to ${app} yet. Try again in a moment, or say its name.`
   }
 
   function shownOf(front: {
-    conversation: number | null; draft: boolean; newConversation: boolean; pageConversation?: string; problem?: string; choices: number[]
-  } | null): { target: number | null; draft: boolean; newConversation: boolean; pageConversation?: string; problem?: string; disconnected: number | null } {
+    conversation: Id | null; draft: boolean; newConversation: boolean; pageConversation?: string; problem?: string; choices: Id[]
+  } | null): { target: Id | null; draft: boolean; newConversation: boolean; pageConversation?: string; problem?: string; disconnected: Id | null } {
     const wanted = front?.conversation ?? null
     const wantedNew = front?.newConversation ?? false
     const wantedProblem = front?.problem
@@ -1110,7 +1120,7 @@ export function keyscribe(ultimate: Ultimate, host: Host, loadConfig: () => Prom
       ...(disconnected !== null ? { disconnected: sessionOf(disconnected) } : {}),
       ...(away.length ? { away } : {}),
       ...(typeof wantedSeq === "number" ? { seq: wantedSeq } : {}),
-      ...(wantedChoices.length ? { choices: wantedChoices } : {}),
+      ...(numbered(wantedChoices).length ? { choices: numbered(wantedChoices) } : {}),
       session: sessionOf(via), on: target !== null, draft, instance: instanceOf(via), connection,
       visible: shownNow.map(sessionOf),
     }
@@ -1135,7 +1145,7 @@ export function keyscribe(ultimate: Ultimate, host: Host, loadConfig: () => Prom
     })
   }
 
-  function noteShown(page: string, seq: number | undefined, ids: number[]) {
+  function noteShown(page: string, seq: number | undefined, ids: Id[]) {
     shownBy.delete(page)
     shownBy.set(page, { ids, until: host.now() + shownFor, seq })
     while (shownBy.size > shownPages) shownBy.delete(shownBy.keys().next().value!)
@@ -1145,11 +1155,11 @@ export function keyscribe(ultimate: Ultimate, host: Host, loadConfig: () => Prom
     for (const [page, p] of shownBy) if (p.until <= host.now() && !waiters.has(page)) shownBy.delete(page)
   }
 
-  function visible(): number[] {
+  function visible(): Id[] {
     lapse()
-    const ids = new Set<number>()
+    const ids = new Set<Id>()
     for (const p of shownBy.values()) for (const id of p.ids) ids.add(id)
-    return [...ids].sort((a, b) => a - b)
+    return [...ids].sort((a, b) => (typeof a === "number" && typeof b === "number" ? a - b : String(a) < String(b) ? -1 : 1))
   }
 
   function settleFront() {
@@ -1191,13 +1201,13 @@ export function keyscribe(ultimate: Ultimate, host: Host, loadConfig: () => Prom
     const known = pages.get(report.page)
     const lastSeq = known?.seq ?? shownBy.get(report.page)?.seq
     if (typeof report.seq === "number" && lastSeq !== undefined && report.seq < lastSeq) return false
-    if (typeof report.conversation === "number" && !members.has(report.conversation)) changed()
+    if (isId(report.conversation) && !members.has(report.conversation)) changed()
     const focused = report.focused === true
-    const conversation = typeof report.conversation === "number" ? report.conversation : null
+    const conversation = isId(report.conversation) ? report.conversation : null
     const draft = report.draft === true
     const newConversation = report.newConversation === true
-    const parent = typeof report.parent === "number" ? report.parent : undefined
-    const pageConversation = typeof report.pageConversation === "number" ? String(report.pageConversation) : undefined
+    const parent = isId(report.parent) ? report.parent : undefined
+    const pageConversation = isId(report.pageConversation) ? String(report.pageConversation) : undefined
     const choices = shownIds(report.choices)
     const stateChanged = !known || !known.focused || known.conversation !== conversation || known.draft !== draft
       || known.newConversation !== newConversation || known.parent !== parent || known.pageConversation !== pageConversation
@@ -1226,7 +1236,7 @@ export function keyscribe(ultimate: Ultimate, host: Host, loadConfig: () => Prom
       asked.answer({ focused, conversation: shown.target, ...(shown.newConversation ? { newConversation: true } : {}),
         ...(shown.pageConversation ? { pageConversation: shown.pageConversation } : {}), ...(shown.problem ? { problem: shown.problem } : {}),
         ...(shown.disconnected !== null ? { disconnected: shown.disconnected } : {}),
-        ...(typeof report.seq === "number" ? { seq: report.seq } : {}), ...(choices.length ? { choices } : {}) })
+        ...(typeof report.seq === "number" ? { seq: report.seq } : {}), ...(numbered(choices).length ? { choices: numbered(choices) } : {}) })
     }
     return true
   }
@@ -1285,12 +1295,16 @@ export function keyscribe(ultimate: Ultimate, host: Host, loadConfig: () => Prom
     join.sent?.(sent)
   }
 
-  function labelOf(id: number): string | null {
+  function labelOf(id: Id): string | null {
     return connected && reachable(id) ? members.get(id)?.label ?? null : null
   }
 
-  function asked(ids: unknown): number[] {
-    return Array.isArray(ids) ? ids.filter((id): id is number => typeof id === "number").slice(0, labelsAsked) : []
+  function asked(ids: unknown): Id[] {
+    return Array.isArray(ids) ? ids.filter(isId).slice(0, labelsAsked) : []
+  }
+
+  function nameOf(id: Id): string {
+    return labelOf(id) ?? (typeof id === "number" ? `${agent.kind} ${id}` : members.get(id)?.title ?? "an unnamed one")
   }
 
   function labels(ids: unknown): Record<string, string> {
@@ -1302,7 +1316,7 @@ export function keyscribe(ultimate: Ultimate, host: Host, loadConfig: () => Prom
     return found
   }
 
-  function fingerprint(ids: number[], shown: unknown): string {
+  function fingerprint(ids: Id[], shown: unknown): string {
     const given = shown && typeof shown === "object" ? shown as Record<string, unknown> : {}
     return JSON.stringify(ids.map((id) => (typeof given[id] === "string" ? given[id] : null)))
   }
@@ -1357,7 +1371,7 @@ export function keyscribe(ultimate: Ultimate, host: Host, loadConfig: () => Prom
 
   function problemOf(report: Pick<PageReport, "problem" | "choices">): string | undefined {
     const choices = report.choices ?? []
-    return choices.length > 1 && report.problem ? severalComposers(choices.map(id => labelOf(id) ?? `ultimate ${id}`)) : report.problem
+    return choices.length > 1 && report.problem ? severalComposers(agent.name, choices.map(nameOf)) : report.problem
   }
 
   function readFront(within = readDeadline, signal?: AbortSignal, window?: string): Promise<ReadAnswer | Unfocused | null | "declined"> {
@@ -1439,6 +1453,7 @@ export function keyscribe(ultimate: Ultimate, host: Host, loadConfig: () => Prom
     input,
     replied,
     waiting,
+    askedLast,
     page,
     nextCompose,
     composed,

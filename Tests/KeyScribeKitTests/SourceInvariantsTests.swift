@@ -41,7 +41,7 @@ struct SourceInvariantsTests {
         let rule = SourceRule(
             pattern: #"\bsetInterval\("#,
             allowed: [
-                "Sources/KeyScribe/Resources/UltimateConnector/page.ts": 1,
+                "Sources/KeyScribe/Resources/PageConnector/front.ts": 1,
                 "Sources/KeyScribe/Resources/BBPlugin/app.tsx": 1,
             ],
             reason: "A connector runs inside the user's agent and wakes it for nothing while nothing changes; it reports "

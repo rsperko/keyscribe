@@ -9,46 +9,9 @@ public enum UltimateProjects {
     public static let extensionsFolder = "extensions"
     public static let setupFolderName = ".ultimate"
 
-    public struct Conversation: Equatable, Sendable {
-        public var id: String
-        public var handle: String?
-        public var sidebarTitle: String?
-        public var folder: String
-        public var activeAt: Int?
-        public var prominence: AgentProminence
-
-        public init(
-            id: String, handle: String? = nil, sidebarTitle: String? = nil, folder: String, activeAt: Int? = nil,
-            prominence: AgentProminence = []
-        ) {
-            self.prominence = prominence
-            self.id = id
-            self.handle = handle
-            self.sidebarTitle = sidebarTitle
-            self.folder = folder
-            self.activeAt = activeAt
-        }
-    }
-
-    public struct Lock: Equatable, Sendable {
-        public var pid: Int
-        public var port: Int
-
-        public init(pid: Int, port: Int) {
-            self.pid = pid
-            self.port = port
-        }
-    }
-
-    public struct Project: Equatable, Sendable {
-        public var root: String
-        public var name: String
-
-        public init(root: String, name: String) {
-            self.root = root
-            self.name = name
-        }
-    }
+    public typealias Conversation = PageHostConversation
+    public typealias Lock = PageHostServer
+    public typealias Project = PageHostProject
 
     private static let rootConversation = 1
     private static let standingLabel = "agent"

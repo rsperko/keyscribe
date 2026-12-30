@@ -6,3 +6,4 @@ copilot-connector	a-copilot-connector-tests	GitHub Copilot connector tests	./scr
 bb-plugin	a-bb-plugin-tests	bb plugin tests	./scripts/test-bb-plugin.sh	600	1
 codex-connector	a-codex-connector-tests	Codex connector tests	./scripts/test-codex-connector.sh	300	0
 ultimate-connector	a-ultimate-connector-tests	Ultimate connector tests	./scripts/test-ultimate-connector.sh	300	1
+roam-plugin	a-roam-plugin-tests	Pi Roam plugin tests	./scripts/test-roam-plugin.sh	300	1

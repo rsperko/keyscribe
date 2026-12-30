@@ -189,6 +189,7 @@ public protocol AgentHost: AnyObject {
     func unwatch()
     func turnedOff()
     var queuesInHub: Bool { get }
+    var listsStates: Bool { get }
     func confirm(request: String, at location: AgentHostLocation) async -> Bool?
     func taken(in turn: String, at location: AgentHostLocation) async -> [String]?
     func want()
@@ -239,6 +240,7 @@ extension AgentHost {
     public func unwatch() {}
     public func turnedOff() {}
     public var queuesInHub: Bool { false }
+    public var listsStates: Bool { true }
     public func confirm(request: String, at location: AgentHostLocation) async -> Bool? { nil }
     public func taken(in turn: String, at location: AgentHostLocation) async -> [String]? { nil }
 }
@@ -317,7 +319,7 @@ final class HostDiscovery: AgentDiscovery {
         case .waiting(let session, let prompt): self.prompt(session, open: prompt != nil)
         case .turnStarted(let session, _, _): if reportsTurns.contains(session) { observed[session] = (.working, now(), false) }
         case .turnComplete(let session, _, _, _, _):
-            prompt(session, open: false)
+            if host.listsStates { prompt(session, open: false) }
             if reportsTurns.contains(session) { observed[session] = (.idle, now(), false) }
         default: break
         }
@@ -392,7 +394,7 @@ final class HostDiscovery: AgentDiscovery {
         last = (started, scan)
         if case .found(let sessions, _) = scan {
             answeredSinceList = []
-            let idle = Set(sessions.filter { $0.state == .idle }.map(\.id))
+            let idle = host.listsStates ? Set(sessions.filter { $0.state == .idle }.map(\.id)) : []
             let listed = Set(sessions.map(\.id))
             prompting = prompting.filter { listed.contains($0.key) && ($0.value > started || !idle.contains($0.key)) }
             observed = observed.filter { listed.contains($0.key) && $0.value.at > started }
