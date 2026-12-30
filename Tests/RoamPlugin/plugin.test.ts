@@ -17,13 +17,13 @@ export const saidParts = (content) => content.slice(1)
 export const LiveDoc = { definition: { kind: "pi.live" } }
 export const { ${["allow", "arr", "BACKGROUND_CONTEXT", "bool", "constant", "num", "isChordError", "invalid", "admitOwner", "contribute", "conversationId", "deny", "lit", "method", "nul", "obj", "opt",
   "PI_WORKSPACE", "reportError", "RequestInbox", "SelectionList", "Server", "SessionId", "str", "union", "unknown", "untilAborted", "withTicks", "Workspace",
-  "Http", "People", "serveSelections", "ServerRuntime", "AgentConversation", "SessionWorkspace", "WorkerRuntime", "SessionHarness", "SessionSettings"].join(", ")} } = any
+  "Http", "OneThing", "People", "ThisDevice", "serveSelections", "ServerRuntime", "AgentConversation", "SessionWorkspace", "WorkerRuntime", "SessionHarness", "SessionSettings"].join(", ")} } = any
 `
 const hooks = registerHooks({
   resolve: (specifier, context, next) => (specifier.startsWith("@earendil-works/") ? { url: "roam-stub:" + specifier, shortCircuit: true } : next(specifier, context)),
   load: (url, context, next) => (url.startsWith("roam-stub:") ? { format: "module", shortCircuit: true, source: stub } : next(url, context)),
 })
-const { begin, readInTime, reportFrom, senderOf, waitingOf } = await import("../../Sources/KeyScribe/Resources/RoamPlugin/server.ts")
+const { begin, openPages, partsOf, readInTime, reportFrom, senderOf, waitingOf } = await import("../../Sources/KeyScribe/Resources/RoamPlugin/server.ts")
 const { commitEvents } = await import("../../Sources/KeyScribe/Resources/RoamPlugin/worker.ts")
 hooks.deregister()
 
@@ -33,13 +33,13 @@ const home = "/data/pi"
 
 function harness(options: { listening?: boolean; listed?: boolean } = {}) {
   const app = fakeApp({ watches: true, config: { protocol: 3 } })
-  const sent: { session: string; main: string; text: string; request: string }[] = []
+  const sent: { session: string; main: string; text: string; images: string[]; request: string }[] = []
   let hold: Promise<void> | undefined
   let port = options.listening === false ? undefined : 8123
-  const serving = begin({ home, port: () => port, send: async (session: string, main: string, text: string, request: string, stillWanted: () => boolean) => {
+  const serving = begin({ home, port: () => port, send: async (session: string, main: string, text: string, images: readonly { path: string }[], request: string, stillWanted: () => boolean) => {
     await hold
     if (!stillWanted()) return false
-    sent.push({ session, main, text, request })
+    sent.push({ session, main, text, images: images.map(({ path }) => path), request })
     return true
   } }, { ...app.config, setup: "/config" }, { ...app.host, random: () => "rnd", log: () => {} })
   const list = () => {
@@ -309,11 +309,75 @@ test("a page report keeps only whole ids and names a subagent's box as such", ()
 })
 
 test("a question is described by its words and options, whichever card asked it", () => {
-  assert.deepEqual(waitingOf({ type: "pi.things.question", description: "Which color?", input: { question: "Which color?", choices: ["red", "blue"] } }),
+  assert.deepEqual(waitingOf({ description: "Which color?", input: { question: "Which color?", choices: ["red", "blue"] } }),
     { kind: "select", title: "Which color?", detail: "red, blue" })
-  assert.deepEqual(waitingOf({ type: "ultimate.ask.question", description: "Which color?", input: { text: "Paint.", questions: [{ options: [{ label: "red" }] }] } }),
+  assert.deepEqual(waitingOf({ description: "Which color?", input: { text: "Paint.", questions: [{ options: [{ label: "red" }] }] } }),
     { kind: "select", title: "Which color?", detail: "red" })
-  assert.deepEqual(waitingOf({ type: "pi.things.elevation", description: "", input: null }), { kind: "input" })
+  assert.deepEqual(waitingOf({ description: "Which color?", input: { question: "Which color?" } }), { kind: "input", title: "Which color?" })
+})
+
+test("any other card a conversation waits on is an approval, with why it is asked", () => {
+  assert.deepEqual(waitingOf({ description: "Run: rm -r build", input: { command: "rm -r build" }, why: "The rules ask about this command." }),
+    { kind: "confirm", title: "Run: rm -r build", detail: "The rules ask about this command." })
+  assert.deepEqual(waitingOf({ description: "", input: null, why: "" }), { kind: "confirm" })
+})
+
+test("an approval left open by a turn that says nothing else is its reply, without calling its reason a choice", async () => {
+  const h = harness()
+  await h.connect()
+  h.serving.turn(garden, [{ kind: "input", entry: "3", author: "person", text: "go" }, { kind: "busy", busy: true }])
+  h.serving.questions(new Map([[garden, { at: h.app.host.now() + 1, waiting: { kind: "confirm", title: "Admin for an agent", detail: "To set up the project." } }]]))
+  h.serving.turn(garden, [{ kind: "busy", busy: false }])
+  await h.drain()
+  assert.deepEqual(h.events("turnComplete").map((body) => body.answer), ["Admin for an agent. To set up the project."])
+  h.serving.close()
+})
+
+test("a picture goes along as a file of this Mac the message mentions", async () => {
+  const h = harness()
+  await h.connect()
+  h.app.images["/clips/a.png"] = "cG5n"
+  await h.deliver([{ op: "submit", id: "d1", expectedSession: `${garden}@${home}`, expiresAt: h.app.host.now() + 8000, text: "look at /clips/a.png", images: ["/clips/a.png", "/clips/gone.png", "/clips/a.txt"] }])
+  await h.drain()
+  assert.deepEqual(h.sent.map(({ text, images }) => [text, images]), [["look at /clips/a.png", ["/clips/a.png"]]])
+  assert.ok(h.events("hello")[0].features.includes("images"))
+  assert.deepEqual(partsOf("look", [{ path: "/clips/a.png", data: "", mimeType: "image/png" }], "mac"),
+    ["look", " ", { kind: "mention", type: "pi.files.file", subject: { machine: "mac", path: "/clips/a.png" }, label: "a.png" }])
+  assert.deepEqual(partsOf("look", [], ""), ["look"])
+  h.serving.close()
+})
+
+const opened = () => {
+  const { host, advance } = fakeApp({ watches: true, config: { protocol: 3 } })
+  let id = 0
+  const pages = openPages({ after: host.after, random: () => String(++id) })
+  const went: string[] = []
+  const add = (page: string, focusedAt?: number, answers = true) => {
+    pages.add(page, (to) => { went.push(`${page} ${to.session}`); if (answers) pages.went(to.id) })
+    if (focusedAt !== undefined) pages.seen(page, { focusedAt })
+  }
+  return { pages, went, add, advance }
+}
+
+test("a conversation opens in the page used last, never in one nobody has used", async () => {
+  const { pages, went, add } = opened()
+  add("automated", 0)
+  assert.equal(await pages.show(garden), false)
+  add("older", 100)
+  add("newer", 200)
+  assert.equal(await pages.show(garden), true)
+  pages.remove("newer")
+  assert.equal(await pages.show(kitchen), true)
+  pages.seen("older", { focusedAt: "x" })
+  assert.deepEqual(went, [`newer ${garden}`, `older ${kitchen}`])
+})
+
+test("a page that does not answer does not count as showing the conversation", async () => {
+  const { pages, add, advance } = opened()
+  add("asleep", 100, false)
+  const shown = pages.show(garden)
+  await advance(1500)
+  assert.equal(await shown, false)
 })
 
 test("a commit tells only the main conversation's news, in the order they happened", () => {

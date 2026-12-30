@@ -28,6 +28,8 @@ export function entryEvent(entry: EntryRecord): TurnEvent | undefined {
   return { kind: 'input', entry: String(entry.id), author: author.kind, text: textOf(typeof content === 'string' ? content : saidParts(content, entry)) }
 }
 
+export const startOf = (first: EntryRecord | undefined): number | undefined => first?.model?.[0]?.timestamp
+
 export type Run = { first: number | undefined; since: number }
 
 export function commitEvents(publication: CommitPublication, main: number, known: Run | undefined, now: number): { events: TurnEvent[]; run: Run | undefined } {
@@ -108,12 +110,18 @@ export default defineFacet(host => {
         detach = () => observation.detach()
         const id = main()
         if (id === undefined) return
-        void open.durable.snapshot(LiveDoc, id, ctx).then(live => {
+        void (async () => {
+          const live = await open.durable.snapshot(LiveDoc, id, ctx)
+          if (seen) return
+          const found = run ??= live?.run && { first: live.run.first, since: Date.now() }
+          const first = found?.first as EntryRecord['id'] | undefined
+          const began = first === undefined ? undefined
+            : await (await open.durable.conversation(id, ctx))?.entries({ minEntryId: first, maxEntryId: first }, 1, undefined, ctx)
           if (seen) return
           seen = true
-          run ??= live?.run && { first: live.run.first, since: Date.now() }
+          if (run && run.since === found?.since) run = { ...run, since: startOf(began?.items[0]) ?? run.since }
           tell([state()])
-        }, () => undefined)
+        })().catch(() => undefined)
       }
       const opened = await harnesses.watch(ctx)
       const known = await settings.watch(ctx)

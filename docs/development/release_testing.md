@@ -205,7 +205,8 @@ conversation and a working one take a dictation, that a dictation to the convers
 joins the text in its box, that a conversation asking a question holds dictation until you answer it, that “open”
 switches the page and brings its window forward, and that uninstalling removes only the extension's folder. With Pi Roam
 connected, it checks that `make test-roam-live` passes against the Pi Roam you ship with, that a dictation to the
-conversation in front arrives in each browser you support and in the Pi Roam app, that the reply is read aloud, that a
+conversation in front arrives in each browser you support and in the Pi Roam app, that “open” turns the page and brings
+its window forward in each, that the reply is read aloud, that a
 question it asks is read aloud and dictation after that turn is sent, and that uninstalling removes only the plugin's
 folder. With OpenCode turned on, it checks that an idle conversation takes a dictation and that a working one takes it into
 the running turn, that one waiting on an approval keeps it and adds it to the turn once the approval is answered, that

@@ -25,7 +25,7 @@ function boxes(): Box[] {
   })
 }
 
-function addressed(): string | null {
+export function addressed(): string | null {
   return /\/w\/(?:[0-9a-f-]{36}\/)*([0-9a-f-]{36})(?:\/|$)/i.exec(window.location.pathname)?.[1] ?? null
 }
 

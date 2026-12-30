@@ -19,13 +19,18 @@ export const Turns = dictation.remote('turns', {
   methods: { report: method(obj({ events: arr(TurnEvent) }), nul()) },
 }, { linger: false })
 
+export const Go = obj({ id: str(), session: SessionId })
+export type Go = Static<typeof Go>
+
 export const Pages = dictation.remote('pages', {
   version: 1,
   params: { page: str({ min: 1, max: 64 }) },
   hostAddress: () => Server(),
   admission: obj({}),
-  state: {},
+  state: { opened: str() },
+  events: { go: Go },
   methods: {
+    went: method(obj({ id: str() }), nul()),
     shows: method(obj({ report: unknown() }), nul()),
     next: method(obj({ report: unknown() }), obj({ read: opt(str()) })),
   },

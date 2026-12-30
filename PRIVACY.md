@@ -63,7 +63,8 @@ LLM calls** to a service you configured, and all off unless you turn them on:
   A Codex conversation's prompt is handled the same way: what can be sent is the tool and command an approval is
   for, or the question's text. For OpenCode it can include what an approval is for or the question's text, and the
   agent's last words if available. This includes an OpenCode prompt a subagent already had open when you dictated.
-  For an Ultimate or Pi Roam conversation it is the question it asks you and its options.
+  For an Ultimate or Pi Roam conversation it is the question it asks you and its options, and in Pi Roam also what an
+  approval is for, such as a command to run, and why it is asked.
   When an agent finishes an instruction you dictated, or work you asked it to have KeyScribe read aloud, a longer
   final reply is sent to the service you chose
   under Replies, only to be summarized into a sentence or two to read aloud or show, together with the words you
@@ -376,10 +377,11 @@ in the same `Application Support` folder:
   command to load it, to check it and to unload it. The plugin runs inside Pi Roam and talks to KeyScribe over the same
   local connection the connectors use: it reports each conversation's id and name, when it starts and finishes a turn, the
   reply to that turn, a short fingerprint of the prompt it started with, never the prompt itself, and, when a conversation asks you
-  something, the question and its options. KeyScribe uses a reply only to read aloud the answer to what you dictated,
+  something or waits for your approval, the question and its options, or what the approval is for and why. KeyScribe uses a reply only to read aloud the answer to what you dictated,
   under the same rules as a connector's. The plugin submits what you dictate as the message of the person who owns that
-  Pi. Over Pi Roam's address on this Mac, and only with the token that protects the local connection, KeyScribe asks the
-  plugin for its conversations (id, name, project and when each was last active) and for the one in front. Each Pi Roam
+  Pi, with the pictures you added from the clipboard as files it names. Over Pi Roam's address on this Mac, and only with the token that protects the local connection, KeyScribe asks the
+  plugin for its conversations (id, name, project and when each was last active) and for the one in front, and tells it which conversation to open in your Pi Roam page and
+  what to rename one to. Each Pi Roam
   page open on this Mac tells the plugin whether it has focus and which conversation's message box takes your typing,
   and, when it cannot take dictation, why; never what the box holds. To tell whether that page is the window in front,
   KeyScribe reads the address of the front window as it does for Ultimate, and never stores or sends it. While KeyScribe

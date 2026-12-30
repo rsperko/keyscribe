@@ -197,7 +197,7 @@ final class RoamConnector: AgentConnector {
     }
 
     let copy = AgentConnectorCopy(
-        help: "With a small plugin installed in Pi Roam, \(Branding.appName) lists its conversations by the names in its sidebar, sends what you say to them as your own message, into a turn already running the way typing in Pi Roam would, and hears how they answer and what they stop to ask you. Each Pi Roam page open on this Mac tells the plugin which message box receives typing, so dictation goes to the conversation you are looking at. Ultimate for Pi Roam works the same way. Every conversation connects on its own unless you disconnect it. \(Branding.appName) runs nothing of Pi Roam\u{2019}s until you connect it.",
+        help: "With a small plugin installed in Pi Roam, \(Branding.appName) lists its conversations by the names in its sidebar, sends what you say to them as your own message, into a turn already running the way typing in Pi Roam would, and hears how they answer and what they stop to ask you. Each Pi Roam page open on this Mac tells the plugin which message box receives typing, so dictation goes to the conversation you are looking at, and turns to a conversation when you say \u{201C}open\u{201D} and its name. A name you give a conversation in \(Branding.appName) is its name in Pi Roam too. Ultimate for Pi Roam works the same way. Every conversation connects on its own unless you disconnect it. \(Branding.appName) runs nothing of Pi Roam\u{2019}s until you connect it.",
         reloadHint: "",
         uninstallTitle: "Uninstall the plugin from Pi Roam?",
         uninstallMessage: "\(Branding.appName) stops listing Pi Roam conversations and sending to them. Pi Roam, its conversations, your conversation names and disconnections, and other \(Branding.appName) settings are kept.",
@@ -221,8 +221,8 @@ final class RoamConnector: AgentConnector {
         installNote: "Pi Roam loads the plugin at once; nothing restarts. As with Apply on its Plugins page, plugin changes still waiting there load too.",
         connectDetails: [
             "\(Branding.appName) installs a small plugin in Pi Roam. It lists your conversations by the names in Pi Roam\u{2019}s sidebar and sends what you dictate as your own message, into a turn already running the way typing there would. Ultimate for Pi Roam works the same way.",
-            "The reply to what you dictate is read aloud, and dictation can go to the conversation you are looking at: each Pi Roam page open on this Mac tells the plugin which message box receives typing. Every conversation connects on its own, and you can disconnect any of them later.",
-            "When a conversation stops to ask you something, the plugin reports what it asks; with a summary service chosen in Read Agent Replies Aloud, that goes to the service, after best-effort redaction, to be said in a sentence.",
+            "The reply to what you dictate is read aloud, and dictation can go to the conversation you are looking at: each Pi Roam page open on this Mac tells the plugin which message box receives typing. A name you give a conversation in \(Branding.appName) becomes its name in Pi Roam. Every conversation connects on its own, and you can disconnect any of them later.",
+            "When a conversation stops for your approval or an answer, the plugin reports what it asks, such as the command to approve; with a summary service chosen in Read Agent Replies Aloud, that goes to the service, after best-effort redaction, to be said in a sentence.",
         ],
         undoOnUninstallLabel: "",
         undoOnUninstallNote: "",

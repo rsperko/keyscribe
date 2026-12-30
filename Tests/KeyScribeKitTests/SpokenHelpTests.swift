@@ -277,13 +277,6 @@ struct SpokenHelpTests {
         #expect(SpokenHelp.answerGuidance.hasSuffix("The answer appears here, and is read aloud unless the voice is off."))
     }
 
-    @Test func aConversationThatCannotBeOpenedIsNotOfferedToOpen() {
-        #expect(SpokenHelp.agentPhrases(name: "api", readsReplies: false).contains { $0.said == "open api" })
-        let without = SpokenHelp.agentPhrases(name: "api", readsReplies: false, opens: false).map(\.said)
-        #expect(!without.contains("open api"))
-        #expect(without.contains("check on api"))
-    }
-
     @Test func repeatHelpHoldsWhetherTheLastReplyWasSpokenOrShown() {
         let rows = SpokenHelp.agentPhrases(name: "api", readsReplies: true)
         #expect(rows.first { $0.said == VoiceCommandGrammar.repeatSummary[0] }?.effect == "Gives the last reply or notice again.")

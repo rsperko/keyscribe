@@ -597,7 +597,7 @@ test("a PNG attached to a dictation travels with it", async () => {
   const h = harness()
   await h.connect()
   await h.command({ op: "submit", id: "img", expectedSession: session(61), text: "look", images: ["/tmp/shot.png", "/tmp/missing.png", "/tmp/x.jpg"], expiresAt: h.now + 10_000 })
-  assert.deepEqual(h.submitted[0].images, [{ data: Buffer.from("PNGDATA").toString("base64"), mimeType: "image/png" }])
+  assert.deepEqual(h.submitted[0].images, [{ data: Buffer.from("PNGDATA").toString("base64"), mimeType: "image/png", path: "/tmp/shot.png" }])
 })
 
 test("the focused page tells the app which conversation is in front and whether its box has text", async () => {

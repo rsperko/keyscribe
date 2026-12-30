@@ -14,6 +14,22 @@ struct RoamAnswersTests {
         #expect(RoamAnswers.place(in: try #require(URL(string: "http://127.0.0.1:8123\(path)"))) == place)
     }
 
+    @Test(arguments: [
+        (nil, "http://127.0.0.1:8123/at/w/\(chat)"),
+        ("http://localhost:8123/w/\(root)/\(chat)/t/x?app=pi.coding.app#end", "http://localhost:8123/at/w/\(chat)"),
+    ] as [(String?, String)])
+    func aConversationsPageOpensAtTheAddressPiRoamWasLastSeenAt(seen: String?, page: String) {
+        #expect(RoamAnswers.page(port: 8123, chat: Self.chat, seen: seen.flatMap(URL.init(string:)))?.absoluteString == page)
+    }
+
+    @Test func theAnswersToOpenAndRenameAreReadOrCountAsNone() {
+        #expect(RoamAnswers.shown(Data(#"{"result":{"shown":true}}"#.utf8)) == true)
+        #expect(RoamAnswers.shown(Data(#"{"result":{"shown":false}}"#.utf8)) == false)
+        #expect(RoamAnswers.shown(Data("no".utf8)) == nil)
+        #expect(RoamAnswers.renamed(Data(#"{"result":{"renamed":true}}"#.utf8)))
+        #expect(!RoamAnswers.renamed(Data(#"{"result":{"shown":true}}"#.utf8)))
+    }
+
     @Test func theListKeepsSidebarNamesAndTheProjectThatTellsThemApart() {
         let answer = Data(#"{"result":[{"id":"\#(Self.chat)","title":"@ultimate","place":"kestrel","activeAt":7},{"id":"\#(Self.root)","title":"Notes","place":""}]}"#.utf8)
         let rows = RoamAnswers.listed(answer)

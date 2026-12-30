@@ -1055,7 +1055,6 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
             settingsController.agents.onDisconnect = { [weak hub = runtime.hub] in hub?.disconnect($0) }
             settingsController.agents.onReconnect = { [weak hub = runtime.hub] in hub?.reconnect($0) }
             settingsController.agents.onRetrySavingExclusions = { [weak hub = runtime.hub] in hub?.retrySavingExclusions() }
-            settingsController.agents.neverOpens = { [weak hub = runtime.hub] in hub?.neverOpens($0) ?? false }
             settingsController.agents.onShow = { [weak hub = runtime.hub] id in Task { _ = await hub?.open(id) } }
             settingsController.agents.onCancelReadAloud = { [weak hub = runtime.hub] in hub?.cancelReadAloud($0) }
             settingsController.agents.onCheckAgain = { [weak hub = runtime.hub] in Task { await hub?.rescan(rereadingTitles: true, wantingHosts: true) } }

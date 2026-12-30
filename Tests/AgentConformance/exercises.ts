@@ -567,9 +567,9 @@ export const exercises: Exercise[] = [
       const rename = async (name: string) => {
         const result = instance.take(`rename this conversation to ${name}`)
         check(result.ok && agent.owns(result.conversation), `the rename did not reach the conversation: ${show(result)}`)
-        await until(`the agent's own title to become ${name}`, () => agent.title!() === name ? true : undefined, 15)
+        await until(`the agent's own title to become ${name}`, async () => (await agent.title!()) === name ? true : undefined, 15)
       }
-      check(agent.title!() === agent.name, "the agent's conversation does not have its setup name")
+      check((await agent.title!()) === agent.name, "the agent's conversation does not have its setup name")
       const renamed = "merlin"
       try {
         await rename(renamed)
@@ -602,17 +602,17 @@ export const exercises: Exercise[] = [
         check(users((await other.messages()).slice(before), body).length === 0, `${other.name} also recorded "${body}"`)
         await withoutDoubt(context, said, result)
       }
-      check(second.shown() && !(await agent.window!.look()).thread, "the second conversation is not the one showing")
+      check((await second.shown()) && !(await agent.window!.look()).thread, "the second conversation is not the one showing")
       const front = "Reply with only the word acorn."
       await send(front, front, second, agent)
       const behind = "Reply with only the word alder."
       await send(`tell ${agent.name} ${behind}`, behind, agent, second)
-      check(second.shown() && !(await agent.window!.look()).thread, "the named take switched away from the second conversation")
+      check((await second.shown()) && !(await agent.window!.look()).thread, "the named take switched away from the second conversation")
       const opened = instance.take(`open ${agent.name}`)
       check(opened.ok, `open did not succeed: ${show(opened)}`)
       await until(`the first conversation ${agent.name} focused and showing again`, async () => {
         const view = await agent.window!.look()
-        return view.thread && view.focused && !second.shown() ? true : undefined
+        return view.thread && view.focused && !(await second.shown()) ? true : undefined
       }, 15)
       const restored = "Reply with only the word spruce."
       await send(restored, restored, agent, second)
@@ -638,6 +638,39 @@ export const exercises: Exercise[] = [
         const outcome = await replyOutcome(context, said, result)
         check(outcome.read, `the reply after a stopped turn was not read: ${outcome.reason}`)
       } finally {
+        rmSync(gate, { recursive: true, force: true })
+      }
+    },
+  },
+  {
+    id: "D16",
+    title: "While a conversation waits for an approval, a take to it is held and says so, and is sent once the approval is answered",
+    applies: (agent) => agent.approval !== undefined,
+    async run(context) {
+      const { instance, agent } = context
+      if (agent.window) await lookAway(context)
+      await agent.approval!.prepare()
+      const gate = mkdtempSync(join(agent.project, ".ks-approval-"))
+      try {
+        const asked = instance.take(`tell ${agent.name} Use your shell tool to run the command \`touch ${join(gate, "run")}\`, then reply with only the word quartz.`)
+        check(asked.ok && agent.owns(asked.conversation), `the first take went to ${asked.conversation}: ${show(asked)}`)
+        const status = await until("the app to say the conversation waits for an approval", () => {
+          const status = instance.take(`check on ${agent.name}`)
+          return /approval/i.test(status.hud ?? "") ? status : undefined
+        }, 60, 1000)
+        check(status.ok, `the check failed: ${show(status)}`)
+        const body = "Reply with only the word topaz."
+        const before = (await agent.messages()).length
+        const held = instance.take(`tell ${agent.name} ${body}`)
+        check(held.receiptKind === "queued" && /approval/i.test(held.hud ?? ""), `the take was not held for the approval: ${show(held)}`)
+        await sleep(context.unreachableWaitMs ?? 3000)
+        check(users((await agent.messages()).slice(before), body).length === 0, "the held take arrived before the approval was answered")
+        await agent.approval!.answer()
+        await until("the held take", async () => (users((await agent.messages()).slice(before), body).length === 1 ? true : undefined), 60, 500)
+        await agent.idle(context.replyWait)
+        check(existsSync(join(gate, "run")), "the approved command did not run")
+      } finally {
+        await agent.approval!.done()
         rmSync(gate, { recursive: true, force: true })
       }
     },

@@ -13,7 +13,7 @@ export type Host = {
 }
 export type Id = number | string
 export type Summary = { id: Id; title?: string; named: boolean; cwd: string; busy: boolean }
-export type Image = { data: string; mimeType: string }
+export type Image = { data: string; mimeType: string; path: string }
 export class Unanswered extends Error {}
 
 export type Agent = {
@@ -750,7 +750,7 @@ export function keyscribe(agent: Agent, host: Host, loadConfig: () => Promise<Co
     const read = await Promise.all(paths.slice(0, maxImages).map(async (path) => {
       if (typeof path !== "string" || !path.toLowerCase().endsWith(".png")) return null
       try {
-        return { data: await host.readBase64(path), mimeType: "image/png" }
+        return { data: await host.readBase64(path), mimeType: "image/png", path }
       } catch {
         return null
       }
@@ -936,7 +936,8 @@ export function keyscribe(agent: Agent, host: Host, loadConfig: () => Promise<Co
   function askedLast(id: Id) {
     const m = members.get(id)
     if (!m?.waiting?.title || m.answer || m.failed) return
-    m.answer = m.waiting.title + (m.waiting.detail ? ` Choices: ${m.waiting.detail}.` : "")
+    const { kind, title, detail } = m.waiting
+    m.answer = title + (detail ? (kind === "select" ? ` Choices: ${detail}.` : `${/[.!?]$/.test(title) ? "" : "."} ${detail}`) : "")
     m.answered = true
   }
 

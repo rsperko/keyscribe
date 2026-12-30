@@ -283,8 +283,8 @@ final class AgentOutput {
         }
     }
 
-    static func openAskLine(_ reason: AgentRecipient.AskReason, retry: Retry? = nil, names: [String: String] = [:], opens: Bool = true) -> String {
-        let advice = [askAdvice(reason, opens: opens), retryHint(reason, retry: retry, names: names)].compactMap { $0 }
+    static func openAskLine(_ reason: AgentRecipient.AskReason, retry: Retry? = nil, names: [String: String] = [:]) -> String {
+        let advice = [askAdvice(reason), retryHint(reason, retry: retry, names: names)].compactMap { $0 }
         guard !advice.isEmpty else {
             let problem = askProblem(reason)
             return problem.prefix(1).uppercased() + problem.dropFirst()
@@ -292,8 +292,8 @@ final class AgentOutput {
         return ([sentence(askProblem(reason))] + advice).joined(separator: " ")
     }
 
-    static func askLine(_ reason: AgentRecipient.AskReason, retry: Retry? = nil, names: [String: String] = [:], opens: Bool = true) -> String {
-        let advice = [askAdvice(reason, opens: opens), retryHint(reason, retry: retry, names: names)].compactMap { $0 }
+    static func askLine(_ reason: AgentRecipient.AskReason, retry: Retry? = nil, names: [String: String] = [:]) -> String {
+        let advice = [askAdvice(reason), retryHint(reason, retry: retry, names: names)].compactMap { $0 }
         return ([sentence(askProblem(reason)), nothingSent] + advice).joined(separator: " ")
     }
 
@@ -305,11 +305,10 @@ final class AgentOutput {
         text.hasSuffix("?") || text.hasSuffix(".") ? text : text + "."
     }
 
-    private static func askAdvice(_ reason: AgentRecipient.AskReason, opens: Bool) -> String? {
+    private static func askAdvice(_ reason: AgentRecipient.AskReason) -> String? {
         switch reason {
         case .noBreak(let name): "Say \u{201C}tell \(name),\u{201D} with a pause, or \u{201C}tell \(name) to \u{2026}\u{201D}."
         case .nothingFocused: AgentRecipient.nothingFocusedAdvice
-        case .nameOnly(let name) where !opens: "Say your instruction after \u{201C}\(name)\u{201D}."
         case .nameOnly(let name): "Say your instruction after \u{201C}\(name)\u{201D}, or \u{201C}open \(name)\u{201D} to bring it forward."
         case .sharedName(_, _, let surface?): "Name the panes in \(surface) to tell them apart."
         default: nil
@@ -422,7 +421,7 @@ final class AgentOutput {
 
     static func receiptState(
         _ receipt: AgentReceipt, mode: String, heard: String, settingsMode: String? = nil, conversation: String? = nil, clipboard: ClipboardNote = ClipboardNote(),
-        pastesLast: Bool? = nil, opens: Bool = true
+        pastesLast: Bool? = nil
     ) -> HUDState {
         switch receipt {
         case .sent(let handle):
@@ -432,7 +431,7 @@ final class AgentOutput {
             if clipboard.missed { return .advisory(message: "Sent to \(handle) with the text in its prompt box, but \(ClipboardNote.missedLine)") }
             return .commandDone(summary: handle, detail: "Sent with the text in its prompt box\(clipboard.suffix)")
         case .queued(let handle, let reason):
-            let respond = opens ? " Say \u{201C}open \(handle)\u{201D} to respond; this message stays queued" : " Respond there; this message stays queued"
+            let respond = " Say \u{201C}open \(handle)\u{201D} to respond; this message stays queued"
             let detail = switch reason {
             case .working: "Sends when it finishes"
             case .approval: "Waiting for approval." + respond

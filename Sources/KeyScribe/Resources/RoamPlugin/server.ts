@@ -2,26 +2,29 @@ import {
   allow, BACKGROUND_CONTEXT, constant, contribute, defineFacet, deny, invalid, isChordError, PI_WORKSPACE, reportError, RequestInbox, SelectionList, untilAborted, withTicks, Workspace,
 } from '@earendil-works/pi-roam/v1'
 import type { Context, Ctx, PiRoamPrincipal, SessionId, WorkspaceId } from '@earendil-works/pi-roam/v1'
-import { admitOwner, Http, People, serveSelections, ServerRuntime } from '@earendil-works/pi-roam/v1/server'
+import { ThisDevice } from '@earendil-works/pi-roam/v1/environments'
+import { admitOwner, Http, OneThing, People, serveSelections, ServerRuntime } from '@earendil-works/pi-roam/v1/server'
 import { AgentConversation, SessionWorkspace } from '@earendil-works/pi-roam/v1/sessions'
 import type { SessionSummary } from '@earendil-works/pi-roam/v1/sessions'
 import { randomBytes, timingSafeEqual } from 'node:crypto'
 import { watch } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import { request } from 'node:http'
+import { basename } from 'node:path'
 import { keyscribe, readWithin, shownIds, Unanswered } from '../PageConnector/keyscribe.ts'
 import type { Config, Exchange, Host, Id, Image, PageReport, PageView, Response, Summary, Waiting } from '../PageConnector/keyscribe.ts'
 import { config } from './config.ts'
 import { Pages, Turns } from './own.ts'
-import type { TurnEvent } from './own.ts'
+import type { Go, TurnEvent } from './own.ts'
 import { dictation } from './plugin.ts'
 
 const responseLimit = 512 * 1024
 const requestsPage = 100
 const listeningCheck = 100
 const questionsDeadline = 2000
+const goDeadline = 1500
 const people = 'person'
-const features = ['readiness', 'notify', 'check', 'checkOnReturn', 'steer', 'promptDigest', 'shown']
+const features = ['readiness', 'notify', 'images', 'check', 'checkOnReturn', 'steer', 'promptDigest', 'shown']
 const noWait = new Set(['ultimate.ask.do', 'ultimate.ask.run', 'ultimate.ask.note', 'ultimate.ask.plugin-run', 'ultimate.automations.report'])
 
 const Chats = dictation.selection('chats', { kinds: [SessionWorkspace], depth: 'everything', sort: [] })
@@ -92,7 +95,7 @@ const thisMac: Host = {
   watch: watchFolder,
 }
 
-type Send = (session: string, main: string, text: string, requestId: string, stillWanted: () => boolean) => Promise<boolean>
+type Send = (session: string, main: string, text: string, images: readonly Image[], requestId: string, stillWanted: () => boolean) => Promise<boolean>
 
 export function begin(pi: { home: string; port: () => number | undefined; send: Send }, config: Config, host: Host = thisMac) {
   const chats = new Map<string, Chat>()
@@ -103,10 +106,10 @@ export function begin(pi: { home: string; port: () => number | undefined; send: 
   const connector = keyscribe({
     kind: 'pi-roam', name: 'Pi Roam', version: '', home: pi.home, features, senderOf, port: pi.port,
     list: (): Summary[] => [...chats].map(([id, chat]) => ({ id, title: chat.name, named: true, cwd: '', busy: busy.has(id) })),
-    submit: async (id: Id, text: string, _images: Image[], requestId: string, stillWanted: () => boolean) => {
+    submit: async (id: Id, text: string, images: Image[], requestId: string, stillWanted: () => boolean) => {
       const chat = chats.get(String(id))
       if (!chat) throw new Error('Pi Roam no longer has this conversation.')
-      return await pi.send(String(id), chat.main, text, requestId, stillWanted) ? requestId : null
+      return await pi.send(String(id), chat.main, text, images, requestId, stillWanted) ? requestId : null
     },
   }, host, async () => {
     while (pi.port() === undefined && !closed) await new Promise<void>(resolve => { host.after(listeningCheck, resolve) })
@@ -175,17 +178,60 @@ export async function readInTime(serving: Pick<Serving, 'readQuestions'> | undef
   clear()
 }
 
-const sendAsOwner = (runtime: ServerRuntime): Send => (session, main, text, requestId, stillWanted) => asOwner(runtime.host, async owner => {
+export const partsOf = (text: string, images: readonly Image[], machine: string) => [
+  ...(text.trim() || !images.length ? [text] : []),
+  ...images.flatMap(({ path }) => [' ', { kind: 'mention', type: 'pi.files.file', subject: { machine, path }, label: basename(path) } as never]),
+]
+
+const sendAsOwner = (runtime: ServerRuntime): Send => (session, main, text, images, requestId, stillWanted) => asOwner(runtime.host, async owner => {
   const conversation = withTicks(await owner.get(AgentConversation, { session: session as SessionId, conversation: main as SessionSummary['main'] }), 'send')
   if (!conversation) throw new Error('Pi Roam does not let its owner write in this conversation.')
+  const machine = images.length ? (await owner.get(OneThing, { kind: ThisDevice.name })).thing.value : ''
   if (!stillWanted()) return false
-  await conversation.submit({ parts: [text], whenBusy: 'steer', requestId }, owner).catch(error => {
+  await conversation.submit({ parts: partsOf(text, images, machine), whenBusy: 'steer', requestId }, owner).catch(error => {
     throw isChordError(error) && (error.code === 'unavailable' || error.code === 'released') ? new Unanswered(error.message) : error
   })
   return true
 })
 
+const renameAsOwner = (runtime: ServerRuntime, session: string, name: string) => asOwner(runtime.host, async owner => {
+  const chat = withTicks(await owner.get(Workspace, { workspace: session as SessionId as unknown as WorkspaceId }), 'rename')
+  if (!chat) return false
+  await chat.setName({ name }, owner)
+  return true
+})
+
 type Serving = ReturnType<typeof begin>
+
+export function openPages(host: Pick<Host, 'after' | 'random'>) {
+  const open = new Map<string, { focusedAt: number; go: (to: Go) => void }>()
+  const going = new Map<string, () => void>()
+  return {
+    add: (page: string, go: (to: Go) => void) => { open.set(page, { focusedAt: 0, go }) },
+    remove: (page: string) => { open.delete(page) },
+    seen: (page: string, report: unknown) => {
+      const known = open.get(page)
+      const focusedAt = (report as { focusedAt?: unknown } | null)?.focusedAt
+      if (known && typeof focusedAt === 'number') known.focusedAt = focusedAt
+    },
+    went: (id: string) => going.get(id)?.(),
+    show: (session: string) => {
+      const last = [...open.values()].filter(({ focusedAt }) => focusedAt > 0).sort((a, b) => b.focusedAt - a.focusedAt)[0]
+      if (!last) return Promise.resolve(false)
+      const id = host.random()
+      return new Promise<boolean>(resolve => {
+        const done = (shown: boolean) => {
+          clear()
+          going.delete(id)
+          resolve(shown)
+        }
+        const clear = host.after(goDeadline, () => done(false))
+        going.set(id, () => done(true))
+        last.go({ id, session: session as SessionId })
+      })
+    },
+  }
+}
 
 async function followChats(runtime: ServerRuntime, serving: Serving, ctx: Context) {
   await runtime.host.root(async root => {
@@ -231,15 +277,20 @@ async function projectName(workspace: WorkspaceId, root: Root): Promise<string> 
   }
 }
 
-export function waitingOf(row: { type: string; description: string; input: unknown }): Waiting {
-  const input = row.input as { choices?: unknown; questions?: unknown } | null
+export function waitingOf(row: { description: string; input: unknown; why?: string }): Waiting {
+  const input = row.input as { question?: unknown; choices?: unknown; questions?: unknown } | null
+  const title = row.description.trim().slice(0, 300)
+  if (typeof input?.question !== 'string' && !Array.isArray(input?.questions)) {
+    const why = row.why?.trim().slice(0, 1000)
+    return { kind: 'confirm', ...(title ? { title } : {}), ...(why ? { detail: why } : {}) }
+  }
   const first = Array.isArray(input?.questions) ? (input.questions[0] as { options?: unknown } | undefined) : undefined
   const labels = Array.isArray(input?.choices) ? input.choices
     : Array.isArray(first?.options) ? first.options.map(option => (option as { label?: unknown } | null)?.label) : []
   const options = labels.filter((label): label is string => typeof label === 'string' && label.trim() !== '')
   return {
     kind: options.length ? 'select' : 'input',
-    ...(row.description.trim() ? { title: row.description.trim().slice(0, 300) } : {}),
+    ...(title ? { title } : {}),
     ...(options.length ? { detail: options.join(', ').slice(0, 1000) } : {}),
   }
 }
@@ -306,6 +357,7 @@ async function allowed(header: string | null, config: Config): Promise<boolean> 
 
 export default defineFacet((host, self) => {
   let current: Serving | undefined
+  const pages = openPages(thisMac)
   serveSelections(host, [Chats])
   contribute(host, dictation.id('bridge'), bridge => {
     const runtime = bridge.registry(ServerRuntime)
@@ -319,9 +371,15 @@ export default defineFacet((host, self) => {
             if (asked.provenance.kind !== 'local' || !(await allowed(asked.headers.get('authorization'), settings))) return { kind: 'error', status: 401 }
             const serving = current
             if (!serving) return { kind: 'error', status: 503 }
-            const { op, within, window } = await asked.json() as { op?: unknown; within?: unknown; window?: unknown }
+            const { op, within, window, session, name } = await asked.json() as Partial<Record<'op' | 'within' | 'window' | 'session' | 'name', unknown>>
             if (op === 'list') return { kind: 'json', value: { result: [...serving.chats].map(([id, chat]) => ({
               id, title: chat.name, place: chat.place, activeAt: Math.floor(chat.touchedAt / 1000) })) } }
+            if (op === 'show' || op === 'rename') {
+              if (typeof session !== 'string' || !serving.chats.has(session)) return { kind: 'error', status: 404 }
+              if (op === 'show') return { kind: 'json', value: { result: { shown: await pages.show(session) } } }
+              if (typeof name !== 'string' || !name.trim()) return { kind: 'error', status: 400 }
+              return { kind: 'json', value: { result: { renamed: await renameAsOwner(runtime.value, session, name.trim()) } } }
+            }
             if (op !== 'read') return { kind: 'error', status: 400 }
             const answer = await serving.connector.readFront(readWithin(within), ctx.abortSignal, typeof window === 'string' ? window.slice(0, 64) : undefined)
             const result = answer === 'declined' ? { read: false, declined: true } : answer === null ? { read: false }
@@ -353,14 +411,26 @@ export default defineFacet((host, self) => {
       return null
     } }
   }, { admit: ({ session }, principal) => constant(principal.kind === 'worker' && principal.session === session ? allow({}) : deny('only the chat\u2019s own worker reports its turns')) })
-  host.serve(Pages, ({ page }) => ({
-    shows: async ({ report }) => { current?.connector.page(reportFrom(page, report, current.mainOf)); return null },
-    next: async ({ report }, ctx) => {
-      const serving = current
-      if (!serving || serving.connector.stopped) throw invalid('args', `${dictation.name}: not connected to the app`)
-      if (!serving.connector.page(reportFrom(page, report, serving.mainOf))) return {}
-      const ask = await serving.connector.nextCompose(page, { asking: false }, ctx.abortSignal)
-      return ask?.kind === 'read' ? { read: ask.id } : {}
-    },
-  }), { admit: admitOwner })
+  host.serve(Pages, ({ page }, _principal, _admitted, shown) => {
+    const go = shown.events<Go>()
+    shown.open(async () => pages.add(page, to => go.emit(to)), async () => pages.remove(page))
+    return {
+      go,
+      opened: constant(thisMac.random()),
+      went: async ({ id }) => { pages.went(id); return null },
+      shows: async ({ report }) => {
+        pages.seen(page, report)
+        current?.connector.page(reportFrom(page, report, current.mainOf))
+        return null
+      },
+      next: async ({ report }, ctx) => {
+        pages.seen(page, report)
+        const serving = current
+        if (!serving || serving.connector.stopped) throw invalid('args', `${dictation.name}: not connected to the app`)
+        if (!serving.connector.page(reportFrom(page, report, serving.mainOf))) return {}
+        const ask = await serving.connector.nextCompose(page, { asking: false }, ctx.abortSignal)
+        return ask?.kind === 'read' ? { read: ask.id } : {}
+      },
+    }
+  }, { admit: admitOwner })
 })

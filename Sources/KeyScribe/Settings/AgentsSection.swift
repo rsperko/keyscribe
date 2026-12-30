@@ -170,7 +170,7 @@ struct AgentConversationList: View {
                 }
                 .disabled(model.namesProblem != nil)
             }
-            if row.identified, row.connected, !model.neverOpens(row.id) {
+            if row.identified, row.connected {
                 Button("Show Conversation") { model.onShow?(row.id) }
             }
             Button("Details\u{2026}") { inspecting = row }
@@ -380,7 +380,7 @@ private struct AgentConversationDetail: View {
     }
 
     @ViewBuilder private func showButton(_ action: AgentsSettingsModel.RowAction) -> some View {
-        if row.identified, row.connected || action != .connect, !model.neverOpens(row.id) {
+        if row.identified, row.connected || action != .connect {
             Button("Show Conversation") { model.onShow?(row.id) }
                 .buttonStyle(.borderedProminent)
                 .accessibilityLabel("Show \(row.name)")

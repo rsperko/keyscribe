@@ -773,18 +773,22 @@ version of Ultimate that runs inside it; the older Ultimate app has a row of its
 Conversations are called by the names in Pi Roam's sidebar, so “tell garden plan …” reaches Garden plan. When
 several share a name, such as the `@ultimate` each project has in Ultimate for Pi Roam, put the project first: “tell app
 ultimate …”. Say a long name in full, or give the conversation a shorter one in KeyScribe or in Pi Roam. A name you give
-in KeyScribe stays in KeyScribe. Subagents are not listed.
+in KeyScribe, by voice or in Settings, also becomes its name in Pi Roam. Subagents are not listed.
 
 What you dictate arrives as your own message, and joins a running turn the way typing there does. Without a name, it
 goes to the conversation whose message box takes your typing in the Pi Roam page in front. If that box already has text, what
 you say is sent on its own and your text stays. When the page can't take it, such as when a dialog covers the box, or you
 are typing in a question's answer, a subagent's box or the box for a new conversation, nothing is sent and the panel says
-why. A copied picture arrives as the path of a saved file, not as an attached picture. KeyScribe can tell which conversation is in front in Chrome, other Chromium browsers
+why. A picture you paste with “insert clipboard contents” is attached to the message. KeyScribe can tell which conversation is in front in Chrome, other Chromium browsers
 and Safari, when you open Pi Roam at its address on this Mac; anywhere else, name the conversation.
 
-You hear the reply when the turn ends, and the question when a conversation asks you something. What you dictate while
-that turn still runs waits until you answer or the turn ends. After that it is sent, as typing there would be, so
-Ultimate may take it that you wrote instead of answering and close the question. “Open” does not work for these conversations yet.
+“Open garden plan” and “go to garden plan” turn the Pi Roam page you used last to that conversation and bring its window
+forward. With no such page open, KeyScribe opens the conversation in your default browser.
+
+You hear the reply when the turn ends, and what a conversation asks when it stops with a question or for your approval.
+What you dictate while that turn still runs waits until you answer or the turn ends. After that it is sent, as typing
+there would be, so Ultimate may take it that you wrote instead of answering and close the question. You answer questions
+and approvals in Pi Roam, not by voice.
 Uninstalling removes only KeyScribe's plugin.
 
 ### Can I talk to Ultimate?

@@ -35,8 +35,9 @@ user's own take, unchanged, for the conversation the user chose.
 - Hello's `pid` is the agent process in the terminal. When the connector runs separately, `connectorPid` names
   its own process. A hello can replace an earlier listing from that connector process, not from other connectors
   in the same agent process. Both processes must still run for the listing to remain.
-- Hello's `port` is the port on this Mac where a host's connector answers the app (Pi Roam). The app asks there only
-  for the host's conversations and for the one its page shows, with the bridge token.
+- Hello's `port` is the port on this Mac where a host's connector answers the app (Pi Roam). The app calls
+  there only to list the host's conversations, to read the one its page shows, to turn a page to one and to rename one,
+  with the bridge token.
 - `front` (`id`, `expectedSession`, `expiresAt`) asks a connector that announced `front` which conversation its
   agent is showing, even when the pane has only one listed match. The read cannot change focus. `show: true`
   also asks the agent to show `expectedSession` first;

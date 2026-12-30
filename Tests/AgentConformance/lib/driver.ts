@@ -41,7 +41,7 @@ export async function bringAwayForward(away: AwayWindow, windows: () => ListedWi
 
 export type ConversationView = Pick<AgentDriver, "name" | "owns" | "idle" | "messages"> & {
   conversation: string
-  shown(): boolean
+  shown(): boolean | Promise<boolean>
 }
 
 export interface AgentDriver {
@@ -55,7 +55,7 @@ export interface AgentDriver {
   readonly environment?: Record<string, string>
   readonly addresses?: { said: string; absent: string }
   readonly busyFollowUp?: true
-  title?(): string | undefined
+  title?(): string | undefined | Promise<string | undefined>
   readonly busyTake?: "joins" | "waits"
   readonly window?: AppWindow
   owns(conversation: string | undefined): boolean
@@ -67,6 +67,7 @@ export interface AgentDriver {
   untouched?(): string[]
   noteFromHost?(): Promise<void>
   interrupt?(): Promise<void>
+  readonly approval?: { prepare(): Promise<void>; answer(): Promise<void>; done(): Promise<void> }
   readonly server?: { stop(): Promise<void>; start(): Promise<void> }
   diagnostics?(): Record<string, () => unknown | Promise<unknown>>
 }

@@ -24,8 +24,7 @@ intentionally short. It records work with a concrete user outcome, not a running
   After an OpenCode update, recheck the service record, terminal titles and how the rename event distinguishes a
   generated title from one the user set.
 - Pi Roam is young and changes fast. After each Pi Roam update run `make test-roam-live` and `make test-roam-plugin` with
-  `PI_ROAM_PACKAGE` set. Opening and renaming a conversation from KeyScribe, attaching pictures, and joining a draft already
-  in the box are not supported; check `RoamHost` before promising them.
+  `PI_ROAM_PACKAGE` set. Joining a draft already in the box is not supported.
 - Recheck GitHub Copilot CLI after updates. Its extension support is experimental; verify launch approval,
   reply boundaries and the front conversation when several share a terminal before shipping.
 - Record `corpus/voice-commands` in a real voice and run its check on the recommended speech model; so far

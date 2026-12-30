@@ -135,7 +135,7 @@ try {
   await instance.prepare()
   await instance.launch()
   const probe = instance.take("check on all")
-  if (probe.observesInput === false) throw new Error(inputUnseen(binary))
+  if (probe.observesInput === false && !offscreen) throw new Error(inputUnseen(binary))
   if (probe.observesInput === undefined) throw new Error(`the test instance could not answer whether it sees input: ${probe.problem ?? JSON.stringify(probe)}`)
   await instance.quit()
   await agent.setUp()

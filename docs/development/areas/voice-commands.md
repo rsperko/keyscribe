@@ -926,18 +926,30 @@ connectors) delivers dictated text to another program, so every rule above appli
     replies and busy state from the harness's commits, in their order. A dictation is matched to its message by its
     request id, which Pi Roam keeps on the submission and not on the message. The page part finds the message box with
     focus through a composer part, hidden in each message box, that names its conversation.
-  - **It relies on Pi Roam's `/v1` entry points, on three things they do not promise:** the request id's form
-    (`sessions:<person>:<id>`), the composer panel's `data-composer` attribute, and the workspace ids in a page's address
-    (`/w/<id>/…`). `make test-roam-live` covers all three. `make test-roam-plugin` with `PI_ROAM_PACKAGE` type-checks
+  - **It relies on Pi Roam's `/v1` entry points, on five things they do not promise:** the request id's form
+    (`sessions:<person>:<id>`), the composer panel's `data-composer` attribute, the workspace ids in a page's address
+    (`/w/<id>/…`), a conversation's arrival address (`/at/w/<id>`), and the name of the file mention (`pi.files.file`).
+    `make test-roam-live` covers them, but for opening the arrival address in a new page. `make test-roam-plugin` with `PI_ROAM_PACKAGE` type-checks
     the plugin against an installed version.
-  - **The plugin's own route answers only this Mac's app.** It lists conversations and reads the page in front, for a
+  - **The plugin's own route answers only this Mac's app.** It lists conversations, reads the page in front,
+    turns a page to a conversation and renames one, for a
     local request carrying the bridge token, and refuses relayed ones. A page opened from another device reports nothing.
-  - **A question holds dictation; a to-do does not.** Any open request the owner can answer counts as a question, except
+  - **“Open” turns one page, the one used last.** Unlike Ultimate's pages, each Pi Roam page shows its own conversation. A
+    page reports when it last had focus, the server part sends the go to the newest of them as an event, never kept, and
+    counts it done once that page says its address names the conversation. A page that never had focus, such as one that
+    automation drives, is never chosen. With none, or none that answers in time, the app opens the conversation's address
+    in the default browser, at the host Pi Roam was last seen at, since a sign-in belongs to one host. The window raised is
+    the one matched last; it counts as opened only when its address names the conversation, since two windows can show the
+    same Pi.
+  - **A picture goes along as a mention of its file on this Mac**, which Pi Roam gives the model as a picture, as for a file
+    dropped into its message box. A conversation whose agent may not work on this Mac gets the mention without the picture.
+  - **A question or an approval holds dictation; a to-do does not.** A request that carries a question is one; any other open
+    request the owner can answer is an approval, except
     the types that ask for something to be done or read without stopping the agent (`noWait` in the plugin's server part).
     It holds only while the turn that asked it runs: a card can stay open for days after that, and typing there is not
     held either. The plugin tells the two apart by when the card was raised and when the run began, as the
     worker sees it in the harness's commits, since one run can begin in the commit that ends the last. A worker that
-    restarts in the middle of a run no longer counts the cards raised before. The plugin reads the Inbox again before it
+    restarts in the middle of a run takes the run's start from its first message. The plugin reads the Inbox again before it
     reports a turn's end, and gives a card as the reply when the turn ends on it without other words, so the question is
     still read aloud.
     Pi Roam's list carries no state (`listsStates`), so only the plugin's reports open and close a question.
