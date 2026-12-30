@@ -9,6 +9,10 @@ This file is the entry point and stays short on purpose: it holds the rules that
 change. Rules for one area live in that area's guide under `docs/development/areas/` — open the guide
 before you edit code in its area.
 
+**Working in a branch session (your own worktree, landed by the lander)? Read
+`docs/development/areas/working-in-branches.md` before you start.** It holds the rules for reviews, questions to the
+owner, running the app on his Mac, tests, landing and releases.
+
 ---
 
 ## Hard invariants (never violate)
@@ -273,8 +277,9 @@ keyscribe/
 
 ## Working discipline
 
-- **No commits, branches pushed, or PRs without explicit user instruction.** No AI self-references
-  anywhere in repo content (commit messages, code, docs).
+- **No commits, branches pushed, or PRs without explicit user instruction.** In a branch session,
+  committing to your own branch and submitting it is the instructed way; the lander moves and pushes `main`. No AI
+  self-references anywhere in repo content (commit messages, code, docs).
 - **ZERO code comments** unless explicitly requested — self-documenting names and structure.
 - **TDD red→green** for pure logic; thin adapters + integration tests for OS edges. Keep building
   the OS-free core in `KeyScribeKit` (pipeline, mode resolution, tokenization, gate, regex via

@@ -231,6 +231,8 @@ instead; `release.sh` refuses to tag a release branch otherwise), and `make ship
 away from beta users, who already have the fix; a branch that outgrew `main`'s count is refused at the appcast
 write. `scripts/publish.sh` writes the feed on `main`, since installs read it only from there: it refuses first
 if local `main` holds unpushed commits (they would ship with the feed), then switches back, also on failure.
+Releases don't go through the lander, which refuses any branch that changes `appcast.xml`: pushing a change of that file
+to `main` publishes an update to every user (`working-in-branches.md`).
 A release's notes start at the release before it, so they cover its betas' changes.
 
 ## The release gate
