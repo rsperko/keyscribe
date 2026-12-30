@@ -131,6 +131,7 @@ public struct AgentDirectory: Sendable {
     private var chosen: [String: String] = [:]
     private(set) var nativeNameById: [String: String] = [:]
     private var remembering: [String: RememberedName]
+    private var turnedOff: Set<String> = []
     private var startById: [String: Int] = [:]
     private var preferredById: [String: String] = [:]
     private var sourceById: [String: AgentNameSource] = [:]
@@ -164,8 +165,7 @@ public struct AgentDirectory: Sendable {
 
     private mutating func indexPreviousNames() {
         var claimed = Set(handleById.values.map(AgentHandles.matchKey))
-        claimed.formUnion(chosen.filter { handleById[$0.key] == nil }.values.map(AgentHandles.matchKey))
-        claimed.formUnion(remembering.values.map { AgentHandles.matchKey($0.name) })
+        claimed.formUnion(heldNames().map(AgentHandles.matchKey))
         let placeHolders = Dictionary(placeShared.map { (AgentHandles.matchKey($0.key), $0.value.names) }, uniquingKeysWith: { first, _ in first })
         var holders: [String: (name: String, ids: [String])] = [:]
         for (id, handle) in handleById.sorted(by: { $0.key < $1.key }) where former[id] != nil {
@@ -184,6 +184,10 @@ public struct AgentDirectory: Sendable {
                 sharedPlaceNames[holder.name] = AgentRecipient.SharedName(names: holder.ids.compactMap { handleById[$0] }.sorted())
             }
         }
+    }
+
+    private func heldNames(apartFrom id: String? = nil) -> [String] {
+        remembering.filter { $0.key != id && !turnedOff.contains($0.value.agent) }.values.map(\.name)
     }
 
     private func keepsName(_ id: String) -> Bool { chosen[id] == nil && !folderUnknown.contains(id) }
@@ -311,9 +315,10 @@ public struct AgentDirectory: Sendable {
     public mutating func update(
         entries: [AgentSession], live: Set<String>, titles: [String: String] = [:], nativeNames: [String: String?] = [:],
         running: (RememberedName) -> Bool = { _ in false }, excluded: Set<String> = [], places: [String: AgentPlace] = [:],
-        unplaced: Set<String> = [], unreadSince: [String: Date] = [:], hostPluginHeld: Set<String> = []
+        unplaced: Set<String> = [], unreadSince: [String: Date] = [:], hostPluginHeld: Set<String> = [], turnedOff: Set<String> = []
     ) {
         updates += 1
+        self.turnedOff = turnedOff
         func conversationId(_ entry: AgentSession) -> String { AgentSessionID.make(agent: entry.agent, native: entry.id) }
         func usable(_ name: String) -> String? {
             let normalized = AgentHandles.normalize(name)
@@ -401,9 +406,12 @@ public struct AgentDirectory: Sendable {
         handleById = handleById.filter { liveIds.contains($0.key) }
         startById = Dictionary(entries.compactMap { entry in entry.startedAt.map { (conversationId(entry), $0) } }, uniquingKeysWith: { first, _ in first })
         var answered = before
+        var returned: [String: RememberedName] = [:]
         for entry in entries {
             let id = conversationId(entry)
-            guard let saved = remembering.removeValue(forKey: id), saved.pid == entry.pid, saved.startedAt == entry.startedAt else { continue }
+            guard let saved = remembering.removeValue(forKey: id), saved.pid == entry.pid, entry.pid == nil || saved.startedAt == entry.startedAt
+            else { continue }
+            returned[id] = saved
             if former[id] == nil, !saved.previous.isEmpty { former[id] = saved.previous }
             guard chosen[id] == nil else { continue }
             retire(id, as: saved.name)
@@ -446,27 +454,39 @@ public struct AgentDirectory: Sendable {
             }
             nativeNameById[id] = native
         }
-        var inUse = Set(handleById.values.map(AgentHandles.matchKey))
-        let chosenBy = Dictionary(grouping: chosen, by: { AgentHandles.matchKey($0.value) }).mapValues { Set($0.map(\.key)) }
-        let held = Set(remembering.values.map { AgentHandles.matchKey($0.name) })
+        for id in chosen.keys.filter({ liveIds.contains($0) && handleById[$0] == nil }).sorted(by: {
+            (returned[$0] == nil ? 1 : 0, $0) < (returned[$1] == nil ? 1 : 0, $1)
+        }) {
+            guard let name = chosen[id] else { continue }
+            let holders = handleById.filter { AgentHandles.matchKey($0.value) == AgentHandles.matchKey(name) }.keys
+            guard holders.allSatisfy({ chosen[$0] == nil }) else { continue }
+            for holder in holders { handleById[holder] = nil }
+            handleById[id] = name
+        }
+        let held = heldNames()
+        var inUse = Set((handleById.values + held).map(AgentHandles.matchKey))
+        let ownNames = Dictionary(grouping: preferred.keys, by: { AgentHandles.matchKey(preferred[$0]!) })
         for entry in entries where handleById[conversationId(entry)] == nil {
             let id = conversationId(entry)
-            guard let previous = chosen[id] ?? retired[id]?.name else { continue }
+            guard chosen[id] == nil, let previous = retired[id]?.name else { continue }
             let key = AgentHandles.matchKey(previous)
-            let chosenByAnother = chosenBy[key].map { !$0.subtracting([id]).isEmpty } ?? false
-            guard !inUse.contains(key), !chosenByAnother, !held.contains(key) else { continue }
+            if returned[id] != nil, let own = preferred[id].map(AgentHandles.matchKey), own != key, ownNames[own] == [id], !inUse.contains(own) { continue }
+            guard inUse.insert(key).inserted else { continue }
             handleById[id] = previous
-            inUse.insert(key)
         }
-        let away = Set(chosen.filter { !liveIds.contains($0.key) }.values).union(remembering.values.map(\.name))
         let hiddenLast = { (entry: AgentSession) in entry.prominence.contains(.hidden) ? 1 : 0 }
         let named = entries.filter { preferred[conversationId($0)] != nil }
             .sorted { (hiddenLast($0), conversationId($0)) < (hiddenLast($1), conversationId($1)) }
         let unnamed = entries.enumerated().filter { preferred[conversationId($0.element)] == nil }
             .sorted { (hiddenLast($0.element), $0.offset) < (hiddenLast($1.element), $1.offset) }.map(\.element)
         handleById = AgentHandles.assign(
-            (named + unnamed).map { AgentHandles.Conversation(id: conversationId($0), folder: $0.nameBase, name: preferred[conversationId($0)]) },
-            existing: handleById, reserved: away)
+            (named + unnamed).map {
+                let id = conversationId($0)
+                return AgentHandles.Conversation(id: id, folder: $0.nameBase, name: chosen[id] ?? preferred[id])
+            },
+            existing: handleById, reserved: Set(held),
+            answered: former.merging(answered.mapValues { [$0] }) { $0 + $1 }.filter { liveIds.contains($0.key) })
+        for id in chosen.keys { chosen[id] = handleById[id] ?? chosen[id] }
         for (id, old) in answered where liveIds.contains(id) {
             if let now = handleById[id], AgentHandles.matchKey(now) != AgentHandles.matchKey(old) { former[id] = [old] }
         }
@@ -602,8 +622,7 @@ public struct AgentDirectory: Sendable {
         let handle = AgentHandles.normalize(raw)
         if let problem = AgentHandles.problem(handle) { return problem }
         let held = Array(handleById.filter { $0.key != id }.values)
-            + Array(chosen.filter { $0.key != id && handleById[$0.key] == nil }.values)
-            + remembering.filter { $0.key != id }.values.map(\.name)
+            + heldNames(apartFrom: id)
             + placeShared.filter { entry in
                 guard case .also = entry.value.kind else { return false }
                 return entry.value.names != [handleById[id]].compactMap { $0 }
@@ -632,8 +651,7 @@ public struct AgentDirectory: Sendable {
         let others = otherNames(for: id)
         guard chosen[id] != nil else { return DefaultName(name: conversation.handle, source: source, place: place, otherNames: others) }
         let held = Array(handleById.filter { $0.key != id }.values)
-            + Array(chosen.filter { $0.key != id }.values)
-            + remembering.filter { $0.key != id }.values.map(\.name)
+            + heldNames(apartFrom: id)
         let folder = AgentSession.nameBase(cwd: conversation.cwd, agent: conversation.agent)
         let name = AgentHandles.assign(
             [AgentHandles.Conversation(id: id, folder: folder, name: preferredById[id])], existing: [:], reserved: Set(held))[id]
@@ -652,23 +670,30 @@ public struct AgentDirectory: Sendable {
     public mutating func carryChosenName(from old: String, to new: String, previous carried: [String]) -> Bool {
         guard chosen[new] == nil, handleById[new] != nil, let name = chosen[old],
               AgentHandles.problem(AgentHandles.normalize(name)) == nil else { return false }
-        defer {
-            indexPreviousNames()
-            rememberAll()
-        }
+        let before = self
         chosen[old] = nil
         remembering[old] = nil
         handleById[old] = nil
         retired[old] = nil
         former[old] = nil
+        for conversation in conversations + disconnected
+        where conversation.id != new && chosen[conversation.id] == nil && AgentHandles.matchKey(conversation.handle) == AgentHandles.matchKey(name) {
+            let named = AgentHandles.Conversation(
+                id: conversation.id, folder: AgentSession.nameBase(cwd: conversation.cwd, agent: conversation.agent), name: preferredById[conversation.id])
+            handleById[named.id] = AgentHandles.assign(
+                [named], existing: [:], reserved: Set(handleById.values).union(heldNames()), answered: former)[named.id]
+            former[named.id] = [conversation.handle]
+        }
         do {
             try rename(new, to: name)
-            former[new] = Self.previous(carried, apartFrom: handleById[new])
-            return true
         } catch {
-            chosen[old] = name
+            self = before
             return false
         }
+        former[new] = Self.previous(carried, apartFrom: handleById[new])
+        indexPreviousNames()
+        rememberAll()
+        return true
     }
 
     public mutating func rename(_ id: String, to raw: String) throws {

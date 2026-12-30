@@ -4456,6 +4456,40 @@ struct AgentHostTests {
         #expect(second.names == ["docs blue": Self.id("t2")])
     }
 
+    @Test func aHostTurnedOffHoldsNoNameAConversationOfAnotherAgentHas() async {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("ks-host-names-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let host = FakeHost()
+        host.conversations = [Self.thread("t1", startedAt: 100)]
+        var turnedOn = true
+        let claude = FakeDiscovery(kind: .claude)
+        let hub = makeHub(host, names: AgentNameStore(directory: dir), allowed: { _ in turnedOn }, claude: claude)
+        await hub.rescan()
+        #expect(hub.names == ["docs": Self.id("t1")])
+        turnedOn = false
+        claude.result = .found([AgentSession(agent: "claude", id: "a", pid: 10, cwd: "/src/docs", state: .idle, startedAt: 1)])
+        await hub.rescan()
+        #expect(hub.names == ["docs": "claude:a"])
+        #expect(hub.directory.remembered[Self.id("t1")]?.name == "docs")
+    }
+
+    @Test func aNameTakenWhileItsConversationWasAwayIsSavedWithItsWordWhenItReturns() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("ks-host-names-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let store = AgentNameStore(directory: dir)
+        try store.save([Self.id("t1"): "planner"], remembered: [:])
+        let host = FakeHost()
+        host.conversations = [Self.thread("t2", startedAt: 200)]
+        let hub = makeHub(host, names: store)
+        await hub.rescan()
+        try hub.rename(Self.id("t2"), to: "Planner")
+        host.conversations = [Self.thread("t1", startedAt: 100), Self.thread("t2", startedAt: 200)]
+        await hub.rescan()
+        #expect(hub.names == ["planner": Self.id("t2"), "planner blue": Self.id("t1")])
+        guard case .names(let saved, _, _) = store.load() else { Issue.record("names unreadable"); return }
+        #expect(saved == [Self.id("t2"): "planner", Self.id("t1"): "planner blue"])
+    }
+
     @Test func theHostIsAskedForItsConversationsWhenTheUserNeedsThemAndOtherwiseOnlyAfterTheIdleInterval() async {
         let host = FakeHost()
         var clock = Date(timeIntervalSince1970: 1000)

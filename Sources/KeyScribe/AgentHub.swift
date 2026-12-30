@@ -195,7 +195,7 @@ final class AgentHub {
     private var outstanding: [String: Outstanding] = [:]
     private var connectorNamesAt: [String: Date] = [:]
     private(set) var stopped = false
-    private var savedRemembered: [String: RememberedName] = [:]
+    private var savedNames: (chosen: [String: String], remembered: [String: RememberedName]) = ([:], [:])
     let exclusions: AgentExclusions
     private(set) var exclusionsNotSaved: String?
     var disconnected: [AgentConversation] { directory.disconnected }
@@ -444,7 +444,7 @@ final class AgentHub {
         var restored = directory
         restored.useDefaultName(id)
         try nameStore?.save(restored.chosenNames, remembered: restored.remembered, excluded: exclusions.excluded)
-        savedRemembered = restored.remembered
+        savedNames = (restored.chosenNames, restored.remembered)
         namesNotSaved = nil
         directory = restored
         refresh()
@@ -1283,7 +1283,7 @@ final class AgentHub {
         var renamed = directory
         try renamed.rename(id, to: name)
         try nameStore?.save(renamed.chosenNames, remembered: renamed.remembered, excluded: exclusions.excluded)
-        savedRemembered = renamed.remembered
+        savedNames = (renamed.chosenNames, renamed.remembered)
         namesNotSaved = nil
         directory = renamed
         sendLabels()
@@ -1454,7 +1454,7 @@ final class AgentHub {
         guard let nameStore else { return }
         do {
             try nameStore.save(directory.chosenNames, remembered: directory.remembered, excluded: exclusions.excluded)
-            savedRemembered = directory.remembered
+            savedNames = (directory.chosenNames, directory.remembered)
             exclusionsNotSaved = nil
         } catch {
             exclusionsNotSaved = error.localizedDescription
@@ -1474,15 +1474,15 @@ final class AgentHub {
     }
 
     private func rememberNames() {
-        let remembered = directory.remembered
+        let names = (chosen: directory.chosenNames, remembered: directory.remembered)
         guard let nameStore, namesProblem == nil else { return }
-        guard remembered != savedRemembered else {
+        guard names != savedNames else {
             namesNotSaved = nil
             return
         }
         do {
-            try nameStore.save(directory.chosenNames, remembered: remembered, excluded: exclusions.excluded)
-            savedRemembered = remembered
+            try nameStore.save(names.chosen, remembered: names.remembered, excluded: exclusions.excluded)
+            savedNames = names
             namesNotSaved = nil
         } catch {
             namesNotSaved = error.localizedDescription
@@ -1495,7 +1495,7 @@ final class AgentHub {
         case .names(let names, let remembered, let excluded):
             directory = AgentDirectory(chosen: names, remembered: remembered)
             built = nil
-            savedRemembered = remembered
+            savedNames = (directory.chosenNames, remembered)
             namesProblem = nil
             exclusions.adopt(excluded)
         case .unavailable(let reason):
@@ -1781,6 +1781,7 @@ final class AgentHub {
         var unreadSince: [String: Date]
         var rememberedRunning: Set<String>
         var hostPluginHeld: Set<String>
+        var turnedOff: Set<String>
     }
 
     private var built: (inputs: RosterInputs, revision: Int, positions: [String: Int], ids: Set<String>)?
@@ -1820,7 +1821,8 @@ final class AgentHub {
 
     private static func rowChanges(from old: RosterInputs, to new: RosterInputs) -> [String: AgentDirectory.Row]? {
         guard old.entries.count == new.entries.count, old.nativeNames == new.nativeNames, old.excluded == new.excluded,
-              old.places == new.places, old.unplaced == new.unplaced, old.rememberedRunning == new.rememberedRunning
+              old.places == new.places, old.unplaced == new.unplaced, old.rememberedRunning == new.rememberedRunning,
+              old.turnedOff == new.turnedOff
         else { return nil }
         var rows: [String: AgentDirectory.Row] = [:]
         for index in new.entries.indices {
@@ -2047,7 +2049,8 @@ final class AgentHub {
                 tracker.unchecked(entries.map { AgentSessionID.make(agent: $0.agent, native: $0.id) })
                     .subtracting(tracker.places.keys).subtracting(hostListed)
             } ?? [], unreadSince: placeTracker?.failingSince ?? [:],
-            rememberedRunning: Set(verdicts.filter(\.value.running).keys), hostPluginHeld: pluginHeld(entryIds.subtracting(excluded)))
+            rememberedRunning: Set(verdicts.filter(\.value.running).keys), hostPluginHeld: pluginHeld(entryIds.subtracting(excluded)),
+            turnedOff: Set(hosts.filter { !$0.isEnabled }.map(\.kind.id)))
         if built?.inputs != inputs || built?.revision != directory.revision {
             if let built, built.revision == directory.revision, let rows = Self.rowChanges(from: built.inputs, to: inputs) {
                 directory.patch(rows)
@@ -2058,7 +2061,7 @@ final class AgentHub {
                     entries: inputs.entries, live: inputs.live, titles: inputs.titles, nativeNames: inputs.nativeNames,
                     running: { [weak self] saved in running[saved] ?? self?.stillRunning(saved) ?? false },
                     excluded: inputs.excluded, places: inputs.places, unplaced: inputs.unplaced, unreadSince: inputs.unreadSince,
-                    hostPluginHeld: inputs.hostPluginHeld)
+                    hostPluginHeld: inputs.hostPluginHeld, turnedOff: inputs.turnedOff)
             }
             let positions = Dictionary(
                 inputs.entries.enumerated().map { (AgentSessionID.make(agent: $0.element.agent, native: $0.element.id), $0.offset) },
@@ -3306,7 +3309,7 @@ final class AgentHub {
         directory = next
         do {
             try nameStore?.save(directory.chosenNames, remembered: directory.remembered, excluded: exclusions.excluded)
-            savedRemembered = directory.remembered
+            savedNames = (directory.chosenNames, directory.remembered)
         } catch {
             namesNotSaved = error.localizedDescription
             Log.agents.error("conversation names not saved: \(error.localizedDescription, privacy: .public)")
