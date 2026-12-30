@@ -19,7 +19,7 @@ and the question a conversation asks you.
 
 Each Pi Roam page open on this Mac says whether it has focus and which conversation's message box receives typing. A
 dialog, a new conversation's box, a subagent's box or another text box holds the dictation with an explanation. A page
-opened from another device, or one that automation drives, reports nothing.
+opened from another device reports nothing, and one that automation drives never claims focus.
 
 The app installs and updates this folder. To remove it, choose Uninstall under Pi Roam in the app's Agent settings;
 turning it off on Pi Roam's Plugins page also works.

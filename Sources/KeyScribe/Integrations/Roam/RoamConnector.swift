@@ -152,7 +152,7 @@ final class RoamConnector: AgentConnector {
         }
     }
 
-    static let notLoaded = "Pi Roam is running without the plugin\u{2019}s current files. Update it here, or choose Apply on Pi Roam\u{2019}s Plugins page."
+    nonisolated static let notLoaded = "Pi Roam is running without the plugin\u{2019}s current files. Update it here, or choose Apply on Pi Roam\u{2019}s Plugins page."
 
     func install(tool: String, target: ConnectorTarget) async throws {
         guard let sources else { throw AgentConnectorError(message: copy.unavailable) }

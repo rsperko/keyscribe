@@ -18,9 +18,9 @@ struct RoamHostTests {
         let answers = Mutex(true)
     }
 
-    private func host(_ web: Web = Web()) -> RoamHost {
+    private func host(_ web: Web = Web(), admits: @escaping @MainActor (String?) -> Bool = { $0 == "inst" }) -> RoamHost {
         RoamHost(
-            token: { "secret" }, enrolled: { [NSTemporaryDirectory()] },
+            token: { "secret" }, enrolled: { [NSTemporaryDirectory()] }, admits: admits,
             ask: { port, body, _ in
                 guard port == 8123, web.answers.withLock({ $0 }) else { return nil }
                 guard body["op"] as? String == "list" else { return Data(web.front.withLock { $0 }.utf8) }
@@ -30,7 +30,7 @@ struct RoamHostTests {
     }
 
     private func hello(_ chat: String = garden, port: Int? = 8123, pid: Int = Int(getpid())) -> AgentEvent {
-        .hello(.init(protocolVersion: 3, agent: "pi-roam", agentVersion: "", instance: "i/\(chat)", session: "\(chat)@\(Self.home)", pid: pid, port: port))
+        .hello(.init(protocolVersion: 3, agent: "pi-roam", agentVersion: "", instance: "i/\(chat)", session: "\(chat)@\(Self.home)", pid: pid, installation: "inst", port: port))
     }
 
     private func location(_ chat: String) -> AgentHostLocation { AgentHostLocation(host: "pi-roam", instance: Self.home, native: chat) }
@@ -62,6 +62,18 @@ struct RoamHostTests {
         host.observe(hello(pid: 99_999_999))
         guard case .found(let gone, _, _, _, _, _) = await host.scan() else { Issue.record("unreadable"); return }
         #expect(gone.isEmpty)
+    }
+
+    @Test func aPiWhosePluginWasUninstalledIsNoLongerListed() async throws {
+        var connected = true
+        let host = host(admits: { _ in connected })
+        host.observe(hello())
+        guard case .found(let before, _, _, _, _, _) = await host.scan() else { Issue.record("unreadable"); return }
+        #expect(before.count == 2)
+        connected = false
+        guard case .found(let after, _, _, _, let problem, _) = await host.scan() else { Issue.record("unreadable"); return }
+        #expect(after.isEmpty)
+        #expect(problem == nil)
     }
 
     @Test func thePageInFrontNamesTheConversationItsMessageBoxBelongsTo() async throws {

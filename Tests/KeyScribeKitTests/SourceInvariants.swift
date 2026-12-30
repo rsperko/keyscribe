@@ -270,10 +270,12 @@ enum SourceInvariants {
             pattern: #"(?i)\bultimate\b"#,
             allowed: [
                 "Sources/KeyScribe/AgentIntegrations.swift": 1,
+                "Sources/KeyScribe/Integrations/Roam/RoamConnector.swift": 2,
             ],
             reason: "Everything Ultimate needs, its conversation numbers included, lives in its own Integrations/Ultimate/ "
                 + "folder; shared code speaks AgentHost, AgentHostLocation and AgentNativeAddress, so another host is another "
-                + "adapter, never a branch (docs/development/areas/voice-commands.md). The composition root lists the hosts.",
+                + "adapter, never a branch (docs/development/areas/voice-commands.md). The composition root lists the hosts, and "
+                + "Pi Roam's own words tell people that it covers Ultimate for Pi Roam.",
             own: SourceInvariants.integrationTool
         ),
         SourceRule(
@@ -302,7 +304,8 @@ enum SourceInvariants {
             pattern: #"(?<![.\w])Pi(?![a-z])"#,
             allowed: [:],
             reason: "Everything Pi needs lives in its own Integrations/Pi/ folder; shared code never names an agent "
-                + "(docs/development/areas/voice-commands.md).",
+                + "(docs/development/areas/voice-commands.md). Pi Roam calls each installation a Pi, so its own folder does too.",
+            exempt: { $0.contains("/Integrations/Roam/") },
             own: SourceInvariants.integrationTool
         ),
         SourceRule(
@@ -380,6 +383,7 @@ enum SourceInvariants {
                 "Sources/KeyScribe/Integrations/BB/BBHost.swift": 1,
                 "Sources/KeyScribe/Integrations/Codex/CodexHost.swift": 1,
                 "Sources/KeyScribe/Integrations/Opencode/OpencodeHost.swift": 1,
+                "Sources/KeyScribe/Integrations/Roam/RoamHost.swift": 1,
                 "Sources/KeyScribe/Integrations/Ultimate/UltimateHost.swift": 1,
                 "Sources/KeyScribe/HUD/HUDPreview.swift": 1,
                 "Sources/KeyScribeKit/Integrations/Claude/ClaudeRegistry.swift": 1,

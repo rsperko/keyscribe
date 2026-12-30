@@ -7,7 +7,7 @@ const app = 'Pi Roam'
 const loopback = new Set(['localhost', '127.0.0.1', '[::1]'])
 
 export const chatMark = `data-${dictation.name.replace(/\./g, '-')}-chat`
-export const onThisMac = (host = window.location.hostname) => loopback.has(host) || host.endsWith('.localhost')
+export const onThisMac = (host = window.location.hostname) => loopback.has(host)
 
 type Box = { editor: HTMLElement; session: string; conversation: string }
 

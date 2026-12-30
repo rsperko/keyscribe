@@ -23,9 +23,9 @@ export function entryEvent(entry: EntryRecord): TurnEvent | undefined {
   }
   if (message?.role !== 'user') return undefined
   const author = inputAuthor(entry)
+  if (author === undefined) return undefined
   const content = message.content as string | readonly Part[]
-  const said = author === undefined || typeof content === 'string' ? textOf(content) : textOf(saidParts(content, entry))
-  return { kind: 'input', entry: String(entry.id), author: author?.kind ?? 'none', text: said }
+  return { kind: 'input', entry: String(entry.id), author: author.kind, text: textOf(typeof content === 'string' ? content : saidParts(content, entry)) }
 }
 
 export function commitEvents(publication: CommitPublication, main: number): TurnEvent[] {

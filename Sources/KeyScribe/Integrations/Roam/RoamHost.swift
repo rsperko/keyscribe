@@ -10,26 +10,30 @@ final class RoamHost: PageHost {
         kind: kind, pageHost: nil, isNative: RoamAnswers.isChat, conversation: RoamAnswers.place, page: { _, _ in nil }, name: { _ in kind.displayName })
 
     nonisolated static let integration: AgentHostIntegration = {
-        var integration = AgentHostIntegration(kind: kind, make: { RoamHost(token: { nil }, enrolled: { [] }) })
+        var integration = AgentHostIntegration(kind: kind, make: { RoamHost(token: { nil }, enrolled: { [] }, admits: { _ in false }) })
         integration.connector = { RoamConnector(agentsDir: $0, pluginName: $1) }
         integration.withSetups = { setups in
             let token = setups.directory.appendingPathComponent("token")
             return RoamHost(
                 token: { (try? String(contentsOf: token, encoding: .utf8))?.trimmingCharacters(in: .whitespacesAndNewlines) },
-                enrolled: { setups.setups?.enrolled(agent: kind.id).map(\.folder) ?? [] })
+                enrolled: { setups.setups?.enrolled(agent: kind.id).map(\.folder) ?? [] },
+                admits: { setups.admits(agent: kind.id, installation: $0) })
         }
         return integration
     }()
 
     @MainActor
     final class Servers {
-        private var known: [String: Running] = [:]
+        private var known: [String: (pi: Running, installation: String?)] = [:]
+        private let admits: @MainActor (String?) -> Bool
 
-        func note(_ running: Running) { known[running.home] = running }
+        init(admits: @escaping @MainActor (String?) -> Bool) { self.admits = admits }
+
+        func note(_ pi: Running, installation: String?) { known[pi.home] = (pi, installation) }
 
         func running() -> [Running] {
-            known = known.filter { PageHost.alive($0.value.lock.pid) }
-            return known.values.sorted { $0.home < $1.home }
+            known = known.filter { PageHost.alive($0.value.pi.lock.pid) && admits($0.value.installation) }
+            return known.values.map(\.pi).sorted { $0.home < $1.home }
         }
     }
 
@@ -38,12 +42,13 @@ final class RoamHost: PageHost {
     private let servers: Servers
 
     init(
-        token: @escaping @Sendable () -> String?, enrolled: @escaping @MainActor () -> [String], ask: Ask? = nil,
+        token: @escaping @Sendable () -> String?, enrolled: @escaping @MainActor () -> [String],
+        admits: @escaping @MainActor (_ installation: String?) -> Bool, ask: Ask? = nil,
         frontApp: @escaping @MainActor () -> AgentHostApp? = PageHost.frontApp,
         documentURL: @escaping @Sendable (AgentHostApp) async -> URL? = PageHost.documentURL,
         now: @escaping @MainActor () -> Date = Date.init
     ) {
-        let servers = Servers()
+        let servers = Servers(admits: admits)
         self.servers = servers
         let ask = ask ?? { port, body, timeout in
             guard let token = token(), !token.isEmpty else { return nil }
@@ -72,7 +77,7 @@ final class RoamHost: PageHost {
 
     override func observe(_ event: AgentEvent) {
         if case .hello(let hello) = event, let port = hello.port, (1..<65536).contains(port), let location = location(of: hello.session) {
-            servers.note(Running(home: location.instance, project: nil, lock: .init(pid: hello.pid, port: port)))
+            servers.note(Running(home: location.instance, project: nil, lock: .init(pid: hello.pid, port: port)), installation: hello.installation)
         }
         super.observe(event)
     }

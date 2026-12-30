@@ -1,15 +1,15 @@
 import {
-  allow, BACKGROUND_CONTEXT, constant, contribute, defineFacet, deny, PI_WORKSPACE, reportError, RequestInbox, SelectionList, untilAborted, withTicks, Workspace,
+  allow, BACKGROUND_CONTEXT, constant, contribute, defineFacet, deny, invalid, isChordError, PI_WORKSPACE, reportError, RequestInbox, SelectionList, untilAborted, withTicks, Workspace,
 } from '@earendil-works/pi-roam/v1'
 import type { Context, Ctx, PiRoamPrincipal, SessionId, WorkspaceId } from '@earendil-works/pi-roam/v1'
-import { Http, People, serveSelections, ServerRuntime } from '@earendil-works/pi-roam/v1/server'
+import { admitOwner, Http, People, serveSelections, ServerRuntime } from '@earendil-works/pi-roam/v1/server'
 import { AgentConversation, SessionWorkspace } from '@earendil-works/pi-roam/v1/sessions'
 import type { SessionSummary } from '@earendil-works/pi-roam/v1/sessions'
 import { randomBytes, timingSafeEqual } from 'node:crypto'
 import { watch } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import { request } from 'node:http'
-import { keyscribe, readWithin, shownIds } from '../PageConnector/keyscribe.ts'
+import { keyscribe, readWithin, shownIds, Unanswered } from '../PageConnector/keyscribe.ts'
 import type { Config, Exchange, Host, Id, Image, PageReport, PageView, Response, Summary, Waiting } from '../PageConnector/keyscribe.ts'
 import { config } from './config.ts'
 import { Pages, Turns } from './own.ts'
@@ -18,6 +18,7 @@ import { dictation } from './plugin.ts'
 
 const responseLimit = 512 * 1024
 const requestsPage = 100
+const listeningCheck = 100
 const people = 'person'
 const features = ['readiness', 'notify', 'check', 'checkOnReturn', 'steer', 'promptDigest', 'shown']
 const noWait = new Set(['ultimate.ask.do', 'ultimate.ask.run', 'ultimate.ask.note', 'ultimate.ask.plugin-run', 'ultimate.automations.report'])
@@ -94,6 +95,8 @@ type Send = (session: string, main: string, text: string, requestId: string, sti
 export function begin(pi: { home: string; port: () => number | undefined; send: Send }, config: Config, host: Host = thisMac) {
   const chats = new Map<string, Chat>()
   const busy = new Set<string>()
+  let open = new Map<Id, Waiting>()
+  let closed = false
 
   const connector = keyscribe({
     kind: 'pi-roam', name: 'Pi Roam', version: '', home: pi.home, features, senderOf, port: pi.port,
@@ -103,7 +106,15 @@ export function begin(pi: { home: string; port: () => number | undefined; send: 
       if (!chat) throw new Error('Pi Roam no longer has this conversation.')
       return await pi.send(String(id), chat.main, text, requestId, stillWanted) ? requestId : null
     },
-  }, host, async () => config)
+  }, host, async () => {
+    while (pi.port() === undefined && !closed) await new Promise<void>(resolve => { host.after(listeningCheck, resolve) })
+    return config
+  })
+
+  function changed() {
+    connector.changed()
+    connector.waiting(open)
+  }
 
   function turn(session: string, events: readonly TurnEvent[]) {
     for (const event of events) {
@@ -113,7 +124,7 @@ export function begin(pi: { home: string; port: () => number | undefined; send: 
       else {
         if (event.busy) busy.add(session)
         else busy.delete(session)
-        connector.changed()
+        changed()
       }
     }
   }
@@ -126,10 +137,17 @@ export function begin(pi: { home: string; port: () => number | undefined; send: 
     gone: (session: string) => {
       if (!busy.delete(session)) return
       connector.replied(session, '', 'aborted')
-      connector.changed()
+      changed()
     },
-    changed: () => connector.changed(),
-    close: () => connector.stop(),
+    changed,
+    waiting: (questions: Map<Id, Waiting>) => {
+      open = questions
+      connector.waiting(open)
+    },
+    close: () => {
+      closed = true
+      connector.stop()
+    },
   }
 }
 
@@ -144,7 +162,9 @@ const sendAsOwner = (runtime: ServerRuntime): Send => (session, main, text, requ
   const conversation = withTicks(await owner.get(AgentConversation, { session: session as SessionId, conversation: main as SessionSummary['main'] }), 'send')
   if (!conversation) throw new Error('Pi Roam does not let its owner write in this conversation.')
   if (!stillWanted()) return false
-  await conversation.submit({ parts: [text], whenBusy: 'steer', requestId }, owner)
+  await conversation.submit({ parts: [text], whenBusy: 'steer', requestId }, owner).catch(error => {
+    throw isChordError(error) && error.code === 'unavailable' ? new Unanswered(error.message) : error
+  })
   return true
 })
 
@@ -224,7 +244,7 @@ async function followQuestions(runtime: ServerRuntime, serving: Serving, ctx: Co
         }
         after = page.next
       } while (after !== undefined)
-      serving.connector.waiting(open)
+      serving.waiting(open)
     }
     const again = () => { reading = reading.then(read).catch(error => { if (!ctx.abortSignal?.aborted) reportError(`${dictation.name}: the questions could not be read`, error, ctx) }) }
     revision.start(async () => again())
@@ -314,10 +334,11 @@ export default defineFacet((host, self) => {
   host.serve(Pages, ({ page }) => ({
     shows: async ({ report }) => { current?.connector.page(reportFrom(page, report, current.mainOf)); return null },
     next: async ({ report }, ctx) => {
-      const connector = current?.connector
-      if (!connector || connector.stopped || !connector.page(reportFrom(page, report, current?.mainOf))) return {}
-      const ask = await connector.nextCompose(page, { asking: false }, ctx.abortSignal)
+      const serving = current
+      if (!serving || serving.connector.stopped) throw invalid('args', `${dictation.name}: not connected to the app`)
+      if (!serving.connector.page(reportFrom(page, report, serving.mainOf))) return {}
+      const ask = await serving.connector.nextCompose(page, { asking: false }, ctx.abortSignal)
       return ask?.kind === 'read' ? { read: ask.id } : {}
     },
-  }), { admit: (_params, principal) => constant(principal.kind === 'person' ? allow({}) : deny('only a person\u2019s page reports what it shows')) })
+  }), { admit: admitOwner })
 })

@@ -242,7 +242,7 @@ class PageHost: AgentHost {
                 self?.rememberTasks[instance] = nil
             }
         }
-        if let problem { Log.agents.info("\(self.style.kind.displayName, privacy: .public) page: \(problem, privacy: .public)") }
+        if let problem { Log.agents.info("\(self.style.kind.displayName, privacy: .public) page: \(problem, privacy: .private)") }
     }
 
     func location(of native: String) -> AgentHostLocation? {
@@ -250,8 +250,15 @@ class PageHost: AgentHost {
         return AgentHostLocation(host: style.kind.id, instance: String(native[native.index(after: at)...]), native: String(native[..<at]))
     }
 
-    nonisolated static func isLocalPage(_ url: URL) -> Bool {
-        url.scheme == "http" && (["127.0.0.1", "localhost", "[::1]", "::1"].contains(url.host) || url.host?.hasSuffix(".localhost") == true) && url.port != nil
+    nonisolated static func isOnThisMac(_ url: URL) -> Bool {
+        guard url.scheme == "http", url.port != nil, let host = url.host else { return false }
+        return loopback.contains(host) || host.hasSuffix(".localhost")
+    }
+
+    private nonisolated static let loopback: Set<String> = ["127.0.0.1", "localhost", "[::1]"]
+
+    private func isOwnPage(_ url: URL) -> Bool {
+        Self.isOnThisMac(url) && url.host.map { Self.loopback.contains($0) || $0 == style.pageHost } == true
     }
 
     private static func pageKey(_ conversation: String?) -> String { conversation ?? "" }
@@ -275,7 +282,7 @@ class PageHost: AgentHost {
         guard let app = frontApp(), let window = app.window else { return nil }
         let url = await documentURL(app)
         guard !Task.isCancelled, let after = frontApp(), after.pid == app.pid, after.window == window else { return nil }
-        guard let url, Self.isLocalPage(url) else { return nil }
+        guard let url, isOwnPage(url) else { return nil }
         var found = after
         if let project = running.values.first(where: { $0.lock.port == url.port }) {
             found.instance = project.home
@@ -328,7 +335,7 @@ class PageHost: AgentHost {
             publish(trace)
             focus.trace = trace
             if let dropped {
-                Log.agents.notice("\(self.style.kind.displayName, privacy: .public) front read dropped: \(dropped, privacy: .public); read \(trace.answer ?? "", privacy: .public)")
+                Log.agents.notice("\(self.style.kind.displayName, privacy: .public) front read dropped: \(dropped, privacy: .public); read \(trace.answer ?? "", privacy: .private)")
             }
             return focus
         }
@@ -544,7 +551,7 @@ class PageHost: AgentHost {
 
     private func view(of project: Running, in window: AgentHostApp) async -> WindowView {
         guard let front = frontApp(), front.pid == window.pid, front.window == window.window, let url = await documentURL(front) else { return .unknown }
-        return Self.isLocalPage(url) && url.port == project.lock.port ? .page : .elsewhere
+        return isOwnPage(url) && url.port == project.lock.port ? .page : .elsewhere
     }
 
     func rename(_ location: AgentHostLocation, to name: String) async -> Bool {
@@ -612,7 +619,7 @@ class PageHost: AgentHost {
     }
 
     nonisolated static func pageURL(in seen: [(attribute: String, url: URL)]) -> URL? {
-        seen.first { isLocalPage($0.url) }?.url ?? seen.first { $0.attribute == kAXDocumentAttribute as String }?.url
+        seen.first { isOnThisMac($0.url) }?.url ?? seen.first { $0.attribute == kAXDocumentAttribute as String }?.url
     }
 
     nonisolated static func documentURL(_ app: AgentHostApp) async -> URL? {
@@ -638,7 +645,7 @@ class PageHost: AgentHost {
                     guard AXUIElementCopyAttributeValue(element, attribute as CFString, &value) == .success,
                           let url = (value as? URL) ?? (value as? String).flatMap(URL.init(string:)) else { continue }
                     seen.append((attribute, url))
-                    if Self.isLocalPage(url) { return url }
+                    if Self.isOnThisMac(url) { return url }
                 }
                 guard depth < 6 else { continue }
                 var children: CFTypeRef?

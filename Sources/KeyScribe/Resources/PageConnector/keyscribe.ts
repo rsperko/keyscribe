@@ -14,6 +14,8 @@ export type Host = {
 export type Id = number | string
 export type Summary = { id: Id; title?: string; named: boolean; cwd: string; busy: boolean }
 export type Image = { data: string; mimeType: string }
+export class Unanswered extends Error {}
+
 export type Agent = {
   kind: string
   name: string
@@ -803,6 +805,7 @@ export function keyscribe(agent: Agent, host: Host, loadConfig: () => Promise<Co
       submission = await agent.submit(id, send, images, delivery.id, () => held(id, command) === null)
     } catch (error) {
       finishJoin(delivery.id, false)
+      if (error instanceof Unanswered || delivery.matched) return
       return refuse(id, delivery, said(error) || `${agent.name} refused the message.`)
     }
     if (submission === null) {

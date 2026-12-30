@@ -6,7 +6,7 @@ import { connectionContract } from "../AgentConformance/lib/connection-contract.
 import { eventOrders } from "../AgentConformance/lib/event-orders.ts"
 import { fakeApp } from "../AgentConformance/lib/fake-app.ts"
 import { focusConnectionContract } from "../AgentConformance/lib/focus-contract.ts"
-import { promptDigest } from "../../Sources/KeyScribe/Resources/PageConnector/keyscribe.ts"
+import { promptDigest, Unanswered } from "../../Sources/KeyScribe/Resources/PageConnector/keyscribe.ts"
 
 const stub = `
 const any = new Proxy(function () {}, { get: (_t, key) => (key === "name" ? "keyscribe.dictation" : key === "definition" ? { kind: "pi.live" } : any), apply: () => any })
@@ -15,7 +15,7 @@ export const plugin = () => any
 export const inputAuthor = (entry) => entry.data?.author
 export const saidParts = (content) => content.slice(1)
 export const LiveDoc = { definition: { kind: "pi.live" } }
-export const { ${["allow", "arr", "BACKGROUND_CONTEXT", "bool", "constant", "contribute", "conversationId", "deny", "lit", "method", "nul", "obj", "opt",
+export const { ${["allow", "arr", "BACKGROUND_CONTEXT", "bool", "constant", "isChordError", "invalid", "admitOwner", "contribute", "conversationId", "deny", "lit", "method", "nul", "obj", "opt",
   "PI_WORKSPACE", "reportError", "RequestInbox", "SelectionList", "Server", "SessionId", "str", "union", "unknown", "untilAborted", "withTicks", "Workspace",
   "Http", "People", "serveSelections", "ServerRuntime", "AgentConversation", "SessionWorkspace", "WorkerRuntime", "SessionHarness", "SessionSettings"].join(", ")} } = any
 `
@@ -31,19 +31,23 @@ const garden = "01a2c70f-2859-7417-a1aa-1811ddc22973"
 const kitchen = "01a2c70f-3820-7417-a1aa-18e6cf277ee9"
 const home = "/data/pi"
 
-function harness() {
+function harness(options: { listening?: boolean; listed?: boolean } = {}) {
   const app = fakeApp({ watches: true, config: { protocol: 3 } })
   const sent: { session: string; main: string; text: string; request: string }[] = []
   let hold: Promise<void> | undefined
-  const serving = begin({ home, port: () => 8123, send: async (session: string, main: string, text: string, request: string, stillWanted: () => boolean) => {
+  let port = options.listening === false ? undefined : 8123
+  const serving = begin({ home, port: () => port, send: async (session: string, main: string, text: string, request: string, stillWanted: () => boolean) => {
     await hold
     if (!stillWanted()) return false
     sent.push({ session, main, text, request })
     return true
   } }, { ...app.config, setup: "/config" }, { ...app.host, random: () => "rnd", log: () => {} })
-  serving.chats.set(garden, { name: "Garden plan", place: "Home", touchedAt: 1, main: "1" })
-  serving.chats.set(kitchen, { name: "Kitchen list", place: "", touchedAt: 1, main: "1" })
-  serving.changed()
+  const list = () => {
+    serving.chats.set(garden, { name: "Garden plan", place: "Home", touchedAt: 1, main: "1" })
+    serving.chats.set(kitchen, { name: "Kitchen list", place: "", touchedAt: 1, main: "1" })
+    serving.changed()
+  }
+  if (options.listed !== false) list()
   const events = (op: string) => app.requests.filter((r) => r.path === "/event" && r.body.op === op).map((r) => r.body)
   const drain = async (hello = '{"acks":true}') => {
     for (let round = 0; round < 6; round++) {
@@ -62,7 +66,11 @@ function harness() {
     poll.answer(200, JSON.stringify(commands))
     await settle()
   }
-  return { app, serving, sent, events, drain, connect, deliver, holdSend: () => {
+  return { app, serving, sent, events, drain, connect, deliver, list, listen: () => { port = 8123 }, loseAnswer: () => {
+    let lose = () => {}
+    hold = new Promise<void>((_resolve, reject) => { lose = () => reject(new Unanswered("link closed")) })
+    return () => { lose(); hold = undefined }
+  }, holdSend: () => {
     let release = () => {}
     hold = new Promise<void>((resolve) => { release = resolve })
     return () => { hold = undefined; release() }
@@ -116,6 +124,52 @@ test("a hello names the conversation by its sidebar name, this Pi and its port",
   assert.equal(hello.port, 8123)
   h.serving.close()
 })
+
+test("a Pi that does not listen yet says hello once it does, with its port", async () => {
+  const h = harness({ listening: false })
+  await h.connect()
+  assert.equal(h.events("hello").length, 0)
+  h.listen()
+  await h.app.advance(200)
+  await h.drain()
+  assert.deepEqual(h.events("hello").map((body) => body.port), [8123, 8123])
+  h.serving.close()
+})
+
+for (const order of eventOrders([["question"], ["listed"], ["connected"]])) {
+  test(`an open question holds dictation when things are read as ${order.join(" → ")}`, async () => {
+    const h = harness({ listed: false })
+    for (const step of order) {
+      if (step === "question") h.serving.waiting(new Map([[garden, { kind: "input", title: "Which color?" }]]))
+      else if (step === "listed") h.list()
+      else await h.connect()
+      await h.drain()
+    }
+    const told = [...h.events("hello"), ...h.events("waiting")].filter((body) => body.session === `${garden}@${home}`)
+    assert.equal(told.at(-1).waiting?.title, "Which color?")
+    h.serving.close()
+  })
+}
+
+for (const [when, order] of [["before", ["input", "lost"]], ["after", ["lost", "input"]]] as const) {
+  test(`an answer lost ${when} the message was placed is not reported as not sent, and its reply is still matched`, async () => {
+    const h = harness()
+    await h.connect()
+    const lose = h.loseAnswer()
+    await h.deliver([{ op: "submit", id: "d1", expectedSession: `${garden}@${home}`, expiresAt: h.app.host.now() + 8000, text: "run the tests" }])
+    for (const step of order) {
+      if (step === "lost") lose()
+      else h.serving.turn(garden, [{ kind: "placed", request: "sessions:person:d1", entry: "7" }, { kind: "input", entry: "7", author: "person", text: "run the tests" }, { kind: "busy", busy: true }])
+      await h.drain()
+    }
+    h.serving.turn(garden, [{ kind: "reply", text: "All green.", stop: "stop" }, { kind: "busy", busy: false }])
+    await h.drain()
+    assert.deepEqual(h.events("refused"), [])
+    assert.deepEqual(h.events("submitted").map((body) => body.request), ["d1"])
+    assert.deepEqual(h.events("turnComplete").map((body) => [body.answer, body.prompt]), [["All green.", digest]])
+    h.serving.close()
+  })
+}
 
 const digest = promptDigest("run the tests")
 for (const order of eventOrders([["accepted"], ["input", "reply", "idle"]])) {
@@ -205,6 +259,7 @@ test("a commit tells only the main conversation's news, in the order they happen
     entry(10, 2, { role: "assistant", content: [{ type: "text", text: "a subagent" }], stopReason: "stop" }),
     entry(11, 1, { role: "assistant", content: [{ type: "text", text: "a step" }], stopReason: "toolUse" }),
     entry(12, 1, { role: "toolResult", content: [] }),
+    entry(13, 1, { role: "user", content: [{ type: "text", text: "a compaction's summary" }] }),
     { type: "submission", value: { status: "placed", requestId: "sessions:p:r", entry: 9 } },
     { type: "submission", value: { status: "queued", requestId: "sessions:p:q" } },
   ] }
