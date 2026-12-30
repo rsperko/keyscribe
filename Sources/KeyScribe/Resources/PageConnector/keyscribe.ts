@@ -933,6 +933,13 @@ export function keyscribe(agent: Agent, host: Host, loadConfig: () => Promise<Co
     m.answered = m.answer !== ""
   }
 
+  function askedLast(id: Id) {
+    const m = members.get(id)
+    if (!m?.waiting?.title || m.answer || m.failed) return
+    m.answer = m.waiting.title + (m.waiting.detail ? ` Choices: ${m.waiting.detail}.` : "")
+    m.answered = true
+  }
+
   function endTurn(id: Id, m: Member) {
     m.busy = false
     const turn = m.turn
@@ -1446,6 +1453,7 @@ export function keyscribe(agent: Agent, host: Host, loadConfig: () => Promise<Co
     input,
     replied,
     waiting,
+    askedLast,
     page,
     nextCompose,
     composed,

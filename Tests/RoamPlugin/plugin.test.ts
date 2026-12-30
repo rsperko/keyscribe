@@ -101,7 +101,7 @@ connectionContract("Pi Roam", () => {
       return turn({ kind: "placed", request: `sessions:person:${request}`, entry: at }, { kind: "input", entry: at, author: "person", text }, { kind: "busy", busy: true })
     },
     beginTurn: () => turn({ kind: "busy", busy: true }),
-    openPrompt: async (title) => { h.serving.connector.waiting(new Map([[garden, { kind: "input", title }]])); await settle() },
+    openPrompt: async (title) => { h.serving.questions(new Map([[garden, { at: h.app.host.now(), waiting: { kind: "input", title } }]])); await settle() },
     finishTurn: (reply) => turn({ kind: "reply", text: reply, stop: "stop" }, { kind: "busy", busy: false }),
   }
 }, ["deadline", "lostEvent", "duplicate", "wrongSession", "receipt"])
@@ -136,11 +136,14 @@ test("a Pi that does not listen yet says hello once it does, with its port", asy
   h.serving.close()
 })
 
+const question = (h: ReturnType<typeof harness>, title: string, at = h.app.host.now()) => new Map([[garden, { at, waiting: { kind: "input" as const, title } }]])
+
 for (const order of eventOrders([["question"], ["listed"], ["connected"]])) {
   test(`an open question holds dictation when things are read as ${order.join(" → ")}`, async () => {
     const h = harness({ listed: false })
+    h.serving.turn(garden, [{ kind: "busy", busy: true }])
     for (const step of order) {
-      if (step === "question") h.serving.waiting(new Map([[garden, { kind: "input", title: "Which color?" }]]))
+      if (step === "question") h.serving.questions(question(h, "Which color?"))
       else if (step === "listed") h.list()
       else await h.connect()
       await h.drain()
@@ -191,10 +194,31 @@ for (const [when, order] of [["before", ["input", "lost"]], ["after", ["lost", "
   })
 }
 
+test("a question waits only while the turn that asked it runs, and is the reply when that turn says nothing else", async () => {
+  const h = harness()
+  await h.connect()
+  const said = () => h.app.requests.map((r) => r.body).filter((body) => body.op === "waiting" || body.op === "turnComplete").map((body) => body.answer ?? body.waiting?.title ?? "none")
+  h.serving.questions(question(h, "An old card?"))
+  await h.app.advance(1000)
+  h.serving.turn(garden, [{ kind: "input", entry: "3", author: "person", text: "ask me" }, { kind: "busy", busy: true }])
+  await h.drain()
+  assert.deepEqual(said(), [])
+  h.serving.questions(question(h, "Which color?"))
+  h.serving.turn(garden, [{ kind: "busy", busy: true }, { kind: "reply", text: "I have a question.", stop: "toolUse" }, { kind: "busy", busy: false }])
+  await h.drain()
+  assert.deepEqual(said(), ["Which color?", "Which color?", "none"])
+  await h.app.advance(1000)
+  h.serving.turn(garden, [{ kind: "input", entry: "5", author: "person", text: "go on" }, { kind: "busy", busy: true }, { kind: "reply", text: "Done.", stop: "stop" }, { kind: "busy", busy: false }])
+  await h.drain()
+  assert.deepEqual(said().slice(3), ["Done."])
+  h.serving.close()
+})
+
 for (const restarted of [false, true]) {
   test(`turned on again after ${restarted ? "a restart" : "a question that changed"} while it was off, a conversation tells the question open now`, async () => {
     const h = harness()
-    h.serving.waiting(new Map([[garden, { kind: "input", title: "Which color?" }]]))
+    h.serving.turn(garden, [{ kind: "busy", busy: true }])
+    h.serving.questions(question(h, "Which color?"))
     if (!restarted) await h.connect()
     else {
       h.app.files["/tmp/ks-ready.json"] = JSON.stringify({ launch: "L1", protocol: 3 })
@@ -203,7 +227,7 @@ for (const restarted of [false, true]) {
     }
     if (!restarted) {
       await h.deliver([{ op: "quiet", id: "c1", expectedSession: `${garden}@${home}` }])
-      h.serving.waiting(new Map([[garden, { kind: "input", title: "Which size?" }]]))
+      h.serving.questions(question(h, "Which size?"))
       await h.drain()
     }
     const before = h.events("hello").length

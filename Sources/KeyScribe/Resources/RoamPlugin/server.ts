@@ -26,6 +26,7 @@ const noWait = new Set(['ultimate.ask.do', 'ultimate.ask.run', 'ultimate.ask.not
 const Chats = dictation.selection('chats', { kinds: [SessionWorkspace], depth: 'everything', sort: [] })
 
 type Chat = { name: string; place: string; touchedAt: number; main: string }
+type Question = { at: number; waiting: Waiting }
 type Root = Ctx<PiRoamPrincipal>
 
 export function senderOf(kind: string): string | null | undefined {
@@ -94,8 +95,8 @@ type Send = (session: string, main: string, text: string, requestId: string, sti
 
 export function begin(pi: { home: string; port: () => number | undefined; send: Send }, config: Config, host: Host = thisMac) {
   const chats = new Map<string, Chat>()
-  const busy = new Set<string>()
-  let open = new Map<Id, Waiting>()
+  const busy = new Map<string, number>()
+  let open = new Map<string, Question>()
   let closed = false
 
   const connector = keyscribe({
@@ -111,9 +112,13 @@ export function begin(pi: { home: string; port: () => number | undefined; send: 
     return config
   })
 
+  function askedInTurn() {
+    return new Map<Id, Waiting>([...open].flatMap(([id, { at, waiting }]) => at >= (busy.get(id) ?? Infinity) ? [[id, waiting] as const] : []))
+  }
+
   function changed() {
     connector.changed()
-    connector.waiting(open)
+    connector.waiting(askedInTurn())
   }
 
   function turn(session: string, events: readonly TurnEvent[]) {
@@ -122,8 +127,11 @@ export function begin(pi: { home: string; port: () => number | undefined; send: 
       else if (event.kind === 'input') connector.input(session, `${session}/${event.entry}`, event.author, event.text)
       else if (event.kind === 'reply') connector.replied(session, event.text, event.stop)
       else {
-        if (event.busy) busy.add(session)
-        else busy.delete(session)
+        if (!event.busy) {
+          connector.waiting(askedInTurn())
+          connector.askedLast(session)
+          busy.delete(session)
+        } else if (!busy.has(session)) busy.set(session, host.now())
         changed()
       }
     }
@@ -140,9 +148,10 @@ export function begin(pi: { home: string; port: () => number | undefined; send: 
       changed()
     },
     changed,
-    waiting: (questions: Map<Id, Waiting>) => {
-      open = questions
-      connector.waiting(open)
+    readQuestions: async () => {},
+    questions: (now: Map<string, Question>) => {
+      open = now
+      connector.waiting(askedInTurn())
     },
     close: () => {
       closed = true
@@ -233,22 +242,23 @@ async function followQuestions(runtime: ServerRuntime, serving: Serving, ctx: Co
     const revision = await inbox.revision.watch(owner)
     let reading = Promise.resolve()
     const read = async () => {
-      const open = new Map<Id, Waiting>()
+      const open = new Map<string, Question>()
       let after: string | undefined
       do {
         const page = await inbox.actionablePage({ limit: requestsPage, ...(after === undefined ? {} : { after: after as never }) }, owner)
         for (const row of page.rows) {
           const session = row.conversation?.session
-          if (session === undefined || noWait.has(row.type) || open.has(session)) continue
-          open.set(session, waitingOf(row))
+          if (session === undefined || noWait.has(row.type) || row.raisedAt < (open.get(session)?.at ?? 0)) continue
+          open.set(session, { at: row.raisedAt, waiting: waitingOf(row) })
         }
         after = page.next
       } while (after !== undefined)
-      serving.waiting(open)
+      serving.questions(open)
     }
-    const again = () => { reading = reading.then(read).catch(error => { if (!ctx.abortSignal?.aborted) reportError(`${dictation.name}: the questions could not be read`, error, ctx) }) }
-    revision.start(async () => again())
-    again()
+    const again = () => reading = reading.then(read).catch(error => { if (!ctx.abortSignal?.aborted) reportError(`${dictation.name}: the questions could not be read`, error, ctx) })
+    serving.readQuestions = again
+    revision.start(async () => { void again() })
+    void again()
     try {
       await untilAborted(owner)
     } finally {
@@ -329,7 +339,11 @@ export default defineFacet((host, self) => {
   })
   host.serve(Turns, ({ session }, _principal, _admitted, turns) => {
     turns.open(async () => session, async () => current?.gone(session))
-    return { report: async ({ events }) => { current?.turn(session, events); return null } }
+    return { report: async ({ events }) => {
+      if (events.some(event => event.kind === 'busy' && !event.busy)) await current?.readQuestions()
+      current?.turn(session, events)
+      return null
+    } }
   }, { admit: ({ session }, principal) => constant(principal.kind === 'worker' && principal.session === session ? allow({}) : deny('only the chat\u2019s own worker reports its turns')) })
   host.serve(Pages, ({ page }) => ({
     shows: async ({ report }) => { current?.connector.page(reportFrom(page, report, current.mainOf)); return null },

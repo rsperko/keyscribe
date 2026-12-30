@@ -86,12 +86,14 @@ try {
     assert.equal((await pi.messages(first)).findLast((m) => m.role === "user")!.text, long)
     assert.ok(hub.of("submitted", (e) => e.request === id).length)
   })
-  await step("a question is noticed, and closing it ends the wait", async () => {
+  await step("a question is noticed, and the end of the turn that asked it ends the wait", async () => {
     await pi.do({ op: "say", session: first, text: "Please ask me a question" })
     const waiting = await until("the question", () => hub.of("waiting", (e) => e.waiting).at(-1), 30)
     assert.equal(waiting.waiting.title, "Which color do you want?")
-    await pi.do({ op: "decline", session: first })
     await until("the end of the wait", () => hub.of("waiting", (e) => !e.waiting && e.at >= waiting.at).at(-1), 30)
+    const ended = await until("the end of the turn", () => hub.of("turnComplete", (e) => e.at >= waiting.at).at(-1), 10)
+    assert.match(ended.answer, process.env.ROAM_PLUGINS ? /Which color do you want\?/ : /Noted/)
+    await pi.do({ op: "decline", session: first })
   })
   await step("a rename arrives", async () => {
     await pi.do({ op: "rename", session: first, name: "Orchard plan" })
@@ -110,7 +112,8 @@ try {
     await pi.start()
     const again = await until("the hello after Pi Roam restarted", () => hub.of("hello", (e) => e.title === "Orchard plan").at(-1), 30)
     assert.equal(again.port, pi.port)
-    await until("the question still open", () => (again.waiting ? again : hub.of("waiting", (e) => e.waiting).at(-1)), 10)
+    await sleep(1000)
+    assert.equal(again.waiting ?? hub.of("waiting", (e) => e.waiting).at(-1), undefined)
   })
   await step("turned off and removed, nothing of it is left", async () => {
     const off = pi.cli("plugin", "off", "keyscribe.dictation")
