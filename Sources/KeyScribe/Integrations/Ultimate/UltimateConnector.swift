@@ -170,7 +170,7 @@ final class UltimateConnector: AgentConnector {
     }
 
     let copy = AgentConnectorCopy(
-        help: "With a small extension installed in Ultimate, \(Branding.appName) lists @ultimate, your standing agents, branches, subagents and side chats in every project Ultimate runs, sends what you say to them as your own message, into a turn already running the way typing in Ultimate would, and hears how they answer and what they stop to ask you; each open Ultimate page reports the writable message box that receives typing, so dictation reaches a side chat when it covers the main composer. Ultimate loads the extension into every project on this Mac, and every writable conversation connects on its own unless you disconnect it. \(Branding.appName) runs nothing of Ultimate\u{2019}s until you connect it.",
+        help: "\(Branding.appName) connects to the Ultimate app you start with npx ultimate@1. With a small extension installed in Ultimate, \(Branding.appName) lists @ultimate, your standing agents, branches, subagents and side chats in every project Ultimate runs, sends what you say to them as your own message, into a turn already running the way typing in Ultimate would, and hears how they answer and what they stop to ask you; each open Ultimate page reports the writable message box that receives typing, so dictation reaches a side chat when it covers the main composer. Ultimate loads the extension into every project on this Mac, and every writable conversation connects on its own unless you disconnect it. \(Branding.appName) runs nothing of Ultimate\u{2019}s until you connect it.",
         reloadHint: "",
         uninstallTitle: "Uninstall the extension from Ultimate?",
         uninstallMessage: "\(Branding.appName) stops listing Ultimate conversations and sending to them. Ultimate, its conversations, your conversation names and disconnections, and other \(Branding.appName) settings are kept.",
@@ -190,7 +190,7 @@ final class UltimateConnector: AgentConnector {
         },
         setupTitle: "Extension",
         purpose: "Dictate to the Ultimate conversation you are looking at and hear its replies read aloud.",
-        installNote: "Ultimate loads the extension at once, in every project it runs on this Mac; nothing restarts.",
+        installNote: "\(Branding.appName) connects to the Ultimate app you start with npx ultimate@1. Ultimate loads the extension at once, in every project it runs on this Mac; nothing restarts.",
         undoOnUninstallLabel: "",
         undoOnUninstallNote: "",
         folderNoun: "user folder",
