@@ -73,6 +73,8 @@ final class RoamHost: PageHost {
     override var takesImages: Bool { false }
     override var opensConversations: Bool { false }
 
+    override var listsStates: Bool { false }
+
     override func open(_ location: AgentHostLocation, stillWanted: @escaping @MainActor () -> Bool) async -> AgentHostOpen { .unsupported }
 
     override func observe(_ event: AgentEvent) {

@@ -732,6 +732,7 @@ export function keyscribe(agent: Agent, host: Host, loadConfig: () => Promise<Co
         m.helloed = false
         if (connected) void greetAll()
       } else if (state && !response?.ok) rehello()
+      else if (state && (await response?.json().catch(() => null) as { quiet?: boolean } | null)?.quiet) m.unsaid = true
     })
   }
 

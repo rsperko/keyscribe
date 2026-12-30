@@ -308,7 +308,7 @@ enum SourceInvariants {
             ],
             reason: "Everything Pi needs lives in its own Integrations/Pi/ folder; shared code never names an agent "
                 + "(docs/development/areas/voice-commands.md). Pi Roam calls each installation a Pi, so its own folder does too.",
-            own: SourceInvariants.integrationTool
+            exempt: { $0.contains("/Integrations/Pi/") }
         ),
         SourceRule(
             pattern: #"(?<![A-Za-z0-9_-])[Oo]mp(?![a-z])"#,

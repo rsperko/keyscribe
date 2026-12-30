@@ -746,6 +746,18 @@ struct AgentHostTests {
         #expect(host.delivered.isEmpty)
     }
 
+    @Test func aTurnsEndClosesAQuestionOfAHostWhoseListCarriesStates() async throws {
+        let host = FakeHost()
+        host.route = .connector
+        let transport = FakeTransport()
+        let hub = await connected(host, transport, features: ["promptDigest", "readiness", "notify", "steer"])
+        hub.handle(.turnStarted(session: Self.id("t1"), turn: "1", prompt: nil))
+        hub.handle(.waiting(session: Self.id("t1"), prompt: AgentPrompt(kind: "select", title: "Which color?")))
+        #expect(hub.directory.conversations.first { $0.id == Self.id("t1") }?.state == .userDialog)
+        hub.handle(.turnComplete(session: Self.id("t1"), reason: "complete", answer: "Asked.", after: nil))
+        #expect(hub.directory.conversations.first { $0.id == Self.id("t1") }?.state == .idle)
+    }
+
     @Test(arguments: [false, true])
     func onlyItsConnectorClosesAQuestionOfAHostWhoseListCarriesNoState(freshList: Bool) async throws {
         let host = FakeHost()
