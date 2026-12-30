@@ -421,7 +421,7 @@ final class AgentOutput {
 
     static func receiptState(
         _ receipt: AgentReceipt, mode: String, heard: String, settingsMode: String? = nil, conversation: String? = nil, clipboard: ClipboardNote = ClipboardNote(),
-        pastesLast: Bool? = nil
+        pastesLast: Bool? = nil, opens: Bool = true
     ) -> HUDState {
         switch receipt {
         case .sent(let handle):
@@ -431,7 +431,7 @@ final class AgentOutput {
             if clipboard.missed { return .advisory(message: "Sent to \(handle) with the text in its prompt box, but \(ClipboardNote.missedLine)") }
             return .commandDone(summary: handle, detail: "Sent with the text in its prompt box\(clipboard.suffix)")
         case .queued(let handle, let reason):
-            let respond = " Say \u{201C}open \(handle)\u{201D} to respond; this message stays queued"
+            let respond = opens ? " Say \u{201C}open \(handle)\u{201D} to respond; this message stays queued" : " Respond there; this message stays queued"
             let detail = switch reason {
             case .working: "Sends when it finishes"
             case .approval: "Waiting for approval." + respond

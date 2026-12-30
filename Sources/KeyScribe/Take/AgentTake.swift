@@ -1230,7 +1230,7 @@ final class AgentTake {
         let line = AgentStatusAnswer.status(
             handle: handle, state: now.conversation.state, connected: connected, current: current, prompt: now.prompt,
             description: description)
-        let shown = [line, AgentStatusAnswer.hint(handle: handle, state: now.conversation.state, connected: connected, current: current)]
+        let shown = [line, agents.neverOpens(id) ? nil : AgentStatusAnswer.hint(handle: handle, state: now.conversation.state, connected: connected, current: current)]
             .compactMap { $0 }.joined(separator: " ")
         answered(line, shown: shown, conversation: id, handle: handle, summary: "Checked \(handle)", heard: heard, facts: facts,
                  whileTrue: {
@@ -1352,7 +1352,7 @@ final class AgentTake {
             receipt = sent == .sent(handle) && (cause == .joinedDraft || cause == .joinedDraftMidTurn) ? .sentWithDraft(handle) : sent
         }
         note(receipt, for: id, agent: runningAgent(of: id), request: request)
-        finishAgent(state: AgentOutput.receiptState(receipt, mode: mode.name, heard: text, settingsMode: mode.id, conversation: id, clipboard: clipboard),
+        finishAgent(state: AgentOutput.receiptState(receipt, mode: mode.name, heard: text, settingsMode: mode.id, conversation: id, clipboard: clipboard, opens: !agents.neverOpens(id)),
                     outcome: AgentOutput.dictationOutcome(receipt),
                     heard: heard, body: text, transformed: transformed, transitioned: true,
                     summary: AgentOutput.receiptSummary(receipt, clipboard: clipboard),

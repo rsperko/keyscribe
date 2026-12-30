@@ -358,8 +358,10 @@ struct AgentHostTests {
         let hub = makeHub(host)
         await hub.rescan()
         #expect(!(await hub.opensConversation(Self.id("t1"))))
+        #expect(hub.neverOpens(Self.id("t1")))
         host.opensConversations = true
         #expect(await hub.opensConversation(Self.id("t1")))
+        #expect(!hub.neverOpens(Self.id("t1")))
         #expect(!(await hub.opensConversation(Self.id("t9"))))
         host.isEnabled = false
         await hub.rescan()

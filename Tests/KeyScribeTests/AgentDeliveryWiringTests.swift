@@ -5660,6 +5660,11 @@ struct AgentDeliveryWiringTests {
             == .commandDone(summary: "docs", detail: "Queued. " + detail))
     }
 
+    @Test func aQueuedTakeForAConversationThatCannotBeOpenedNeverOffersOpen() {
+        #expect(AgentOutput.receiptState(.queued("docs", waitingOn: .question), mode: "Agent", heard: "", opens: false)
+            == .commandDone(summary: "docs", detail: "Queued. Waiting for an answer. Respond there; this message stays queued"))
+    }
+
     @Test func aMessageToAConversationWaitingForApprovalQueuesAndSaysWhy() async {
         let rig = await rig("Run the tests.", focused: "claude:s1", firstStatus: "waiting", firstWaitingFor: "permission prompt")
         defer { rig.cleanUp() }
