@@ -670,6 +670,7 @@ export const exercises: Exercise[] = [
         await agent.idle(context.replyWait)
         check(existsSync(join(gate, "run")), "the approved command did not run")
       } finally {
+        await agent.approval!.done()
         rmSync(gate, { recursive: true, force: true })
       }
     },

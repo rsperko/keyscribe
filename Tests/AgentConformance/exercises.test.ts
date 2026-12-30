@@ -172,6 +172,7 @@ function fakeContext(options: {
     },
     approval: {
       prepare: async () => {},
+      done: async () => { approving = undefined },
       answer: async () => {
         writeFileSync(approving!, "")
         approving = undefined

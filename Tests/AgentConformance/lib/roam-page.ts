@@ -22,7 +22,7 @@ export class RoamPage {
     const port = await freePort()
     this.process = spawn(process.env.CHROME_BIN ?? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", [
       `--user-data-dir=${join(this.root, this.profile)}`, `--remote-debugging-port=${port}`, "--no-first-run", "--no-default-browser-check",
-      ...(options.visible ? ["--app=about:blank"] : ["--headless=new", "--window-size=1400,900",
+      ...(options.visible ? ["--app=data:text/html,"] : ["--headless=new", "--window-size=1400,900",
         options.automated === "webdriver" ? "--enable-automation" : "--disable-blink-features=AutomationControlled", "about:blank"]),
     ], { stdio: "ignore", detached: true })
     this.session = await until("the browser's page", () => DevtoolsSession.ofPage(port, () => true).catch(() => undefined), 60)

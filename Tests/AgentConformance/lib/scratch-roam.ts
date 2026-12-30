@@ -98,10 +98,11 @@ export class ScratchRoam {
     const here = join(dirname(realpathSync(this.tool)), "..")
     const recipe = [here, join(here, "node_modules/@earendil-works/pi-roam")].map((folder) => join(folder, "docs/recipes/rc-approvals")).find(existsSync)
     if (!recipe) throw new Error(`Pi Roam's approvals recipe was not found beside ${this.tool}`)
-    cpSync(recipe, join(this.plugins, "approvals"), { recursive: true, filter: (path) => !path.startsWith(join(recipe, "test")) })
+    if (!existsSync(join(this.plugins, "approvals"))) cpSync(recipe, join(this.plugins, "approvals"), { recursive: true, filter: (path) => !path.startsWith(join(recipe, "test")) })
     const applied = this.cli("apply")
     if (applied.status !== 0) throw new Error(`the approvals plugin did not load: ${applied.why}`)
-    await this.do({ op: "thing", kind: "acme.approvals.rules", name: "Rules", input: { rules } })
+    const { thing } = await this.do<{ thing: string }>({ op: "thing", kind: "acme.approvals.rules", name: "Rules", input: { rules } })
+    return () => this.do({ op: "unmake", thing })
   }
 
   signInLink() {

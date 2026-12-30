@@ -67,7 +67,7 @@ export interface AgentDriver {
   untouched?(): string[]
   noteFromHost?(): Promise<void>
   interrupt?(): Promise<void>
-  readonly approval?: { prepare(): Promise<void>; answer(): Promise<void> }
+  readonly approval?: { prepare(): Promise<void>; answer(): Promise<void>; done(): Promise<void> }
   readonly server?: { stop(): Promise<void>; start(): Promise<void> }
   diagnostics?(): Record<string, () => unknown | Promise<unknown>>
 }

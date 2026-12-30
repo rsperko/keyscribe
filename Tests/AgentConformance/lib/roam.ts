@@ -28,7 +28,7 @@ export class RoamDriver implements AgentDriver {
   private other: string | undefined
   private readonly page: RoamPage
   private readonly automated: RoamPage
-  private asksFirst = false
+  private endAsking: (() => Promise<unknown>) | undefined
 
   constructor(name: string) {
     this.name = name
@@ -71,18 +71,28 @@ export class RoamDriver implements AgentDriver {
   }
 
   readonly approval = {
-    prepare: async () => {
-      if (!this.asksFirst) await this.pi.askBeforeCommands("otherwise allow\nask touch *\n")
-      this.asksFirst = true
+    prepare: async () => { this.endAsking ??= await this.pi.askBeforeCommands("otherwise allow\nask touch *\n") },
+    done: async () => {
+      await this.endAsking?.()
+      this.endAsking = undefined
     },
     answer: async () => { await this.pi.do({ op: "answer", session: this.id, answer: { allow: true } }) },
+  }
+
+  private async signedIn(page: RoamPage, options: Parameters<RoamPage["open"]>[1]) {
+    try {
+      await page.open(this.pi.signInLink(), options)
+      await page.shows("the signed-in page", "document.readyState === 'complete' && !location.href.includes('sign-in')", 60)
+    } catch (error) {
+      await page.close()
+      throw error
+    }
   }
 
   private async show(id: string) {
     const url = `${this.pi.origin}/at/w/${id}`
     if (this.page.pid === undefined) {
-      await this.page.open(this.pi.signInLink(), { visible: process.env.OFFSCREEN !== "1" })
-      await this.page.shows("the signed-in page", "document.readyState === 'complete' && !location.href.includes('sign-in')", 60)
+      await this.signedIn(this.page, { visible: process.env.OFFSCREEN !== "1" })
     }
     await this.page.go(url)
     await this.page.shows("the conversation's message box", `location.pathname.includes('${id}') && !!${composer}`, 60)
@@ -117,13 +127,17 @@ export class RoamDriver implements AgentDriver {
     },
     openAutomated: async (kind) => {
       const id = this.other ??= await this.pi.make("osprey")
-      await this.automated.open(this.pi.signInLink(), { automated: kind })
-      await this.automated.shows("the signed-in automated page", "document.readyState === 'complete' && !location.href.includes('sign-in')", 60)
-      await this.automated.go(`${this.pi.origin}/at/w/${id}`)
-      const signals = await this.automated.shows("the automated page with focus", `location.pathname.includes('${id}') && !!${composer} && document.hasFocus()
-        && { webdriver: navigator.webdriver === true, headless: /HeadlessChrome\\//.test(navigator.userAgent) }`, 60)
-      if (signals.webdriver !== (kind === "webdriver") || signals.headless !== (kind === "headless"))
-        throw new Error(`the automated page does not show only the ${kind} signal: ${JSON.stringify(signals)}`)
+      await this.signedIn(this.automated, { automated: kind })
+      try {
+        await this.automated.go(`${this.pi.origin}/at/w/${id}`)
+        const signals = await this.automated.shows("the automated page with focus", `location.pathname.includes('${id}') && !!${composer} && document.hasFocus()
+          && { webdriver: navigator.webdriver === true, headless: /HeadlessChrome\\//.test(navigator.userAgent) }`, 60)
+        if (signals.webdriver !== (kind === "webdriver") || signals.headless !== (kind === "headless"))
+          throw new Error(`the automated page does not show only the ${kind} signal: ${JSON.stringify(signals)}`)
+      } catch (error) {
+        await this.automated.close()
+        throw error
+      }
       await sleep(1000)
       return () => this.automated.close()
     },
