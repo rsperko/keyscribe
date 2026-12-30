@@ -94,7 +94,7 @@ make test-ultimate-page ONLY="first-run|Tab" TARGETS=main FAIL_FAST=1 REPEAT=5
 `run.ts --agent` with no value lists them. To run against another build of the app, such as
 a downstream one, point `KEYSCRIBE_APP` at its executable inside the `.app` bundle.
 
-With `OFFSCREEN=1 make test-agents AGENT=copilot`, the harness opens no windows, moves no focus, and does not
+With `OFFSCREEN=1 make test-agents AGENT=copilot`, the harness needs no Accessibility, opens no windows, moves no focus, and does not
 touch the clipboard. The app under test may still show its reply panel. Exercises that need the conversation in
 front or the clipboard report N/A, as does bb because it must launch its native app. This is not a full verification gate.
 

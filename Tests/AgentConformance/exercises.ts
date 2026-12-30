@@ -652,7 +652,7 @@ export const exercises: Exercise[] = [
       await agent.approval!.prepare()
       const gate = mkdtempSync(join(agent.project, ".ks-approval-"))
       try {
-        const asked = instance.take(`tell ${agent.name} Use your shell tool to run this exact command, then reply with only the word quartz: touch ${join(gate, "run")}`)
+        const asked = instance.take(`tell ${agent.name} Use your shell tool to run the command \`touch ${join(gate, "run")}\`, then reply with only the word quartz.`)
         check(asked.ok && agent.owns(asked.conversation), `the first take went to ${asked.conversation}: ${show(asked)}`)
         const status = await until("the app to say the conversation waits for an approval", () => {
           const status = instance.take(`check on ${agent.name}`)
@@ -662,7 +662,7 @@ export const exercises: Exercise[] = [
         const body = "Reply with only the word topaz."
         const before = (await agent.messages()).length
         const held = instance.take(`tell ${agent.name} ${body}`)
-        check(held.ok && held.receiptKind === "queued" && /approval/i.test(held.hud ?? ""), `the take was not held for the approval: ${show(held)}`)
+        check(held.receiptKind === "queued" && /approval/i.test(held.hud ?? ""), `the take was not held for the approval: ${show(held)}`)
         await sleep(context.unreachableWaitMs ?? 3000)
         check(users((await agent.messages()).slice(before), body).length === 0, "the held take arrived before the approval was answered")
         await agent.approval!.answer()

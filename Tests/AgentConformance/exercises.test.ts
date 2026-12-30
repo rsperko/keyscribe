@@ -81,7 +81,7 @@ function fakeContext(options: {
       log.push({ role: "user", text: body, turn: busyTurn })
       return { id: "t", ok: true, receiptKind: "sent", conversation, history: remember(said, chosen) }
     }
-    const approved = body.match(/word quartz: touch (\S+)$/)
+    const approved = body.match(/`touch (\S+)`, then reply with only the word quartz/)
     if (approved) {
       sandboxed(approved[1])
       rmSync(approved[1])
