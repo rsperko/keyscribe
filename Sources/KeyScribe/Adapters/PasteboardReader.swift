@@ -43,9 +43,9 @@ enum PasteboardReader {
     }
 
     private static func serve(_ name: NSPasteboard.Name, maxBytes: Int, to out: FileHandle) {
-        send(["ready": true], to: out)
         let pb = NSPasteboard(name: name)
         var header: [String: Any] = ["changeCount": pb.changeCount]
+        send(["ready": true], to: out)
         header["text"] = pb.string(forType: .string)
         send(header, to: out)
         var total = 0
