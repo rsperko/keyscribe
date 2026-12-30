@@ -5,6 +5,7 @@ set -e
 # APFS copy-on-write clones (`cp -c`): instant and free until written.
 # Each worktree keeps its own .build, so its builds never wait on the source checkout's .build lock.
 # Agents load only AGENTS.override.md where both exist, so the worktree's copy starts with AGENTS.md.
+cd "$(git rev-parse --show-toplevel)"
 source=${ULTIMATE_SOURCE:-$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")}
 [ -d "$source" ] && [ "$(cd "$source" && pwd -P)" != "$(pwd -P)" ] || exit 0
 if [ -d "$source/.build" ]; then
@@ -19,5 +20,6 @@ if [ -d "$source/.agents/skills" ] && [ ! -e .agents/skills ]; then
   cp -cR "$source/.agents/skills" .agents/skills
 fi
 if [ -f "$source/AGENTS.override.md" ] && [ -f AGENTS.md ]; then
+  rm -f AGENTS.override.md
   { cat AGENTS.md; echo; cat "$source/AGENTS.override.md"; } > AGENTS.override.md
 fi

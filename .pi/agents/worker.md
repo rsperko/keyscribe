@@ -17,9 +17,10 @@ The commit subject is a plain sentence-case imperative about the user-visible be
 
 ## Running the app on the owner's Mac
 
-Before you start an app, run a live agent check or a scripted take, write the clipboard, read a saved key or build an
-eval, read "Running the app on the owner's Mac" in `docs/development/areas/working-in-branches.md` and follow it. Two
-things differ for you, since you can't ask the owner:
+Never act on the owner's running app, and never save, delete or reset a key: your KeyScribeDev shares his dev app's.
+Before you start or automate an app, run a live agent check or a scripted take, write the clipboard, read a saved key
+or build an eval, read "Running the app on the owner's Mac" in `docs/development/areas/working-in-branches.md` and
+follow it. Two things differ for you, since you can't ask the owner:
 
 - Window and clipboard checks are the owner's: name them in your report.
 - A read of a saved key shows a Keychain prompt. Unless your brief says the owner expects it, report BLOCKED naming

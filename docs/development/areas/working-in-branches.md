@@ -24,9 +24,10 @@ on `main` through the lander. Helpers (`worker`, `reviewer`) get their own part 
   units, defaults, thresholds, fallbacks) goes in as a claim for the reviewers to check, with what it was measured on.
 - Group each round's findings by mechanism. When one mechanism has two or more, the fix brief asks which state or
   branch can be removed so the class goes away, before patching each case.
-- A change to agent instructions or skills goes through a branch with one review too, never as an edit in the main
-  checkout. For the files git ignores (`AGENTS.override.md`, `.agents/skills/`, skills outside the repo), give the
-  reviewer the proposed diff, and apply it once the review is clean.
+- A change to agent instructions, skills or any tracked file in `.ultimate/` or `.pi/` goes through a branch with one
+  review too, never as an edit in the main checkout. For the files git ignores (`AGENTS.override.md`,
+  `.agents/skills/`, skills outside the repo), give the reviewer the proposed diff, and apply it once the review is
+  clean.
 
 ## Design briefs and questions to the owner
 
@@ -43,10 +44,11 @@ on `main` through the lander. Helpers (`worker`, `reviewer`) get their own part 
 - Before you hand the owner a command, run that same command with the same settings as far as it goes without his
   screen, and say what that covered. When a rule forbids agents to run it (`release.sh`, a Keychain read), say it
   wasn't run and why.
-- What only the owner can paste, send or do goes to `ask_to_do` in the same turn, as soon as what it waits on has
-  happened. When he ends one that should have produced a result and gives none, ask whether it's done or set aside.
-- A decision on one part doesn't stop the others: finish what it doesn't block, then ask with `ask`. The stop and hold
-  rules below still stop everything.
+- What only the owner can paste, send or do goes to `ask_to_do` in the same turn. When he ends one that should have
+  produced a result and gives none, ask him in that same turn whether it's done or set aside.
+- A decision on one part doesn't stop the others. `ask` ends your turn, so first start what the decision doesn't block
+  (a helper, a background test), then ask right away; do first only what nobody but you can do. The stop and hold rules
+  below still stop everything.
 
 ## What you report
 
