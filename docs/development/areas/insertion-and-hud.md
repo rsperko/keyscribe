@@ -58,7 +58,7 @@ Read before changing text insertion, pasteboard capture or restore, selection ca
   as it can be slow on a Mac short of memory and makes no other app render anything; a hung server is therefore given
   up on after the start limit. One read waits at most about 6 s. A paste reads again when a copy landed during its
   read, but only within the first second, and that read gets both limits in full: one cut to the time left would keep
-  only the text (`aReadRepeatedLateKeepsTheWholeClipboardOrNoneOfItIsTouched`). For an on-device model the early read overlaps
+  only the text (`aReadRepeatedLateStillKeepsTheWholeClipboard`). For an on-device model the early read overlaps
   transcription; with a cloud model it starts once the transcript is back. A paste whose early read got nothing reads
   once more, so a declined paste can wait about 12 s in all (a second more if a copy made it read again), plus any
   earlier paste's pending restore. With a single

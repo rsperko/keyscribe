@@ -387,7 +387,7 @@ struct PasteboardReaderTests {
         #expect(snapshot == nil)
     }
 
-    @Test func aReadRepeatedLateKeepsTheWholeClipboardOrNoneOfItIsTouched() async throws {
+    @Test func aReadRepeatedLateStillKeepsTheWholeClipboard() async throws {
         let pb = pasteboard {
             $0.clearContents()
             $0.setString("a caption", forType: .string)
@@ -409,18 +409,19 @@ struct PasteboardReaderTests {
         try Data("""
         #!/bin/sh
         cd "$(dirname "$0")"
-        if [ ! -e repeated ]; then touch repeated; sleep 7; exec cat stale; fi
-        cat header; sleep 5; exec cat items
+        if [ ! -e repeated ]; then touch repeated; sleep 12; exec cat stale; fi
+        cat header; sleep 14; exec cat items
         """.utf8).write(to: helper)
         try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: helper.path)
 
-        let scratch = await TextInserter.PasteboardSnapshot.$readBudgetSeconds.withValue(10) {
+        let staged = await TextInserter.PasteboardSnapshot.$readBudgetSeconds.withValue(24) {
             await TextInserter.beginScratchPaste("dictation", on: pb, helper: helper)
         }
-        scratch?.snapshot.restore(to: pb)
+        let scratch = try #require(staged, "the late read was not repeated")
+        scratch.snapshot.restore(to: pb)
 
-        #expect(scratch?.snapshot.loss == nil)
-        #expect(scratch == nil ? pb.string(forType: .string) == "a caption" : pb.data(forType: .tiff) == image)
+        #expect(scratch.snapshot.loss == nil)
+        #expect(pb.data(forType: .tiff) == image)
     }
 
     private enum FrameProgress: CaseIterable { case starting, ready, header, headerWithoutReady, items }
