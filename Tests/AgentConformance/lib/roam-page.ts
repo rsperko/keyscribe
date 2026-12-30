@@ -40,6 +40,15 @@ export class RoamPage {
     if (!on) await this.evaluate("Object.defineProperty(document, 'hasFocus', { value: () => false, configurable: true }); window.dispatchEvent(new Event('blur'))")
     else await this.evaluate("delete document.hasFocus; window.dispatchEvent(new Event('focus'))")
   }
+  async cover() {
+    await this.session!.send("Emulation.setFocusEmulationEnabled", { enabled: false })
+    await this.session!.send("Target.createTarget", { url: "about:blank" })
+    await this.shows("the page behind another tab", "document.visibilityState === 'hidden'", 10)
+  }
+  async uncover() {
+    await this.session!.send("Page.bringToFront")
+    await this.session!.send("Emulation.setFocusEmulationEnabled", { enabled: true })
+  }
   async go(url: string) { await this.session!.send("Page.navigate", { url }) }
   evaluate(expression: string) { return this.session?.evaluate(expression) ?? Promise.resolve(undefined) }
   async shows(what: string, expression: string, seconds = 30) {

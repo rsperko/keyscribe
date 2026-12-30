@@ -27,7 +27,7 @@ export const Pages = dictation.remote('pages', {
   params: { page: str({ min: 1, max: 64 }) },
   hostAddress: () => Server(),
   admission: obj({}),
-  state: {},
+  state: { opened: str() },
   events: { go: Go },
   methods: {
     went: method(obj({ id: str() }), nul()),

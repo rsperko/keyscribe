@@ -937,7 +937,7 @@ export function keyscribe(agent: Agent, host: Host, loadConfig: () => Promise<Co
     const m = members.get(id)
     if (!m?.waiting?.title || m.answer || m.failed) return
     const { kind, title, detail } = m.waiting
-    m.answer = title + (detail ? (kind === "select" ? ` Choices: ${detail}.` : ` ${detail}`) : "")
+    m.answer = title + (detail ? (kind === "select" ? ` Choices: ${detail}.` : `${/[.!?]$/.test(title) ? "" : "."} ${detail}`) : "")
     m.answered = true
   }
 

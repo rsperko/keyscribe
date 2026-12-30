@@ -416,6 +416,7 @@ export default defineFacet((host, self) => {
     shown.open(async () => pages.add(page, to => go.emit(to)), async () => pages.remove(page))
     return {
       go,
+      opened: constant(thisMac.random()),
       went: async ({ id }) => { pages.went(id); return null },
       shows: async ({ report }) => {
         pages.seen(page, report)

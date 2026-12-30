@@ -15,8 +15,9 @@ let seq = 0
 let focusedAt = 0
 
 function Reporter() {
-  const hold = useHeld(Pages, { page }, [])
+  const hold = useHeld(Pages, { page }, ['opened'])
   const pages = hold.kind === 'ready' ? hold.held.plain : undefined
+  const opened = hold.kind === 'ready' ? hold.held.data.opened : undefined
   const { overlap } = useAction()
   const links = useLinks()
   const now = useSyncExternalStore(subscribe, () => JSON.stringify(pageNow()))
@@ -50,13 +51,16 @@ function Reporter() {
       },
     })
     return () => controller.abort()
-  }, [now, pages, overlap])
+  }, [now, pages, opened, overlap])
 
   useEvents(pages?.go, ({ value: { id, session } }) => {
     links.open({ kind: 'workspace', workspace: session as unknown as WorkspaceId })
-    window.setTimeout(() => {
-      if (addressed() === session) void overlap(ctx => pages!.went({ id }, ctx))
-    }, 0)
+    const went = () => {
+      if (addressed() !== session) return false
+      void overlap(ctx => pages!.went({ id }, ctx))
+      return true
+    }
+    if (!went()) window.setTimeout(went, 0)
   })
 
   return null

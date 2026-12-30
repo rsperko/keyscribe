@@ -73,6 +73,18 @@ try {
     assert.equal(await show(second), true)
     await reads("the second conversation", (it) => it.conversation === second)
   })
+  await step("a page behind another tab turns too, also after Pi Roam restarted", async () => {
+    await page.cover()
+    const began = performance.now()
+    assert.equal(await show(first), true)
+    console.log(`     hidden: ${(performance.now() - began).toFixed(0)} ms`)
+    await pi.stopServer()
+    await pi.start()
+    await until("the hidden page turning after the restart", async () => ((await show(second).catch(() => false)) ? true : undefined), 20, 1000)
+    assert.equal(await page.evaluate("document.visibilityState + ' ' + location.pathname.includes('" + second + "')"), "hidden true")
+    await page.uncover()
+    await reads("the second conversation", (it) => it.conversation === second)
+  })
   await step("a read answers fast", async () => {
     const began = performance.now()
     await read()

@@ -329,7 +329,7 @@ test("an approval left open by a turn that says nothing else is its reply, witho
   h.serving.questions(new Map([[garden, { at: h.app.host.now() + 1, waiting: { kind: "confirm", title: "Admin for an agent", detail: "To set up the project." } }]]))
   h.serving.turn(garden, [{ kind: "busy", busy: false }])
   await h.drain()
-  assert.deepEqual(h.events("turnComplete").map((body) => body.answer), ["Admin for an agent To set up the project."])
+  assert.deepEqual(h.events("turnComplete").map((body) => body.answer), ["Admin for an agent. To set up the project."])
   h.serving.close()
 })
 
