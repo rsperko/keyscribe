@@ -689,6 +689,7 @@ enum TextInserter {
             case .unreadable:
                 return nil
             case .couldNotStart:
+                guard ContinuousClock.now < deadline else { return nil }
                 return capture(from: pb, renderDeadline: min(deadline, renderDeadline()))
             }
         }

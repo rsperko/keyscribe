@@ -293,7 +293,7 @@ struct PasteboardReaderTests {
             let escaped = target.path.replacingOccurrences(of: "'", with: "'\\''")
             body = "#!/bin/sh\nsleep \(delaySeconds)\nexec '\(escaped)' \"$@\"\n"
         } else {
-            body = "#!/bin/sh\nsleep \(delaySeconds)\n"
+            body = "#!/bin/sh\nexec sleep \(delaySeconds)\n"
         }
         try Data(body.utf8).write(to: script)
         try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: script.path)
@@ -310,12 +310,12 @@ struct PasteboardReaderTests {
             $0.writeObjects([item])
         }
         defer { pb.releaseGlobally() }
-        let wrapper = try delayedHelper(delaySeconds: "2", target: Self.helper)
+        let wrapper = try delayedHelper(delaySeconds: "10", target: Self.helper)
         defer { try? FileManager.default.removeItem(at: wrapper) }
 
         let snapshot = await PasteboardReader.$startupBudgetSeconds.withValue(30) {
             await TextInserter.PasteboardSnapshot.read(
-                from: pb, deadline: .now.advanced(by: .seconds(1.5)), helper: wrapper)
+                from: pb, deadline: .now.advanced(by: .seconds(8)), helper: wrapper)
         }
         restored(snapshot, to: pb)
 
@@ -330,13 +330,13 @@ struct PasteboardReaderTests {
         defer { pb.releaseGlobally() }
         let source = try await SlowPasteboardSource(on: pb, delay: 600)
         defer { source.stop() }
-        let wrapper = try delayedHelper(delaySeconds: "2", target: Self.helper)
+        let wrapper = try delayedHelper(delaySeconds: "10", target: Self.helper)
         defer { try? FileManager.default.removeItem(at: wrapper) }
 
         let outcome = await finishes {
             await PasteboardReader.$startupBudgetSeconds.withValue(30) {
                 await TextInserter.PasteboardSnapshot.read(
-                    from: pb, deadline: .now.advanced(by: .seconds(1.5)), helper: wrapper)
+                    from: pb, deadline: .now.advanced(by: .seconds(8)), helper: wrapper)
             }
         }
         let snapshot = try #require(outcome, "Pasteboard read waited for the slow source")
@@ -354,16 +354,36 @@ struct PasteboardReaderTests {
             $0.setString("keepme", forType: .string)
         }
         defer { pb.releaseGlobally() }
-        let stalled = try delayedHelper(delaySeconds: "60", target: nil)
+        let stalled = try delayedHelper(delaySeconds: "600", target: nil)
         defer { try? FileManager.default.removeItem(at: stalled) }
 
         let outcome = await finishes {
             await PasteboardReader.$startupBudgetSeconds.withValue(0.2) {
                 await TextInserter.PasteboardSnapshot.read(
-                    from: pb, deadline: .now.advanced(by: .seconds(30)), helper: stalled)
+                    from: pb, deadline: .now.advanced(by: .seconds(600)), helper: stalled)
             }
         }
         let snapshot = try #require(outcome, "Pasteboard read waited past the startup budget")
+        #expect(snapshot == nil)
+    }
+
+    @Test func aHelperThatStartsLateAndDiesGivesNothingRatherThanOnlyTheText() async throws {
+        let pb = pasteboard {
+            let item = NSPasteboardItem()
+            item.setString("a caption", forType: .string)
+            item.setData(Data([1, 2, 3]), forType: .tiff)
+            $0.clearContents()
+            $0.writeObjects([item])
+        }
+        defer { pb.releaseGlobally() }
+        let dying = try delayedHelper(delaySeconds: "2", target: nil)
+        defer { try? FileManager.default.removeItem(at: dying) }
+
+        let snapshot = await PasteboardReader.$startupBudgetSeconds.withValue(30) {
+            await TextInserter.PasteboardSnapshot.read(
+                from: pb, deadline: .now.advanced(by: .seconds(1)), helper: dying)
+        }
+
         #expect(snapshot == nil)
     }
 
