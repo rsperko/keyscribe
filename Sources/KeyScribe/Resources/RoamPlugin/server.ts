@@ -99,7 +99,7 @@ export function begin(pi: { home: string; port: () => number | undefined; send: 
   let closed = false
 
   const connector = keyscribe({
-    kind: 'pi-roam', name: 'Pi Roam', version: '', home: pi.home, features, senderOf, port: pi.port,
+    kind: 'pi-roam', name: 'Pi Roam', version: '', home: pi.home, features, asksPastTurns: true, senderOf, port: pi.port,
     list: (): Summary[] => [...chats].map(([id, chat]) => ({ id, title: chat.name, named: true, cwd: '', busy: busy.has(id) })),
     submit: async (id: Id, text: string, _images: Image[], requestId: string, stillWanted: () => boolean) => {
       const chat = chats.get(String(id))

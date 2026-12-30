@@ -23,6 +23,7 @@ export type Agent = {
   home: string
   port?(): number | undefined
   features: string[]
+  asksPastTurns?: boolean
   list(): Summary[]
   senderOf(kind: string): string | null | undefined
   unavailable?(id: Id): string | undefined
@@ -946,6 +947,7 @@ export function keyscribe(agent: Agent, host: Host, loadConfig: () => Promise<Co
     m.failed = null
     const after = turn.input ? { ...(turn.input.prompt ? { prompt: turn.input.prompt } : {}), ...(turn.input.from ? { from: turn.input.from } : {}) } : {}
     report(id, () => ({ op: "turnComplete", session: sessionOf(id), reason, answer, ...after }))
+    if (agent.asksPastTurns && m.waiting) report(id, () => (m.waiting ? { op: "waiting", session: sessionOf(id), waiting: m.waiting } : null), true)
   }
 
   function changed() {

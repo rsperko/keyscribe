@@ -148,6 +148,7 @@ struct AgentHostTests {
         func watch(_ changed: @escaping @MainActor (AgentHostChange) -> Void) { watcher = changed }
 
         var queuesInHub = false
+        var listsStates = true
         var replies: [AgentHostDelivery] = []
         var confirmation: Bool?
         private(set) var confirmed: [String] = []
@@ -743,6 +744,25 @@ struct AgentHostTests {
         let sent = try #require(await submitted(transport))
         #expect(sent.text == "also run lint")
         #expect(host.delivered.isEmpty)
+    }
+
+    @Test(arguments: [false, true])
+    func aQuestionHoldsWordsPastAFreshListUnlessTheListKnowsTheConversationIsIdle(listsStates: Bool) async throws {
+        let host = FakeHost()
+        host.route = .connector
+        host.queuesInHub = true
+        host.listsStates = listsStates
+        host.conversations = [Self.thread("t1", startedAt: 100)]
+        let transport = FakeTransport()
+        let hub = await connected(host, transport, features: ["promptDigest", "readiness", "notify", "steer"])
+        hub.handle(.waiting(session: Self.id("t1"), prompt: AgentPrompt(kind: "select", title: "Which color?")))
+        try await Task.sleep(for: .milliseconds(5))
+        await hub.rescan(wantingHosts: true)
+        let state = hub.directory.conversations.first { $0.id == Self.id("t1") }?.state
+        #expect(state == (listsStates ? .idle : .userDialog))
+        hub.handle(.waiting(session: Self.id("t1"), prompt: nil))
+        await hub.rescan(rereadingTitles: false)
+        #expect(hub.directory.conversations.first { $0.id == Self.id("t1") }?.state != .userDialog)
     }
 
     @Test func aMessageHeldForAHostThatIsTurnedOffIsNeverHandedToAConnector() async throws {

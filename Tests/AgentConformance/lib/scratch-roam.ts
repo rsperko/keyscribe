@@ -1,14 +1,14 @@
-import { spawn, type ChildProcess } from "node:child_process"
+import { fork, spawn, type ChildProcess } from "node:child_process"
 import { randomBytes } from "node:crypto"
 import { closeSync, cpSync, mkdirSync, openSync, writeFileSync } from "node:fs"
-import type { Server } from "node:http"
 import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { command } from "./driver.ts"
-import { fakeRoamServer, roamModel } from "./roam-model.ts"
+import { roamModel } from "./roam-model.ts"
 import { freePort, run, sleep, until } from "./util.ts"
 
-const driverPlugin = join(dirname(fileURLToPath(import.meta.url)), "../roam-driver")
+const here = dirname(fileURLToPath(import.meta.url))
+const driverPlugin = join(here, "../roam-driver")
 
 export type Spoken = { role: "user" | "assistant"; text: string; entry: number; stop?: string; author?: { kind: string; person?: string; name?: string } | null }
 
@@ -17,11 +17,10 @@ export class ScratchRoam {
   readonly folder: string
   readonly home: string
   readonly root: string
-  readonly prompts: { text: string; tools: string[] }[] = []
   port = 0
   private readonly secret = randomBytes(16).toString("hex")
   private process: ChildProcess | undefined
-  private model: Server | undefined
+  private model: ChildProcess | undefined
 
   private readonly project: string
 
@@ -42,12 +41,11 @@ export class ScratchRoam {
   async setUp() {
     for (const folder of [this.home, this.plugins]) mkdirSync(folder, { recursive: true })
     cpSync(driverPlugin, join(this.plugins, "conformance-driver"), { recursive: true })
-    this.model = fakeRoamServer(this.project, (messages, tools) => {
-      const last = messages.findLast((message) => message.role === "user")
-      this.prompts.push({ text: JSON.stringify(last?.content ?? ""), tools })
+    this.model = fork(join(here, "roam-model.ts"), [this.project], { stdio: ["ignore", "ignore", "ignore", "ipc"] })
+    const port = await new Promise<number>((resolve, reject) => {
+      this.model!.once("message", (value) => resolve(value as number))
+      this.model!.once("exit", () => reject(new Error("the scripted model did not start")))
     })
-    await new Promise<void>((resolve) => this.model!.listen(0, "127.0.0.1", resolve))
-    const { port } = this.model.address() as { port: number }
     writeFileSync(join(this.folder, "models.json"), JSON.stringify({ providers: { mock: {
       baseUrl: `http://127.0.0.1:${port}/v1`, api: "openai-completions", apiKey: "mock", models: [{ id: roamModel, contextWindow: 100_000 }] } } }))
     writeFileSync(join(this.folder, "pi.json"), JSON.stringify({ kinds: { "pi.sessions.defaults": { value: {
@@ -82,13 +80,12 @@ export class ScratchRoam {
 
   async stop() {
     await this.stopServer()
-    this.model?.closeAllConnections()
-    this.model?.close()
+    this.model?.kill()
   }
 
   async do<T = any>(asked: { op: string } & Record<string, unknown>): Promise<T> {
     const answer = await fetch(`${this.origin}/x/conformance.driver/do`, { method: "POST", body: JSON.stringify(asked),
-      headers: { authorization: `Bearer ${this.secret}`, "content-type": "application/json" }, signal: AbortSignal.timeout(60_000) })
+      headers: { authorization: `Bearer ${this.secret}`, "content-type": "application/json", connection: "close" }, signal: AbortSignal.timeout(60_000) })
     if (!answer.ok) throw new Error(`the driver plugin answered ${answer.status} to ${asked.op}: ${(await answer.text()).slice(0, 500)}`)
     return await answer.json() as T
   }

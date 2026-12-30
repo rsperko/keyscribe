@@ -135,6 +135,8 @@ class PageHost: AgentHost {
 
     func deliveryRoute(at location: AgentHostLocation) -> AgentHostDeliveryRoute { .connector }
 
+    let listsStates = false
+
     func scan() async -> AgentHostScan {
         let started = now()
         let found = await readProjects(setups)

@@ -36,7 +36,7 @@ export function scriptedRoamReply(messages: ModelMessage[], tools: string[], pro
   return { text, ...(tool?.name === "bash" ? { tool: { name: "bash", args: { command: tool.args.command } } } : {}) }
 }
 
-export function fakeRoamServer(project: string, seen: (messages: ModelMessage[], tools: string[]) => void = () => {}) {
+export function fakeRoamServer(project: string) {
   return createServer(async (request, response) => {
     if (request.method === "GET") {
       response.setHeader("content-type", "application/json")
@@ -47,7 +47,6 @@ export function fakeRoamServer(project: string, seen: (messages: ModelMessage[],
     for await (const chunk of request) body += chunk
     const input = JSON.parse(body) as { messages: ModelMessage[]; tools?: { function?: { name?: string } }[] }
     const tools = (input.tools ?? []).flatMap((tool) => tool.function?.name ?? [])
-    seen(input.messages, tools)
     const { text, tool } = scriptedRoamReply(input.messages, tools, project)
     const base = { id: randomUUID(), created: 1, model: roamModel, object: "chat.completion.chunk" }
     response.setHeader("content-type", "text/event-stream")
@@ -61,4 +60,10 @@ export function fakeRoamServer(project: string, seen: (messages: ModelMessage[],
     chunk([], { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 })
     response.end("data: [DONE]\n\n")
   })
+}
+
+if (import.meta.main) {
+  const server = fakeRoamServer(process.argv[2])
+  server.listen(0, "127.0.0.1", () => process.send?.((server.address() as { port: number }).port))
+  process.once("disconnect", () => process.exit(0))
 }
