@@ -51,9 +51,20 @@ Read before changing text insertion, pasteboard capture or restore, selection ca
   renders a promised flavor (a large image, typically) only when it is read, and macOS offers no bounded or
   cancellable read, so a read in the app blocks the main thread, and with it the HUD and every hotkey, for the
   whole render. `PasteboardSnapshot.read` runs `PasteboardReader`: a copy of the app binary started with
-  `--read-pasteboard`, which reads the named pasteboard, sends its `changeCount` and plain text first and then
-  every flavor, and is killed at the deadline (`readBudgetSeconds`, 1 s: it overlaps transcription for a take;
-  a paste whose prefetch got nothing reads once more, so a declined paste waits at most two budgets). Both reads keep the same number of flavor bytes
+  `--read-pasteboard`, which reads the named pasteboard's `changeCount` and says it is ready, then sends its plain
+  text and then every flavor. Starting and reading have a limit each: the child is killed when it isn't ready within
+  `defaultStartupBudgetSeconds` (5 s, or the caller's read budget if that is longer), or when reading outlasts
+  `readBudgetSeconds` (1 s), counted from ready. The first contact with the pasteboard server is part of the start,
+  as it can be slow on a Mac short of memory and makes no other app render anything; a hung server is therefore given
+  up on after the start limit. One read waits at most about 6 s. A paste reads again when a copy landed during its
+  read, but only within the first second, and that read gets both limits in full: one cut to the time left would keep
+  only the text (`aReadRepeatedLateStillKeepsTheWholeClipboard`). For an on-device model the early read overlaps
+  transcription; with a cloud model it starts once the transcript is back. A paste whose early read got nothing reads
+  once more, so a declined paste can wait about 12 s in all (a second more if a copy made it read again), plus any
+  earlier paste's pending restore. With a single
+  1 s limit for both, a slow start alone declined the paste: the contributor of the split reported starts of the
+  47 MB binary at 0.28–0.47 s at rest and over 1 s under memory pressure on an 8 GB Apple Silicon Mac, with about
+  2,100 major page faults after some 100 s idle (reported 2026-12-22, not measured again here). Both reads keep the same number of flavor bytes
   (`maxSnapshotBytes`), so the in-process read, the fallback for a child that cannot start, keeps what the child
   would: a 26.6 MB TIFF alone on the clipboard was emptied by a paste while the child kept a smaller cap (downstream,
   2026-11-27), and an image-only clipboard of over 8 MB read in the app was emptied (downstream, 2026-11-30), which the
@@ -74,17 +85,23 @@ Read before changing text insertion, pasteboard capture or restore, selection ca
   keep, not what a later restore did, which is still true when the user copies something newer first. A
   selection capture's restored snapshot, kept for the next paste, holds only what it put back, so that paste
   reports nothing again. A restore whose full write is refused, which also falls
-  back to the text, happens after the take ends and is not reported. A read that got nothing in time (the owner is slow to render even its plain text) returns
+  back to the text, happens after the take ends and is not reported. A read that got nothing in time (the owner
+  is slow to render even its plain text, or the child was not ready within its start limit) returns
   nil and the paste is declined, keeping the user's clipboard; the words stay for Paste last dictation. Even a
   plain-text-only clipboard goes to the child: its types say nothing about whether its text is already rendered
   (`aSlowPlainTextOnlyClipboardIsReadInTheChildToo`). A full read through the child took 0.02 s, a 4 MB PNG
   included, in a Release dev build (measured 2026-11-27; the first launch right after the build took 0.87 s). A
-  child that cannot start, or exits without an answer, falls back to the in-process read below.
+  child that cannot start, or exits without an answer, falls back to the in-process read below, but only while the
+  read's own deadline (`readBudgetSeconds` from its start) has not passed: with no time left that read would keep only
+  the plain text, and the paste would lose the rest of the clipboard, so it is declined instead
+  (`aHelperThatStartsLateAndDiesGivesNothingRatherThanOnlyTheText`).
   `DevCLI.handleFlags` answers the flag and sets the helper, so a host that never calls it keeps the in-process
   read. The child also ends itself after `childLifetimeSeconds` in case the app is gone. Tests:
   `aSlowImageInAnotherAppIsRenderedForTheChild` (a JXA script in its own process is the slow source; a
   slow provider in the test process would render on the test's own main thread),
-  `aSourceSlowerThanTheDeadlineKeepsOnlyItsPlainText`, `aSlowPlainTextGivesNothingToRestore`. Other clipboard
+  `aSourceSlowerThanTheDeadlineKeepsOnlyItsPlainText`, `aSlowPlainTextGivesNothingToRestore`,
+  `aSlowHelperStartStillGetsItsFullReadBudget`, `aSlowHelperStartAndSlowImageStillKeepsPlainText`,
+  `aHelperThatNeverStartsTimesOutAtTheStartupBudget`, `framesHandleEveryStateAndEventOrdering`. Other clipboard
   reads (the Agent mode's spoken "clipboard", `currentClipboardText`) still read in the app.
 - **One clipboard transaction at a time.** `TextInserter.exclusively` serializes every clipboard snapshot: a
   paste holds it from its snapshot through the ⌘V and the registered restore, a selection capture through its
@@ -95,12 +112,14 @@ Read before changing text insertion, pasteboard capture or restore, selection ca
   clipboard or the next paste's text. A prefetch takes the gate itself, so a paste awaits its prefetch before
   taking the gate, never inside it. Because a paste can now wait (on its prefetch, a pending restore, or a read)
   after the take's target check, it checks again just before the keystroke whenever it waited
-  (`TextInserter.targetStillFocused`, set by `InsertOutput` from the same `decideInsertion`). That check
+  (`TextInserter.targetStillFocused`, set by `InsertOutput` from the same `decideInsertion`; Paste last dictation, a
+  correction's paste and a selection capture don't set it and check only that the same app is in front). That check
   suspends, so the synchronous checks come after it, with nothing between them and the keystroke: the take
   still wants it, the same app is in front (`frontmostApp`), and the clipboard still holds the scratch (so a
   tool that rewrites every copy can skip a paste in a mode with a paste settle delay; skipping is the safe
   direction). The app starts the reader once at launch (`PasteboardReader.warm`), touching no pasteboard, so the
-  first real read does not pay for a cold start. A
+  first real read usually finds the binary in memory. That is no guarantee: macOS can drop its pages again when
+  memory runs short, which the start limit is for. A
   discarded or replaced prefetch is cancelled, so it gives up its place in the gate. A selection capture takes the
   prefetch when it still matches, and leaves the snapshot it restored as the prefetch, stamped with the
   `changeCount` its own restore claimed, so the paste after it reads nothing. Reads that are not snapshots (the
