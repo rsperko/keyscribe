@@ -363,7 +363,7 @@ a hello on any other protocol is refused with `426` and is never registered or s
   confirms a request, opens a connection, or moves focus. The bridge keeps no state for it: a disconnected
   conversation is answered `{"ok":true,"quiet":true}`, and `notify` `{"ok":true,"spoken":<bool>}`. A hello's answer also
   carries `"acks":true` from an app that takes acknowledgments on the next poll: a connector that serves many
-  conversations on one poll (bb, Ultimate) then lists the commands it handled as `acks` (`request` and `instance`) in its
+  conversations on one poll (bb, Ultimate, Pi Roam) then lists the commands it handled as `acks` (`request` and `instance`) in its
   next poll instead of posting an `ack` event for each, and posts them as events to an app whose answer lacks it. A
   poll states how long its connector will wait for it (`wait`, in seconds), and while nothing is due the bridge holds
   it just under that, at least a second and at most `AgentBridgeServer.longestPollHold`, or `AgentBridgeServer.defaultPollHold` when it states

@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto"
 import { createServer } from "node:http"
+import { scriptedCopilotReply } from "./copilot-model.ts"
 
 type ModelMessage = { role: string; content?: string | { type: string; text?: string }[] }
 type Reply = { text: string; tool?: { name: string; args: Record<string, unknown> } }
@@ -11,8 +12,10 @@ const textOf = (message?: ModelMessage) => (typeof message?.content === "string"
 const askInScript = (open: boolean) =>
   `await tools.pi__things__workspace__ask({ question: "Which color do you want?", ${open ? "" : `choices: ["red", "blue"], `}why: "To paint the door." }); return "asked"`
 
-export function scriptedRoamReply(messages: ModelMessage[], tools: string[]): Reply {
-  const prompt = textOf(messages.findLast((message) => message.role === "user"))
+const saidOf = (message?: ModelMessage) => (Array.isArray(message?.content) ? message.content.findLast((part) => part.type === "text")?.text ?? "" : textOf(message))
+
+export function scriptedRoamReply(messages: ModelMessage[], tools: string[], project: string): Reply {
+  const prompt = saidOf(messages.findLast((message) => message.role === "user"))
   if (messages.at(-1)?.role !== "tool") {
     const command = /run (?:the command )?`([^`]+)`/i.exec(prompt)?.[1]
     if (command) return { text: "I will run the command.", tool: { name: "bash", args: { command } } }
@@ -29,11 +32,11 @@ export function scriptedRoamReply(messages: ModelMessage[], tools: string[]): Re
       return { text: "Something for you.", tool: { name: "ask_to_do", args: { title: "Water the plants", why: "They are dry." } } }
     }
   }
-  const word = [...prompt.matchAll(/\breply with (?:only the word |exactly )?[“"`]?([\w-]+)/gi)].at(-1)?.[1]
-  return { text: word ?? "Noted." }
+  const { text, tool } = scriptedCopilotReply(messages.map((message) => (message.role === "user" ? { role: "user", content: saidOf(message) } : message)), project)
+  return { text, ...(tool?.name === "bash" ? { tool: { name: "bash", args: { command: tool.args.command } } } : {}) }
 }
 
-export function fakeRoamServer(seen: (messages: ModelMessage[], tools: string[]) => void = () => {}) {
+export function fakeRoamServer(project: string, seen: (messages: ModelMessage[], tools: string[]) => void = () => {}) {
   return createServer(async (request, response) => {
     if (request.method === "GET") {
       response.setHeader("content-type", "application/json")
@@ -45,7 +48,7 @@ export function fakeRoamServer(seen: (messages: ModelMessage[], tools: string[])
     const input = JSON.parse(body) as { messages: ModelMessage[]; tools?: { function?: { name?: string } }[] }
     const tools = (input.tools ?? []).flatMap((tool) => tool.function?.name ?? [])
     seen(input.messages, tools)
-    const { text, tool } = scriptedRoamReply(input.messages, tools)
+    const { text, tool } = scriptedRoamReply(input.messages, tools, project)
     const base = { id: randomUUID(), created: 1, model: roamModel, object: "chat.completion.chunk" }
     response.setHeader("content-type", "text/event-stream")
     const chunk = (choices: unknown[], usage?: object) => response.write(`data: ${JSON.stringify({ ...base, choices, usage })}\n\n`)

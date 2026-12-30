@@ -913,6 +913,30 @@ connectors) delivers dictated text to another program, so every rule above appli
   changes, so the focused page never polls for it; a page without focus updates its names with its next report, at
   the latest when it gains focus. Measured against Ultimate `1c5d0565`
   (2026-11-19); `make test-ultimate-live` drives a real headless Ultimate through all of it.
+- **Pi Roam is a host whose plugin delivers, and Ultimate for Pi Roam is Pi Roam.** `RoamHost` and `UltimateHost` share
+  `PageHost`, the host for an agent people use in a browser page: whose window is in front, what its page last said, and
+  the fresh read at a press. Their plugins share `Resources/PageConnector/`: the bridge connection and the page's reports.
+  What only one of them needs stays with that one, so the older Ultimate can go without touching Pi Roam. A page belongs to
+  the host whose server's port its address names, so both connected at once never claim each other's window.
+  - **Each running Pi announces itself.** Its hellos carry the port it serves on (`port`), and the instance is its data
+    folder, so the app needs no file of Pi Roam's and no fixed port, and several Pis on one Mac stay apart.
+  - **The plugin has a part on each of Pi Roam's hosts.** The server part lists conversations from a Selection of
+    sessions, follows open requests in the owner's Inbox, and submits through the sessions plugin's `AgentConversation`
+    as the Pi's owner, so a dictation is placed exactly as typing is. The worker part reports each conversation's inputs,
+    replies and busy state from the harness's commits, in their order. A dictation is matched to its message by its
+    request id, which Pi Roam keeps on the submission and not on the message. The page part finds the message box with
+    focus through a composer part, hidden in each message box, that names its conversation.
+  - **It relies on Pi Roam's `/v1` entry points, on three things they do not promise:** the request id's form
+    (`sessions:<person>:<id>`), the composer panel's `data-composer` attribute, and the workspace ids in a page's address
+    (`/w/<id>/…`). `make test-roam-live` covers all three. `make test-roam-plugin` with `PI_ROAM_PACKAGE` type-checks
+    the plugin against an installed version.
+  - **The plugin's own route answers only this Mac's app.** It lists conversations and reads the page in front, for a
+    local request carrying the bridge token, and refuses relayed ones. A page opened from another device reports nothing.
+  - **A question holds dictation; a to-do does not.** Any open request the owner can answer counts as a question, except
+    the types that ask for something to be done or read without stopping the agent (`noWait` in the plugin's server part).
+  - **Install writes the plugin folder and runs `pi-roam apply` for each running Pi**, which reloads without a restart
+    and exits 0 even when a plugin does not build, so the connector reads the plugin's state after it. The folder is
+    written under the app's own slug, so two builds of the app never share a plugin.
 - **A dictation for the conversation in front is typed into it, so it is the user's own prompt.** A connector's own
   prompt runs once the agent is idle (Claude Code queues a plugin's prompt behind the turn; measured on 2.1.325,
   2026-11-14), and only a prompt the user enters is recorded as theirs. So for the conversation in front,

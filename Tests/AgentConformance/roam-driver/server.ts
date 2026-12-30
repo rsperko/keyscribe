@@ -1,4 +1,4 @@
-import { contribute, defineFacet, PI_WORKSPACE, withTicks, Workspace } from '@earendil-works/pi-roam/v1'
+import { contribute, defineFacet, PI_WORKSPACE, Request, RequestInbox, withTicks, Workspace } from '@earendil-works/pi-roam/v1'
 import type { Ctx, PiRoamPrincipal, SessionId, WorkspaceId } from '@earendil-works/pi-roam/v1'
 import { inputAuthor, saidParts } from '@earendil-works/pi-roam/v1/harness'
 import { Http, People, ServerRuntime } from '@earendil-works/pi-roam/v1/server'
@@ -24,6 +24,12 @@ export default defineFacet(host => {
       }
       if (asked.op === 'rename') {
         await withTicks(await owner.get(Workspace, { workspace: session as unknown as WorkspaceId }), 'rename')!.setName({ name: asked.name! }, owner)
+        return null
+      }
+      if (asked.op === 'decline') {
+        const { rows } = await (await owner.get(RequestInbox, {})).actionablePage({ limit: 100 }, owner)
+        const { request } = rows.find(row => row.conversation?.session === session)!
+        await (await owner.get(Request, { request })).decline({}, owner)
         return null
       }
       const conversation = await owner.get(AgentConversation, { session, conversation: ROOT_MAIN })

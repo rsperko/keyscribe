@@ -11,6 +11,7 @@ import type { AgentDriver } from "./lib/driver.ts"
 import { Instance } from "./lib/instance.ts"
 import { OpencodeDriver } from "./lib/opencode.ts"
 import { OmpDriver, PiDriver } from "./lib/pi.ts"
+import { RoamDriver } from "./lib/roam.ts"
 import { UltimateDriver } from "./lib/ultimate.ts"
 import { failureBundle } from "./lib/artifacts.ts"
 import { clipboard, withClipboard } from "./lib/clipboard.ts"
@@ -29,6 +30,7 @@ const drivers: Record<string, (name: string, only: string[] | undefined) => Agen
   copilot: (name, only) => new CopilotDriver(name, !only || only.some((id) => id === "D2" || id === "D12" || id === "D14")),
   opencode: (name, only) => new OpencodeDriver(name, !only || only.some((id) => id === "D2" || id === "D14")),
   bb: (name) => new BBDriver(name),
+  "pi-roam": (name) => new RoamDriver(name),
   ultimate: (name) => new UltimateDriver(name),
 }
 

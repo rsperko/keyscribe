@@ -23,8 +23,11 @@ export class ScratchRoam {
   private process: ChildProcess | undefined
   private model: Server | undefined
 
-  constructor(root: string) {
+  private readonly project: string
+
+  constructor(root: string, project = root) {
     this.root = root
+    this.project = project
     this.folder = join(root, "pi")
     this.home = join(root, "home")
   }
@@ -39,7 +42,7 @@ export class ScratchRoam {
   async setUp() {
     for (const folder of [this.home, this.plugins]) mkdirSync(folder, { recursive: true })
     cpSync(driverPlugin, join(this.plugins, "conformance-driver"), { recursive: true })
-    this.model = fakeRoamServer((messages, tools) => {
+    this.model = fakeRoamServer(this.project, (messages, tools) => {
       const last = messages.findLast((message) => message.role === "user")
       this.prompts.push({ text: JSON.stringify(last?.content ?? ""), tools })
     })

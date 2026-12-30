@@ -219,6 +219,11 @@ final class RoamConnector: AgentConnector {
         setupTitle: "Plugin",
         purpose: "Dictate to the Pi Roam conversation you are looking at and hear its replies read aloud.",
         installNote: "Pi Roam loads the plugin at once; nothing restarts. As with Apply on its Plugins page, plugin changes still waiting there load too.",
+        connectDetails: [
+            "\(Branding.appName) installs a small plugin in Pi Roam. It lists your conversations by the names in Pi Roam\u{2019}s sidebar and sends what you dictate as your own message, into a turn already running the way typing there would. Ultimate for Pi Roam works the same way.",
+            "The reply to what you dictate is read aloud, and dictation can go to the conversation you are looking at: each Pi Roam page open on this Mac tells the plugin which message box receives typing. Every conversation connects on its own, and you can disconnect any of them later.",
+            "When a conversation stops to ask you something, the plugin reports what it asks; with a summary service chosen in Read Agent Replies Aloud, that goes to the service, after best-effort redaction, to be said in a sentence.",
+        ],
         undoOnUninstallLabel: "",
         undoOnUninstallNote: "",
         folderNoun: "Pi Roam folder",

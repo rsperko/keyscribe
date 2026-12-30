@@ -601,7 +601,8 @@ plugin is missing or not connected, so you know which row to fix. When the copy 
 sent yet, KeyScribe says what is still missing and what to do about it.
 For Codex, each Codex home is listed: `~/.codex`, and a folder `CODEX_HOME` names in your shell's startup
 files; choose **Add Folder…** for another. For Ultimate, its user folder `~/.ultimate` is listed; choose **Add Folder…** if you run Ultimate with
-another one.
+another one. For Pi Roam, `~/.config/pi` is listed, which every Pi on your Mac reads; choose **Add Folder…** for one you
+run in a folder of its own with `--dir`.
 
 ### How do I choose which conversation hears me?
 
@@ -762,9 +763,33 @@ brings a Codex conversation's terminal forward, in the same terminals and multip
 agents. Both find the conversation's terminal from the thread id the `thread-id` item puts in its title, so a pane
 whose title shows something else (for example a zellij pane started as `zellij run -- codex`) is not found.
 
+### Can I talk to Pi Roam?
+
+Yes. In **Settings ▸ Modes ▸ Agent**, choose **Connect…** beside **Pi Roam** under **Connections**. KeyScribe puts a small
+plugin into Pi Roam's plugin folder and has every running Pi load it at once; nothing restarts. As with **Apply** on Pi
+Roam's Plugins page, plugin changes still waiting there load too. **Pi Roam** also covers Ultimate for Pi Roam, the
+version of Ultimate that runs inside it; the older Ultimate app has a row of its own, and both can be connected on one Mac.
+
+Conversations are called by the names in Pi Roam's sidebar, so “tell garden plan …” reaches Garden plan. When
+several share a name, such as the `@ultimate` each project has in Ultimate for Pi Roam, put the project first: “tell app
+ultimate …”. Say a long name in full, or give the conversation a shorter one in KeyScribe or in Pi Roam. A name you give
+in KeyScribe stays in KeyScribe. Subagents are not listed.
+
+What you dictate arrives as your own message, and joins a running turn the way typing there does. Without a name, it
+goes to the conversation whose message box takes your typing in the Pi Roam page in front. If that box already has text, what
+you say is sent on its own and your text stays. When the page can't take it, such as when a dialog covers the box, or you
+are typing in a question's answer, a subagent's box or the box for a new conversation, nothing is sent and the panel says
+why. A copied picture arrives as the path of a saved file, not as an attached picture. KeyScribe can tell which conversation is in front in Chrome, other Chromium browsers
+and Safari, when you open Pi Roam at its address on this Mac; anywhere else, name the conversation.
+
+You hear the reply when the turn ends, and the question when a conversation asks you something. What you dictate to that
+conversation waits until you answer the question in Pi Roam. “Open” does not work for these conversations yet.
+Uninstalling removes only KeyScribe's plugin.
+
 ### Can I talk to Ultimate?
 
-Yes, with the Ultimate app you start with `npx ultimate@1`. In **Settings ▸ Modes ▸ Agent**, choose **Connect…** beside
+For Ultimate for Pi Roam, connect [Pi Roam](#can-i-talk-to-pi-roam). The rest of this answer is about the older Ultimate
+app, which you start with `npx ultimate@1`. In **Settings ▸ Modes ▸ Agent**, choose **Connect…** beside
 **Ultimate** under **Connections** to install the extension. KeyScribe writes a small extension into Ultimate's user
 folder (`~/.ultimate`), and Ultimate loads it at once into every project it runs on your Mac; nothing restarts. If you
 turn it off in Ultimate's Extensions panel, Settings says so. If Ultimate is running but the extension isn't answering,

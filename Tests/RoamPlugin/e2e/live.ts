@@ -86,10 +86,12 @@ try {
     assert.equal((await pi.messages(first)).findLast((m) => m.role === "user")!.text, long)
     assert.ok(hub.of("submitted", (e) => e.request === id).length)
   })
-  await step("a question is noticed and its answer ends the wait", async () => {
+  await step("a question is noticed, and closing it ends the wait", async () => {
     await pi.do({ op: "say", session: first, text: "Please ask me a question" })
     const waiting = await until("the question", () => hub.of("waiting", (e) => e.waiting).at(-1), 30)
-    console.log(JSON.stringify(waiting))
+    assert.equal(waiting.waiting.title, "Which color do you want?")
+    await pi.do({ op: "decline", session: first })
+    await until("the end of the wait", () => hub.of("waiting", (e) => !e.waiting && e.at >= waiting.at).at(-1), 30)
   })
   await step("a rename arrives", async () => {
     await pi.do({ op: "rename", session: first, name: "Orchard plan" })

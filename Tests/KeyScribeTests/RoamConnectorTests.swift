@@ -42,7 +42,7 @@ struct RoamConnectorTests {
     }
 
     private func connector(_ pi: Pi, _ home: URL, _ agents: URL) -> RoamConnector {
-        let tools = ToolEnvironment(home: home.path, appEnvironment: [:], execute: { _, _, _, _, _ in .init(end: .exited(0), text: "1.12.0") })
+        let tools = ToolEnvironment(home: home.path, appEnvironment: [:], execute: { _, _, _, _, _ in .init(end: .exited(0), output: Data("1.12.0".utf8)) })
         return RoamConnector(agentsDir: agents, pluginName: "keyscribe-dev", home: home, tools: tools, run: { argv, _, _ in pi.answer(argv) })
     }
 

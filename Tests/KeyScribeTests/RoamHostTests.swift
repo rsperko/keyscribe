@@ -6,13 +6,13 @@ import Testing
 
 @MainActor
 struct RoamHostTests {
-    static let home = "/data/pi"
-    static let garden = "01a2c70f-2859-7417-a1aa-1811ddc22973"
-    static let kitchen = "01a2c70f-3820-7417-a1aa-18e6cf277ee9"
-    static let root = "01a2c710-e889-7363-b5fc-f246837313db"
+    nonisolated static let home = "/data/pi"
+    nonisolated static let garden = "01a2c70f-2859-7417-a1aa-1811ddc22973"
+    nonisolated static let kitchen = "01a2c70f-3820-7417-a1aa-18e6cf277ee9"
+    nonisolated static let root = "01a2c710-e889-7363-b5fc-f246837313db"
     static let browser = AgentHostApp(bundle: "com.apple.Safari", pid: 40, name: "Safari", window: "cg:400")
 
-    final class Web: Sendable {
+    nonisolated final class Web: Sendable {
         let page = Mutex("http://127.0.0.1:8123/w/\(RoamHostTests.root)/\(RoamHostTests.garden)?app=pi.coding.app")
         let front = Mutex(#"{"result":{"read":true,"focused":true,"conversation":"\#(RoamHostTests.garden)","pageConversation":"\#(RoamHostTests.garden)","seq":4}}"#)
         let answers = Mutex(true)

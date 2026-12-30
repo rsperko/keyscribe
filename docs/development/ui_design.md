@@ -486,7 +486,8 @@ deliberate name for one conversation beats a place that can hold several. The sa
 other places a conversation can run in, closest first: a tmux window the user renamed and a tmux session
 the user named (only while tmux shows its status line, and a window name only while tmux does not let
 programs rename windows), a Zellij tab the user renamed (a Zellij pane title follows the program's own
-title, so it is not a name), a bb thread's title as bb shows it, a Codex conversation's title, a user-set OpenCode title, an Ultimate
+title, so it is not a name), a bb thread's title as bb shows it, a Codex conversation's title, a user-set OpenCode title, a Pi Roam
+conversation's sidebar name, an Ultimate
 standing agent's handle or a title the user gave an Ultimate conversation (never one Ultimate generated; an untitled
 Ultimate branch is called `ultimate` and the number Ultimate shows, `ultimate 61` for #61, which stays one of its
 other names once it has a title, and a number after `ultimate` that names no listed conversation holds; its current sidebar title
