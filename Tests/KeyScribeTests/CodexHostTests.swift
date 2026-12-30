@@ -151,6 +151,7 @@ struct CodexHostTests {
             return
         }
         #expect(why.contains("Codex"))
+        #expect(host.isClosed)
     }
 
     @Test func aDaemonThatIsNotRunningSaysHowToReachACodexAlreadyRunningWithoutIt() async throws {

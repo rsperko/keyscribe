@@ -346,7 +346,8 @@ struct AgentDirectoryTests {
         #expect(before.conversation(handle: "fix login blue")?.id == "claude:b")
         var same = AgentDirectory(remembered: before.remembered)
         same.update(claude: [started(20, "b", at: 200, name: "Fix login")], live: [])
-        #expect(same.handles == ["fix login blue"])
+        #expect(same.handles == ["fix login"])
+        #expect(same.formerNames == ["fix login blue": "claude:b"])
         var renamed = AgentDirectory(remembered: before.remembered)
         renamed.update(claude: [started(20, "b", at: 200, name: "Fix cache")], live: [])
         #expect(renamed.handles == ["fix cache"])
@@ -423,10 +424,9 @@ struct AgentDirectoryTests {
         #expect(directory.conversation(handle: "authentication")?.id == "claude:a")
     }
 
-    @Test func nativeNamesCannotClaimReservedRowSyntaxOrAnAwayOverride() {
-        var directory = AgentDirectory(chosen: ["away": "backend"])
-        directory.update(claude: [named("a", "Backend"), named("b", "session two")], live: [])
-        #expect(directory.handles.contains("backend blue"))
+    @Test func nativeNamesCannotClaimReservedRowSyntax() {
+        var directory = AgentDirectory()
+        directory.update(claude: [named("b", "session two")], live: [])
         #expect(directory.handles.contains("api"))
     }
 
@@ -461,24 +461,6 @@ struct AgentDirectoryTests {
         #expect(directory.conversation(handle: "backend")?.id == "claude:a")
     }
 
-    @Test func aChosenNameStaysReservedForItsConversationWhileItIsAway() throws {
-        var directory = AgentDirectory()
-        directory.update(claude: [claude(10, "a")], live: [])
-        try directory.rename("claude:a", to: "backend")
-        directory.update(claude: [claude(20, "b", cwd: "/src/backend")], live: [])
-        #expect(directory.conversation(pid: 20)?.handle == "backend blue")
-        directory.update(claude: [claude(20, "b", cwd: "/src/backend"), claude(10, "a")], live: [])
-        #expect(directory.conversation(handle: "backend")?.id == "claude:a")
-    }
-
-    @Test func nobodyElseCanTakeAChosenNameWhileItsConversationIsAway() throws {
-        var directory = AgentDirectory()
-        directory.update(claude: [claude(10, "a")], live: [])
-        try directory.rename("claude:a", to: "backend")
-        directory.update(claude: [claude(20, "b")], live: [])
-        #expect(throws: AgentHandles.RenameError.taken) { try directory.rename("claude:b", to: "Back End") }
-    }
-
     @Test func aReturningConversationNeverTakesBackANameSomeoneElseChose() throws {
         var directory = AgentDirectory()
         directory.update(claude: [claude(10, "a", cwd: "/src/api")], live: [])
@@ -487,9 +469,10 @@ struct AgentDirectoryTests {
         try directory.rename("claude:b", to: "api")
         directory.update(claude: [], live: [])
         directory.update(claude: [claude(10, "a", cwd: "/src/api")], live: [])
-        #expect(directory.conversation(pid: 10)?.handle == "api blue")
+        #expect(directory.conversation(pid: 10)?.handle == "api")
         directory.update(claude: [claude(10, "a", cwd: "/src/api"), claude(20, "b", cwd: "/src/api")], live: [])
         #expect(directory.conversation(handle: "api")?.id == "claude:b")
+        #expect(directory.conversation(pid: 10)?.handle == "api blue")
     }
 
     @Test func chosenNamesComeBackAfterARestartEvenWhenTheyWereSwapped() throws {
@@ -503,14 +486,6 @@ struct AgentDirectoryTests {
         after.update(claude: sessions, live: [])
         #expect(after.conversation(handle: "backend")?.id == "claude:a")
         #expect(after.conversation(handle: "api")?.id == "claude:b")
-    }
-
-    @Test func aRestoredChosenNameStaysReservedUntilItsConversationReturns() {
-        var directory = AgentDirectory(chosen: ["claude:a": "api"])
-        directory.update(claude: [claude(20, "b", cwd: "/src/api")], live: [])
-        #expect(directory.conversation(pid: 20)?.handle == "api blue")
-        directory.update(claude: [claude(20, "b", cwd: "/src/api"), claude(10, "a", cwd: "/src/other")], live: [])
-        #expect(directory.conversation(handle: "api")?.id == "claude:a")
     }
 
     @Test func aGeneratedNameIsReusedWhileItsConversationIsAway() {

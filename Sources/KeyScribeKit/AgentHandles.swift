@@ -88,14 +88,16 @@ public enum AgentHandles {
         return words.count == 1 || AgentAddress.isRowWord(words[1])
     }
 
-    public static func assign(_ conversations: [Conversation], existing: [String: String], reserved: Set<String> = []) -> [String: String] {
+    public static func assign(_ conversations: [Conversation], existing: [String: String], reserved: Set<String> = [], answered: [String: [String]] = [:]) -> [String: String] {
         let live = Set(conversations.map(\.id))
         var assigned = existing.filter { live.contains($0.key) }
         var taken = Set(assigned.values.map(matchKey)).union(reserved.map(matchKey))
+        let answering = Dictionary(grouping: answered.flatMap { id, names in names.map { (key: matchKey($0), id: id) } }, by: \.key).mapValues { Set($0.map(\.id)) }
         for conversation in conversations where assigned[conversation.id] == nil {
+            let unheard = { (name: String) in answering[matchKey(name)]?.subtracting([conversation.id]).isEmpty ?? true }
             let base = conversation.name.map(normalize) ?? base(forFolder: conversation.folder)
             let free = { (name: String) in !taken.contains(matchKey(name)) && !isReserved(name) }
-            let candidate = free(base) ? base : firstSuffixed(base, where: free) ?? "\(base) \(conversation.id)"
+            let candidate = free(base) ? base : firstSuffixed(base, where: { free($0) && unheard($0) }) ?? "\(base) \(conversation.id)"
             assigned[conversation.id] = candidate
             taken.insert(matchKey(candidate))
         }

@@ -590,13 +590,21 @@ connectors) delivers dictated text to another program, so every rule above appli
   remembered name that loses to such a label on the first read after a restart. An automatic change keeps only
   the name it replaced; a rename also keeps the previous name it found unless the name it replaces is one the
   user chose, so a name the user was using is never pushed out by a label they did not set. Previous names are
-  saved with the remembered name, under the same pid and start time, so they
+  saved with the remembered name, under the same pid and start time (a host's conversation: under its id), so they
   survive a restart, an update, and a connector reinstall, and move with a chosen name when the session id
-  changes. A previous name reaches its conversation only while nothing else answers to it: one that is another
-  conversation's current name, chosen name, or remembered name is that conversation's alone; one that is a place
+  changes. A previous name reaches its conversation only while nothing else answers to it: one that is another listed
+  conversation's name, or a remembered name still held for one, is that conversation's alone; one that is a place
   label several conversations share asks, as the label does; one several conversations had is a shared name that
   asks. All of this is derived in one place, from the names, place labels and previous lists, and routing and the
   saved file read that one result, whose previous names never hold the current name.
+- **A closed conversation keeps its name in the file, never from an open one.** One rule covers names the user gave
+  and generated ones: an unlisted conversation's name is held only while that conversation may be open, which is
+  while its process runs, or while its host has not answered yet and is neither turned off nor known not to be running
+  (`AgentHost.isClosed`). A terminal session shown inside a host's conversation holds none. The saved `remembered`
+  entry is the one record of that. A given name beats an agent's own whichever is listed first, and no two
+  conversations are ever given one name: Rename adds a word to the closed one's at once. A closed one's generated name
+  goes from the file when an open conversation takes it. So the outcome never depends on which scan answers first
+  (`AgentAwayNameTests`).
 - **An integration owns its own conversation ids; shared code never reads one.** An integration whose
   conversations have ids people say (a numbered branch, a ticket id) registers an `AgentNativeAddress` on its
   descriptor (`AgentHostIntegration.addresses`, or `AgentIntegration`'s for a terminal agent): a pure, synchronous

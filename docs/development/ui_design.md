@@ -3037,7 +3037,9 @@ surface changes it (“This name is the title bb shows, so it changes when bb ch
 a name of your own.”). Renaming changes the
 name used in KeyScribe. A connected agent that supports renaming can update its own title too; if it cannot,
 only KeyScribe's name changes. A chosen name stays with its session
-across restarts of either app and is held for it while it is closed. A name KeyScribe gave a session
+across restarts of either app, also while it is closed, but an open conversation can have the same name then: its own
+title keeps the plain name, and it can be renamed to it. When the closed one returns, its chosen name wins over
+a title, which gets a distinguishing word; a rename to the name of a closed one adds that word to the closed one's name. A name KeyScribe gave a session
 stays with it across KeyScribe restarts while that session keeps running, and is free once it closes. If those names
 cannot be saved, the Conversations row shows an orange advisory that they may change when the app restarts, with
 the reason beneath it; saving is retried and the advisory clears once it succeeds. The name is saved before it takes

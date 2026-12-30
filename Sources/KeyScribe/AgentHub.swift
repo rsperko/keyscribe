@@ -1781,6 +1781,8 @@ final class AgentHub {
         var unreadSince: [String: Date]
         var rememberedRunning: Set<String>
         var hostPluginHeld: Set<String>
+        var closed: Set<String>
+        var insideHosts: Set<String>
     }
 
     private var built: (inputs: RosterInputs, revision: Int, positions: [String: Int], ids: Set<String>)?
@@ -1820,7 +1822,8 @@ final class AgentHub {
 
     private static func rowChanges(from old: RosterInputs, to new: RosterInputs) -> [String: AgentDirectory.Row]? {
         guard old.entries.count == new.entries.count, old.nativeNames == new.nativeNames, old.excluded == new.excluded,
-              old.places == new.places, old.unplaced == new.unplaced, old.rememberedRunning == new.rememberedRunning
+              old.places == new.places, old.unplaced == new.unplaced, old.rememberedRunning == new.rememberedRunning,
+              old.closed == new.closed, old.insideHosts == new.insideHosts
         else { return nil }
         var rows: [String: AgentDirectory.Row] = [:]
         for index in new.entries.indices {
@@ -2047,7 +2050,8 @@ final class AgentHub {
                 tracker.unchecked(entries.map { AgentSessionID.make(agent: $0.agent, native: $0.id) })
                     .subtracting(tracker.places.keys).subtracting(hostListed)
             } ?? [], unreadSince: placeTracker?.failingSince ?? [:],
-            rememberedRunning: Set(verdicts.filter(\.value.running).keys), hostPluginHeld: pluginHeld(entryIds.subtracting(excluded)))
+            rememberedRunning: Set(verdicts.filter(\.value.running).keys), hostPluginHeld: pluginHeld(entryIds.subtracting(excluded)),
+            closed: Set(hosts.filter { !$0.isEnabled || $0.host.isClosed }.map(\.kind.id)), insideHosts: hidden)
         if built?.inputs != inputs || built?.revision != directory.revision {
             if let built, built.revision == directory.revision, let rows = Self.rowChanges(from: built.inputs, to: inputs) {
                 directory.patch(rows)
@@ -2058,7 +2062,7 @@ final class AgentHub {
                     entries: inputs.entries, live: inputs.live, titles: inputs.titles, nativeNames: inputs.nativeNames,
                     running: { [weak self] saved in running[saved] ?? self?.stillRunning(saved) ?? false },
                     excluded: inputs.excluded, places: inputs.places, unplaced: inputs.unplaced, unreadSince: inputs.unreadSince,
-                    hostPluginHeld: inputs.hostPluginHeld)
+                    hostPluginHeld: inputs.hostPluginHeld, closedAgents: inputs.closed, insideHosts: inputs.insideHosts)
             }
             let positions = Dictionary(
                 inputs.entries.enumerated().map { (AgentSessionID.make(agent: $0.element.agent, native: $0.element.id), $0.offset) },

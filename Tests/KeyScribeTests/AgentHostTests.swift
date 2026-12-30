@@ -22,6 +22,7 @@ struct AgentHostTests {
         var carried: Set<AgentHostLocation> = []
         var problem: String?
         var answers = true
+        var isClosed = false
         var hangs = false
         var opening = AgentHostOpen.opened
         var opensConversations = false
@@ -4454,6 +4455,59 @@ struct AgentHostTests {
         let second = makeHub(restarted, names: AgentNameStore(directory: dir))
         await second.rescan()
         #expect(second.names == ["docs blue": Self.id("t2")])
+    }
+
+    @Test func aHostTurnedOffHoldsNoNameAConversationOfAnotherAgentHas() async {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("ks-host-names-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let host = FakeHost()
+        host.conversations = [Self.thread("t1", startedAt: 100)]
+        var turnedOn = true
+        let claude = FakeDiscovery(kind: .claude)
+        let hub = makeHub(host, names: AgentNameStore(directory: dir), allowed: { _ in turnedOn }, claude: claude)
+        await hub.rescan()
+        #expect(hub.names == ["docs": Self.id("t1")])
+        turnedOn = false
+        claude.result = .found([AgentSession(agent: "claude", id: "a", pid: 10, cwd: "/src/docs", state: .idle, startedAt: 1)])
+        await hub.rescan()
+        #expect(hub.names == ["docs": "claude:a"])
+    }
+
+    @Test(arguments: [false, true])
+    func aHostThatIsNotRunningHoldsNoNameButOneThatDoesNotAnswerDoes(_ closed: Bool) async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("ks-host-names-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let host = FakeHost()
+        host.conversations = [Self.thread("t1", startedAt: 100)]
+        let first = makeHub(host, names: AgentNameStore(directory: dir))
+        await first.rescan()
+        try first.rename(Self.id("t1"), to: "planner")
+        let restarted = FakeHost()
+        restarted.answers = false
+        restarted.isClosed = closed
+        let claude = FakeDiscovery(kind: .claude)
+        claude.result = .found([AgentSession(agent: "claude", id: "a", pid: 10, cwd: "/src/docs", explicitName: "Planner", state: .idle, startedAt: 1)])
+        let second = makeHub(restarted, names: AgentNameStore(directory: dir), claude: claude)
+        await second.rescan()
+        #expect(second.names == [closed ? "planner" : "planner blue": "claude:a"])
+        #expect(second.directory.chosenNames == [Self.id("t1"): "planner"])
+    }
+
+    @Test func aNameTakenFromAClosedConversationIsSavedWithAWordForIt() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("ks-host-names-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let store = AgentNameStore(directory: dir)
+        try store.save([Self.id("t1"): "planner"], remembered: [:])
+        let host = FakeHost()
+        host.conversations = [Self.thread("t2", startedAt: 200)]
+        let hub = makeHub(host, names: store)
+        await hub.rescan()
+        try hub.rename(Self.id("t2"), to: "Planner")
+        host.conversations = [Self.thread("t1", startedAt: 100), Self.thread("t2", startedAt: 200)]
+        await hub.rescan()
+        #expect(hub.names == ["planner": Self.id("t2"), "planner blue": Self.id("t1")])
+        guard case .names(let saved, _, _) = store.load() else { Issue.record("names unreadable"); return }
+        #expect(saved == [Self.id("t2"): "planner", Self.id("t1"): "planner blue"])
     }
 
     @Test func theHostIsAskedForItsConversationsWhenTheUserNeedsThemAndOtherwiseOnlyAfterTheIdleInterval() async {

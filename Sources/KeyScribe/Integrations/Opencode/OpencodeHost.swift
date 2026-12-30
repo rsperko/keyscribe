@@ -146,11 +146,15 @@ final class OpencodeHost: AgentHost {
         return reply.body
     }
 
+    private(set) var isClosed = false
+
     func scan() async -> AgentHostScan {
         guard !Task.isCancelled else { return .found([]) }
         let enrollment = enabled ?? UUID()
         enabled = enrollment
-        guard let service = service() else {
+        let service = service()
+        isClosed = service == nil
+        guard let service else {
             dropStream()
             if let version = await version(), !OpencodeInstall.supports(version: version) { return .unreadable(Self.tooOld) }
             return .unreadable(Self.notRunning)

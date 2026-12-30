@@ -132,6 +132,8 @@ final class CodexHost: AgentHost {
         location.host == Self.kind.id && folders.contains(location.instance)
     }
 
+    private(set) var isClosed = false
+
     func scan() async -> AgentHostScan {
         var sessions: [AgentSession] = []
         var titles: [String: String] = [:]
@@ -150,6 +152,7 @@ final class CodexHost: AgentHost {
                 if let title = thread.title { titles[thread.location(instance: folder).conversationKey] = title }
             }
         }
+        isClosed = !problems.isEmpty && !folders.contains { homes[$0]?.client?.isOpen == true }
         if !problems.isEmpty, problems.count == folders.count { return .unreadable(problems[0]) }
         return .found(sessions, titles: titles, problem: problems.first)
     }

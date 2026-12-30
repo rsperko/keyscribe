@@ -673,23 +673,32 @@ the conversation uses its explicit native name, normalized like a name chosen in
 unnamed conversation gets a name generated from its folder. Like `usage/`, it is app-written
 state, and a write to it does not reload configuration.
 
-- Chosen names are restored before any generated name is handed out, so a name keeps meaning the same
-  conversation across restarts, and a chosen name stays reserved while its conversation is closed.
-- `remembered` holds the name each running conversation was given without a chosen name, with the
+- A chosen name wins over an agent's own or generated name whichever conversation is listed first, so it keeps
+  meaning the same conversation across restarts. It is kept while its conversation is closed, but holds nothing then: an
+  open conversation of the same name has it plain, and gets a distinguishing word when the other one returns. Rename
+  can give the name of a closed conversation to an open one; the closed one's saved name then gets the distinguishing
+  word in the same save, so no two entries of `names` are ever the same name.
+- `remembered` holds the name each running conversation has, given or generated, with the
   agent's pid and the start time recorded for that process (the one Claude Code recorded, or for Pi the
   process's own start time)
   (`"remembered": {"<session id>": {"name": "keyscribe blue", "pid": 4821, "started_at": 1793454517559, "native": null}}`).
   A conversation an agent host owns has no process of its own, so its entry has no `pid`; it gets its name
-  back when the host lists it again with the same start time. The entry is kept while the host is turned off
-  or has not answered yet, and dropped once the host answers without it. After a KeyScribe restart a conversation gets its remembered name back only when the same process is
-  still running, so names do not move between open sessions. A session missing from a scan keeps its
+  back when the host lists it again, whatever start time it gives. The entry is kept while the host is turned off
+  or has not answered yet, and dropped once the host answers without it. A host that is turned off, or known not to be
+  running, reserves none of these names, nor does a session that is shown inside a host's conversation. Such an entry
+  is dropped once an open conversation has its name, unless the name was given. After a KeyScribe restart a conversation gets its remembered name
+  back only when the same process is still running, so names do not move between open sessions. A session missing from a scan keeps its
   entry, and its name stays reserved, while that process runs: a missing registry file is not a closed
   session. Once the process has exited, or its pid belongs to a process started at another time, the
   name is free for the next new session and the entry is dropped. If the native name changed while
-  KeyScribe was closed, the new native name is used instead.
+  KeyScribe was closed, the new native name is used instead. A native name that got a distinguishing word goes back
+  to the plain name at KeyScribe's next start when nothing else has that name any more, never while it runs; the
+  longer name stays the conversation's previous one, and no other conversation is given it as a word-added name.
 - An entry's optional `previous` lists the names the conversation answered to just before its current one
-  (`"previous": ["kestrel"]`), so they still reach it after a restart under the same pid and start time. A
-  conversation with a chosen name has an entry only to carry `previous`; its name still comes from `names`.
+  (`"previous": ["kestrel"]`), so they still reach it after a restart under the same pid and start time (the same id,
+  for a host's conversation). A
+  conversation with a chosen name has an entry too, which says that it may still be open and carries `previous`; its
+  name still comes from `names`.
   An entry without `previous` has none, and an empty list is not written. `previous` never holds the entry's
   own name; an entry in it that is not a valid conversation name, or repeats the name, is dropped on load.
 - These names take effect even when they cannot be saved; Conversations then says so, and every later

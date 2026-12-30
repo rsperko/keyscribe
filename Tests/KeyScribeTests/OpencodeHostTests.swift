@@ -142,6 +142,7 @@ struct OpencodeHostTests {
         let opencode = host(FakeOpencode(), running: false)
         guard case .unreadable(let why) = await opencode.scan() else { Issue.record("expected unreadable"); return }
         #expect(why == OpencodeHost.notRunning)
+        #expect(opencode.isClosed)
     }
 
     @Test func anInstallOlderThanTheFirstSupportedOneSaysSoRatherThanNotRunning() async {
