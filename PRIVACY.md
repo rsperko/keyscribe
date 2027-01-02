@@ -131,7 +131,7 @@ KeyScribe reaches the network for:
    minutes to get ready after a macOS update is selected, macOS can download Apple Speech's language
    files from Apple in the background. No audio or text is sent.
 2. **Your own AI service**, if you set one up — the optional LLM cleanup and the summaries
-   read aloud under Spoken replies, described above, plus the connection test and model list when you add or edit a connection. All of it goes to the provider
+   for **Read Agent Replies Aloud**, described above, plus the connection test and model list when you add or edit a connection. All of it goes to the provider
    you configured and nowhere else. While you are recording a mode that uses it, KeyScribe may also
    open the connection ahead of time so the cleanup comes back faster, and run the connection's token
    command if it has one; neither carries content, and both are skipped entirely when you are typing in
@@ -231,7 +231,7 @@ in the same `Application Support` folder:
 
 - **Config** (modes, connections, dictionary, replacements) as TOML.
 - **History** as JSONL, one file per day. Each entry holds what you said and what was inserted, what an
-  agent's spoken reply read aloud (see Spoken replies above), and,
+  agent's spoken reply read aloud (see **Read Agent Replies Aloud** above), and,
   for a mode that uses an AI service, the request sent to it. That request can include text from other
   apps: the text you selected for a rewrite mode, and whatever context the mode attaches, such as text
   before the cursor. It is plain text, readable by anything running as you. Each entry also records

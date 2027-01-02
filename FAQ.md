@@ -774,6 +774,8 @@ Conversations are called by the names in Pi Roam's sidebar, so “tell garden pl
 several share a name, such as the `@ultimate` each project has in Ultimate for Pi Roam, put the project first: “tell app
 ultimate …”. Say a long name in full, or give the conversation a shorter one in KeyScribe or in Pi Roam. A name you give
 in KeyScribe, by voice or in Settings, also becomes its name in Pi Roam. Subagents are not listed.
+You can't dictate to threads (side chats) in Ultimate for Pi Roam yet: with the cursor in a thread's box, a dictation
+without a name is not sent.
 
 What you dictate arrives as your own message, and joins a running turn the way typing there does. Without a name, it
 goes to the conversation whose message box takes your typing in the Pi Roam page in front. If that box already has text, what
@@ -871,7 +873,8 @@ In the Agent mode, switch to the conversation, then say **“rename this convers
 name, such as “rename this conversation to auth refactor”, as the whole dictation (“session” works in place of
 “conversation”, and “rename conversation to auth refactor” works too). Only the conversation you are
 talking to is renamed; the panel shows the new name, and you say that name from then on. The name can be up
-to four words and 64 characters, and it can't be one another conversation already has. Say the name on its own: if anything
+to four words and 64 characters, and it can't be one another open conversation already has;
+a closed conversation's name is free to use. Say the name on its own: if anything
 follows it, nothing is renamed or sent, and the panel says why. You can also choose **Manage…** beside
 **Conversations** in **Settings ▸ Modes ▸ Agent**, then **Rename…** from a conversation's **⋯** menu. Renaming changes the name you say to KeyScribe,
 and where the app lets KeyScribe set its title, the app's title follows; otherwise the agent's own title stays as it
@@ -917,7 +920,7 @@ reading has failed.
 In the Agent mode, say **“check on docs”** as the whole dictation, or **“check on this
 conversation”** for the one you are talking to. KeyScribe answers from what the agent reports and sends
 nothing: the question it is asking when it is short, else a description (with an AI service chosen under
-Spoken replies), else that it is waiting for approval or an answer, with “open docs” to bring it forward.
+**Replies**), else that it is waiting for approval or an answer, with “open docs” to bring it forward.
 When nothing is pending, it tells you whether the agent is working or idle. Every answer starts with
 **Status** and says **Nothing sent.** **“Check on all conversations”** (or **“who needs me?”**) names
 every conversation waiting for you. The answer is shown, and given like a reply when Read Agent Replies Aloud is on.
@@ -969,9 +972,10 @@ already gone. Then reload or restart each open conversation.
 ### Does KeyScribe keep the connector up to date?
 
 Yes, in each folder you connected. When KeyScribe starts after an update, it updates the connector there, and
-never in a folder you did not connect or where you turned the connector off in the agent. Open conversations
-keep the version they loaded, which keeps working, until you reload them; their row says so, and so does the
-name KeyScribe shows on the agent's status line, for example “docs” · Update: /reload-plugins.
+never in a folder you did not connect or where you turned the connector off in the agent. In bb, Ultimate
+and Pi Roam, the new version loads by itself. Open conversations in Claude Code, Pi, omp and GitHub Copilot CLI
+keep the version they loaded, which keeps working, until you reload or reopen them; their row says so, and
+in Claude Code, Pi and omp so does the name KeyScribe shows on the agent's status line, for example “docs” · Update: /reload-plugins.
 
 ### Can KeyScribe read an agent's reply aloud?
 
@@ -1006,7 +1010,7 @@ has answered you, a message that reaches it from anywhere else starts a new exch
 away, and the reply to that message is not read as yours. History shows, beside each reply it keeps, what the reply
 answered when KeyScribe knows: your dictation, another agent, a background task, a scheduled prompt, or a message
 from someone else. With
-**AI service** set to **None**, a longer reply is announced as "Replied. Open the conversation for the result." and
+**Summary service** set to **None**, a longer reply is announced as "Replied. Open the conversation for the result." and
 nothing is sent. A reply you asked to hear that has no written text is announced as "Finished without a
 written reply. Open the conversation for the result." A turn that ends with an error is announced as "Ended with an error."; one you interrupt
 yourself is not announced. If the
@@ -1018,7 +1022,7 @@ waiting at once are read as one notice that names each conversation, except repl
 Its speakers are English only. Until it is downloaded the macOS voice reads summaries, and **Preview Voice**
 lets you hear it first. The natural voice follows **Keep speech recognition ready** in Speech Models: Fastest keeps it
 in memory, Balanced frees it after the same idle time, and Frugal frees it after each reply or preview, so the next
-reply takes a moment longer to start. The instruction the service gets is under **Advanced**, with **Reset to
+reply takes a moment longer to start. The instruction the service gets is under **Customize replies**, with **Reset to
 Default** to get the original back.
 
 While a summary plays, a small panel shows which conversation it is from, and the chevron beside the name adds
@@ -1076,8 +1080,8 @@ In Claude Code the command runs while the agent works, and what it says is shown
 thread, choose **Read this thread’s reply aloud** (or **Don’t read this thread’s reply aloud**) from the **+** menu
 beside the message box or from bb's command palette, where you can also give it a shortcut; it works the same way and
 shows its answer above the message box. Codex has no such command; ask in your own words, naming KeyScribe.
-OpenCode can only read replies to dictation. A reply you asked for is never dropped in favor of a later reply from
-the same conversation.
+With OpenCode, Pi Roam and GitHub Copilot CLI, KeyScribe can only read replies to dictation. A reply you asked for is
+never dropped in favor of a later reply from the same conversation.
 
 A request is kept in memory only: quitting KeyScribe, turning **Read Agent Replies Aloud** off or disconnecting the
 conversation drops it, and so does reloading the agent's plugins or extensions, for example after updating the
