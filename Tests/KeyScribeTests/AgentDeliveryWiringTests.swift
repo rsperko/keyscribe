@@ -374,7 +374,7 @@ struct AgentDeliveryWiringTests {
             transport: transport, discovery: [ClaudeDiscovery(scan: { entries() }), Unconnected(candidates: unconnected)] + discoveries,
             names: AgentNameStore(directory: agentsDir), focus: focus, front: sessionInFront, glance: glance,
             receiptTimeout: receiptTimeout, handOffLimit: handOffLimit, scanDeadline: .seconds(30), places: places,
-            hosts: hosts, addresses: addresses, hostAllowed: { _ in true }, accessibilityTrusted: { true })
+            hosts: hosts, addresses: addresses, hostAllowed: { _ in true }, hostDeadline: waitForLimit * 10, accessibilityTrusted: { true })
         transport.hub = hub
         await hub.rescan()
 
@@ -2890,7 +2890,7 @@ struct AgentDeliveryWiringTests {
             show: { _, _ in .unanswered }, retitle: { _, _, _ in false }, frontApp: { page.front },
             documentURL: { app in app.bundle == browser.bundle ? URL(string: "http://ultimate.localhost:4747/") : nil }, activate: { _, _ in false })
         let snapshot = TargetSnapshot(bundleId: browser.bundle, pid: Int32(browser.pid), focusedWindowId: browser.window)
-        let rig = await rig("Ping.", front: FrontWindow(snapshot), frontGrace: .seconds(1),
+        let rig = await rig("Ping.", front: FrontWindow(snapshot), frontGrace: change == .composerNotReadyAtPressThenReady ? waitForLimit : .seconds(1),
                             hosts: [AgentHostIntegration(kind: UltimateHost.kind, make: { ultimate })])
         defer { rig.cleanUp() }
         var front = FrontApp(bundle: browser.bundle, pid: browser.pid, name: browser.name, window: browser.window)
@@ -3195,8 +3195,9 @@ struct AgentDeliveryWiringTests {
         let builder = AgentSessionID.make(agent: "ultimate", native: AgentHostLocation(host: "ultimate", instance: home, native: "62").conversationKey)
         let transcript = named ? "Tell builder, ping." : drop == .checkOnAllAfterTheWindowChanged ? "Check on all conversations." : "Ping."
         let cutoff = drop == .landedAfterTheCutoff
+        let grace: Duration = cutoff ? .milliseconds(300) : drop == .inputAfterTheRelease ? waitForLimit : .seconds(2)
         let rig = await rig(transcript, namesFile: named ? #"{"schema_version":1,"names":{"\#(builder)":"builder"}}"# : nil,
-                            front: FrontWindow(snapshot), engine: cutoff ? engine : nil, frontGrace: cutoff ? .milliseconds(300) : .seconds(2),
+                            front: FrontWindow(snapshot), engine: cutoff ? engine : nil, frontGrace: grace,
                             hosts: [AgentHostIntegration(kind: UltimateHost.kind, make: { ultimate })])
         defer { rig.cleanUp() }
         if cutoff { rig.controller.frontHoldLimit = .milliseconds(50) }
