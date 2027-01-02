@@ -331,7 +331,7 @@ KeyScribe inserts text; it does not run shell commands for you.
 
 Checkpoint: duplicate a starter mode instead of editing the original if you want to experiment.
 
-### Talk to an agent in a terminal
+### Talk to a coding agent
 
 The Agent mode sends what you say to a coding agent such as Claude Code, Codex, OpenCode, Pi, or Pi Roam. In
 Settings > Modes > Agent, give the mode a
