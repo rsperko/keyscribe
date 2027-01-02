@@ -3322,7 +3322,9 @@ struct AgentDeliveryWiringTests {
             documentURL: { app in app.bundle == browser.bundle ? URL(string: "http://ultimate.localhost:4747/") : nil }, activate: { _, _ in false })
         let snapshot = TargetSnapshot(bundleId: browser.bundle, pid: Int32(browser.pid), focusedWindowId: browser.window)
         let engine = BlockedEngine()
-        let rig = await rig("Ping.", front: FrontWindow(snapshot), engine: engine, frontGrace: .milliseconds(300),
+        let grace: Duration = .milliseconds(300)
+        let clock = [.neverFocuses, .focusesWhileTheReadStalls].contains(kind) ? FrontClock() : nil
+        let rig = await rig("Ping.", front: FrontWindow(snapshot), engine: engine, frontGrace: grace, clock: clock,
                             hosts: [AgentHostIntegration(kind: UltimateHost.kind, make: { ultimate })])
         defer { rig.cleanUp() }
         let readsInRecording: [UnfocusedPage] = [.clickedInAfterTheReadEndedUnfocusedWhileTheNextReadStalls, .clickedInThenAnotherAppCameToTheFront]
@@ -3359,7 +3361,8 @@ struct AgentDeliveryWiringTests {
             page.answers = true
         }
         var handleTheClick: (() -> Void)?
-        if kind != .neverFocuses, kind != .clickedInBeforeTheCutoff, !readsInRecording.contains(kind) {
+        if kind != .clickedInBeforeTheCutoff, !readsInRecording.contains(kind) {
+            clock?.advance(by: grace + .milliseconds(1))
             engine.release.fire()
             #expect(await waitFor { waiting() })
             let readsAtHold = page.reads
@@ -3374,7 +3377,10 @@ struct AgentDeliveryWiringTests {
                     page.endsUnfocused = false
                     page.answers = true
                 }
-            case .focusesWhileTheReadStalls: rig.hub.handle(.shown(session: id, on: true, away: []))
+            case .neverFocuses: clock?.advance(by: rig.controller.frontHoldLimit)
+            case .focusesWhileTheReadStalls:
+                rig.hub.handle(.shown(session: id, on: true, away: []))
+                clock?.advance(by: rig.controller.frontHoldLimit)
             case .clickedInWhileHeld:
                 rig.inputs.clickNow()
                 rig.hub.handle(.shown(session: id, on: true, away: []))
@@ -3384,7 +3390,7 @@ struct AgentDeliveryWiringTests {
                 rig.hub.handle(.shown(session: id, on: true, away: []))
                 page.answers = true
                 #expect(await waitFor { page.reads > readsAtHold })
-            case .neverFocuses, .clickedInBeforeTheCutoff, .clickedInAfterTheReadEndedUnfocusedWhileTheNextReadStalls,
+            case .clickedInBeforeTheCutoff, .clickedInAfterTheReadEndedUnfocusedWhileTheNextReadStalls,
                  .clickedInThenAnotherAppCameToTheFront: break
             }
         }
